@@ -1,4 +1,2 @@
-## Branches in the Git panel
-- Click the branch name at the top of the Git panel to switch branches: your branches newest first, and branches on the remote you haven't checked out yet.
-- Type to find a branch, or type a new name and press Enter to create it from where you are.
-- Uncommitted changes come with you when you switch. If switching would overwrite them, Cloth says so and nothing changes.
+## Timers that keep their time
+- The timers on a running plan, an agent's line and the "Working" line now count from when the work actually started. Switching chats or tabs, or reloading Cloth, no longer sends them back to 0.
