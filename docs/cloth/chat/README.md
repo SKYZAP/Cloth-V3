@@ -406,6 +406,11 @@ The ··· menu has Rename, which turns the title into a text box; plus move, ar
     header from the run's first step, an agent run from its hand-off. So switching tabs, or reloading, shows the
     same time instead of starting again from 0. A stretch with no step yet (only thinking) counts from when it was
     first seen this session (`firstSeen`).
+  - **A hand-off shows as an agent run from the start.** The `task` tool reports the run (no steps, "Starting")
+    as soon as the job is set up, before any queue wait or worktree; a queue wait says "Queued" (`queued`).
+    While the call is still being written, or pending in a running chat (also after a window reload, since
+    `messages()` passes the running chat's pending calls), `toUiMessages` fills in a run from the call's own
+    arguments (`pendingRun`). A reply in history cut off mid-call gets no placeholder.
 - Under each reply: model name, token counts, cost (with agents' share) and sources.
 
 ### Scrolling

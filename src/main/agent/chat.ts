@@ -1067,8 +1067,10 @@ export class AgentRuntime {
           ...(tier ? { tier: tier.id, tierName: tier.name } : {}),
           ...step
         }
+        // Show the job as an agent run straight away: until its first update it would be a plain tool card.
+        onUpdate?.({ content: [{ type: 'text', text: 'Starting…' }], details: { subagent: { ...base, blocks: [], running: true } } as unknown as ToolDetails })
         const release = await this.subagentSlot(signal, () =>
-          onUpdate?.({ content: [{ type: 'text', text: 'Queued…' }], details: { subagent: { ...base, blocks: [], running: true } } as unknown as ToolDetails })
+          onUpdate?.({ content: [{ type: 'text', text: 'Queued…' }], details: { subagent: { ...base, blocks: [], running: true, queued: true } } as unknown as ToolDetails })
         )
         const started = Date.now()
         const job = p.description || named?.name || 'Subagent'
@@ -1513,7 +1515,8 @@ export class ChatService {
 
   messages(id: string): UiMessage[] {
     const archived = toUiMessages(this.archive(id)).map((m) => ({ ...m, archived: true }))
-    return [...archived, ...toUiMessages(this.rawMessages(id))]
+    // A chat running now: its pending calls, so a hand-off still at work shows as a running agent after a reload.
+    return [...archived, ...toUiMessages(this.rawMessages(id), this.active.get(id)?.state.pendingToolCalls)]
   }
 
   /** How full the model's context is, and where auto-summarising kicks in. */
@@ -2503,6 +2506,20 @@ export function previewOf(messages: AgentMessage[]): string {
   return ''
 }
 
+/** A hand-off (`task`) as an agent run before it has reported anything: what its arguments say it is. */
+export function pendingRun(args: unknown): SubagentRun {
+  const a = (args ?? {}) as { description?: unknown; agent?: unknown; access?: unknown; kind?: unknown }
+  const access = a.access === 'writer' || a.access === 'operator' ? a.access : 'reader'
+  return {
+    role: a.kind === 'check' ? 'verifier' : access === 'reader' ? 'scout' : 'worker',
+    access: a.kind === 'check' ? 'operator' : access,
+    ...(typeof a.agent === 'string' && a.agent ? { agent: a.agent } : {}),
+    description: typeof a.description === 'string' && a.description ? a.description : 'Subagent',
+    blocks: [],
+    running: true
+  }
+}
+
 /**
  * Collapse pi agent messages into UI turns: each user message becomes one bubble, and every
  * assistant/toolResult message until the next user message is folded into a single assistant
@@ -2565,7 +2582,12 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
           durationMs: r?.details?.durationMs ?? null,
           references: r?.details?.references ?? [],
           ...(r?.details?.changes?.length ? { changes: r.details.changes } : {}),
-          ...((r?.details?.subagent ?? partials?.get(block.id)?.subagent) ? { subagent: (r?.details?.subagent ?? partials?.get(block.id)?.subagent) as unknown as SubagentRun } : {}),
+          ...((r?.details?.subagent ?? partials?.get(block.id)?.subagent)
+            ? { subagent: (r?.details?.subagent ?? partials?.get(block.id)?.subagent) as unknown as SubagentRun }
+            : block.name === 'task' && !r && (writing || pending?.has(block.id))
+              ? // A hand-off still running with nothing reported yet (it just started, or the window reloaded): an agent run from its own arguments.
+                { subagent: pendingRun(block.arguments) }
+              : {}),
           ...(block.name === 'generate_image' ? { image: imageTrace(block.arguments, r, partials?.get(block.id)) } : {}),
           ...((block.name === 'publish_swatch' || block.name === 'publish_mockup') && r?.details?.swatch ? { swatch: r.details.swatch as unknown as SwatchTrace } : {}),
           ...(block.name === 'computer' && (r?.details as { action?: unknown } | undefined)?.action ? { computer: r!.details as unknown as ComputerTrace } : {}),

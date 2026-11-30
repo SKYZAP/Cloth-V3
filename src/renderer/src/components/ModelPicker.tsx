@@ -405,9 +405,9 @@ function PickerList({
                   onMouseMove={() => i !== active && setActive(i)}
                   onClick={() => choose(r)}
                   // Dim text is under 4.5:1 on the hover highlight, so the highlighted row lifts it to muted.
-                  className={clsx('relative flex min-h-[38px] cursor-default items-start gap-2.5 rounded-[10px] px-2 py-1.5 mobile:min-h-[48px]', i === active && '[&_.text-dim]:text-muted')}
+                  className={clsx('relative flex min-h-[38px] cursor-default items-center gap-2.5 rounded-[10px] px-2 py-1.5 mobile:min-h-[48px]', i === active && '[&_.text-dim]:text-muted')}
                 >
-                  <span className="mt-[3px] w-3.5 shrink-0 text-fg">{i === selectedIndex && <Check size={13} weight="bold" />}</span>
+                  <span className="flex w-3.5 shrink-0 text-fg">{i === selectedIndex && <Check size={13} weight="bold" />}</span>
                   {r.kind === 'none' ? (
                     <span className="flex-1 text-ui text-muted">{none}</span>
                   ) : r.kind === 'unavailable' ? (
@@ -446,8 +446,8 @@ function PickerList({
 }
 
 /**
- * One model: its name on the first line (wrapping, never cut off), and its id on the second when it
- * differs, plus the provider when the row isn't under its provider's heading.
+ * One model: its name (wrapping, never cut off; its id on hover when it differs), plus the provider under it
+ * when the row isn't under its provider's heading.
  */
 function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { option: Option; hits: number[]; showProvider: boolean; starred: boolean; onStar(): void; selected: boolean }) {
   const m = option.model
@@ -460,7 +460,7 @@ function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { o
         </span>
         {showProvider && <span className="text-micro text-dim">{option.provider.name}</span>}
       </span>
-      <span className="mt-px flex shrink-0 items-center gap-1.5">
+      <span className="flex shrink-0 items-center gap-1.5">
         {m.reasoning && <Brain size={12} className="text-dim" aria-label="Reasoning" />}
         {m.vision && <Eye size={12} className="text-dim" aria-label="Reads images" />}
         <span className={clsx('w-10 text-right font-mono text-micro tabular-nums', guess ? 'text-warn' : 'text-muted')} title={guess ? "Estimated — the provider doesn't report this model's context size" : 'Context window'}>

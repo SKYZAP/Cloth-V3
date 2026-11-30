@@ -81,7 +81,7 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
           ) : now.kind === 'thinking' ? (
             <span className="shimmer-text text-caption font-medium">Thinking</span>
           ) : (
-            <span className="text-caption font-medium text-muted">Queued</span>
+            <span className="shimmer-text text-caption font-medium">{run.queued ? 'Queued' : 'Starting'}</span>
           )}
         </div>
       )}

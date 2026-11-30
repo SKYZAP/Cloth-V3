@@ -36,6 +36,18 @@ describe('a tool call while it is written and run', () => {
     expect(traceOf([user, call('toolUse')]).startedAt).toBe(2)
   })
 
+  it('shows a hand-off as an agent run before the agent has reported anything', () => {
+    const task = (stopReason?: string) =>
+      ({ ...(call(stopReason) as object), content: [{ type: 'toolCall', id: 'c1', name: 'task', arguments: { description: 'Review the diff', access: 'writer', agent: 'Code reviewer' } }] }) as unknown as AgentMessage
+    // Running now (pending), or still being written.
+    expect(traceOf([user, task('toolUse')], new Set(['c1'])).subagent).toEqual({ role: 'worker', access: 'writer', agent: 'Code reviewer', description: 'Review the diff', blocks: [], running: true })
+    const writing = task()
+    expect(traceOf([user, writing], new Set(), writing).subagent).toMatchObject({ description: 'Review the diff', running: true })
+    // A reply in history that was cut off mid-call (Cloth closed) isn't shown as an agent still starting.
+    expect(traceOf([user, task('toolUse')], new Set()).subagent).toBeUndefined()
+    expect(traceOf([user, task('stop')]).subagent).toBeUndefined()
+  })
+
   it('still reads as failed in a saved reply that ended without running it', () => {
     expect(traceOf([user, call('stop')])).toMatchObject({ status: 'error' })
   })

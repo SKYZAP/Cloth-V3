@@ -882,6 +882,8 @@ export interface SubagentRun {
   description: string
   blocks: UiBlock[]
   running: boolean
+  /** Waiting for a free slot (too many agents running at once); it hasn't started. */
+  queued?: boolean
   /** The model it ran on (resolved: tier, agent, settings or the chat's). */
   model?: string
   /** Input/output/cached tokens and cost so far (updated while it runs, final when done). */

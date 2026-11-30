@@ -202,12 +202,11 @@ export async function gitBranches(root: string): Promise<GitBranch[]> {
   return parseBranches(out)
 }
 
-/** Git's refusal to switch, in words that say what to do. */
-function switchError(err: unknown, name: string): Error {
-  const msg = err instanceof Error ? err.message : String(err)
+/** Git's refusal to switch, in words that say what to do. Reads all of git's message: its wording differs by version. */
+function switchError(msg: string, name: string): Error {
   if (/would be overwritten|overwritten by checkout|commit your changes or stash them/i.test(msg)) return new Error(`Commit or discard your changes first: switching to ${name} would overwrite them.`)
   if (/needs merge|resolve your current index|unmerged/i.test(msg)) return new Error('Finish resolving the merge conflicts first.')
-  return new Error(msg)
+  return new Error(msg.trim().split('\n').slice(-3).join(' ') || `git switch ${name} failed`)
 }
 
 /**
@@ -215,14 +214,14 @@ function switchError(err: unknown, name: string): Error {
  * becomes a local branch that tracks it, or switches to the local one of that name if there is one.
  */
 export async function gitSwitch(root: string, name: string, remote: boolean): Promise<void> {
-  try {
-    if (!remote) return void (await must(root, ['switch', name]))
+  let args = ['switch', name]
+  if (remote) {
     const local = name.slice(name.indexOf('/') + 1)
     const exists = (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${local}`])).code === 0
-    await must(root, exists ? ['switch', local] : ['switch', '--track', name])
-  } catch (err) {
-    throw switchError(err, name)
+    args = exists ? ['switch', local] : ['switch', '--track', name]
   }
+  const r = await git(root, args)
+  if (r.code !== 0) throw switchError(r.stderr || r.stdout, name)
 }
 
 /** A new branch from where you are now, switched to; uncommitted changes come along. */
