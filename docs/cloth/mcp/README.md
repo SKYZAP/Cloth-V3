@@ -14,9 +14,10 @@ Cloth works with MCP in both directions:
 | `src/main/mcp/oauth.ts` | `McpOAuth`: the MCP authorization flow (discovery, dynamic client registration, PKCE, refresh) through the system browser |
 | `src/main/mcp/server.ts` | `McpHost`: Cloth's own MCP server on `127.0.0.1:<mcpPort>/mcp`, token auth |
 | `src/main/mcp/http.ts` | `serveMcp`: stateless Streamable HTTP with **chunked** replies (works around Windows security software that breaks `Content-Length` MCP replies) |
-| `src/shared/mcp-config.ts` | Read and write the standard JSON config (Claude Desktop, Cursor, VS Code, Claude Code shapes) |
+| `src/shared/mcp-config.ts` | Read and write the standard JSON config (Claude Desktop, Cursor, VS Code, Claude Code shapes); `detectServers` reads whatever was pasted |
+| `src/shared/mcp-registry.ts`, `src/main/mcp/registry.ts` | The official MCP Registry: search it, turn an entry into ways to run it and what each needs (`fromRegistryEntry`, `fillWay`) |
 | `src/shared/mcp-select.ts` | `pickedServers`: which servers a chat uses |
-| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | MCP page: servers, add / paste JSON / presets, status, tools, call log, Cloth's own server |
+| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | MCP page (see [The MCP page](#the-mcp-page)) |
 
 ## Cloth as a client
 
@@ -42,12 +43,22 @@ Cloth works with MCP in both directions:
 
 Secret values (env, headers, OAuth client secret and tokens) are encrypted at rest (`secret-fields.ts`).
 
-**Adding servers:**
+**Adding servers** (the MCP page's Add servers dialog, below, or the agent with `mcp_server_add`):
 - **Presets** (`MCP_PRESETS`): Playwright (`@playwright/mcp`, with file access so it can open pages built in a
   chat folder; calls ask) and Context7 (library docs; auto).
-- **Pasting JSON** in any usual shape: `{name: {…}}`, `{mcpServers: {…}}`, VS Code's `{servers: {…}}`, or a
-  fragment.
-- **The agent** with `mcp_server_add`.
+- **The MCP Registry** (`registry.modelcontextprotocol.io`, `mcp.registrySearch`). It matches anywhere in the name
+  and lists alphabetically, so a search runs three queries at once: the publisher (`.github/`, which finds GitHub's
+  own server first), names starting with the word (`/github`), and the word. An entry's `remotes` become "On the
+  web" (`streamable-http` or `sse`), and its `packages` become "On this computer" with `npx` (npm), `uvx` (PyPI),
+  `docker run -i --rm` (OCI, each variable passed with `-e NAME`) or `dnx` (NuGet). Environment variables, headers,
+  arguments and `{variables}` the entry asks for become fields; an optional one left empty drops what it belongs
+  to. Retired entries and ones with no way to run are left out.
+- **Import** from Claude Code, Claude Desktop, Cursor, Codex and GitHub Copilot (`onboarding.importSources` and
+  `importItems`, the same as onboarding).
+- **Pasting** a command line, a web address, a `claude mcp add …` command, or JSON in any usual shape (`{name: {…}}`,
+  `{mcpServers: {…}}`, VS Code's `{servers: {…}}`, or a fragment). Or filled in field by field.
+
+Every server added this way is on, asks before each tool call, and starts at once so problems show on the page.
 
 ### Which servers a chat uses (`pickedServers`)
 
@@ -105,6 +116,25 @@ Secret values (env, headers, OAuth client secret and tokens) are encrypted at re
 the `mcpCalls` event. The MCP page shows it.
 
 `call(id, tool, args)` runs one tool directly, for the MCP page's "try it".
+
+## The MCP page
+
+- **Servers** (the default tab, with the count) and **Activity** (every tool call either way, filterable).
+- **Use Cloth from other apps** sits at the top: one line with whether other apps can use Cloth, its address and the
+  on/off switch. It opens to how to connect an app (Claude Code, Cursor, GitHub Copilot, Claude Desktop, curl),
+  connected apps, access (Require a token) and the tools other apps get. Folded by default once there are servers;
+  the choice is remembered (`localStorage`).
+- **Servers as cards** (or a dense list; the choice is remembered), in sections: **Needs you** (needs a sign-in, or
+  couldn't start or connect), **Ready** (running, starting, or starts when a chat uses it) and **Off**. A card shows
+  the name, Local or Web, a two-line description, its state and its number of tools. One search matches names,
+  descriptions and tool names, and shows the matching tools on the card. Filters (All, Needs you, Ready, Off) show
+  counts.
+- **The drawer**: clicking a server opens it beside the cards (440 px, the cards make room; over them on a narrow
+  window). It has the state, Sign in or Restart / Try again / Start now / Turn on, Use in chats, Before a tool runs,
+  the error in full, its tools (with a filter past 8), and the connection with Edit (fields or JSON) and Remove.
+  Clicking the server again, ✕ or Esc closes it.
+- **Add servers** (a dialog like Add skills): MCP registry (with Cloth's own presets as Ready to add before a search),
+  Import, and Add new server (paste, or field by field). The server added opens in the drawer.
 
 ## Cloth as a server (`McpHost`)
 

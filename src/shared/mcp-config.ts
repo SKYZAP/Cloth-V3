@@ -133,3 +133,70 @@ export function suggestName(e: Pick<McpServerEntry, 'transport' | 'command' | 'a
   }
   return base.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32)
 }
+
+/** The servers found in pasted text, or why none could be read; null when nothing was pasted. */
+export type DetectedServers = { servers: McpServerEntry[]; summary: string } | { error: string } | null
+
+/** `claude mcp add` as READMEs write it: `claude mcp add [-t http] [-e K=V] [-H "K: V"] name (url | -- command…)`. */
+export function fromClaudeAdd(line: string): McpServerEntry | null {
+  const words = splitCommandLine(line).args
+  if (words[0] !== 'mcp' || words[1] !== 'add') return null
+  let transport = 'stdio'
+  const env: Record<string, string> = {}
+  const headers: Record<string, string> = {}
+  const pos: string[] = []
+  let i = 2
+  for (; i < words.length; i++) {
+    const w = words[i]
+    if (w === '--') break
+    if (w === '-t' || w === '--transport') transport = words[++i] ?? transport
+    else if (w === '-s' || w === '--scope') i++
+    else if (w === '-e' || w === '--env') {
+      const [k, ...v] = (words[++i] ?? '').split('=')
+      if (k) env[k] = v.join('=')
+    } else if (w === '-H' || w === '--header') {
+      const h = words[++i] ?? ''
+      const at = h.indexOf(':')
+      if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim()
+    } else if (w.startsWith('-')) continue
+    else pos.push(w)
+  }
+  const rest = words.slice(i + 1)
+  const name = pos[0]
+  if (!name) return null
+  if (transport === 'http' || transport === 'sse' || /^https?:\/\//.test(pos[1] ?? '')) return { name, transport: 'http', url: pos[1] ?? '', headers, command: '', args: [], env: {} }
+  const cmd = rest.length ? rest : pos.slice(1)
+  if (!cmd.length) return null
+  return { name, transport: 'stdio', command: cmd[0], args: cmd.slice(1), env }
+}
+
+/** What was pasted into Add new server: a JSON config, a web address, a `claude mcp add` command, or a command line. */
+export function detectServers(text: string): DetectedServers {
+  const t = text.trim()
+  if (!t) return null
+  if (t.startsWith('{') || t.startsWith('"')) {
+    const parsed = parseMcpServers(t)
+    if (parsed.error) return { error: parsed.error }
+    return { servers: parsed.servers, summary: parsed.servers.length === 1 ? 'One server in this config.' : `${parsed.servers.length} servers in this config.` }
+  }
+  if (/^https?:\/\//i.test(t)) {
+    if (/\s/.test(t)) return { error: 'Paste the address on its own.' }
+    try {
+      new URL(t)
+    } catch {
+      return { error: 'That address isn’t complete yet.' }
+    }
+    const e: McpServerEntry = { name: '', transport: 'http', url: t, headers: {}, command: '', args: [], env: {} }
+    return { servers: [{ ...e, name: suggestName(e) || 'server' }], summary: 'A server on the web. If it needs a sign-in, Cloth opens its sign-in page when it connects.' }
+  }
+  const line = t.replace(/\s*\\\r?\n\s*/g, ' ').replace(/\r?\n/g, ' ')
+  if (/^claude\s/.test(line)) {
+    const e = fromClaudeAdd(line)
+    if (!e) return { error: 'That claude mcp add command is missing the server’s name or what to run.' }
+    return { servers: [e], summary: e.transport === 'http' ? 'A server on the web, from a Claude Code command.' : 'A program Cloth starts on this computer, from a Claude Code command.' }
+  }
+  const { command, args } = splitCommandLine(line)
+  if (!command) return null
+  const e: McpServerEntry = { name: '', transport: 'stdio', command, args, env: {} }
+  return { servers: [{ ...e, name: suggestName(e) || 'server' }], summary: 'A program Cloth starts on this computer when a chat needs it.' }
+}

@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react'
-import clsx from 'clsx'
-import { Trash } from '@phosphor-icons/react'
 import type { McpClientConfig, McpClientStatus, McpPreset } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Segmented, Switch, confirmAction } from '@/components/ui'
+import { Button, confirmAction } from '@/components/ui'
 import { Editor } from '@/components/Editor'
 import { mcpServerJson, parseMcpServers, type McpServerEntry } from '@shared/mcp-config'
-import { GuidedServerForm } from './GuidedServerForm'
 
 const newId = () => `mcs_${Math.random().toString(36).slice(2, 10)}`
 export const STATE: Record<McpClientStatus['state'], { label: string; dot: string }> = {
@@ -104,157 +101,6 @@ export function useExternalServers() {
 }
 
 export type ExternalServers = ReturnType<typeof useExternalServers>
-
-/** One server's state, chat defaults, tools and connection (the MCP page's side panel). */
-export function ServerDetail({ config: c, servers, onRemoved }: { config: McpClientConfig; servers: ExternalServers; onRemoved(): void }) {
-  const st = servers.status.find((s) => s.id === c.id)
-  const state = servers.stateOf(c)
-  const [asJson, setAsJson] = useState(false)
-  const [filter, setFilter] = useState('')
-  const live = st?.state === 'ready'
-  const tools = live ? st.tools : (st?.knownTools ?? [])
-  const q = filter.trim().toLowerCase()
-  const shown = q ? tools.filter((t) => t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q)) : tools
-  const label = !c.enabled
-    ? 'Turned off. Chats can’t use it.'
-    : state === 'ready'
-      ? 'Running'
-      : state === 'starting'
-        ? 'Starting…'
-        : state === 'auth'
-          ? `Sign in to ${c.name} to use its tools`
-          : state === 'error'
-            ? c.transport === 'http'
-              ? 'Couldn’t connect'
-              : 'Couldn’t start'
-            : 'Not running. It starts when a chat uses it.'
-  return (
-    <div className="grid min-w-0 gap-6">
-      <div className="grid gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="flex min-w-0 flex-1 items-center gap-2 text-ui">
-            <span className={clsx('h-2 w-2 shrink-0 rounded-full', c.enabled ? STATE[state].dot : 'bg-line-strong')} aria-hidden="true" />
-            <span role="status">{label}</span>
-          </span>
-          {state === 'auth' ? (
-            <Button size="sm" variant="primary" disabled={!c.enabled} onClick={() => servers.signIn(c.id)}>
-              Sign in
-            </Button>
-          ) : (
-            <Button size="sm" disabled={!c.enabled || state === 'starting'} onClick={() => servers.restart(c.id)}>
-              {state === 'ready' ? 'Restart' : state === 'error' ? 'Try again' : 'Start now'}
-            </Button>
-          )}
-        </div>
-        {state === 'auth' && <p className="text-caption text-muted">Sign in opens {c.name}’s sign-in page in your browser. Cloth keeps the sign-in, so you only do this once.</p>}
-        {state === 'starting' && c.transport === 'http' && !st?.signedIn && <p className="text-caption text-muted">If your browser opened a sign-in page, finish signing in there.</p>}
-        {st?.state === 'error' && st.error && (
-          <div role="alert" className="rounded-[10px] border border-danger-line bg-danger-soft px-3 py-2 text-caption">
-            <div className="selectable font-mono text-caption text-danger-hi">{st.error}</div>
-            <div className="mt-1.5 text-muted">{c.transport === 'http' ? 'Check the address and token under Connection, then try again.' : 'Check the program and its arguments under Connection, then try again.'}</div>
-          </div>
-        )}
-        {c.transport === 'http' && st?.signedIn && (
-          <div className="flex flex-wrap items-center gap-3 text-caption text-muted">
-            <span className="flex-1">Signed in through {c.name}’s own sign-in page.</span>
-            <Button size="sm" variant="ghost" onClick={() => servers.signOut(c.id)}>
-              Sign out
-            </Button>
-          </div>
-        )}
-      </div>
-
-      <div className="grid gap-3">
-        <h3 className="text-ui font-semibold">In chats</h3>
-        <div className="grid gap-1">
-          <Switch checked={c.enabled} onChange={(enabled) => servers.patch(c.id, { enabled })} label="On" ariaLabel={`Use ${c.name} in chats`} />
-          <span className="text-caption text-dim">{c.enabled ? 'Every chat can use its tools. A chat can still turn it off for itself in Setup → MCP.' : 'Off everywhere: no chat or automation gets its tools, and it isn’t started.'}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ui">
-          <span>Before a tool runs</span>
-          <Segmented
-            value={c.approval}
-            onChange={(approval) => servers.patch(c.id, { approval })}
-            items={[
-              { value: 'ask', label: 'Ask me first' },
-              { value: 'auto', label: 'Run without asking' }
-            ]}
-          />
-        </div>
-      </div>
-
-      <div className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <h3 className="text-ui font-semibold">
-            Tools <span className="font-normal text-dim">{tools.length || ''}</span>
-          </h3>
-          <span className="flex-1" />
-          {tools.length > 8 && (
-            <input
-              type="search"
-              aria-label={`Filter ${c.name}’s tools`}
-              placeholder="Filter tools…"
-              spellCheck={false}
-              autoComplete="off"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              className="h-7 w-[180px] rounded-md border border-line bg-panel px-2 text-caption text-fg placeholder:text-dim focus:border-crimson-line focus:outline-none"
-            />
-          )}
-        </div>
-        {tools.length ? (
-          <>
-            {!live && <p className="text-caption text-dim">From its last run.</p>}
-            <ul className="grid divide-y divide-line rounded-[10px] border border-line bg-panel">
-              {shown.map((t) => (
-                <li key={t.name} className="grid gap-0.5 px-3 py-2 text-caption">
-                  <span className="truncate font-mono text-fg/90" translate="no" title={t.name}>
-                    {t.name}
-                  </span>
-                  {t.description && <span className="line-clamp-2 text-dim">{t.description.split('\n')[0]}</span>}
-                </li>
-              ))}
-              {!shown.length && <li className="px-3 py-2 text-caption text-dim">No tool matches “{filter.trim()}”.</li>}
-            </ul>
-          </>
-        ) : (
-          <p className="text-caption text-dim">Start it to see its tools.</p>
-        )}
-      </div>
-
-      <details className="group grid gap-2">
-        <summary className="flex cursor-default list-none items-center gap-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line [&::-webkit-details-marker]:hidden">
-          <span className="text-ui font-semibold">Connection</span>
-          <span className="min-w-0 flex-1 truncate font-mono text-caption text-dim" translate="no">
-            {commandLine(c)}
-          </span>
-          <span className="text-caption text-muted group-open:hidden">Edit</span>
-        </summary>
-        <div className="mt-3 grid gap-3">
-          <Segmented
-            value={asJson ? 'json' : 'fields'}
-            onChange={(v) => setAsJson(v === 'json')}
-            items={[
-              { value: 'fields', label: 'Fields' },
-              { value: 'json', label: 'JSON' }
-            ]}
-          />
-          {asJson ? (
-            <ServerForm initial={c} taken={servers.configs.filter((x) => x.id !== c.id).map((x) => x.name)} onSave={([next]) => servers.patch(c.id, { oauth: undefined, ...next })} />
-          ) : (
-            <GuidedServerForm initial={c} taken={servers.configs.filter((x) => x.id !== c.id).map((x) => x.name)} onSave={(next) => servers.patch(c.id, next)} />
-          )}
-        </div>
-      </details>
-
-      <div className="border-t border-line pt-4">
-        <Button size="sm" variant="ghost" className="!text-danger-hi hover:!bg-danger-soft" icon={<Trash size={12} />} onClick={() => void servers.remove(c).then((gone) => gone && onRemoved())}>
-          Remove {c.name}
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 const EXAMPLE = `{
   "playwright": {

@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog, shell, BrowserWindow } from 'electron'
 import { MCP_PRESETS, mcpToolName } from './mcp/client'
+import { searchMcpRegistry } from './mcp/registry'
 import type { ClothApi } from '@shared/api'
 import type { McpClientConfig, Provider, Settings, ToolRunResult } from '@shared/types'
 import { mapClient, mapSecrets, masker, restoreClient } from './core/secret-fields'
@@ -475,6 +476,7 @@ export function createApi(s: Services): ClothApi {
       rotateToken: async () => s.mcp.rotateToken(),
       clients: async () => s.mcpClients.status(),
       clientPresets: async () => MCP_PRESETS.map((p) => mapClient(p, masker)),
+      registrySearch: (query) => searchMcpRegistry(query),
       startClient: (id) => s.mcpClients.start(id),
       stopClient: (id) => s.mcpClients.stop(id),
       signInClient: (id) => s.mcpClients.signIn(id),

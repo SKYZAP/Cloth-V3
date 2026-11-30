@@ -511,6 +511,8 @@ export interface ClothApi {
     /** External servers Cloth connects to (configs live in settings.mcpClients). */
     clients(): Promise<import('./types').McpClientStatus[]>
     clientPresets(): Promise<import('./types').McpPreset[]>
+    /** Servers in the official MCP Registry matching a name, with the ways each can run. */
+    registrySearch(query: string): Promise<import('./mcp-registry').McpRegistryServer[]>
     startClient(id: string): Promise<import('./types').McpClientStatus>
     stopClient(id: string): Promise<void>
     /** Sign in to a server that asks for it (OAuth in the browser), then connect. */
