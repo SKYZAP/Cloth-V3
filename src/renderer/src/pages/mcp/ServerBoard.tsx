@@ -210,12 +210,15 @@ export function ServerBoard({ servers, selected, onSelect, onAdd, top }: { serve
           {q && !matches.length && <p className="px-0.5 text-ui text-dim">No server or tool matches “{query.trim()}”.</p>}
           {!q && matches.length > 0 && !shown.length && <p className="px-0.5 text-ui text-dim">No server is in “{filter === 'needs' ? 'Needs you' : filter === 'ready' ? 'Ready' : 'Off'}”.</p>}
 
-          <button
-            onClick={onAdd}
-            className="flex w-full items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-line-strong px-4 py-3.5 text-ui font-semibold text-muted transition-colors hover:border-muted/50 hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-          >
-            <Plus size={14} aria-hidden="true" /> {servers.configs.length ? 'Add another server' : 'Add an MCP server'}
-          </button>
+          {/* With no servers yet, the board's only content is a way to add one. */}
+          {servers.configs.length === 0 && (
+            <button
+              onClick={onAdd}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-line-strong px-4 py-3.5 text-ui font-semibold text-muted transition-colors hover:border-muted/50 hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+            >
+              <Plus size={14} aria-hidden="true" /> Add an MCP server
+            </button>
+          )}
         </div>
       </div>
 

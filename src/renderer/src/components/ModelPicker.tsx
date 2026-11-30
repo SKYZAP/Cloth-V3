@@ -452,19 +452,13 @@ function PickerList({
 function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { option: Option; hits: number[]; showProvider: boolean; starred: boolean; onStar(): void; selected: boolean }) {
   const m = option.model
   const guess = contextIsGuess(m)
-  const showId = m.name !== m.id
   return (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={clsx('text-ui leading-snug [overflow-wrap:anywhere]', selected ? 'font-semibold text-fg' : 'text-fg')}>
+        <span title={m.name !== m.id ? m.id : undefined} className={clsx('text-ui leading-snug [overflow-wrap:anywhere]', selected ? 'font-semibold text-fg' : 'text-fg')}>
           <Highlight text={m.name} hits={hits} />
         </span>
-        {(showId || showProvider) && (
-          <span className="flex flex-wrap items-baseline gap-x-2 text-micro text-dim">
-            {showId && <span className="break-all font-mono">{m.id}</span>}
-            {showProvider && <span>{option.provider.name}</span>}
-          </span>
-        )}
+        {showProvider && <span className="text-micro text-dim">{option.provider.name}</span>}
       </span>
       <span className="mt-px flex shrink-0 items-center gap-1.5">
         {m.reasoning && <Brain size={12} className="text-dim" aria-label="Reasoning" />}
