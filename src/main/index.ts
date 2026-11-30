@@ -11,6 +11,7 @@ import { errorMessage } from './core/context'
 import type { UsageService } from './core/usage'
 import type { ChatEvent, UsageSource, WorkflowEvent } from '@shared/types'
 import { loadLoginShellPath } from './core/shell-env'
+import { configLocations } from './core/config-files'
 import { runPendingReset } from './core/reset'
 import type { ComputerController } from './computer/tool'
 import { openSplash, type Splash } from './splash'
@@ -129,7 +130,7 @@ const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
 else {
   // Settings › Reset Cloth restarts into this: the data folder is wiped before anything opens it.
-  const reset = runPendingReset(app.getPath('userData'))
+  const reset = runPendingReset(app.getPath('userData'), { also: [configLocations({ dataDir: app.getPath('userData'), packaged: app.isPackaged }).configDir] })
   if (reset) console.log(`[cloth] reset: removed ${reset.removed.length} items${reset.failed.length ? `; couldn't remove ${reset.failed.join(', ')}` : ''}`)
   app.on('second-instance', () => {
     if (mainWindow) {
@@ -173,6 +174,8 @@ else {
     services = createServices({
       openUrl: (url) => void shell.openExternal(url),
       dataDir: app.getPath('userData'),
+      ...configLocations({ dataDir: app.getPath('userData'), packaged: app.isPackaged }),
+      watchConfig: true,
       sidecarsDir: resources ?? join(app.getAppPath(), 'sidecars'),
       examplesDir: resources ? join(resources, 'examples') : join(app.getAppPath(), 'resources', 'examples'),
       exportToolchain: {

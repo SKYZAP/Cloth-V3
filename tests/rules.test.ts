@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ToolTrace } from '../src/shared/types'
-import { checkRules, folderNotes, globalRulesDir, loadRules, ruleNotes } from '../src/main/agent/rules'
+import { CODING_RULES, checkRules, folderNotes, globalRulesDir, loadRules, newViolations, ruleNotes } from '../src/main/agent/rules'
 import { makeServices } from './helpers'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -93,6 +93,15 @@ describe('coding rule checks', () => {
     expect(await ruleNotes(root, null, [{ rel: 'a.ts', after: 'export default 1\n' }])).toEqual([])
   })
 
+  it('reports only the violations a change introduced, even when the old ones moved', async () => {
+    const rules = await loadRules(workspace(), globalDir())
+    const before = 'console.log(1)\nconst a = 1\n'
+    const after = 'const b = 2\nconsole.log(1)\nconst a = 1\nconsole.log(a)\n'
+    expect(newViolations('src/app.ts', before, after, rules)).toEqual([{ rule: 'no-console', severity: 'warning', message: 'Use the logger.', line: 4 }])
+    expect(newViolations('src/app.ts', null, after, rules).length).toBe(2)
+    expect(await ruleNotes(workspace(), globalDir(), [{ rel: 'src/app.ts', before, after: before }])).toEqual([])
+  })
+
   it('a broken rule file is skipped, not fatal', async () => {
     const dir = globalDir()
     writeFileSync(join(dir, 'broken.yml'), 'id: [unclosed\n')
@@ -102,9 +111,12 @@ describe('coding rule checks', () => {
 })
 
 describe('folder notes', () => {
-  it('uses AGENTS.md, falls back to CLAUDE.md, and has nothing for a folder without either', async () => {
+  it('uses AGENTS.md, falls back to CLAUDE.md, then Copilot instructions, and has nothing for a folder without any', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'cloth-notes-'))
     expect(await folderNotes(folder)).toBe('')
+    mkdirSync(join(folder, '.github'))
+    writeFileSync(join(folder, '.github', 'copilot-instructions.md'), 'Use yarn.')
+    expect(await folderNotes(folder)).toBe('Project notes from .github/copilot-instructions.md:\n\nUse yarn.')
     writeFileSync(join(folder, 'CLAUDE.md'), 'Use pnpm.')
     expect(await folderNotes(folder)).toBe('Project notes from CLAUDE.md:\n\nUse pnpm.')
     writeFileSync(join(folder, 'AGENTS.md'), 'Use npm.')
@@ -113,13 +125,12 @@ describe('folder notes', () => {
 })
 
 describe('coding rules in chats', () => {
-  it("a chat in a folder (no project) gets the coding rules setting and the folder's AGENTS.md, and edits are checked", { timeout: 60_000 }, async () => {
+  it("a chat in a folder (no project) gets the built-in coding rules and the folder's AGENTS.md, and edits are checked", { timeout: 60_000 }, async () => {
     const env = makeServices()
     const root = workspace()
     writeFileSync(join(root, 'AGENTS.md'), '# Notes\nRun tests with npm test.')
     writeFileSync(join(root, 'app.ts'), 'export const a = 1\n')
-    writeFileSync(join(globalRulesDir(env.dataDir), 'exports.yml'), NO_DEFAULT_EXPORT)
-    env.services.settings.update({ codingRules: 'Prefer early returns.' })
+    writeFileSync(join(globalRulesDir(env.services.ctx.configDir), 'exports.yml'), NO_DEFAULT_EXPORT)
     const provider = env.services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
     const session = env.services.chat.create({
       model: { providerId: provider.id, modelId: 'faux-1' },
@@ -144,9 +155,11 @@ describe('coding rules in chats', () => {
     for (let i = 0; i < 400 && env.services.chat.isRunning(session.id); i++) await wait(25)
 
     expect(seen).toContain('## Coding rules')
-    expect(seen).toContain('Prefer early returns.')
+    const firstRule = JSON.stringify(CODING_RULES.split('\n')[0]).slice(1, -1)
+    expect(seen).toContain(firstRule)
     expect(seen).toContain('Run tests with npm test.')
-    expect(seen.indexOf('Prefer early returns.')).toBeLessThan(seen.indexOf('Run tests with npm test.'))
+    expect(seen.indexOf(firstRule)).toBeLessThan(seen.indexOf('Run tests with npm test.'))
+    expect(seen).toContain('Where the project notes below disagree, the project notes win.')
     expect(seen).toContain('Changed files are checked against the coding rules')
 
     const edit = env.services.chat
@@ -163,7 +176,6 @@ describe('coding rules in chats', () => {
 
   it('a chat without a folder gets no coding rules section', async () => {
     const env = makeServices()
-    env.services.settings.update({ codingRules: 'Prefer early returns.' })
     const provider = env.services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
     const session = env.services.chat.create({ model: { providerId: provider.id, modelId: 'faux-1' }, knowledgeEnabled: false, skillsEnabled: false, customTools: false })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
@@ -177,6 +189,6 @@ describe('coding rules in chats', () => {
     await env.services.chat.send(session.id, 'hi')
     for (let i = 0; i < 200 && env.services.chat.isRunning(session.id); i++) await wait(10)
     expect(seen).not.toContain('Coding rules')
-    expect(seen).not.toContain('Prefer early returns.')
+    expect(seen).not.toContain('Return early')
   })
 })

@@ -17,7 +17,7 @@ export function scheduleReset(dataDir: string, opts: { keepModels: boolean }): v
 }
 
 /** Wipes the data folder when a reset is pending. Returns what was removed and what couldn't be (null: no reset). */
-export function runPendingReset(dataDir: string): { removed: string[]; failed: string[] } | null {
+export function runPendingReset(dataDir: string, opts: { also?: string[] } = {}): { removed: string[]; failed: string[] } | null {
   const marker = join(dataDir, MARKER)
   if (!existsSync(marker)) return null
   let keep: string[] = []
@@ -36,6 +36,18 @@ export function runPendingReset(dataDir: string): { removed: string[]; failed: s
       removed.push(name)
     } catch {
       failed.push(name)
+    }
+  }
+  // The config folder (~/.cloth) goes too. The shared skills folder (~/.agents/skills) stays: other tools use it.
+  for (const dir of opts.also ?? []) {
+    if (!existsSync(dir)) continue
+    for (const name of readdirSync(dir)) {
+      try {
+        rmSync(join(dir, name), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+        removed.push(join(dir, name))
+      } catch {
+        failed.push(join(dir, name))
+      }
     }
   }
   rmSync(marker, { force: true })

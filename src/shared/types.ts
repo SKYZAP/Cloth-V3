@@ -1330,8 +1330,6 @@ export interface Settings {
   agentTiers: AgentTier[]
   /** The permission mode new chats start in (a project's defaults win). */
   defaultPermissions: Permissions
-  /** Rules for all code agents write: added to every chat and agent that works in a folder, before the folder's AGENTS.md. */
-  codingRules: string
   /** Formatters and linters run on the code agents change (Settings → Chat). */
   codeChecks: import('./formatters').CodeChecks
   /** The folder new chats open in when nothing else picks one (null = they ask). */
@@ -1401,8 +1399,14 @@ export interface McpCallLog {
 export interface AppInfo {
   version: string
   dataDir: string
+  /** The user's config folder (~/.cloth): settings.json, mcp.json, agents/, rules/, AGENTS.md. */
+  configDir: string
+  /** Where skills live, shared with other tools (~/.agents/skills). */
+  skillsDir: string
   /** ast-grep rule files here are checked after every edit, in every folder. */
   rulesDir: string
+  /** Files in the config folder that couldn't be read (Cloth keeps using their last good version). */
+  configProblems: { file: string; message: string }[]
   platform: string
   electron: string
   node: string

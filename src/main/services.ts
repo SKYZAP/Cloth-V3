@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { BUILTIN_SKILLS, seedBuiltinSkills } from './skills/builtin'
 import { openDb, Kv } from './core/db'
 import { type Ctx, type EventChannel, type Secrets } from './core/context'
-import { SettingsService } from './core/settings'
+import { MCP_FILE, SETTINGS_FILE, SettingsService } from './core/settings'
 import { ProviderService } from './providers/providers'
 import { RagService } from './rag/rag'
 import { ExamplesService } from './rag/examples'
@@ -24,6 +24,9 @@ import { ApprovalService, CheckpointStore } from './agent/workspace'
 import { BackgroundShells } from './agent/shell'
 import { LspManager } from './agent/lsp'
 import { globalRulesDir } from './agent/rules'
+import { seedBuiltinRules } from './agent/builtin-rules'
+import { moveRules, moveSkills } from './core/move-to-config'
+import { AGENTS_DIR } from './agent/agent-files'
 import { BUILTIN_NAMES } from './agent/tools'
 import { CustomToolService } from './tools/custom'
 import { WebService } from './web/web'
@@ -79,6 +82,12 @@ export interface Services {
 
 export function createServices(opts: {
   dataDir: string
+  /** The user's config folder (~/.cloth); default <dataDir>/config, so tests never touch the real one. */
+  configDir?: string
+  /** The skills folder (~/.agents/skills); default <dataDir>/skills. */
+  skillsDir?: string
+  /** Pick up hand edits to the config folder as they happen (the app; tests read the files when asked). */
+  watchConfig?: boolean
   secrets: Secrets
   emit?: (channel: EventChannel, payload: unknown) => void
   dbFile?: string
@@ -107,7 +116,8 @@ export function createServices(opts: {
     db,
     kv: new Kv(db),
     dataDir: opts.dataDir,
-    skillsDir: join(opts.dataDir, 'skills'),
+    configDir: opts.configDir ?? join(opts.dataDir, 'config'),
+    skillsDir: opts.skillsDir ?? join(opts.dataDir, 'skills'),
     sidecarsDir: opts.sidecarsDir ?? join(opts.dataDir, 'sidecars'),
     examplesDir: opts.examplesDir ?? join(opts.dataDir, 'examples'),
     secrets: opts.secrets,
@@ -129,11 +139,23 @@ export function createServices(opts: {
   const approvals = new ApprovalService((e) => ctx.emit('chat', e))
   const checkpoints = new CheckpointStore(join(opts.dataDir, 'checkpoints'))
   const lsp = new LspManager(() => settings.get().languages ?? [], join(opts.dataDir, 'lsp'))
-  const rulesDir = globalRulesDir(opts.dataDir)
+  const rulesDir = globalRulesDir(ctx.configDir)
+  // Rules and skills an older Cloth kept in its data folder move to the config folder and the shared skills folder, once.
+  moveRules(join(opts.dataDir, 'rules'), rulesDir)
+  const movedSkills = moveSkills(join(opts.dataDir, 'skills'), ctx.skillsDir, (from, to) => db.prepare('UPDATE skill_runs SET skill_name = ? WHERE skill_name = ?').run(to, from))
+  if (movedSkills.moved.length) ctx.log('skills', `Moved ${movedSkills.moved.length} skill${movedSkills.moved.length === 1 ? '' : 's'} to ${ctx.skillsDir}`)
   mkdirSync(rulesDir, { recursive: true })
   const images = new ImageService(ctx, providers, settings)
   const mcpClients = new McpClientService(ctx, settings, approvals, opts.openUrl)
   const agents = new AgentService(ctx, providers, settings)
+  if (opts.watchConfig)
+    settings.files.watch(
+      (name) => {
+        if (name === SETTINGS_FILE || name === MCP_FILE) settings.reload()
+        else if (name.startsWith(`${AGENTS_DIR}/`)) agents.reload()
+      },
+      [AGENTS_DIR]
+    )
   const swatches = new SwatchService(ctx, settings)
   const background = new BackgroundShells()
   const runtime = new AgentRuntime(providers, rag, skills, web, custom, { approvals, checkpoints, lsp, rulesDir, formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background })
@@ -218,6 +240,13 @@ ${files['components.css'] ?? ''}` }
     void seedBuiltinSkills(skills, ctx.kv, BUILTIN_SKILLS)
     .then((added) => added.length && ctx.log('skills', `Added built-in skill${added.length === 1 ? '' : 's'}: ${added.join(', ')}`))
     .catch((err) => ctx.log('skills', 'could not add built-in skills', err))
+
+  // Rule checks Cloth ships with, each added to the global rules folder once. CLOTH_BUILTIN_RULES=off
+  // leaves them out, for tests that count rules or violations.
+  if (process.env.CLOTH_BUILTIN_RULES !== 'off')
+    void seedBuiltinRules(rulesDir, ctx.kv)
+      .then((added) => added.length && ctx.log('rules', `Added ${added.length} built-in rule${added.length === 1 ? '' : 's'}`))
+      .catch((err) => ctx.log('rules', 'could not add built-in rules', err))
 
   // Chats automations made before the Automation project existed move into it, once.
   const moved = projects.migrateAutomationChats(workflows.reportedChatIds())

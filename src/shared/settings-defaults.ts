@@ -54,7 +54,6 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   agentTiers: DEFAULT_AGENT_TIERS,
   defaultPermissions: 'manual',
-  codingRules: '',
   codeChecks: DEFAULT_CODE_CHECKS,
   defaultWorkspace: null,
   languages: [],

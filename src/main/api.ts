@@ -52,7 +52,10 @@ export function createApi(s: Services): ClothApi {
       info: async () => ({
         version: app.getVersion(),
         dataDir: s.ctx.dataDir,
-        rulesDir: globalRulesDir(s.ctx.dataDir),
+        configDir: s.ctx.configDir,
+        skillsDir: s.ctx.skillsDir,
+        rulesDir: globalRulesDir(s.ctx.configDir),
+        configProblems: s.settings.files.listProblems(),
         platform: process.platform,
         electron: process.versions.electron,
         node: process.versions.node

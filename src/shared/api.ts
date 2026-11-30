@@ -584,4 +584,6 @@ export type EventMap = {
   languageServers: { id: import('./onboarding').LanguageId; text: string; fraction: number | null }
   /** A formatter or linter install's progress. */
   formatters: { id: import('./formatters').FormatToolId; text: string; fraction: number | null }
+  /** A file in the config folder (~/.cloth) was changed by hand: settings, MCP servers or agents. */
+  settings: { type: 'changed' }
 }

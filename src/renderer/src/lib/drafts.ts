@@ -22,3 +22,30 @@ export function takeDraft(sessionId: string): string | null {
     return null
   }
 }
+
+/*
+ * What you've typed in a chat's message box and not sent: kept per chat, so it's still there when you come back to
+ * the chat (or restart Cloth). Sending, or clearing the box, forgets it.
+ */
+const unsentKey = (sessionId: string) => `cloth.unsent.${sessionId}`
+
+export function saveUnsent(sessionId: string, text: string): void {
+  try {
+    if (text.trim()) localStorage.setItem(unsentKey(sessionId), text)
+    else localStorage.removeItem(unsentKey(sessionId))
+  } catch {
+    /* storage unavailable: the box isn't kept */
+  }
+}
+
+export function loadUnsent(sessionId: string): string {
+  try {
+    return localStorage.getItem(unsentKey(sessionId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function forgetUnsent(sessionId: string): void {
+  saveUnsent(sessionId, '')
+}

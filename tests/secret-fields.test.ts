@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createApi } from '../src/main/api'
 import { mapClient, masker, opener, restoreClient, sealer } from '../src/main/core/secret-fields'
@@ -57,7 +58,8 @@ describe('settings and providers keep secrets to the main process', () => {
     const api = createApi(services)
     services.settings.update({ mcpClients: [server()] })
     // At rest: sealed. Inside the main process: the real values.
-    expect(JSON.stringify(services.ctx.kv.get('settings', {}))).not.toMatch(/tok-(url|header|env)/)
+    expect(readFileSync(services.settings.files.path('mcp.json'), 'utf8')).not.toMatch(/tok-(url|header|env)/)
+    expect(JSON.stringify(services.ctx.kv.get('mcp.secrets', {}))).not.toMatch(/tok-(url|header|env)/)
     expect(services.settings.get().mcpClients[0]).toEqual(server())
 
     const shown = await api.settings.get()
@@ -71,7 +73,8 @@ describe('settings and providers keep secrets to the main process', () => {
     const { services } = makeServices()
     services.ctx.kv.set('settings', { mcpClients: [server()] })
     services.settings.sealAtRest()
-    expect(JSON.stringify(services.ctx.kv.get('settings', {}))).not.toContain('tok-header')
+    expect(services.ctx.kv.has('settings')).toBe(false)
+    expect(readFileSync(services.settings.files.path('mcp.json'), 'utf8')).not.toContain('tok-header')
     expect(services.settings.get().mcpClients[0]).toEqual(server())
   })
 

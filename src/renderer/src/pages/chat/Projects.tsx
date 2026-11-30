@@ -180,7 +180,7 @@ export function ProjectDialog({
           </div>
         </Field>
 
-        <Field label="Instructions" hint="Added to every chat, with the folder's AGENTS.md or CLAUDE.md.">
+        <Field label="Instructions" hint="Added to every chat, with the folder's AGENTS.md, CLAUDE.md or .github/copilot-instructions.md.">
           <Textarea rows={4} value={instructions} placeholder="e.g. TypeScript monorepo. Run tests with pnpm test. Keep changes small." onChange={(e) => setInstructions(e.target.value)} />
         </Field>
 

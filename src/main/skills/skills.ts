@@ -221,7 +221,11 @@ export class SkillService {
 
   knownSources(): string[] {
     const home = homedir()
-    return [join(home, '.claude', 'skills'), join(home, '.agents', 'skills'), join(home, '.codex', 'skills'), join(home, '.cursor', 'skills'), join(home, '.omp', 'skills')]
+    // GitHub Copilot keeps personal skills in COPILOT_HOME (default ~/.copilot), shared by its CLI and VS Code.
+    const copilot = process.env.COPILOT_HOME || join(home, '.copilot')
+    const hub = resolve(this.ctx.skillsDir).toLowerCase()
+    // ~/.agents/skills is usually Cloth's own skills folder now, so not a place to import from.
+    return [join(home, '.claude', 'skills'), join(home, '.agents', 'skills'), join(home, '.codex', 'skills'), join(home, '.cursor', 'skills'), join(copilot, 'skills'), join(home, '.omp', 'skills')].filter((d) => resolve(d).toLowerCase() !== hub)
   }
 
   async discover(extra: string[] = []): Promise<ExternalSkill[]> {

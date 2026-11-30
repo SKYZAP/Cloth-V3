@@ -1,3 +1,4 @@
+import { agentFileText, readAgentFiles } from '../src/main/agent/agent-files'
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -30,9 +31,10 @@ describe('the Code reviewer', () => {
   it('moves a reviewer still on the first instructions to the new ones, and leaves edited ones alone', () => {
     const { services } = makeServices()
     const id = services.agents.builtin('reviewer').id
+    // Edits the agent file by hand, as someone could.
     const setInstructions = (text: string) => {
-      const row = services.ctx.db.prepare('SELECT config FROM agents WHERE id = ?').get(id) as { config: string }
-      services.ctx.db.prepare('UPDATE agents SET config = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(row.config), instructions: text }), id)
+      const file = readAgentFiles(services.settings.files).find((f) => f.id === id)!
+      writeFileSync(services.settings.files.path(`agents/${file.file}`), agentFileText({ ...file, config: { ...file.config, instructions: text } }))
     }
     const fresh = () => new AgentService(services.ctx, services.providers, services.settings)
     setInstructions(REVIEWER_INSTRUCTIONS_V1)

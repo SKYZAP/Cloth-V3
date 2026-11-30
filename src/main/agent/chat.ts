@@ -27,7 +27,7 @@ import { attachmentContent, FILE_OPEN, parseFileBlock } from './attachments'
 import type { ContainerService } from './containers'
 import type { ApprovalService, CheckpointStore } from './workspace'
 import type { LspManager } from './lsp'
-import { folderNotes, loadRules } from './rules'
+import { CODING_RULES, folderNotes, loadRules } from './rules'
 import { agentInstruction } from './formatters'
 import type { ImageService } from '../images'
 import { json } from '../core/db'
@@ -398,6 +398,9 @@ export function latestTodos(messages: AgentMessage[]): TodoItem[] {
 export const TRYABLE = ['web_search', 'web_fetch', 'rag_search', 'skill_list', 'read', 'ls', 'find', 'grep', 'ast_grep']
 const FOLDER_TOOLS = ['read', 'ls', 'find', 'grep', 'ast_grep']
 
+/** The most of ~/.cloth/AGENTS.md that goes into a prompt. */
+const PERSONAL_NOTES_LIMIT = 12_000
+
 export class AgentRuntime {
   constructor(
     readonly providers: ProviderService,
@@ -611,11 +614,18 @@ export class AgentRuntime {
       )
       lines.push(...(await this.codingRulesSection(scope.workspace, writable)))
     }
+    const personal = this.personalNotes()
+    if (personal) lines.push('', '## The user’s own instructions', 'From their AGENTS.md in Cloth’s config folder. They apply to every chat; project notes win where the two disagree.', '', personal)
     if (extra.trim()) lines.push('', '## Instructions', extra.trim())
     return lines.join('\n')
   }
 
-  /** The user's coding rules (Settings) and the folder's AGENTS.md, for any agent working in a folder (rules.ts). */
+  /** ~/.cloth/AGENTS.md: the user's instructions for every chat ('' when there are none). */
+  private personalNotes(): string {
+    const text = this.ws.settings?.files.readText('AGENTS.md')?.trim() ?? ''
+    return text.length > PERSONAL_NOTES_LIMIT ? `${text.slice(0, PERSONAL_NOTES_LIMIT)}\n… (truncated)` : text
+  }
+
   /** What the agent is told about formatters and linters (Settings → Chat → Formatting and linting). */
   private formattingLines(folder: string, shell: boolean): string[] {
     const checks = this.ws.settings?.get().codeChecks
@@ -626,17 +636,17 @@ export class AgentRuntime {
     return text ? [text] : []
   }
 
+  /** How to write code (agents that can change files) and the folder's AGENTS.md, for any agent working in a folder (rules.ts). */
   private async codingRulesSection(folder: string, writable: boolean): Promise<string[]> {
-    const rules = this.ws.settings?.get().codingRules.trim() ?? ''
     const notes = await folderNotes(folder)
     const checked = writable && (await loadRules(folder, this.ws.rulesDir ?? null).catch(() => [])).length > 0
-    if (!rules && !notes && !checked) return []
+    if (!writable && !notes) return []
     return [
       '',
       '## Coding rules',
-      ...(rules ? ['Follow these rules in all code you write or change. Where the project notes below disagree, the project notes win.', '', rules] : []),
+      ...(writable ? [`Follow these in all code you write or change.${notes ? ' Where the project notes below disagree, the project notes win.' : ''}`, '', CODING_RULES] : []),
       ...(notes ? ['', notes] : []),
-      ...(checked ? ['', 'Changed files are checked against the coding rules: violations are reported in the tool result — fix them before finishing.'] : [])
+      ...(checked ? ['', 'Changed files are checked against the coding rules: violations the change introduced are reported in the tool result. Fix them before finishing.'] : [])
     ]
   }
 
@@ -1266,7 +1276,7 @@ export class ChatService {
       const defaults = json<{ permissions?: unknown }>(r.defaults, {})
       if (defaults.permissions === 'auto') setProject.run(JSON.stringify({ ...defaults, permissions: 'manual' }), r.id)
     }
-    if (this.ctx.kv.get<{ defaultPermissions?: unknown }>('settings', {}).defaultPermissions === 'auto') this.settings.update({ defaultPermissions: 'manual' })
+    if ((this.settings.stored().defaultPermissions as unknown) === 'auto') this.settings.update({ defaultPermissions: 'manual' })
     return moved
   }
 

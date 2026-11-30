@@ -217,6 +217,52 @@ export function mcpFromCodexToml(text: string): RawMcp[] {
   return [...servers.values()].filter((s) => s.config.command || s.config.url)
 }
 
+/** GitHub Copilot's home (CLI, and VS Code's "Copilot Global" settings): COPILOT_HOME, else ~/.copilot. */
+export function copilotHome(): string {
+  return process.env.COPILOT_HOME || join(homedir(), '.copilot')
+}
+
+/** VS Code's user folders (stable and Insiders), where the editor keeps its own user-level mcp.json. */
+function vscodeUserDirs(): string[] {
+  const home = homedir()
+  const base = process.platform === 'win32' ? process.env.APPDATA ?? join(home, 'AppData', 'Roaming') : process.platform === 'darwin' ? join(home, 'Library', 'Application Support') : join(home, '.config')
+  return ['Code', 'Code - Insiders'].map((app) => join(base, app, 'User'))
+}
+
+/** JSON with comments and trailing commas, as VS Code writes it. Null when the file is missing or unreadable. */
+export function readJsonc(file: string): Record<string, unknown> | null {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+  // Drop comments outside strings, then trailing commas.
+  const stripped = text.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match, str: string | undefined) => str ?? '').replace(/,(\s*[}\]])/g, '$1')
+  try {
+    return JSON.parse(stripped) as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+/**
+ * VS Code's `servers` (its user mcp.json). Servers that need a `${input:…}` value are left out: VS Code asks
+ * the user for those when it starts the server, and there is nothing to ask here.
+ */
+export function mcpFromVsCode(obj: Record<string, unknown> | null): RawMcp[] {
+  const servers = obj?.servers
+  if (!servers || typeof servers !== 'object') return []
+  return mcpFromJson({ mcpServers: Object.fromEntries(Object.entries(servers).filter(([, raw]) => !JSON.stringify(raw ?? {}).includes('${input:'))) })
+}
+
+/** Copilot's MCP servers: the CLI's mcp-config.json (shared with VS Code), then VS Code's own user mcp.json. A name found in both keeps the first. */
+function copilotMcp(): RawMcp[] {
+  const all = [mcpFromJson(readJsonc(join(copilotHome(), 'mcp-config.json'))), ...vscodeUserDirs().map((dir) => mcpFromVsCode(readJsonc(join(dir, 'mcp.json'))))].flat()
+  const seen = new Set<string>()
+  return all.filter((m) => !seen.has(m.name) && !!seen.add(m.name))
+}
+
 function claudeDesktopConfig(): string {
   const home = homedir()
   if (process.platform === 'win32') return join(process.env.APPDATA ?? join(home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
@@ -226,16 +272,27 @@ function claudeDesktopConfig(): string {
 
 const summary = (m: RawMcp) => (m.config.transport === 'http' ? m.config.url ?? '' : [m.config.command, ...m.config.args].join(' ')).slice(0, 120)
 
-async function agentFiles(dir: string): Promise<{ name: string; description: string; file: string; body: string; model: string | null }[]> {
+/** A saved agent found in another tool: a Markdown file whose frontmatter names it and whose body is its prompt. */
+interface AgentFile {
+  source: ImportSourceId
+  name: string
+  description: string
+  file: string
+  body: string
+  model: string | null
+}
+
+/** The agents in one folder. Copilot names its files `<name>.agent.md`; Claude Code uses `<name>.md`. */
+async function agentFiles(dir: string, source: ImportSourceId): Promise<AgentFile[]> {
   if (!existsSync(dir)) return []
-  const out = []
+  const out: AgentFile[] = []
   for (const f of await readdir(dir).catch(() => [])) {
     if (!f.endsWith('.md')) continue
     const file = join(dir, f)
     try {
       const { frontmatter, body } = parseSkillMd(await readFile(file, 'utf8'))
       if (!body.trim()) continue
-      out.push({ name: String(frontmatter.name ?? basename(f, '.md')), description: String(frontmatter.description ?? ''), file, body: body.trim(), model: typeof frontmatter.model === 'string' ? frontmatter.model : null })
+      out.push({ source, name: String(frontmatter.name ?? basename(f).replace(/(\.agent)?\.md$/, '')), description: String(frontmatter.description ?? ''), file, body: body.trim(), model: typeof frontmatter.model === 'string' ? frontmatter.model : null })
     } catch {
       /* unreadable */
     }
@@ -260,11 +317,13 @@ export class OnboardingService {
       /* not there */
     }
     map.set('codex', codex)
+    map.set('copilot', copilotMcp())
     return map
   }
 
-  private async allAgents() {
-    return agentFiles(join(homedir(), '.claude', 'agents'))
+  /** Saved agents in Claude Code (~/.claude/agents) and GitHub Copilot (~/.copilot/agents, *.agent.md). */
+  private async allAgents(): Promise<AgentFile[]> {
+    return [...(await agentFiles(join(homedir(), '.claude', 'agents'), 'claude-code')), ...(await agentFiles(join(copilotHome(), 'agents'), 'copilot'))]
   }
 
   async sources(): Promise<ImportSource[]> {
@@ -274,6 +333,7 @@ export class OnboardingService {
       'claude-desktop': { name: 'Claude Desktop', path: claudeDesktopConfig() },
       cursor: { name: 'Cursor', path: join(home, '.cursor') },
       codex: { name: 'Codex', path: join(home, '.codex') },
+      copilot: { name: 'GitHub Copilot', path: copilotHome() },
       agents: { name: 'Shared agent skills', path: join(home, '.agents') },
       omp: { name: 'oh-my-pi', path: join(home, '.omp') }
     }
@@ -282,6 +342,7 @@ export class OnboardingService {
       if (d.startsWith(join(home, '.claude').toLowerCase())) return 'claude-code'
       if (d.startsWith(join(home, '.codex').toLowerCase())) return 'codex'
       if (d.startsWith(join(home, '.cursor').toLowerCase())) return 'cursor'
+      if (d.startsWith(copilotHome().toLowerCase())) return 'copilot'
       if (d.startsWith(join(home, '.agents').toLowerCase())) return 'agents'
       if (d.startsWith(join(home, '.omp').toLowerCase())) return 'omp'
       return null
@@ -297,10 +358,10 @@ export class OnboardingService {
       if (id) get(id).skills.push({ name: sk.name, description: sk.description, dir: sk.dir, imported: sk.imported })
     }
     const agentNames = new Set(this.s.agents.list().map((a) => a.name.toLowerCase()))
-    for (const a of await this.allAgents()) get('claude-code').agents.push({ name: a.name, description: a.description, file: a.file, imported: agentNames.has(a.name.toLowerCase()) })
+    for (const a of await this.allAgents()) get(a.source).agents.push({ name: a.name, description: a.description, file: a.file, imported: agentNames.has(a.name.toLowerCase()) })
     const existing = new Set(this.s.settings.get().mcpClients.map((c) => c.name.toLowerCase()))
     for (const [id, servers] of this.mcpBySource()) for (const m of servers) get(id).mcp.push({ name: m.name, summary: summary(m), imported: existing.has(slugify(m.name)) || existing.has(m.name.toLowerCase()) })
-    const order: ImportSourceId[] = ['claude-code', 'claude-desktop', 'cursor', 'codex', 'agents', 'omp']
+    const order: ImportSourceId[] = ['claude-code', 'claude-desktop', 'cursor', 'codex', 'copilot', 'agents', 'omp']
     return order.map((id) => out.get(id)).filter((s): s is ImportSource => !!s && s.skills.length + s.agents.length + s.mcp.length > 0)
   }
 
@@ -322,7 +383,7 @@ export class OnboardingService {
       const a = agents.find((x) => x.file === file)
       if (!a) continue
       try {
-        result.agents.push(this.s.agents.create({ name: a.name, purpose: a.description || `Imported from Claude Code (${basename(file)})`, instructions: a.body }).name)
+        result.agents.push(this.s.agents.create({ name: a.name, purpose: a.description || `Imported from ${a.source === 'copilot' ? 'GitHub Copilot' : 'Claude Code'} (${basename(file)})`, instructions: a.body }).name)
       } catch (err) {
         result.errors.push(`${a.name}: ${err instanceof Error ? err.message : String(err)}`)
       }

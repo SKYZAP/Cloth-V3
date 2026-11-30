@@ -1,0 +1,155 @@
+# Skills
+
+Skills are folders of instructions (`SKILL.md` plus optional files and scripts) that agents load on demand. They
+use the same format as Claude Code and other agents' skills. Cloth stores them as plain folders, can import from
+other tools, installs from the skills.sh registry, and checks them for quality and safety.
+
+## Code map
+
+| File | Role |
+|---|---|
+| `src/main/skills/skills.ts` | `SkillService`: the skills folder, `SKILL.md` parsing and serialising, CRUD, AI generation, bundled files, discovering and importing from other tools, export |
+| `src/main/skills/registry.ts` | `SkillRegistry`: skills.sh search, preview, install, update, link and unlink, security audits, repo groups |
+| `src/main/skills/insights.ts` | `SkillInsights`: usage stats, quality checks, safety scan, trigger checks |
+| `src/main/skills/builtin.ts` | Skills Cloth ships (`verify-guide`), seeded once |
+| `src/main/agent/tools.ts` | `skill_list`, `skill_use`, `skill_create` |
+| `src/main/agent/chat.ts` | `/skill` invocation blocks, Always skills in the system prompt |
+| `src/renderer/src/pages/Skills.tsx`, `pages/skills/*`, `pages/chat/slash.tsx` | Skills page; the `/` picker in the message box |
+
+## Storage
+
+Each skill is a folder in the skills folder, `~/.agents/skills/<name>/`. The `skills` CLI and other tools share it,
+so a skill added in any of them shows up in all. `<data>/skills` from an older Cloth moves there once (see
+[architecture](../architecture/README.md)). Each folder holds:
+- `SKILL.md`: YAML frontmatter (`name`, `description`, others kept as they are) + Markdown body.
+- Any bundled files: references, scripts, assets.
+- `evals.json`, optional: kept on update.
+- `.cloth-source.json`: where it came from (`SkillSource`: registry, id, hash, installedAt, url, linkedBy).
+
+Names must match `^[a-z0-9][a-z0-9-]{0,63}$`; `slugify` makes one from any title. Small per-skill state (trigger
+lists and runs, review marks, unlink flags) lives in `kv`.
+
+## How agents use skills
+
+| Mode (per chat, or the shared setup) | Effect |
+|---|---|
+| **Auto** (default) | Listed in the system prompt (`- name: description`). The agent loads one with `skill_use(name)` before a task it covers |
+| **Always** | Full instructions in the system prompt (`## Skill: X (always on)`) |
+| **Off** | Not listed and can't be loaded with `skill_use`, but `/name` still invokes it |
+
+- **`skill_use(name, file?)`** returns `instructions(skill)`: the body with `${CLAUDE_SKILL_DIR}` /
+  `${SKILL_DIR}` replaced by the folder path (so Claude Code skills' scripts run), plus a line naming the bundled
+  scripts and where to run them. With `file`, it returns that bundled file instead.
+- **`/name` in the message box** wraps the skill's whole text in `<skill-invocation>` on the user message (see
+  [chat](../chat/README.md)). The transcript shows a skill chip instead.
+- **`skill_create`** lets the agent write a new skill (`createSkill` in `hub.ts`).
+- Each load is logged as usage (`via`: `auto`, `slash`, `mcp`, `workflow`).
+
+## Managing skills
+
+| Call | Does |
+|---|---|
+| `create(input, {files, unique})` | Write `SKILL.md` (and files). `unique` picks a free name |
+| `generate({request, model, name?})` | The model writes a skill from a description (`parseGeneratedSkill`) |
+| `update(name, input)`, `remove(name)` | Edit or delete |
+| `readFile` / `writeFile` | Bundled files, confined to the folder |
+| `discover(extra)` | Find skills in other tools' folders: `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.omp/skills`, plus extra paths, marking ones already imported |
+| `importFrom(path, overwrite)` | Copy a skill folder (or every skill under a folder) in |
+| `exportTo(name, targetRoot)` | Copy a skill out, for example into a project's `.claude/skills` |
+
+### Shared skill switches
+
+`chat.setSharedSkills(names, mode)` sets Off, Auto or Always in the shared setup, which applies to every chat not
+set up from an agent. The Skills page's per-skill mode uses this.
+
+## The skills.sh registry (`registry.ts`)
+
+It uses the same public endpoints as the official `skills` CLI:
+
+| Endpoint | Used by |
+|---|---|
+| `GET https://skills.sh/api/search?q=…&limit=…` | `search` |
+| `GET /api/download/{owner}/{repo}/{id}` → `{files: [{path, contents}], hash}` | `preview`, `install`, `update`, `updateDiff` |
+| The skill's page `/{owner}/{repo}/{id}`, or `GET /tele/audit?source=…&skills=…` | `audits` (security audits from third-party scanners) |
+
+All requests go through `fetchWithWebCa`, which trusts the network CA from Settings.
+
+### Install
+
+`install(id)`:
+1. Download the snapshot.
+2. Name the skill from its frontmatter.
+3. A reinstall goes into the same folder. A name clash with a different source gets a qualified name
+   (`setQualifiedName`: `pdf` from `acme/agent-skills` becomes `agent-skills-pdf`).
+4. Write the files and `.cloth-source.json`.
+
+### Update
+
+- `checkUpdate` compares hashes.
+- `updateDiff` shows the per-file changes.
+- `update` rewrites the files in place, keeping `evals.json` and the link.
+
+### Link and unlink
+
+`linkCandidates` / `link` attach a hand-imported skill to its registry entry. Candidates come from the official
+CLI's lock file (`skillsLockFile`, `lockSources`) and by matching text (`normalise`). `unlink` detaches it.
+
+### Groups
+
+`groups()` lists skills that came from the same GitHub repository.
+
+## Insights (`insights.ts`)
+
+The Skills page shows these for each skill (`insight(name)`).
+
+### Usage
+
+`usage(name)`: total loads, by `via`, loads per week for 6 weeks, chats used in, last used. From `usage_events`.
+
+### Checks
+
+Quick local checks:
+- **Description:** missing; under 40 characters; over 1,024 characters; says when to use it ("Use when …").
+- **References:** referenced files that are missing.
+- **`${CLAUDE_PLUGIN_ROOT}`:** only works inside Claude Code plugins.
+- **Runtimes:** scripts needing runtimes that aren't installed.
+- **Size:** a warning over about 6,000 tokens.
+- **Overlap:** other skills whose descriptions share many words with this one.
+
+### Safety scan
+
+Regexes over scripts and docs, flagging lines to read:
+
+| Kind | Looks for |
+|---|---|
+| `network` | `fetch(`, `requests`, `curl`, `Invoke-WebRequest`… |
+| `shell` | `subprocess`, `child_process`, `eval(`… |
+| `files` | `writeFile`, `rm -rf`, `Remove-Item`… |
+| `injection` | "ignore previous instructions", "do not tell the user", "exfiltrat"… |
+
+A finding is "not proof of harm: a list to read". `markReviewed` records that the person has read them.
+
+### Trigger checks
+
+Does the skill load for the right requests?
+- `draftTriggers(name, model)` writes example prompts that should and shouldn't load it. `saveTriggers` stores
+  them.
+- `runTriggers(name, model)` asks the model, given **all** installed skills' descriptions, which one it would load
+  first for each prompt (temperature 0). It records pass or fail per prompt (`SkillTriggerRun`). This catches
+  descriptions that lose to a competing skill.
+
+## Built-in skills
+
+`BUILTIN_SKILLS` currently holds **`verify-guide`**, adapted from pstack: how to write and maintain
+`docs/verify/README.md`, the guide Spec → Ship's Build and Review use to launch, drive and check a project.
+
+`seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
+deletes or edits stays that way. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).
+
+## Over MCP
+
+Cloth's own MCP server exposes skills to other agents; see [mcp](../mcp/README.md).
+
+## Tests
+
+`skills-library`, `skill-insights`, `registry`, `builtin-skills` and `slash` (all `tests/<name>.test.ts`).

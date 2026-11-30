@@ -10,7 +10,7 @@ import { Inspector, refocus } from '@/components/Inspector'
 import { STATE, ServerDetail, ServerForm, aboutOf, commandLine, useExternalServers, type ExternalServers } from './mcp/ExternalServers'
 import { GuidedServerForm } from './mcp/GuidedServerForm'
 
-type Client = 'claude-code' | 'cursor' | 'claude-desktop' | 'curl'
+type Client = 'claude-code' | 'cursor' | 'copilot' | 'claude-desktop' | 'curl'
 type Open = { kind: 'server'; id: string } | { kind: 'add'; preset?: McpPreset } | null
 type Filter = 'all' | 'out' | 'in'
 
@@ -334,12 +334,14 @@ function Share({ status, setStatus }: { status: McpStatus; setStatus(s: McpStatu
   const snippets: Record<Client, string> = {
     'claude-code': `claude mcp add --transport http cloth ${status.url}${status.requireToken ? ` --header "Authorization: Bearer ${status.token}"` : ''}`,
     cursor: JSON.stringify({ mcpServers: { cloth: { url: status.url, ...(auth ? { headers: auth } : {}) } } }, null, 2),
+    copilot: JSON.stringify({ mcpServers: { cloth: { type: 'http', url: status.url, ...(auth ? { headers: auth } : {}), tools: ['*'] } } }, null, 2),
     'claude-desktop': JSON.stringify({ mcpServers: { cloth: { command: 'npx', args: ['-y', 'mcp-remote', status.url, ...(auth ? ['--header', `Authorization:Bearer ${status.token}`] : [])] } } }, null, 2),
     curl: `curl -s ${status.url} \\\n  -H "content-type: application/json" -H "accept: application/json, text/event-stream" \\\n${status.requireToken ? `  -H "Authorization: Bearer ${status.token}" \\\n` : ''}  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rag_search","arguments":{"query":"getting started"}}}'`
   }
   const where: Record<Client, string> = {
     'claude-code': 'Run once in a terminal. Add --scope user to make it available in every project.',
     cursor: 'Add to ~/.cursor/mcp.json, or .cursor/mcp.json in a project.',
+    copilot: 'Add to ~/.copilot/mcp-config.json, which the Copilot CLI and VS Code both read, or .mcp.json in a project.',
     'claude-desktop': 'Add to claude_desktop_config.json. Claude Desktop reaches Cloth through mcp-remote.',
     curl: 'Raw JSON-RPC, for scripts and debugging.'
   }
@@ -383,6 +385,7 @@ function Share({ status, setStatus }: { status: McpStatus; setStatus(s: McpStatu
             items={[
               { value: 'claude-code', label: 'Claude Code' },
               { value: 'cursor', label: 'Cursor' },
+              { value: 'copilot', label: 'GitHub Copilot' },
               { value: 'claude-desktop', label: 'Claude Desktop' },
               { value: 'curl', label: 'curl' }
             ]}

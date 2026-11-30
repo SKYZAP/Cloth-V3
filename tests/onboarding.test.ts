@@ -138,6 +138,73 @@ describe('OnboardingService imports', () => {
     expect((await ob.importItems({ skills: [], agents: [], mcp: [{ source: 'cursor', name: 'github' }] })).mcp).toEqual([])
   })
 
+  describe('GitHub Copilot', () => {
+    const savedCopilotHome = process.env.COPILOT_HOME
+    afterEach(() => {
+      if (savedCopilotHome === undefined) delete process.env.COPILOT_HOME
+      else process.env.COPILOT_HOME = savedCopilotHome
+    })
+    /** VS Code's user folder, where its own mcp.json lives, under the test's home. */
+    const vscodeUser = () =>
+      process.platform === 'win32' ? join(home, 'AppData', 'Roaming', 'Code', 'User') : process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Code', 'User') : join(home, '.config', 'Code', 'User')
+
+    beforeEach(() => {
+      delete process.env.COPILOT_HOME
+      write(join(home, '.copilot', 'mcp-config.json'), JSON.stringify({ mcpServers: { context7: { type: 'local', command: 'npx', args: ['-y', 'ctx7'], env: { KEY: 'cli_secret' }, tools: ['*'] } } }))
+      write(
+        join(vscodeUser(), 'mcp.json'),
+        [
+          '{',
+          '  // VS Code writes comments and trailing commas',
+          '  "servers": {',
+          '    "remote": { "type": "http", "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer vs_secret" } },',
+          '    "context7": { "type": "stdio", "command": "other" },',
+          '    "prompted": { "type": "stdio", "command": "x", "env": { "KEY": "${input:key}" } },',
+          '  },',
+          '  "inputs": [{ "type": "promptString", "id": "key" }],',
+          '}'
+        ].join('\n')
+      )
+      write(join(home, '.copilot', 'agents', 'docs-writer.agent.md'), '---\ndescription: Writes docs\n---\nYou write clear docs.\n')
+      write(join(home, '.copilot', 'skills', 'polish', 'SKILL.md'), '---\nname: polish\ndescription: Polishes UI\n---\nPolish it.\n')
+    })
+
+    it('finds the MCP servers of the Copilot CLI and VS Code, its agents and its skills, without sending secrets', async () => {
+      const { services } = makeServices()
+      const copilot = (await new OnboardingService(services).sources()).find((s) => s.id === 'copilot')!
+      expect(copilot.name).toBe('GitHub Copilot')
+      // The CLI's context7 wins over VS Code's; a server that needs a VS Code input prompt is left out.
+      expect(copilot.mcp).toEqual([
+        { name: 'context7', summary: 'npx -y ctx7', imported: false },
+        { name: 'remote', summary: 'https://example.com/mcp', imported: false }
+      ])
+      expect(copilot.agents.map((a) => a.name)).toEqual(['docs-writer'])
+      expect(copilot.skills.map((s) => s.name)).toEqual(['polish'])
+      expect(JSON.stringify(copilot)).not.toMatch(/cli_secret|vs_secret/)
+    })
+
+    it('imports them like any other tool', async () => {
+      const { services } = makeServices()
+      vi.spyOn(services.mcpClients, 'ensure').mockResolvedValue(undefined)
+      const ob = new OnboardingService(services)
+      const copilot = (await ob.sources()).find((s) => s.id === 'copilot')!
+      const r = await ob.importItems({ skills: [copilot.skills[0].dir], agents: [copilot.agents[0].file], mcp: [{ source: 'copilot', name: 'remote' }, { source: 'copilot', name: 'prompted' }] })
+      expect(r).toEqual({ skills: ['polish'], agents: ['docs-writer'], mcp: ['remote'], errors: [] })
+      expect(services.agents.list().find((a) => a.name === 'docs-writer')).toMatchObject({ purpose: 'Writes docs', instructions: 'You write clear docs.' })
+      expect(services.settings.get().mcpClients.find((c) => c.name === 'remote')).toMatchObject({ transport: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer vs_secret' }, approval: 'ask' })
+    })
+
+    it('follows COPILOT_HOME', async () => {
+      const elsewhere = tmp()
+      process.env.COPILOT_HOME = elsewhere
+      write(join(elsewhere, 'agents', 'moved.agent.md'), '---\nname: moved\n---\nMoved agent.\n')
+      const { services } = makeServices()
+      const copilot = (await new OnboardingService(services).sources()).find((s) => s.id === 'copilot')!
+      expect(copilot.path).toBe(elsewhere)
+      expect(copilot.agents.map((a) => a.name)).toEqual(['moved'])
+    })
+  })
+
   it('needs a model before building the best-practice library', async () => {
     const { services } = makeServices()
     await expect(new OnboardingService(services).bestPractices({ languages: ['python'], frameworks: [], cadence: 'monthly' })).rejects.toThrow(/Connect a model/)

@@ -5,17 +5,8 @@ import { newId, type Ctx } from '../core/context'
 import { parseJsonLoose } from '../core/llm-json'
 import type { ProviderService } from '../providers/providers'
 import type { SettingsService } from '../core/settings'
+import { AGENTS_DIR, agentFileName, agentFileText, readAgentFiles, type AgentConfig, type AgentFile } from './agent-files'
 
-interface AgentRow {
-  id: string
-  name: string
-  builtin: string | null
-  config: string
-  created_at: number
-  updated_at: number
-}
-
-type AgentConfig = Omit<Agent, 'id' | 'name' | 'builtin' | 'createdAt' | 'updatedAt'>
 
 const DESIGNER_INSTRUCTIONS = `You design and build user interfaces: pages, screens, components and their visual polish.
 
@@ -117,20 +108,24 @@ const DEFAULTS: AgentConfig = {
   ...DEFAULT_AGENT_SETUP
 }
 
-const toAgent = (r: AgentRow): Agent => {
-  // Agents saved before every agent could work everywhere carry asChat / asSubagent; drop them.
-  const { asChat: _c, asSubagent: _s, ...config } = json<Partial<AgentConfig> & { asChat?: unknown; asSubagent?: unknown }>(r.config, {})
-  return {
-    id: r.id,
-    name: r.name,
-    builtin: (r.builtin as AgentBuiltin | null) ?? null,
-    ...DEFAULTS,
-    ...config,
-    // Efforts saved before the four levels ('off', 'minimal') read as Light.
-    thinking: normalizeEffortOrNull(config.thinking),
-    createdAt: r.created_at,
-    updatedAt: r.updated_at
-  }
+const toAgent = (f: AgentFile): Agent => ({
+  id: f.id,
+  name: f.name,
+  builtin: f.builtin,
+  ...DEFAULTS,
+  ...f.config,
+  // Efforts saved before the four levels ('off', 'minimal') read as Light.
+  thinking: normalizeEffortOrNull(f.config.thinking),
+  createdAt: f.createdAt,
+  updatedAt: f.updatedAt
+})
+
+/** An agent row an older Cloth kept in the database. */
+interface AgentRow {
+  id: string
+  name: string
+  builtin: string | null
+  config: string
 }
 
 const DRAFT_SYSTEM = `You set up AI agents for a developer tool. From the user's description, write a short name (1 to 3 words, Title Case, no quotes, no emoji, no word "Agent") and a purpose: one or two plain sentences saying what the agent does and when another agent should hand it work. Reply with JSON only: {"name": "...", "purpose": "..."}`
@@ -148,17 +143,73 @@ export class AgentService {
     private settings: SettingsService
   ) {}
 
-  list(): Agent[] {
+  /** The agent files as last read (null: read them again). */
+  private cache: AgentFile[] | null = null
+
+  private files(): AgentFile[] {
     this.seed()
-    const rows = this.ctx.db.prepare(`SELECT * FROM agents WHERE ${LIVE} ORDER BY builtin IS NOT NULL, name COLLATE NOCASE`).all() as unknown as AgentRow[]
-    return rows.map(toAgent)
+    this.cache ??= readAgentFiles(this.settings.files)
+    return this.cache
+  }
+
+  list(): Agent[] {
+    return this.files()
+      .map(toAgent)
+      .sort((a, b) => Number(!!a.builtin) - Number(!!b.builtin) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
   }
 
   get(id: string): Agent {
-    this.seed()
-    const row = this.ctx.db.prepare(`SELECT * FROM agents WHERE id = ? AND ${LIVE}`).get(id) as unknown as AgentRow | undefined
-    if (!row) throw new Error('Agent not found')
-    return toAgent(row)
+    const f = this.files().find((x) => x.id === id)
+    if (!f) throw new Error('Agent not found')
+    return toAgent(f)
+  }
+
+  /** The folder the agent files are in. */
+  folder(): string {
+    return this.settings.files.path(AGENTS_DIR)
+  }
+
+  /** An agent file changed by hand: read them again. */
+  reload(): void {
+    this.cache = null
+    this.changed()
+  }
+
+  /** Writes an agent's file (renamed when its name changed), keeping its id. */
+  private write(a: Pick<AgentFile, 'id' | 'name' | 'builtin' | 'config'>): void {
+    const all = this.cache ?? readAgentFiles(this.settings.files)
+    const current = all.find((x) => x.id === a.id)
+    // A file keeps its name until the agent is renamed (then it follows the new name).
+    const file = current && current.name === a.name ? current.file : agentFileName(a.name, new Set(all.filter((x) => x.id !== a.id).map((x) => x.file.toLowerCase())))
+    this.settings.files.writeText(`${AGENTS_DIR}/${file}`, agentFileText(a))
+    if (current && current.file !== file) this.settings.files.remove(`${AGENTS_DIR}/${current.file}`)
+    this.cache = null
+  }
+
+  private hasDatabaseAgents(): boolean {
+    return !!this.ctx.db.prepare(`SELECT 1 FROM agents WHERE ${LIVE} LIMIT 1`).get()
+  }
+
+  /**
+   * Agents an older Cloth kept in the database (or a test put there) move into agent files, keeping their ids.
+   * The rows are kept as `backup.agents`. Scout and Worker stay in the database (see foldRetired).
+   */
+  private moveFromDatabase(): void {
+    const rows = this.ctx.db.prepare(`SELECT id, name, builtin, config FROM agents WHERE ${LIVE}`).all() as unknown as AgentRow[]
+    const existing = readAgentFiles(this.settings.files)
+    this.cache = existing
+    for (const r of rows) {
+      // Agents saved before every agent could work everywhere carry asChat / asSubagent; drop them.
+      const { asChat: _c, asSubagent: _s, ...config } = json<Partial<AgentConfig> & { asChat?: unknown; asSubagent?: unknown }>(r.config, {})
+      const builtin = (r.builtin as AgentBuiltin | null) ?? null
+      // A built-in already in the files stays as it is there.
+      if (builtin && existing.some((f) => f.builtin === builtin)) continue
+      this.write({ id: r.id, name: r.name, builtin, config: { ...DEFAULTS, ...config } })
+      this.cache = readAgentFiles(this.settings.files)
+    }
+    this.ctx.kv.set('backup.agents', [...this.ctx.kv.get<AgentRow[]>('backup.agents', []), ...rows])
+    this.ctx.db.prepare(`DELETE FROM agents WHERE ${LIVE}`).run()
+    this.cache = null
   }
 
   find(id: string | null | undefined): Agent | null {
@@ -186,9 +237,8 @@ export class AgentService {
     const merged: AgentInput = { ...(template?.agent ?? {}), ...rest }
     const name = this.uniqueName(merged.name?.trim() || 'New agent')
     const id = newId('agt_')
-    const now = Date.now()
     const config: AgentConfig = { ...DEFAULTS, ...pickConfig(merged) }
-    this.ctx.db.prepare('INSERT INTO agents (id, name, builtin, config, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?)').run(id, name, JSON.stringify(config), now, now)
+    this.write({ id, name, builtin: null, config })
     this.changed()
     return this.get(id)
   }
@@ -201,7 +251,7 @@ export class AgentService {
     const { id: _i, name: _n, builtin: _b, createdAt: _c, updatedAt: _u, ...config } = { ...cur, ...pickConfig(patch) }
     // A built-in keeps its name and the access its role depends on.
     const fixed = cur.builtin ? BUILTINS[cur.builtin].fixed : {}
-    this.ctx.db.prepare('UPDATE agents SET name = ?, config = ?, updated_at = ? WHERE id = ?').run(cur.builtin ? cur.name : name, JSON.stringify({ ...config, ...fixed }), Date.now(), id)
+    this.write({ id, name: cur.builtin ? cur.name : name, builtin: cur.builtin, config: { ...config, ...fixed } })
     this.changed()
     return this.get(id)
   }
@@ -215,7 +265,9 @@ export class AgentService {
   remove(id: string): void {
     const cur = this.get(id)
     if (cur.builtin) throw new Error(`${cur.name} is built in; you can edit it but not delete it`)
-    this.ctx.db.prepare('DELETE FROM agents WHERE id = ?').run(id)
+    const file = this.files().find((f) => f.id === id)!.file
+    this.settings.files.remove(`${AGENTS_DIR}/${file}`)
+    this.cache = null
     this.changed()
   }
 
@@ -309,39 +361,41 @@ export class AgentService {
     this.ctx.emit('agents', { type: 'job', agentId, state: ok ? 'done' : 'failed', description } satisfies AgentJobEvent)
   }
 
-  /** The built-ins exist as editable agents from the start. */
-  private seeded = false
+  /** The built-ins exist as editable agents from the start (a deleted built-in file comes back). */
+  private seeding = false
   private seed(): void {
-    if (this.seeded) return
-    this.seeded = true
-    const have = new Set((this.ctx.db.prepare('SELECT builtin FROM agents WHERE builtin IS NOT NULL').all() as { builtin: string }[]).map((r) => r.builtin))
-    this.foldRetired()
-    this.upgradeBuiltins()
-    for (const kind of Object.keys(BUILTINS) as AgentBuiltin[]) {
-      if (have.has(kind)) continue
-      const b = BUILTINS[kind]
-      const now = Date.now()
-      // An agent the user already made under this name (e.g. from the old Researcher template) becomes the built-in, keeping its setup.
-      const mine = this.ctx.db.prepare('SELECT id, config FROM agents WHERE builtin IS NULL AND name = ? COLLATE NOCASE').get(b.name) as { id: string; config: string } | undefined
-      if (mine) {
-        this.ctx.db.prepare('UPDATE agents SET builtin = ?, name = ?, config = ?, updated_at = ? WHERE id = ?').run(kind, b.name, JSON.stringify({ ...json<object>(mine.config, {}), ...b.fixed }), now, mine.id)
-        continue
+    if (this.seeding) return
+    this.seeding = true
+    try {
+      if (this.hasDatabaseAgents()) this.moveFromDatabase()
+      this.foldRetired()
+      let files = this.cache ?? readAgentFiles(this.settings.files)
+      for (const kind of Object.keys(BUILTINS) as AgentBuiltin[]) {
+        if (files.some((f) => f.builtin === kind)) continue
+        const b = BUILTINS[kind]
+        // An agent the user already made under this name (e.g. from the old Researcher template) becomes the built-in, keeping its setup.
+        const mine = files.find((f) => !f.builtin && f.name.toLowerCase() === b.name.toLowerCase())
+        if (mine) this.write({ id: mine.id, name: b.name, builtin: kind, config: { ...mine.config, ...b.fixed } })
+        else this.write({ id: newId('agt_'), name: b.name, builtin: kind, config: { ...DEFAULTS, purpose: b.purpose, ...b.seed, ...b.fixed } })
+        files = readAgentFiles(this.settings.files)
       }
-      const config: AgentConfig = { ...DEFAULTS, purpose: b.purpose, ...b.seed, ...b.fixed }
-      this.ctx.db.prepare('INSERT INTO agents (id, name, builtin, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(newId('agt_'), b.name, kind, JSON.stringify(config), now, now)
+      this.cache = files
+      this.upgradeBuiltins(files)
+    } finally {
+      this.seeding = false
     }
   }
 
   /** A built-in still holding a text Cloth wrote and the user never changed gets the newer text; edited ones are left alone. */
-  private upgradeBuiltins(): void {
+  private upgradeBuiltins(files: AgentFile[]): void {
     const upgrades: { kind: AgentBuiltin; key: 'instructions' | 'purpose'; from: string; to: string }[] = [
       { kind: 'reviewer', key: 'instructions', from: REVIEWER_INSTRUCTIONS_V1, to: REVIEWER_INSTRUCTIONS },
       { kind: 'reviewer', key: 'purpose', from: REVIEWER_PURPOSE_V1, to: BUILTINS.reviewer.purpose }
     ]
     for (const kind of new Set(upgrades.map((u) => u.kind))) {
-      const row = this.ctx.db.prepare('SELECT id, config FROM agents WHERE builtin = ?').get(kind) as { id: string; config: string } | undefined
-      if (!row) continue
-      const config = json<Record<string, unknown>>(row.config, {})
+      const f = files.find((x) => x.builtin === kind)
+      if (!f) continue
+      const config = { ...f.config } as Record<string, unknown>
       let changed = false
       for (const u of upgrades.filter((x) => x.kind === kind)) {
         if (typeof config[u.key] === 'string' && (config[u.key] as string).trim() === u.from.trim()) {
@@ -349,7 +403,7 @@ export class AgentService {
           changed = true
         }
       }
-      if (changed) this.ctx.db.prepare('UPDATE agents SET config = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(config), Date.now(), row.id)
+      if (changed) this.write({ id: f.id, name: f.name, builtin: f.builtin, config })
     }
   }
 

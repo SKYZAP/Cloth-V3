@@ -8,12 +8,15 @@ export interface Secrets {
   decrypt(data: Uint8Array): string
 }
 
-export type EventChannel = 'chat' | 'workflow' | 'ingest' | 'mcp' | 'skills' | 'tools' | 'web' | 'remote' | 'export' | 'terminal' | 'mcpClients' | 'agents' | 'mcpCalls' | 'containers' | 'runs' | 'computer' | 'updates' | 'boards' | 'swatches' | 'themes' | 'languageServers' | 'formatters'
+export type EventChannel = 'chat' | 'workflow' | 'ingest' | 'mcp' | 'skills' | 'tools' | 'web' | 'remote' | 'export' | 'terminal' | 'mcpClients' | 'agents' | 'mcpCalls' | 'containers' | 'runs' | 'computer' | 'updates' | 'boards' | 'swatches' | 'themes' | 'languageServers' | 'formatters' | 'settings'
 
 export interface Ctx {
   db: Db
   kv: Kv
   dataDir: string
+  /** The user's own config (~/.cloth): settings.json, mcp.json, agents/, rules/, AGENTS.md. */
+  configDir: string
+  /** The skills folder, shared with other tools (~/.agents/skills). */
   skillsDir: string
   /** Folder holding bundled sidecars (obscura/, searxng/) — resources in a packaged build. */
   sidecarsDir: string

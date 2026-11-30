@@ -72,7 +72,7 @@ export interface LanguageServerInfo {
   needs?: { name: string; url: string } | null
 }
 
-export type ImportSourceId = 'claude-code' | 'claude-desktop' | 'cursor' | 'codex' | 'agents' | 'omp'
+export type ImportSourceId = 'claude-code' | 'claude-desktop' | 'cursor' | 'codex' | 'copilot' | 'agents' | 'omp'
 
 export interface ImportSource {
   id: ImportSourceId

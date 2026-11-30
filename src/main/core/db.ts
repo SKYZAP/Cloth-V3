@@ -266,4 +266,12 @@ export class Kv {
       .prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
       .run(key, JSON.stringify(value))
   }
+
+  has(key: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM kv WHERE key = ?').get(key)
+  }
+
+  delete(key: string): void {
+    this.db.prepare('DELETE FROM kv WHERE key = ?').run(key)
+  }
 }

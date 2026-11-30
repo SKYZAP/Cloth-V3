@@ -32,7 +32,8 @@ import {
 import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, ContextUsage, PendingApproval, PendingNudge, PendingQuestion, PlanProposal, RagHit, Skill, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { takeDraft } from '@/lib/drafts'
+import { forgetUnsent, loadUnsent, saveUnsent, takeDraft } from '@/lib/drafts'
+import { copyMarkdown, copySelection, joinText } from '@/lib/copy'
 import { Button, Empty, Input, ListPane, chooseAction, confirmAction } from '@/components/ui'
 import { Markdown } from '@/components/Markdown'
 import { ReferenceCard, ToolTraceCard } from '@/components/ToolTrace'
@@ -221,6 +222,8 @@ export function ChatPage() {
     setSessions(rest)
     if (activeId === id) setActiveId(rest.find((s) => !s.archivedAt)?.id ?? rest[0]?.id ?? null)
     if (title) useApp.getState().toast(`“${title}” deleted`, 'info')
+    // After its view has gone (which keeps what was in the box on the way out).
+    setTimeout(() => forgetUnsent(id))
   }
 
   /** Archive a chat (hidden from its project, every message kept) or bring it back; archiving offers Undo. */
@@ -704,11 +707,28 @@ function ChatView({
   useEffect(() => setRenamingTitle(false), [session.id])
   const side = useSideBySide()
   const [messages, setMessages] = useState<UiMessage[]>([])
-  const [draft, setDraft] = useState('')
+  // The box starts with what was left unsent in this chat last time.
+  const [draft, setDraft] = useState(() => loadUnsent(session.id))
   // A message another page started for this chat (Boards' "Open in chat"): in the box, ready to edit and send.
   useEffect(() => {
     const text = takeDraft(session.id)
     if (text) setDraft(text)
+  }, [session.id])
+  // Kept as you type (a moment after you stop), and on leaving the chat or closing Cloth, so it's never lost.
+  const latestDraft = useRef(draft)
+  latestDraft.current = draft
+  useEffect(() => {
+    const t = setTimeout(() => saveUnsent(session.id, draft), 300)
+    return () => clearTimeout(t)
+  }, [draft, session.id])
+  useEffect(() => {
+    const id = session.id
+    const flush = () => saveUnsent(id, latestDraft.current)
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
   }, [session.id])
   const [approvals, setApprovals] = useState<PendingApproval[]>([])
   const [questions, setQuestions] = useState<PendingQuestion[]>([])
@@ -1355,6 +1375,7 @@ function ChatView({
       <div
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto"
+        onCopy={copySelection}
         // Attached images load after the scroll to the bottom and push the latest message down.
         onLoadCapture={(e) => {
           const el = e.currentTarget
@@ -1981,7 +2002,7 @@ function UserBubble({ message, fresh }: { message: UiMessage; fresh: boolean }) 
               aria-label="Copy message"
               className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
               onClick={() => {
-                void navigator.clipboard.writeText(text)
+                void copyMarkdown(text)
                 setCopied(true)
                 setTimeout(() => setCopied(false), 1200)
               }}
@@ -2073,7 +2094,7 @@ function AssistantTurnView({
     }
     return [...seen.values()]
   }, [blocks])
-  const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n\n')
+  const text = joinText(message.blocks)
   const lastTextIdx = all.map((b) => b.type).lastIndexOf('text')
   const lastTodoIdx = all.map((b) => (b.type === 'tool' && b.trace.name === 'todo_write' ? 't' : '')).lastIndexOf('t')
   // Only the latest plan in a turn can be approved.
@@ -2140,7 +2161,7 @@ function AssistantTurnView({
                 <button
                   className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
                   onClick={() => {
-                    void navigator.clipboard.writeText(text)
+                    void copyMarkdown(text)
                     setCopied(true)
                     setTimeout(() => setCopied(false), 1200)
                   }}

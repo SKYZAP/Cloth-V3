@@ -1,0 +1,118 @@
+# Run local models
+
+The Run page downloads llama.cpp builds and GGUF models, starts `llama-server` processes ("runners"), and makes
+each running model available to chats as a free, local provider.
+
+## Code map
+
+| File | Role |
+|---|---|
+| `src/main/run/run.ts` (1,100 lines) | `RunService`: runners (CRUD, start/stop, logs, health), engines (llama.cpp builds), model downloads, Hugging Face search, hardware, exposing runners as providers |
+| `src/main/run/engines.ts` | The two llama.cpp sources (`ggml-org/llama.cpp`, `PrismML-Eng/llama.cpp`), asset patterns per platform and backend |
+| `src/main/run/hardware.ts` | GPU vendor, the recommended backend, the Mac GPU memory share |
+| `src/main/run/hub.ts` | Hugging Face search, quantisation parsing, grouping GGUF files and judging how they fit |
+| `src/main/run/gguf.ts` | Reads a GGUF header (metadata only): trained context, layer shape, chat template, reasoning kind |
+| `src/main/run/download.ts`, `zip.ts`, `untar.ts` | Resumable downloads, archive extraction |
+| `src/renderer/src/pages/Run.tsx`, `pages/run/*` | Run page: runner list, editor, Add model (search Hugging Face), Engine picker, live logs |
+
+## Concepts
+
+| Term | Meaning |
+|---|---|
+| **Engine** | A llama.cpp build: flavour (`official` or `prism`) × backend (`vulkan`, `rocm`, `cuda`, `cpu`, `metal`). Installed in `<data>/runtimes/<flavour>/…` |
+| **Runner** | A saved `llama-server` configuration: server path, model (`.gguf`), optional vision projector, device, GPU layers, context size, port, flash attention, sampling, extra args, alias, reasoning, `useInChats` |
+| **Built-in runner** | Bonsai: PrismML's Ternary-Bonsai-2-27B (PQ2_0 + mmproj), which needs PrismML's llama.cpp build |
+
+## Storage
+
+- Table `runners`: id, name, builtin, `config` JSON (`CONFIG_KEYS`), timestamps.
+- Models downloaded by Cloth go in `<data>/models`.
+- Engines go in `<data>/runtimes`.
+
+Settings › Reset can keep both, because they're gigabytes (`MODEL_DIRS`).
+
+## Running a runner
+
+`start(id)`:
+1. **Checks, each with a plain-language failure:**
+   - a server exists (`resolveServer`: an exe path or a folder holding `llama-server(.exe)`);
+   - the model and projector files exist;
+   - no other running runner uses the port, and the port is free (`portFree`).
+2. Read the model's GGUF header (`gguf.ts › modelMeta`) for its **reasoning kind**: whether the template can turn
+   thinking off, or takes effort levels.
+3. **`buildCommand`:**
+
+   ```
+   llama-server -m <model> [--mmproj <proj>] [--device ROCm0] -ngl <layers> -fa on|off -c <ctx>
+     --host 127.0.0.1 --port <port> --alias <alias> [--temp/--top-p/--top-k/--min-p]
+     <reasoning args> <extra args>
+   ```
+
+   - `cwd` is the server's folder, so its DLLs load.
+   - `reasoningArgs` turns the runner's reasoning setting (`default`, `off`/`on`, or a level) into template
+     arguments.
+   - `splitArgs` parses extra args with quotes.
+4. **Spawn.** stdout and stderr are split into lines and kept as logs (`logsOf`). `parseTokensPerSecond` reads
+   generation speed from the log.
+5. **`waitHealthy`:** poll `GET /health` until `{status: 'ok'}`, then state `running`.
+6. **`expose(runner)`:** with `useInChats`, register a **transient provider** (`providers.setTransient`): kind
+   `openai-compatible`, base URL `http://127.0.0.1:<port>/v1`, the alias as the model, its limits taken from the
+   GGUF header, `local: true`, `runnerId`. It appears in every chat's model picker, costs nothing, and disappears
+   when the runner stops.
+7. **Exit:** `onExit` sets the state and an `explainFailure(lines, code, port)` message. That message recognises
+   format errors ("use the build it needs, e.g. PrismML's for Bonsai"), device errors, port conflicts and running
+   out of memory.
+
+`stop(id)` kills the process tree. `stopAll()` at quit also cancels downloads. State changes go out on the `runs`
+event.
+
+## Engines
+
+| Call | Does |
+|---|---|
+| `checkEngines()` | Latest releases of both sources from the GitHub API. Optional automatic check (`setEngineAutoCheck`) |
+| `installEngine(flavour, backend)` | Download the asset for this platform (`assetPatterns`: Windows zip per backend; macOS tar.gz per chip), extract, record the build |
+| `useEngine(flavour, backend)` | Make that build current; runners without their own server path use it |
+| `installedEngines()` | Also finds older PrismML downloads and `~/llama-prism` |
+| `runtimeOptions()` / `downloadRuntime(id, backend)` | The older per-runner runtime download, for Bonsai (`RUNTIME_BACKENDS`: hip-radeon, vulkan, cuda-12.4, cpu) |
+
+The recommended backend (`recommendedBackend`): Metal on a Mac, CUDA for NVIDIA, Vulkan for any other GPU, CPU
+with no GPU.
+
+## Hardware
+
+`hardware()` is cached and tried in this order:
+1. the current build's `llama-server --list-devices` (`parseDevices`), which is the most accurate (names and
+   memory per device);
+2. on Windows, a PowerShell CIM query;
+3. on macOS, `sysctl hw.memsize` + CPU brand. Apple GPUs share system memory, and the GPU may use about 70%
+   (`MAC_GPU_SHARE`).
+
+`devices(id)` lists the devices a runner's build can use, for the device picker.
+
+## Finding and downloading models (Hugging Face)
+
+1. `searchModels(query)` → `searchHub`: the Hugging Face API, GGUF models, with downloads and likes.
+2. `hubFiles(repo, params)` → `groupFiles`:
+   - groups the repo's `.gguf` files by quantisation (`quantOf`), keeping shards together;
+   - judges each group against the hardware with `fitOf(needBytes(size, params))`: `gpu` (within 95% of VRAM),
+     `ram` (spills into up to 60% of system RAM; never on a Mac), or `too-big`;
+   - recommends the best quality that fits (`QUALITY` order: Q8_0 down to Q2_K);
+   - lists vision projectors.
+3. `addHubModel({repo, quant, projector?, name?, params?})` creates a runner and downloads the files with
+   `downloadFile`: resumable through `.part` files and HTTP Range, with progress events. `cancelDownload` stops
+   it.
+4. `hfHubCache` also finds models already in the Hugging Face cache (`HF_HOME`, `~/.cache/huggingface`).
+
+## GGUF metadata (`gguf.ts`)
+
+`readGgufMeta(path)` reads the key/value header without loading tensors. Arrays longer than 1,024 entries (the
+vocabulary) are skipped. `modelMeta(id)` exposes:
+- trained context;
+- layer count and KV shape (for memory estimates);
+- the chat template, from which the reasoning kind comes (`null`, toggle, or levels).
+
+## Tests
+
+`run-models` and `runs` (both `tests/<name>.test.ts`), with stand-in spawn, fetch and exec (`RunDeps`).
+`docs/specs/run-local-models/` holds the original feature spec's tickets.

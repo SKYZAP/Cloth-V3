@@ -4,20 +4,14 @@ import clsx from 'clsx'
 import { ArrowsHorizontal, Brain, CaretDown, Check, Desktop, Eye, MagnifyingGlass, Star } from '@phosphor-icons/react'
 import { contextIsGuess, type ModelInfo, type ModelRef, type Provider } from '@shared/types'
 import { useApp } from '@/lib/store'
-import { fuzzyBest } from '@/lib/fuzzy'
+import { modelSections, type ModelListRow, type ModelOption } from '@/lib/model-list'
 import { isMobile } from '@/lib/platform'
 import { BottomSheet } from './BottomSheet'
 
 const SEP = '::'
 const keyOf = (r: ModelRef) => `${r.providerId}${SEP}${r.modelId}`
 
-interface Option {
-  key: string
-  ref: ModelRef
-  model: ModelInfo
-  provider: Provider
-  local: boolean
-}
+type Option = ModelOption
 
 type FilterId = 'reasoning' | 'vision' | 'local' | 'long'
 const FILTERS: { id: FilterId; label: string; icon: ReactNode; test(o: Option): boolean }[] = [
@@ -32,8 +26,8 @@ const ctxLabel = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)
 
 /**
  * Model picker: a field that turns into a search box. In the chat header (`pill`) it grows into a
- * wider search field over the header; in forms it stays in place. Filters, starred models (shared
- * through Settings) and ranked matches; a bottom sheet on the phone.
+ * wider search field over the header; in forms it stays in place. Filters, favourites (starred models,
+ * shared through Settings) at the top, the rest under their providers; a bottom sheet on the phone.
  */
 export function ModelPicker({
   value,
@@ -159,7 +153,7 @@ export function ModelPicker({
       </label>
 
       {open && !isMobile && (
-        <Popover anchor={wrap} panelRef={panel} width={pill ? 420 : undefined} growLeft={growLeft}>
+        <Popover anchor={wrap} panelRef={panel} width={pill ? 470 : undefined} growLeft={growLeft}>
           {body}
         </Popover>
       )}
@@ -284,7 +278,7 @@ function Popover({ anchor, panelRef, width, growLeft, children }: { anchor: Reac
   )
 }
 
-type Row = { kind: 'none' } | { kind: 'unavailable'; ref: ModelRef } | { kind: 'model'; option: Option; hits: number[] }
+type Row = ModelListRow
 
 function PickerList({
   options,
@@ -313,21 +307,12 @@ function PickerList({
   bind(handler: (e: React.KeyboardEvent) => void): void
 }) {
   const q = query.trim()
-  const rows = useMemo<Row[]>(() => {
-    const active = FILTERS.filter((f) => filters?.has(f.id))
-    const starRank = (o: Option) => (starred.includes(o.key) ? 0 : 1)
-    const matched = options
-      .filter((o) => active.every((f) => f.test(o)))
-      .map((o) => ({ o, m: fuzzyBest(q, [o.model.name, o.model.id, o.provider.name]) }))
-      .filter((x): x is { o: Option; m: { score: number; hits: number[] } } => !!x.m)
-    if (q) matched.sort((a, b) => b.m.score - a.m.score || starRank(a.o) - starRank(b.o))
-    else matched.sort((a, b) => starRank(a.o) - starRank(b.o))
-    const out: Row[] = []
-    if (!q && none) out.push({ kind: 'none' })
-    if (!q && unavailable) out.push({ kind: 'unavailable', ref: unavailable })
-    for (const x of matched) out.push({ kind: 'model', option: x.o, hits: x.m.hits })
-    return out
-  }, [options, q, filters, starred, none, unavailable])
+  const sections = useMemo(
+    () => modelSections({ options, query: q, tests: FILTERS.filter((f) => filters?.has(f.id)).map((f) => f.test), starred, none, unavailable }),
+    [options, q, filters, starred, none, unavailable]
+  )
+  // Keyboard movement walks the rows only; headings are skipped.
+  const rows = useMemo<Row[]>(() => sections.flatMap((s) => s.rows), [sections])
 
   const selectedIndex = rows.findIndex((r) => (r.kind === 'none' ? currentKey === null : r.kind === 'model' ? r.option.key === currentKey : r.kind === 'unavailable'))
   const [active, setActive] = useState(0)
@@ -367,7 +352,7 @@ function PickerList({
     }
   })
 
-  const starredOptions = starred.map((k) => options.find((o) => o.key === k)).filter((o): o is Option => !!o)
+  let index = -1
 
   return (
     <>
@@ -398,43 +383,41 @@ function PickerList({
           })}
         </div>
       )}
-      {!q && starredOptions.length > 0 && (
-        <div className={clsx('flex gap-1.5 overflow-x-auto px-3 pb-2.5 mobile:px-4', !filters && 'pt-3')} aria-label="Starred models">
-          {starredOptions.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              onClick={() => onPick(o.ref)}
-              title={`${o.provider.name} · ${o.model.id}`}
-              className={clsx('flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-caption transition-colors', o.key === currentKey ? 'border-crimson-line text-fg' : 'border-line bg-elev-2 text-muted hover:border-line-strong hover:text-fg')}
-            >
-              <Star size={11} weight="fill" className="text-warn" />
-              {o.model.name}
-            </button>
-          ))}
-        </div>
-      )}
       <div ref={list} role="listbox" aria-label="Models" className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line px-1.5 py-1.5 mobile:max-h-none">
         <div ref={glide} className="pointer-events-none absolute left-1.5 right-1.5 top-0 rounded-[10px] bg-hover shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-[transform,height,opacity] duration-300 ease-[cubic-bezier(0.22,1.2,0.36,1)]" />
-        {rows.map((r, i) => (
-          <div
-            key={r.kind === 'model' ? r.option.key : r.kind}
-            ref={(el) => void (rowEls.current[i] = el)}
-            role="option"
-            aria-selected={i === selectedIndex}
-            onMouseMove={() => i !== active && setActive(i)}
-            onClick={() => choose(r)}
-            // Dim text is under 4.5:1 on the hover highlight, so the highlighted row lifts it to muted.
-            className={clsx('relative flex min-h-[38px] cursor-default items-center gap-2.5 rounded-[10px] px-2 py-1.5 mobile:min-h-[48px]', i === active && '[&_.text-dim]:text-muted')}
-          >
-            <span className="w-3.5 shrink-0 text-fg">{i === selectedIndex && <Check size={13} weight="bold" />}</span>
-            {r.kind === 'none' ? (
-              <span className="flex-1 text-ui text-muted">{none}</span>
-            ) : r.kind === 'unavailable' ? (
-              <span className="min-w-0 flex-1 truncate text-ui text-dim">{r.ref.modelId} (unavailable)</span>
-            ) : (
-              <ModelRow option={r.option} hits={r.hits} starred={starred.includes(r.option.key)} onStar={() => onStar(r.option.key)} selected={i === selectedIndex} />
+        {sections.map((section) => (
+          <div key={section.id} role="group" aria-label={section.title ?? undefined}>
+            {section.title && (
+              <div className="flex items-center gap-1.5 px-2.5 pb-1 pt-2.5 text-micro font-semibold uppercase tracking-[0.04em] text-dim" aria-hidden="true">
+                {section.favourites && <Star size={10} weight="fill" className="text-warn" />}
+                <span>{section.title}</span>
+                <span className="font-normal tabular-nums">{section.rows.length}</span>
+              </div>
             )}
+            {section.rows.map((r) => {
+              const i = ++index
+              return (
+                <div
+                  key={r.kind === 'model' ? r.option.key : r.kind}
+                  ref={(el) => void (rowEls.current[i] = el)}
+                  role="option"
+                  aria-selected={i === selectedIndex}
+                  onMouseMove={() => i !== active && setActive(i)}
+                  onClick={() => choose(r)}
+                  // Dim text is under 4.5:1 on the hover highlight, so the highlighted row lifts it to muted.
+                  className={clsx('relative flex min-h-[38px] cursor-default items-start gap-2.5 rounded-[10px] px-2 py-1.5 mobile:min-h-[48px]', i === active && '[&_.text-dim]:text-muted')}
+                >
+                  <span className="mt-[3px] w-3.5 shrink-0 text-fg">{i === selectedIndex && <Check size={13} weight="bold" />}</span>
+                  {r.kind === 'none' ? (
+                    <span className="flex-1 text-ui text-muted">{none}</span>
+                  ) : r.kind === 'unavailable' ? (
+                    <span className="min-w-0 flex-1 break-all text-ui text-dim">{r.ref.modelId} (unavailable)</span>
+                  ) : (
+                    <ModelRow option={r.option} hits={r.hits} showProvider={r.showProvider} starred={starred.includes(r.option.key)} onStar={() => onStar(r.option.key)} selected={i === selectedIndex} />
+                  )}
+                </div>
+              )
+            })}
           </div>
         ))}
         {!rows.length && (
@@ -455,28 +438,37 @@ function PickerList({
           <Kbd>esc</Kbd> close
         </span>
         <span className="ml-auto flex items-center gap-1">
-          <Star size={11} /> star to pin
+          <Star size={11} /> star to keep at the top
         </span>
       </div>
     </>
   )
 }
 
-function ModelRow({ option, hits, starred, onStar, selected }: { option: Option; hits: number[]; starred: boolean; onStar(): void; selected: boolean }) {
+/**
+ * One model: its name on the first line (wrapping, never cut off), and its id on the second when it
+ * differs, plus the provider when the row isn't under its provider's heading.
+ */
+function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { option: Option; hits: number[]; showProvider: boolean; starred: boolean; onStar(): void; selected: boolean }) {
   const m = option.model
   const guess = contextIsGuess(m)
+  const showId = m.name !== m.id
   return (
     <>
-      <span className="min-w-0 flex-1 truncate">
-        <span className={clsx('text-ui', selected ? 'font-semibold text-fg' : 'text-fg')}>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={clsx('text-ui leading-snug [overflow-wrap:anywhere]', selected ? 'font-semibold text-fg' : 'text-fg')}>
           <Highlight text={m.name} hits={hits} />
         </span>
-        {m.name !== m.id && <span className="ml-2 font-mono text-micro text-dim">{m.id}</span>}
+        {(showId || showProvider) && (
+          <span className="flex flex-wrap items-baseline gap-x-2 text-micro text-dim">
+            {showId && <span className="break-all font-mono">{m.id}</span>}
+            {showProvider && <span>{option.provider.name}</span>}
+          </span>
+        )}
       </span>
-      <span className="flex shrink-0 items-center gap-1.5">
+      <span className="mt-px flex shrink-0 items-center gap-1.5">
         {m.reasoning && <Brain size={12} className="text-dim" aria-label="Reasoning" />}
         {m.vision && <Eye size={12} className="text-dim" aria-label="Reads images" />}
-        <span className="rounded border border-line px-1 text-micro text-dim">{option.provider.name}</span>
         <span className={clsx('w-10 text-right font-mono text-micro tabular-nums', guess ? 'text-warn' : 'text-muted')} title={guess ? "Estimated — the provider doesn't report this model's context size" : 'Context window'}>
           {guess ? '≈' : ''}
           {ctxLabel(m.contextWindow)}
@@ -484,12 +476,12 @@ function ModelRow({ option, hits, starred, onStar, selected }: { option: Option;
         <button
           type="button"
           aria-pressed={starred}
-          aria-label={starred ? `Unstar ${m.name}` : `Star ${m.name}`}
+          aria-label={starred ? `Remove ${m.name} from favourites` : `Add ${m.name} to favourites`}
           onClick={(e) => {
             e.stopPropagation()
             onStar()
           }}
-          className={clsx('flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-elev-2', starred ? 'text-warn' : 'text-dim hover:text-warn')}
+          className={clsx('-my-1 flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-elev-2', starred ? 'text-warn' : 'text-dim hover:text-warn')}
         >
           <Star size={12} weight={starred ? 'fill' : 'regular'} />
         </button>

@@ -1,0 +1,128 @@
+# Knowledge base (RAG)
+
+Local document collections that agents search with `rag_search`, also searchable from the Knowledge page.
+Documents are extracted, chunked and indexed for keyword search (SQLite FTS5 / BM25) and, when the collection has
+an embedding model, vector search. The two are fused with reciprocal rank fusion.
+
+## Code map
+
+| File | Role |
+|---|---|
+| `src/main/rag/rag.ts` | `RagService`: collections, documents, the indexing queue, embedding, search (keyword, vector, hybrid, agentic), `ask`, snapshots |
+| `src/main/rag/chunker.ts` | A chunker that understands Markdown |
+| `src/main/rag/extract.ts` | File and URL extraction: PDF (`unpdf`), DOCX (`mammoth`), HTML (`@mozilla/readability` + `linkedom` → `turndown`), code and text; crawling; rendering pages that need JavaScript |
+| `src/main/rag/examples.ts` | Seeds the "Cloth examples" collection from bundled docs |
+| `src/main/agent/hub.ts` | `rag_index` (the agent adds files to a collection) |
+| `src/renderer/src/pages/Knowledge.tsx` | Knowledge page: collections, documents, chunks, search playground, ask |
+
+## Storage (SQLite)
+
+| Table | Key columns |
+|---|---|
+| `collections` | `embedding` (ModelRef JSON or null), `embedding_dim` |
+| `documents` | `source_type` (`file`, `url`, `text`), `source` (unique per collection), `status` (`indexing`, `ready`, `error`), `hash` (SHA-1 of the text), `chunk_count`, `bytes`, `embedded` |
+| `chunks` | `ord`, `heading_path`, `text`, `embedding` BLOB (Float32) |
+| `chunks_fts` | FTS5 over (title, heading_path, text), `porter unicode61 remove_diacritics 2`, rowid = `chunks.rid` |
+
+Deleting a collection or document cascades to its chunks; the FTS rows are deleted alongside. Vectors are cached
+in memory per collection (`vectorCache`) for search.
+
+## Indexing
+
+All indexing work runs **one job at a time** through `enqueue`, and progress goes out on the `ingest` event.
+
+### Sources
+
+| Call | Source |
+|---|---|
+| `ingestPaths(collection, paths)` | `expandPaths` walks folders (at most 5,000 files) and keeps indexable files (`isIndexable`: code, text, rich formats, plus README, LICENSE, Dockerfile, Makefile) |
+| `ingestUrl({url, crawl, maxPages, render})` | One page, or a crawl of up to `maxPages` (default 25, max 1,000) pages **under the start URL's path**, breadth first |
+| `ingestText(collection, title, text)` | Pasted text |
+| `syncSource(collection, prefix)` | Re-index everything under a folder or URL prefix; drop documents whose files are gone |
+| `reindexDocument(id)` | One document again |
+
+### Extracting
+
+`extractFile` / `fetchUrl` → `Extracted {title, text, code?, html?}`:
+- **HTML:** Readability picks the main content, and `turndown` converts it to Markdown, keeping headings for the
+  chunker.
+- **Pages that need JavaScript:** `needsRendering(page)` detects them (little text, app-shell markers). With
+  render mode `auto` they're re-fetched through **Obscura**, the bundled headless renderer (see
+  [web-search](../web-search/README.md)). `always` and `never` force the choice. Once a crawl needs rendering, it
+  keeps rendering (`sticky`).
+- Fetches use the network CA certificate from Settings.
+
+### `index(collection, type, source, load)`
+
+1. Upsert the document as `indexing`.
+2. Extract and hash the text. **If the hash and status are unchanged and it's embedded (or the collection has no
+   embedding model), it's done.** Re-indexing unchanged content is free.
+3. `chunkText(text, {size: chunkSize (1,600 chars), overlap: chunkOverlap (200), code})`:
+   - split on Markdown headings, tracking the **heading path** (`Guide › Setup › Windows`) so each chunk carries
+     its context;
+   - keep fenced code blocks whole where possible;
+   - pack paragraphs up to `size`, with an overlap measured in paragraphs;
+   - code files skip heading detection.
+4. With an embedding model, embed each chunk as `embedText(headingPath, text)`. An embedding error keeps the
+   chunks (keyword search still works) and records the error.
+5. Replace the document's chunks and FTS rows, and set `status: ready` and the counts.
+6. Errors set `status: error` with a readable message, for example "No readable text on this page — it is
+   probably rendered by JavaScript…".
+
+### `embedMissing(collection)`
+
+Embeds the chunks that have no vector, in batches of 64. Used after setting or changing a collection's embedding
+model.
+
+## Search
+
+`search({query, collectionIds?, mode = 'hybrid', k = 8 (max 50), model?})`:
+
+| Mode | How |
+|---|---|
+| `keyword` | `keywordSearch`: query terms (letters and digits, minus stopwords and 1-character terms) OR-ed in an FTS5 `MATCH`, ranked by `bm25(chunks_fts, 3.0, 2.0, 1.0)`, so a title match weighs 3×, the heading path 2× and the text 1×. Top 60 |
+| `vector` | Embed the query once per embedding model, cosine similarity over each collection's cached vectors, top 60 |
+| `hybrid` | Both, fused |
+| `agentic` | A model plans 2–4 extra queries; each runs hybrid; fuse; **reflection**: the model judges whether the top snippets cover the question and may add up to 2 follow-up queries; fuse again; return the top `k`. Falls back to hybrid with no model |
+
+### Fusion
+
+`fuse(lists, k)` uses reciprocal rank fusion: each chunk scores `Σ 1/(60 + rank)` over every ranked list
+(`RRF_K = 60`). At most **3 chunks per document** are kept (`MAX_PER_DOC`), so one long document can't fill the
+results.
+
+Each `RagHit` carries title, source, heading path, text, score, and its BM25 and vector ranks. `notes` explain any
+fallbacks ("No embeddings configured — keyword-only results").
+
+## Ask
+
+`ask(input)` = `search`, then a one-shot completion with the default model: "Answer using ONLY the numbered
+passages. Cite every claim as [n]…" (temperature 0.2, at most 1,500 tokens). With no model it returns the passages
+and a hint.
+
+## Agents and the knowledge base
+
+- **`rag_search`** is offered when collections are in scope (the chat's `collectionIds`, or all of them). The
+  system prompt lists the collections with their document counts and asks for iterative searching and `[n]`
+  citations.
+  - `formatHitsForModel` numbers the hits for the model.
+  - The UI shows sources under the reply. Citation chips in Markdown show a hover card with the passage.
+- **`rag_index`** lets the agent add files or folders from its workspace to a collection (`indexKnowledge`, paths
+  confined to the workspace).
+
+## Snapshots and examples
+
+- `snapshot(collection)` / `importSnapshot(snap)` export and import a collection with its chunks and vectors.
+  Exported apps carry their knowledge this way; see [app-export](../app-export/README.md).
+- `ExamplesService.seedIfNeeded()` creates **Cloth examples** from the bundled `resources/examples` once at
+  startup.
+
+## Settings
+
+`chunkSize`, `chunkOverlap`, `embeddingModel` (default for new collections), and the web settings used for URLs
+(CA certificate, Obscura).
+
+## Tests
+
+`knowledge-sync` and `features` (both `tests/<name>.test.ts`). Retrieval is also checked in the smoke run
+(`smoke.ts`).

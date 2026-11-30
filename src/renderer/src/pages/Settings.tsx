@@ -67,7 +67,7 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: 'models', title: 'Models', icon: Cpu, blurb: 'Which model does each job. Add or edit providers on the Models page.', keywords: 'default model embedding image llm provider' },
   { id: 'chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, how long ones stay within the model’s limit, the background behind them, and how agents tidy the code they write.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact summarise summarize context window title name rename ai titles background theme shader animation flow waves strength' },
-  { id: 'coding', title: 'Coding rules', icon: Code, blurb: 'Rules every agent follows when it writes code.', keywords: 'style conventions lint ast-grep sgconfig agents.md claude.md preferences' },
+  { id: 'coding', title: 'Coding rules', icon: Code, blurb: 'Rule checks on the code agents write.', keywords: 'style conventions lint ast-grep sgconfig agents.md claude.md preferences rules' },
   { id: 'languages', title: 'Languages', icon: Translate, blurb: 'The languages you work in, and the language servers that give agents go to definition, references and type errors.', keywords: 'lsp language server code intelligence gopls rust-analyzer clangd jdtls pyright typescript go rust c++ java install', desktopOnly: true },
   { id: 'subagents', title: 'Subagents', icon: Robot, blurb: 'Helpers a chat can hand parts of a task to, what they may do, and the reasoning levels they run at.', keywords: 'task delegate reader writer operator access reasoning tier parallel turns agent' },
   { id: 'web', title: 'Web search', icon: GlobeHemisphereWest, blurb: 'Where chats look things up when web search is on.', keywords: 'searxng obscura web_fetch internet results' },
@@ -406,7 +406,7 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
         </>
       )
     case 'coding':
-      return <CodingRulesSection value={settings.codingRules} />
+      return <CodingRulesSection />
     case 'languages':
       return <LanguagesSection languages={settings.languages ?? []} />
     case 'subagents':
@@ -777,30 +777,15 @@ function LanguagesSection({ languages }: { languages: LanguageId[] }) {
   )
 }
 
-function CodingRulesSection({ value }: { value: string }) {
-  const update = useApp((s) => s.updateSettings)
-  const [rules, setRules] = useState(value)
+function CodingRulesSection() {
   const [rulesDir, setRulesDir] = useState<string | null>(null)
-  useEffect(() => setRules(value), [value])
   useEffect(() => {
     void api.app.info().then((info) => setRulesDir(info.rulesDir))
   }, [])
   return (
     <>
-      <Group title="Instructions" note="Added to every chat and agent that works in a folder. A folder's AGENTS.md (or CLAUDE.md) comes after them and wins where they disagree.">
-        <div className="grid gap-2 p-4">
-          <Textarea
-            rows={10}
-            value={rules}
-            aria-label="Coding rules"
-            placeholder={'How you want code written, e.g.\n- Use early returns instead of nested if/else.\n- Name things after what they mean, not how they work.'}
-            onChange={(e) => setRules(e.target.value)}
-            onBlur={() => rules !== value && void update({ codingRules: rules })}
-          />
-        </div>
-      </Group>
-      <Group title="Rule checks" note="Agents see what these rules find right after each change, and fix it in the same turn.">
-        <Row label="Rule files" hint="ast-grep rules (.yml) in this folder are checked in every folder. A folder's own sgconfig.yml rules are checked too." stacked>
+      <Group title="Rule checks" note="After each change, agents see the rule violations that change introduced and fix them in the same turn. For a project's own conventions, write them in its AGENTS.md.">
+        <Row label="Rule files" hint="ast-grep rules (.yml) in this folder are checked in every folder, and a folder's own sgconfig.yml rules too. Cloth adds its built-in rules here once: edit or delete them as you like." stacked>
           <div className="flex items-center gap-2">
             <span className="selectable min-w-0 flex-1 truncate rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-caption text-muted">{rulesDir ?? '…'}</span>
             {!isMobile && rulesDir && (
@@ -901,19 +886,34 @@ function AboutSection() {
   useEffect(() => {
     void api.app.info().then(setInfo)
   }, [])
+  useEvent('settings', () => void api.app.info().then(setInfo))
   if (!info) return null
+  const folder = (path: string) => (
+    <div className="flex items-center gap-2">
+      <span className="selectable min-w-0 flex-1 truncate rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-caption text-muted">{path}</span>
+      {!isMobile && (
+        <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void api.app.openPath(path)}>
+          Open
+        </Button>
+      )}
+    </div>
+  )
   return (
     <>
       <Group title="Data">
-        <Row label="Data folder" hint="API keys are encrypted with the OS keychain." stacked>
-          <div className="flex items-center gap-2">
-            <span className="selectable min-w-0 flex-1 truncate rounded-md border border-line bg-bg px-2.5 py-1.5 font-mono text-caption text-muted">{info.dataDir}</span>
-            {!isMobile && (
-              <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void api.app.openPath(info.dataDir)}>
-                Open
-              </Button>
-            )}
-          </div>
+        <Row label="Config folder" hint="Your settings (settings.json), MCP servers (mcp.json), agents, rule checks and AGENTS.md, as files you can edit, sync or share. Changes made by hand apply at once. Secrets stay encrypted in the data folder." stacked>
+          {folder(info.configDir)}
+          {info.configProblems.map((p) => (
+            <div key={p.file} role="alert" className="mt-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
+              {p.message}
+            </div>
+          ))}
+        </Row>
+        <Row label="Skills folder" hint="Shared with other tools that read ~/.agents/skills, such as the skills CLI." stacked>
+          {folder(info.skillsDir)}
+        </Row>
+        <Row label="Data folder" hint="Chats, usage, providers and caches. API keys and MCP secrets are encrypted with the OS keychain." stacked>
+          {folder(info.dataDir)}
         </Row>
       </Group>
       {!isMobile && (

@@ -1,0 +1,449 @@
+# Chat
+
+The main surface of Cloth. A chat is one conversation with an agent: its settings, its message history, its runs,
+and the list it sits in.
+
+This spec covers the chat as data (sessions), how one turn runs from start to finish, streaming to the UI, the
+queue and nudges, summarising (compaction), attachments, titles, and the chat list and header.
+
+What the agent can *do* inside a turn is covered elsewhere:
+- tools: [agent-runtime](../agent-runtime/README.md);
+- permissions: [permissions-and-safety](../permissions-and-safety/README.md);
+- subagents: [agents-and-subagents](../agents-and-subagents/README.md);
+- Spec → Ship and OpenSpec: [spec-to-ship](../spec-to-ship/README.md).
+
+## Code map
+
+| File | Role |
+|---|---|
+| `src/main/agent/chat.ts` (2,600 lines) | `ChatService` (sessions, runs, queue, titles, rewind) and `AgentRuntime` (system prompt, tool scope, building the pi `Agent`). Also `toUiMessages()`, which turns stored messages into UI messages |
+| `src/main/agent/compaction.ts` | Summarising: budget, where to cut, the summary prompt, carrying the summary |
+| `src/main/agent/attachments.ts` | Attachments to model content (images, text, PDF/DOCX/HTML extraction) |
+| `src/shared/types.ts` | `ChatSession`, `UiMessage`, `UiBlock`, `ToolTrace`, `ChatEvent`, `ContextUsage`, `NudgeInput` |
+| `src/shared/chat-order.ts` | `ordered()`: the order chats show in within a group |
+| `src/renderer/src/pages/Chat.tsx` | Chat list (groups, drag, context menu) and `ChatView` (transcript, composer, header) |
+| `src/renderer/src/pages/chat/*` | Header switcher (`Switcher.tsx`), side panel tabs, composer bar, plan and stage cards |
+| `src/renderer/src/lib/queue.ts` | Messages queued while a chat is busy, and nudges |
+| `src/renderer/src/lib/drafts.ts` | Unsent message box per chat; drafts handed over from Boards |
+| `src/renderer/src/lib/copy.ts` | Copying replies and selections as Markdown + HTML |
+| `src/renderer/src/components/ContextMenu.tsx` | The generic right-click menu |
+
+## Data model
+
+### Storage: the `sessions` row
+
+| Column | Content |
+|---|---|
+| `id` | `ses_` + 16 hex |
+| `title` | Shown in the list; `'New chat'` until named |
+| `config` | JSON `SessionConfig`: everything in `ChatSession` except id, title, preview and timestamps |
+| `messages` | JSON pi `AgentMessage[]`: the history sent to the model, stored exactly as pi produced it |
+| `archive` | JSON `AgentMessage[]`: turns summarised away, kept so the UI can still show them |
+| `preview` | Start of the latest reply or question (`previewOf`), for the chat list |
+| `created_at`, `updated_at` | ms; `updated_at` moves on every saved message, so the list sorts by activity |
+
+The messages are pi's own format, not a Cloth format. That means a session replays into the next turn byte for
+byte, with tool calls, tool results, thinking, usage and `stopReason` intact. `toUiMessages()` derives the UI
+view each time it's needed.
+
+### `ChatSession` fields that drive behaviour
+
+- **Model and effort:**
+  - `model: ModelRef {providerId, modelId}`.
+  - `thinking`: effort, normalised by `shared/effort.ts`.
+  - `contextLimit`: overrides the model's context window for summarising, the context meter and the request budget.
+- **Where it works:**
+  - `workspace`: the folder.
+  - `container`: work in Docker on a copy instead; see [workspaces-and-containers](../workspaces-and-containers/README.md).
+  - `projectId`.
+- **What it may do:**
+  - `permissions` (`auto | manual | plan`), and `access`, the mode Plan returns to.
+  - `fileAccess`, `shell` and `autoApprove` are derived from `permissions` and kept for older screens.
+- **Capabilities:** `knowledgeEnabled` + `collectionIds`, `skillsEnabled`/`skillsOff`/`skillsAlways`, `webEnabled`,
+  `customTools`, `subagents`, `autoTiers`, `codeIntel`, `imagesEnabled`, `computerUse` (+`computerConsent`),
+  `mcpServers` (null = every switched-on server) and `disabledTools`.
+- **Identity:** `agentId` (set up from a saved agent), `systemPrompt` (the chat's own instructions), `origin`
+  (made by an automation), and `titleSource`/`titleTurns`.
+- **Lifecycle:** `archivedAt`, `sortOrder`, `workflow` (Spec → Ship) and `openspec` (OpenSpec mode).
+
+### UI messages
+
+`UiMessage { id: 'm<timestamp>', role, blocks: UiBlock[], usage, model, error, skills, agents, attachments, summary, archived, planApproval, workflowStage }`.
+
+A `UiBlock` is one of `text`, `thinking` or `tool` (a `ToolTrace`). A `ToolTrace` carries the call's args,
+status, result and duration, plus whichever extras apply:
+- `changes` (file diffs, which can be undone);
+- `subagent` (a nested run with its own blocks);
+- `image`, `swatch`, `computer`, `plan`, `questions`, `stageGate` or `openspecStep`.
+
+`toUiMessages(messages, pendingToolCalls?, partials?)`:
+- folds an assistant message and its `toolResult` messages into one assistant `UiMessage`;
+- pairs each tool call with its result by id;
+- marks calls still pending as `running`;
+- pulls skill, agent, attachment and summary blocks back out of user messages (see "User messages" below).
+
+## Creating a chat
+
+`ChatService.create(config)` layers its settings, later layers winning:
+
+1. `DEFAULT_CONFIG`, the default chat model and `subagents.enabledByDefault` from Settings.
+2. The **shared setup** (`kv 'chat.sharedSetup'`). These are the setup switches the user last changed in any chat
+   not set up from an agent: `SHARED_KEYS` = skills, web, custom tools, subagents, code intelligence, images,
+   knowledge, MCP servers, disabled tools, auto tiers and context limit.
+3. The project's chat config (`projects.chatConfig`): its folder and defaults.
+4. Whatever the caller asked for.
+
+Then:
+- **Folder:** with no folder, project or container given, the chat gets Settings' `defaultWorkspace`, if it still
+  exists.
+- **Permissions:** what was asked for, else the project's, else `defaultPermissions`, else `manual`
+  (`resolvePermissions`).
+- **Effort:** the effort last picked for this model (`kv 'chat.effortByModel'`).
+
+### Picks carry over (`rememberPicks`)
+
+What the user picks in one chat carries over to later chats:
+- Picking a model makes it the default chat model.
+- Picking an effort remembers it for that model.
+- Picking Auto or Manual makes it the default mode for new chats.
+
+Plan mode doesn't carry over, and neither do changes OpenSpec makes itself.
+
+### Updating (`update`)
+
+`update` rebuilds the whole `SessionConfig` from an **explicit field list** plus the patch. **A new config field
+must be added to that list, or `update` silently drops it.**
+
+Other rules in `update`:
+- Old-style `fileAccess`/`shell`/`autoApprove` patches become a permission mode.
+- `computerUse: false` revokes consent.
+- A `title` without a `titleSource` counts as typed by the user, so AI titles stop touching it.
+- With `{share: true}`, the shared keys in the patch become the shared setup and are copied into every other chat
+  that isn't an agent's (`shareSetup`). Keys the chat's project decides are skipped. Other chats change without
+  their `updated_at` moving, and a `setup` event tells lists to reload.
+
+## One turn, end to end
+
+`send(id, text, skills, attachments, agents)` → `run(id, message, title)`.
+
+```mermaid
+sequenceDiagram
+  participant UI as ChatView
+  participant CS as ChatService
+  participant RT as AgentRuntime
+  participant A as pi Agent
+  participant LLM as Provider
+  UI->>CS: chat.send(id, text, skills, files, agents)
+  CS->>CS: unarchive, busy check, build user message
+  CS-->>UI: event start, message (the user's)
+  CS->>CS: runScope, start MCP servers, instructions
+  CS->>RT: systemPrompt(scope, instructions)
+  CS->>CS: auto-compact if over threshold
+  CS->>RT: createAgent(model, scope, thinking, history, prompt)
+  CS->>A: system sections: permissions, stage, OpenSpec step
+  CS->>A: prompt(message)
+  loop each step
+    A->>LLM: request (prepareRequest may summarise or trim)
+    LLM-->>A: stream text, thinking, tool calls
+    A-->>CS: message_update (batched every 40ms)
+    CS-->>UI: event message (assistant turn so far)
+    A->>A: run tools (approvals may pause)
+    A-->>CS: tool_execution_end, message_end
+    CS->>CS: saveMessages; deliver nudges at turn_end
+  end
+  CS-->>UI: event end (error?)
+  CS->>CS: auto-advance workflow, final commit, report, retitle
+```
+
+### Steps in detail
+
+1. **Before anything else:**
+   - Writing in an archived chat unarchives it.
+   - An OpenSpec run paused for review counts this reply as approval.
+   - `busy(id)` refuses a second run.
+2. **The user message** (`userMessage`). A plain message is a string. Otherwise it's an array of content blocks:
+   - each `/skill` adds `<skill-invocation name="…">` with the skill's full instructions and its list of bundled
+     files;
+   - each `@agent` adds `<agent-mention name="…">`, telling the agent to hand the request to that agent with `task`;
+   - each attachment adds its content (see Attachments);
+   - then the text. A message that is only `/skill` becomes "Apply the /x skill.", and attachments alone become
+     "Have a look at the attached file."
+3. **Title from the first message.** A chat still called "New chat" takes the first 60 characters of the message
+   at once (`titleSource: 'first-message'`).
+4. **Shown immediately.** `start` and the user message are emitted before any preparation, so the message appears
+   at once. Preparation runs under an `AbortController` kept in `starting`, so Stop works even during setup.
+5. **Scope and prompt:**
+   - `runScope(id)` turns the chat's switches into a `ToolScope`.
+   - Tagging an agent forces `subagents` on for this run.
+   - The chat's MCP servers are started on demand (`mcp.ensure`), in parallel with loading the instructions.
+   - `instructions(session)` = the project's part ("This chat belongs to the project X", its instructions and
+     its design system's Markdown) + the agent role ("You are working as the X agent…" + its instructions) + the
+     chat's own `systemPrompt`. The folder's `AGENTS.md`/`CLAUDE.md` is added separately, in the Coding rules
+     section of the system prompt.
+   - `runtime.systemPrompt(scope, instructions)` builds the final system prompt; see
+     [agent-runtime](../agent-runtime/README.md).
+6. **Pre-flight compaction.** With `autoCompact` on, if estimated history + the incoming message's tokens
+   (chars/4 + 2,000) exceed the threshold, summarise first. The user message is emitted again afterwards, because
+   the UI reloads after summarising.
+7. **Building the agent.** `runtime.createAgent({model, scope, thinking, history, systemPrompt})`. Then three
+   **system sections** are appended as `SystemMessage`s, each only when its text differs from what the agent was
+   last told:
+   - `permissions`: the permission mode, phrased for this folder or container;
+   - the Spec → Ship stage;
+   - the OpenSpec step.
+
+   This keeps the cached prompt prefix stable, and tells the model about a mode change mid-conversation without
+   rewriting earlier history.
+8. **`prepareRequest`** runs before every model call:
+   - **Cut-off recovery.** A previous reply cut off by the output limit before saying or doing anything
+     (`cutOffEmpty`) is dropped, and `finishTurn` allows one automatic continue.
+   - **Mid-turn compaction.** If the last message is a tool result and the estimated history exceeds the
+     threshold, summarise. The latest step stays whole (`splitTurns`). `retryAbove` stops it summarising again
+     until the history grows by another tenth of the window.
+   - **Last-resort trimming.** If the latest tool results alone would leave no room, they're trimmed *for the
+     request only* (`fitToolResults`). The stored history keeps them whole.
+   - `datedSummaries` stamps each summary with when it was made, so usage the provider reported before the
+     summary doesn't size the reply's limit.
+9. **Streaming.**
+   - `message_update`, `tool_execution_start` and `tool_execution_update` events schedule a `pushTurn` at most
+     every **40 ms**.
+   - `pushTurn` converts the messages since the start of the turn, plus the message still streaming, plus partial
+     tool details, into the assistant `UiMessage`, and emits it whole. The UI replaces the turn; it isn't sent as
+     deltas.
+   - `message_end` and `tool_execution_end` also **save** the full history.
+   - Each assistant message gets `genMs`, the time from its first output token to its end, which the UI turns into
+     tokens per second.
+10. **End** (`finally`):
+    - save the history and release computer use;
+    - for an `openai-compatible` provider (LM Studio and similar), re-read the model's real context size, since
+      it's only known once the model has loaded;
+    - return unread nudges to the queue;
+    - emit `end` with any error.
+11. **After the run:**
+    - Spec → Ship auto-advance, workflow clean-up and the final commit (see [spec-to-ship](../spec-to-ship/README.md));
+    - a `report` event, which becomes a desktop notification when Cloth isn't in front;
+    - `retitle`.
+
+Usage made by the run is attributed with `usage.run({source: 'chat', ref: id})`.
+
+### Stop, rewind, resend
+
+- **`abort(id)`** stops the running agent, or cancels the `starting` controller. A run stopped during setup still
+  saves the user message.
+- **`rewind(id, uiMessageId)`** cuts the history at that message. If it was the first user message carrying a
+  summary, the summary is kept in `carry` and re-attached to the next message, so an earlier compaction isn't lost.
+- **`resend`** = rewind + run the same content again.
+- **Regenerate** in the UI resends the user message before the reply.
+- **`undoChange(id, toolCallId)`** restores a file from its checkpoint; see
+  [permissions-and-safety](../permissions-and-safety/README.md).
+
+## Queue and nudges
+
+A message written while the chat is working can go two ways:
+
+| Composer action | What happens | Where it lives |
+|---|---|---|
+| **Enter** (nudge) | `chat.nudge(id, input)`. Held in main and handed to the agent at the next `turn_end` with `agent.steer()` (`steeringMode = 'all'`). The agent reads it before its next model call and carries on | Main process, `HeldNudge[]`; `nudges` events keep the UI in step |
+| **Send after reply** | `enqueue(sessionId, m)` in `lib/queue.ts`. Sent as a normal message once the chat is free (`drain`) | Renderer zustand store, not saved across restarts |
+
+How a nudge travels:
+- One written while the run is still preparing is delivered together with the first message.
+- When the agent reads it, it appears in the transcript where it landed (the `message_end` of that user message).
+- A run that ends or is stopped before reading it **returns** it (`returnNudges` → event `nudges.returned`), and
+  the renderer moves it to the queue.
+- `drain` runs when a reply ends, plus a fallback effect whenever `running` turns false.
+
+## Summarising (compaction)
+
+`compaction.ts`. Triggered automatically (above), or by hand with `chat.compact(id, {instructions})` or `/compact`.
+
+### Budget
+
+`budget(window)`:
+
+| Value | Formula | Meaning |
+|---|---|---|
+| `threshold` | 0.75 × window (`AUTO_COMPACT_AT`) | Summarise once the history reaches this |
+| `keep` | min(20,000, 0.3 × window) | Recent tokens kept verbatim |
+| `reserve` | window − threshold | Room for the reply, tool results and the summary call |
+
+### Estimating
+
+`estimateHistory(messages, since)` uses the last provider-reported usage plus the estimated tokens after it. Usage
+reported before `compactedAt:<id>` (kv) is ignored, because it describes the longer history.
+
+### Cut
+
+`planCompaction(messages, keep, {steps})` finds the cut with `findCut`:
+- never inside a tool call / tool result pair;
+- with `splitTurns`, it may cut *inside* a turn, between steps.
+
+The plan holds `older` (to summarise), `previous` (an earlier summary, which is folded in) and the kept tail.
+
+### Summary call
+
+`summarize(providers, model, older, {previous, instructions, contextWindow})`:
+- uses `pi-coding-agent`'s `serializeConversation`;
+- the system prompt asks for a context checkpoint in a fixed format that keeps exact paths, names, commands,
+  errors and decisions, with In Progress and Next Steps sections.
+
+### Result
+
+`compactedHistory`: system messages, then the summary wrapped in `<conversation-summary>` riding on the first kept
+user message as a text block, then the kept messages.
+- A mid-turn summary uses a preamble telling the model to carry on without stopping to report.
+- The summarised messages are appended to the `archive` column.
+- The UI shows them marked `archived`, and shows the summary on the message that carries it.
+
+### Strip tool results
+
+`stripToolResults(id)` is the cheaper alternative. It replaces every tool result's output with a short note, so
+the model sees that it was removed, while the UI still shows the original. It sets `compactedAt`.
+
+### Events
+
+Summarising emits `compacting` and then `compacted` (with `error` on failure, except when stopped).
+
+## Context meter
+
+`chat.contextUsage(id)` returns `ContextUsage`:
+- `tokens`, `window` (and `estimated` when the provider doesn't report a size; 32,768 is the fallback) and
+  `threshold`;
+- a breakdown into system, tools, skills, summary, user, assistant and tool results, scaled to the total;
+- the chat's `cost`, including agents it handed work to.
+
+`refreshLimits` re-queries the provider for the model's window and output limit in the background. This is why
+changing the model no longer blocks the UI.
+
+## Attachments
+
+`attachments.ts`, limits:
+
+| Limit | Value |
+|---|---|
+| Attachments per message | 10 (`MAX_ATTACHMENTS`) |
+| Image size | 5 MB; PNG, JPEG, GIF, WebP become `ImageContent` |
+| File size | 100 MB |
+| Text kept per file | 120,000 characters (marked truncated beyond that) |
+
+- PDF, DOCX and HTML are extracted to text with the knowledge base's extractors.
+- Other files are read as UTF-8 text.
+- Files are wrapped as `<attached-file name="…">…</attached-file>`. `parseFileBlock` reverses this so the
+  transcript shows a chip instead of the text.
+- The composer takes files from the picker, drag and drop, or paste (`clipboardData.files`).
+
+## Titles
+
+`retitle(id)` runs after each successful run:
+- It runs when AI titles are on (Settings `aiTitles`) and the user hasn't typed a title.
+- It's due after the first user message, and once more when there are at least 4, since the subject is clearer
+  by then (`titleTurns`).
+- It sends an excerpt (first two user messages, the first reply, the last two user messages, each clipped) to
+  `titleModel` or the chat's model with `TITLE_SYSTEM`: 2–6 specific words, sentence case, no generic words.
+- `cleanTitle` strips quotes and punctuation.
+- If the user renamed the chat meanwhile, the AI title is discarded.
+
+## The chat list (renderer)
+
+### Groups
+
+There's a group per project, plus ungrouped chats. Archived chats are hidden behind "Show archived". Within a
+group, `ordered()` puts unplaced chats first (newest `updatedAt` first), then placed chats by `sortOrder`.
+
+### Manual order
+
+Drag a row (a ghost follows the pointer) to reorder it. `chat.reorder(ids, clear)` writes `sortOrder` into the
+config **without touching `updated_at`**, because reordering isn't activity.
+- Dropping on a project heading moves the chat to that project, clears its order and adopts the project's folder.
+- **Esc** cancels a drag.
+- **Alt+↑/↓** moves the open chat.
+- "Sort by date" on a heading clears the order.
+
+### Context menu
+
+`ContextMenu.tsx` is generic, shown through a portal and kept inside the window. Entries are `item`, `sub`,
+`confirm` or `sep`.
+
+On a chat:
+- Rename (inline, also **F2**);
+- Move to a project (submenu);
+- Archive / Unarchive;
+- Delete, confirmed inside the menu.
+
+The **menu key** and **Shift+F10** open it from the keyboard.
+
+### Delete
+
+`chat.remove(id)`. The UI shows a "deleted" toast and forgets the chat's unsent draft.
+
+## The chat header (renderer)
+
+`Switcher.tsx › Breadcrumb` shows **project / chat**, and each part opens a searchable popover (↑↓, Enter):
+- **Project:** picking one opens its newest chat, or creates one if it has none.
+- **Chat:** Recent and Archived tabs, plus "New chat in …". **Ctrl+P** toggles it.
+
+The ··· menu has Rename, which turns the title into a text box; plus move, archive and delete.
+
+## The transcript and composer (renderer)
+
+### Rendering
+
+- User bubbles, and assistant turns made of Markdown text, collapsible thinking, tool trace cards and activity
+  groups (`lib/activity.ts › groupTurn`, `planRun`).
+- Special cards: plans, question rounds, stage gates, OpenSpec steps, swatches, agent runs and changed files with
+  Undo.
+- Under each reply: model name, token counts, cost (with agents' share) and sources.
+
+### Scrolling
+
+- "Stick to bottom" while the user is near the end (within 120 px).
+- Scrolling up by hand releases it.
+- **Jump to latest** shows only when there's something below.
+
+### Copy
+
+The copy button and Ctrl+C on a selection both write Markdown as `text/plain` and clean HTML as `text/html`
+(`lib/copy.ts`):
+- Empty text blocks around tool calls are dropped, so a copy starts with the first real line.
+- A selection inside one code block copies the plain code.
+- Buttons, icons and hover cards are left out (`data-nocopy`).
+
+### The message box
+
+- `/` opens the skill picker (`slash.tsx`) and `@` opens the agent picker.
+- Skills and agents named inline are highlighted.
+- Unsent text is saved per chat in `localStorage 'cloth.unsent.<id>'`: 300 ms after typing stops, when leaving
+  the chat, and on window unload. It's restored when the chat opens and cleared when the message is sent or the
+  chat is deleted.
+- Boards' "Open in chat" leaves `cloth.draft.<id>`, which takes precedence once.
+
+### Composer bar
+
+`ComposerBar.tsx`: attach, folder, mode (Chat / Spec → Ship / OpenSpec), permission mode, and the model and effort
+picker. Changing the model applies straight away; the context meter updates when the provider answers.
+
+## API surface (`chat.*`)
+
+| Group | Calls |
+|---|---|
+| Sessions | `list`, `get`, `create`, `update`, `remove`, `reorder`, `useAgent`, `retitle` |
+| Messages | `send`, `resend`, `messages`, `rewind`, `abort` |
+| Nudges | `nudge`, `unnudge`, `nudges` |
+| Context | `contextUsage`, `compact`, `stripToolResults`, `setup` |
+| Approvals and questions | `pendingApprovals`, `resolveApproval`, `pendingQuestions`, `answerQuestion`, `undoChange` |
+| Workflows | `approvePlan`, `startWorkflow`, `advanceWorkflow`, `stopWorkflow`, `setWorkflowAutoContinue`, `setWorkflowApproveSpec` |
+
+Events go out on `chat`, with the `ChatEvent` union: `start`, `message`, `end`, `title`, `setup`, `approval`,
+`approval-done`, `question`, `question-done`, `compacting`, `compacted`, `report` and `nudges`.
+
+## Tests
+
+`chat-archive`, `chat-order`, `chat-picks`, `chat-shared-setup`, `chat-titles`, `chat-cost`, `auto-compaction`, `context-limit`, `cut-off-reply`, `strip-tool-results`, `nudge`, `send-ready`, `reply-speed` and `attachments` (all `tests/<name>.test.ts`). They drive `ChatService` with stubbed providers, or `scripts/mock-llm.mjs`.
+
+## Known gaps
+
+- The send-after-reply queue lives in the renderer and is lost on restart. Nudges are lost too if the app quits
+  mid-run.
+- `update()`'s explicit field list is easy to forget when adding a config field.
+- The 32,768-token fallback window can trigger early compaction on models whose window the provider doesn't
+  report. Setting a context limit on the chat fixes it.

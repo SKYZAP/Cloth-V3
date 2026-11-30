@@ -1,0 +1,143 @@
+# Workspaces and containers
+
+Where a chat's agent works:
+- **directly in a folder** on this computer;
+- **in a Linux container** on a private copy of that folder;
+- **with no folder at all**.
+
+For Spec → Ship workers, also in a git worktree.
+
+## Choosing where
+
+| Chat setting | Agent works in | Shell | Changes reach the folder |
+|---|---|---|---|
+| `workspace: null`, `container: null` | Nowhere (no folder tools) | none | none |
+| `workspace: <path>` | The folder itself | bash (macOS and Linux), PowerShell plus Git Bash (Windows) | Immediately; undo per change (checkpoints) |
+| `container: {image, network}` | A copy of the folder (or an empty one) mounted at `/workspace` | bash in the container | Only through **Apply** in the review sheet |
+| Spec → Ship worker | A git worktree on its own branch | as the chat | Merged when the worker finishes; see [spec-to-ship](../spec-to-ship/README.md) |
+
+How a chat gets its folder:
+- the folder picker in the composer bar;
+- the project's folder;
+- for chats with no folder, project or container, Settings' `defaultWorkspace`, if it still exists.
+
+The **container** switch (Settings or the composer's folder menu) holds an image (default `node:22`) and whether
+the network is on.
+
+## Code map
+
+| File | Role |
+|---|---|
+| `src/main/agent/containers.ts` | `ContainerService`: Docker status, the copy, running the container, exec, changes / apply / discard / reset, idle stop, the `dockerCli` wrapper |
+| `src/main/agent/ports.ts` | `PortService`: opens servers listening inside a container on this computer |
+| `src/main/agent/workspace.ts` | Folder tools, path confinement, checkpoints; see [agent-runtime](../agent-runtime/README.md) |
+| `src/main/panel/terminals.ts` | Terminals open inside the container when the chat has one |
+| `src/renderer/src/pages/chat/ContainerChanges.tsx` | Review sheet: changed files, diff, Apply / Discard, forwarded ports |
+
+## Containers in depth
+
+### Docker status
+
+`status(force)` runs `docker version --format {{.Server.Version}}` (cached for 15 s) and returns one of:
+- available, with the version;
+- not running ("start Docker Desktop");
+- not installed.
+
+### The private copy
+
+`prepare(sessionId, folder)` → `copyFrom`:
+- The copy lives at `<data>/containers/<session>/workspace`.
+- Every file of the folder is copied except:
+  - `COPY_SKIP`: `node_modules`, `.venv`, `venv`, `__pycache__`, `.next`, `.turbo`, `target`, `.cache`,
+    `.pnpm-store`;
+  - anything the folder's `.gitignore` files exclude (the `ignore` package, applied per folder);
+  - beyond 200,000 files.
+- A **manifest** records each copied file's SHA-1, which is the baseline that changes are measured from.
+- A stat cache (size, modified time, hash) skips re-hashing unchanged files. Files modified in the last 2 s are
+  never cached, because a same-size edit in the same tick would look unchanged.
+- **The chat's folder changes.** The copy is rebuilt from the new folder, but files changed in the copy that are
+  still waiting for review are kept. A `moving.json` marker makes this safe across a crash.
+- All copy, changes, apply and discard work for one chat runs one job at a time (`serial`): a turn, a terminal
+  and the review sheet can all ask at once.
+
+### Running
+
+`ensureRunning(sessionId, {image, network})` → `startOne`. The container is named `cloth-<session>` and labelled
+`cloth.session=<id>`.
+- **Exists with the same settings** (`container.json`): `docker start` if it's stopped.
+- **Otherwise**, `docker rm -f -v` the old one, then:
+
+  ```
+  docker run -d --init --name cloth-<session> --label cloth.session=<id>
+    -v <copy>:/workspace -v /workspace/node_modules -v /workspace/.venv
+    [--network none] -w /workspace <image> sleep infinity
+  ```
+
+  - Dependency folders are anonymous volumes, so a Linux `node_modules` never lands in the copy.
+  - The image pull can take up to 15 minutes.
+- `watcher.started(...)` tells `PortService` to start watching.
+
+### Exec
+
+`exec(sessionId, settings, command, cwd, {onData, signal, timeout})`:
+- runs `docker exec` with a small sh wrapper;
+- writes the shell's PID to `/tmp/.cloth-cmd-<rand>`, so a stop or timeout can kill exactly that process tree;
+- runs `bash -lc` (or `sh -lc` when there's no bash) in `/workspace/<cwd>`.
+
+This is what the `bash` tool uses in container chats (`scope.container.exec`).
+
+### Idle stop
+
+The container stops after 10 minutes without use (`idleMs`). An open terminal calls `keepAlive`. `stopAll()` at
+quit stops every Cloth container: by name, with `-t 2`, never prune.
+
+### Review: changes, apply, discard
+
+- `changes(sessionId, folder)` hashes the copy (`scan`, skipping `DIFF_SKIP` = `COPY_SKIP` + `.git`) against the
+  manifest. It returns added, modified and deleted files with diffs: text files up to 2,000,000 characters, binary
+  files detected by a NUL byte in the first 8 KB.
+- `apply(sessionId, paths?)` copies those files (or all) to the real folder and updates the manifest.
+- `discard(sessionId, paths?)` restores them in the copy from the folder.
+- `reset(sessionId)` throws the copy away and makes it again. `remove(sessionId)` deletes the container and the
+  copy (on chat delete).
+
+The review sheet (`ContainerChanges.tsx`) shows the copy's path and image, each file's diff, and per-file and
+all-file Apply and Discard.
+
+Because the user reviews everything before it reaches their folder, **nothing in a container counts as risky**.
+Container chats from older versions moved to Auto.
+
+## Port forwarding (`ports.ts`)
+
+Docker Desktop can't route to container addresses, so Cloth forwards servers itself:
+
+1. `PortService.started` begins polling every 10 s. `ran(sessionId)` (after a command) triggers an immediate scan.
+2. `scanOnce` runs `docker exec <name> cat /proc/net/tcp /proc/net/tcp6`. `parseProcNet` decodes listening
+   sockets from their little-endian hex, including IPv4-mapped IPv6.
+3. For each new port, find a **forwarder** inside the container:
+   - `socat`, `nc`, `node`, `python3` or `python`;
+   - if there's none and the network is on, install socat as root (apt, apk or dnf);
+   - otherwise an error: `NO_FORWARDER_OFFLINE` / `NO_FORWARDER_INSTALL`.
+4. `listen` opens a server on the host's `127.0.0.1` (same port number if it's free, else any). Each incoming
+   connection spawns `docker exec -i <name> <forwarder to host:port>` and pipes the socket through
+   stdin and stdout.
+5. Ports that disappear are closed. The list goes out on the `containers` event and shows in the review sheet
+   with links.
+
+The agent is told to start servers in the background listening on `0.0.0.0`, check them with curl, and report the
+port: "Cloth opens container servers on the user's PC automatically."
+
+## Terminals in containers
+
+A chat with a container opens its Terminal tabs with `docker exec -it cloth-<session> bash` (or `sh`), in
+`/workspace`. See [side-panel](../side-panel/README.md).
+
+## Automations in containers
+
+An automation whose commands mode is `container` runs its agent the same way. That's the way an unattended
+agent may run arbitrary commands without an allowlist; see [automations](../automations/README.md).
+
+## Tests
+
+`containers` (stubbed `DockerRun`), `containers.live` (real Docker; skipped without it) and `ports` (all
+`tests/<name>.test.ts`).
