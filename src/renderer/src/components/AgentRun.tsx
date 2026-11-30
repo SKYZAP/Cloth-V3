@@ -8,7 +8,7 @@ import { elapsed, recentSteps, runNow, runState, runStepCount, runToolIds, type 
 import { runAbout, runCardId, runName } from '@/lib/workbar'
 import { openAgentRun } from '@/pages/chat/setupNav'
 import { ThinkingRow, ToolRow } from './Activity'
-import { ToolTraceCard, toolVerb } from './ToolTrace'
+import { liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 /** Steps an opened run shows before "… earlier steps". */
@@ -64,7 +64,7 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
       if (!next.delete(id)) next.add(id)
       return next
     })
-  const step = now.kind === 'tool' ? toolVerb(now.trace) : null
+  const step = now.kind === 'tool' ? (now.trace.status === 'running' ? liveStep(now.trace) : toolVerb(now.trace)) : null
 
   return (
     <motion.div id={runCardId(trace.id)} initial={fresh ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 28 }} className="mb-1.5 rounded-lg">

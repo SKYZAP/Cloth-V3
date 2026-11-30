@@ -819,6 +819,8 @@ export interface ToolTrace {
   openspecStep?: OpenSpecStepReport
   args: unknown
   status: 'running' | 'ok' | 'error'
+  /** The model is still writing this call (its arguments are streaming in); it hasn't started running. */
+  writing?: boolean
   result: string
   durationMs: number | null
   references: RagHit[]
@@ -1829,6 +1831,9 @@ export type RunnerReasoning = 'default' | 'off' | 'on' | 'low' | 'medium' | 'hig
 export const RUNNER_LEVELS: Partial<Record<RunnerBuiltin, ('low' | 'medium' | 'xhigh')[]>> = { 'bonsai-2-27b': ['low', 'medium', 'xhigh'] }
 /** What a model's chat template allows: an effort level, thinking on/off, or nothing to set. */
 export type ReasoningKind = 'levels' | 'toggle' | null
+/** An effort level a chat template can take, lowest first. */
+export type ReasoningLevel = 'low' | 'medium' | 'high' | 'xhigh'
+export const REASONING_LEVELS: readonly ReasoningLevel[] = ['low', 'medium', 'high', 'xhigh']
 
 export type RunnerInput = Partial<Omit<Runner, 'id' | 'builtin' | 'createdAt' | 'updatedAt'>> & { name: string }
 export type RunnerPatch = Partial<Omit<Runner, 'id' | 'builtin' | 'createdAt' | 'updatedAt'>>
@@ -1992,4 +1997,10 @@ export interface ModelMeta {
   fileBytes: number
   projectorBytes: number
   reasoning: ReasoningKind
+  /** The effort levels its chat template accepts (Bonsai 2.5: low, medium, xhigh); absent when it doesn't say. */
+  reasoningLevels?: ReasoningLevel[]
+  /** The level the template uses when none is set (Bonsai 2.5: xhigh). */
+  reasoningDefault?: ReasoningLevel
+  /** Its template can turn thinking off (`enable_thinking`). */
+  thinkingOff?: boolean
 }

@@ -110,7 +110,25 @@ with no GPU.
 vocabulary) are skipped. `modelMeta(id)` exposes:
 - trained context;
 - layer count and KV shape (for memory estimates);
-- the chat template, from which the reasoning kind comes (`null`, toggle, or levels).
+- the chat template, from which the reasoning kind comes (`null`, toggle, or levels), and what the template
+  actually takes (`reasoningOptions`):
+  - **levels**: the ones it checks `reasoning_effort` (or a variable named after it) against, as in
+    `in ('xhigh', 'medium', 'low')` or `== 'low'`. A template that only prints the level (gpt-oss) gives no list,
+    and Low, Medium and High are offered;
+  - **default**: from `reasoning_effort|default('xhigh')` or `set reasoning_effort = 'medium'`;
+  - **off**: the template reads `enable_thinking`.
+
+### Reasoning on the Run page
+
+The Reasoning section offers exactly that: Default (named when the template says, "Default is Max for this model"),
+Off when thinking can be turned off, then the template's levels (xhigh shows as Max). Bonsai 2.5 gets Default, Off,
+Low, Medium and Max. The built-in Bonsai 2 keeps its fixed levels (`RUNNER_LEVELS`) with no Default.
+
+When the runner starts (`reasoningArgs`), a level goes to the template as `--chat-template-kwargs
+{"reasoning_effort": …}`. A level the template doesn't take, saved before or from a chat, goes as the nearest one it
+does, rounding up (Bonsai 2.5: high → xhigh), because the template stops with an error on anything else. Off is
+`--reasoning-budget 0`, which llama.cpp passes to the template as `enable_thinking=false`. Chats see the same levels:
+a model that takes only some gets `efforts`, so the chat's effort menu offers just those.
 
 ## Tests
 

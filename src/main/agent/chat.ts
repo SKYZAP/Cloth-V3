@@ -2245,7 +2245,7 @@ export class ChatService {
       const msgs: AgentMessage[] = [...agent.state.messages.slice(startIndex)]
       const streaming = agent.state.streamingMessage
       if (streaming && !msgs.includes(streaming)) msgs.push(streaming)
-      const ui = toUiMessages(msgs, agent.state.pendingToolCalls, partials)
+      const ui = toUiMessages(msgs, agent.state.pendingToolCalls, partials, streaming)
       const turn = ui.filter((m) => m.role === 'assistant').at(-1)
       if (turn) emit({ sessionId: id, type: 'message', message: turn })
     }
@@ -2508,7 +2508,7 @@ export function previewOf(messages: AgentMessage[]): string {
  * assistant/toolResult message until the next user message is folded into a single assistant
  * turn with interleaved thinking, text and tool traces.
  */
-export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<string>, partials?: ReadonlyMap<string, ToolDetails>): UiMessage[] {
+export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<string>, partials?: ReadonlyMap<string, ToolDetails>, streaming?: AgentMessage): UiMessage[] {
   const out: UiMessage[] = []
   const results = new Map<string, ToolResultMessage<ToolDetails>>()
   for (const m of messages) if (m.role === 'toolResult') results.set(m.toolCallId, m as ToolResultMessage<ToolDetails>)
@@ -2551,11 +2551,14 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
         if (block.thinking && !block.redacted) pushText(turn.blocks, 'thinking', block.thinking)
       } else if (block.type === 'toolCall') {
         const r = results.get(block.id)
+        // A call in the reply still streaming in: the model is writing it, so it's under way, not failed.
+        const writing = !r && m === streaming && !pending?.has(block.id)
         const trace: ToolTrace = {
           id: block.id,
           name: block.name,
           args: block.arguments,
-          status: r ? (r.isError ? 'error' : 'ok') : pending?.has(block.id) || a.stopReason === 'toolUse' ? 'running' : 'error',
+          status: r ? (r.isError ? 'error' : 'ok') : writing || pending?.has(block.id) || a.stopReason === 'toolUse' ? 'running' : 'error',
+          ...(writing ? { writing: true } : {}),
           // A stripped result shows its original output; only the model sees the note.
           result: r ? ((r as StrippedResult).stripped ?? r.content).map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n') : '',
           durationMs: r?.details?.durationMs ?? null,

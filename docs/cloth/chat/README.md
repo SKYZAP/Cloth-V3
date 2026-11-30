@@ -392,6 +392,15 @@ The ··· menu has Rename, which turns the title into a text box; plus move, ar
   groups (`lib/activity.ts › groupTurn`, `planRun`).
 - Special cards: plans, question rounds, stage gates, OpenSpec steps, swatches, agent runs and changed files with
   Undo.
+- **The step in progress.** While a turn streams, its last activity group shows one live line with what Cloth is
+  doing, in the present tense (`liveStep` in `ToolTrace.tsx`): Reading `src/App.tsx`, Running `npm test`, Using the
+  skill `frontend-design`, Using playwright `browser navigate · http://…`, Asking `Code reviewer`. Finished steps
+  read in the past tense (`toolVerb`). The same wording is used in plan runs, agent runs and subagent cards.
+  - A step is named as soon as the model starts writing the call: a tool call in the reply still streaming in comes
+    through as `status: 'running'` with `writing: true` (`toUiMessages`), its arguments filling in as they arrive,
+    so a long file write shows "Writing `path`" rather than waiting for the call to finish.
+  - Between steps it says Thinking (the model is reasoning) or Working (a short pause before the next step). The
+    reply itself shows as it streams.
 - Under each reply: model name, token counts, cost (with agents' share) and sources.
 
 ### Scrolling

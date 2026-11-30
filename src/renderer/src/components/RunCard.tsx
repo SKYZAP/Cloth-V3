@@ -7,7 +7,7 @@ import { duration } from '@/lib/format'
 import { activityStats, currentStep, elapsed, type RunPlan, type RunStep } from '@/lib/activity'
 import { ThinkingRow, ToolRow } from './Activity'
 import { AgentRunLine } from './AgentRun'
-import { describeTools, ToolTraceCard, toolVerb } from './ToolTrace'
+import { describeTools, liveStep, ToolTraceCard } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 /** While a step is live, only its latest blocks show; the rest are one click away. */
@@ -134,7 +134,7 @@ function LiveHeader({ plan, cur, waiting, traces, stats }: { plan: RunPlan; cur:
   }, [])
   const step = plan.steps[cur]
   const doing = [...traces].reverse().find((t) => t.status === 'running')
-  const action = doing ? toolVerb(doing) : null
+  const action = doing ? liveStep(doing) : null
   return (
     <div className="flex flex-col gap-2 border-b border-line px-3.5 pb-2.5 pt-3">
       <div className="flex items-center gap-2.5">

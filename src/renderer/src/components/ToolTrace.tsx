@@ -322,11 +322,12 @@ function SubagentBody({ trace }: { trace: Trace }) {
         <AnimatePresence initial={false}>
           {shown.map((s) => {
             const I = ICONS[s.name] ?? Wrench
+            const { verb, target } = s.status === 'running' ? liveStep(s) : toolVerb(s)
             return (
               <motion.div key={s.id} initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} className="flex items-center gap-2 text-caption">
                 <I size={12} className="shrink-0 text-dim" />
-                <span className="shrink-0 font-mono text-muted">{s.name}</span>
-                <span className="min-w-0 flex-1 truncate text-dim">{summarize(s)}</span>
+                <span className="shrink-0 text-muted">{verb}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-dim">{target}</span>
                 {s.status === 'running' ? (
                   <CircleNotch size={12} className="shrink-0 animate-spin text-muted" />
                 ) : s.status === 'ok' ? (
@@ -338,14 +339,9 @@ function SubagentBody({ trace }: { trace: Trace }) {
             )
           })}
         </AnimatePresence>
-        {run.running && (
+        {run.running && !steps.some((s) => s.status === 'running') && (
           <div className="flex items-center gap-2 pt-0.5 text-caption text-dim">
-            <span className="shimmer-text">{steps.length ? 'Working' : 'Starting'}</span>
-            {run.current && (
-              <span className="min-w-0 truncate">
-                {run.current.tool} {run.current.summary}…
-              </span>
-            )}
+            <span className="shimmer-text">{!steps.length ? 'Starting' : run.blocks.at(-1)?.type === 'thinking' ? 'Thinking' : 'Working'}</span>
           </div>
         )}
       </div>
@@ -489,6 +485,93 @@ export function toolVerb(t: Trace): { verb: string; target: string } {
   const verb = VERBS[t.name] ?? (t.name.startsWith('mcp__') && tool.length ? `${server} ${tool.join(' ').replace(/_/g, ' ')}` : t.name.replace(/_/g, ' '))
   const target = t.name === 'bash' || t.name === 'powershell' ? String((t.args as { command?: unknown })?.command ?? '').split('\n')[0] : t.name.startsWith('mcp__') ? argValues(t.args) : summarize(t)
   return { verb, target }
+}
+
+/** What a step is doing while it runs, in the present tense. */
+const LIVE: Record<string, string> = {
+  read: 'Reading',
+  read_file: 'Reading',
+  ls: 'Listing',
+  list_dir: 'Listing',
+  grep: 'Searching for',
+  find: 'Looking for',
+  ast_grep: 'Searching for',
+  lsp: 'Looking up',
+  write: 'Writing',
+  edit: 'Editing',
+  ast_edit: 'Rewriting',
+  bash: 'Running',
+  powershell: 'Running',
+  shell_output: 'Checking on a command',
+  shell_stop: 'Stopping a command',
+  terminal_read: 'Reading the terminal',
+  git_diff: 'Reading the changes',
+  web_search: 'Searching the web for',
+  web_fetch: 'Fetching',
+  rag_search: 'Searching knowledge for',
+  rag_collections: 'Listing knowledge',
+  rag_index: 'Saving to knowledge',
+  save_to_knowledge: 'Saving to knowledge',
+  skill_list: 'Looking through skills',
+  skill_use: 'Using the skill',
+  skill_create: 'Creating the skill',
+  tool_create: 'Creating the tool',
+  task: 'Handing off',
+  agent_mention: 'Asking',
+  agent_create: 'Creating an agent',
+  computer: 'Using the computer',
+  generate_image: 'Making an image of',
+  look_at_mockup: 'Looking at',
+  publish_mockup: 'Publishing a mockup',
+  publish_swatch: 'Publishing a swatch',
+  make_slides: 'Making slides',
+  todo_write: 'Updating the plan',
+  present_plan: 'Writing the plan',
+  ask_user: 'Asking you',
+  ask_questions: 'Asking you',
+  session_list: 'Looking through past chats',
+  session_read: 'Reading a past chat',
+  mcp_server_add: 'Adding an MCP server',
+  provider_add: 'Adding a provider',
+  automation_create: 'Creating an automation',
+  notify: 'Sending a notification',
+  openspec_step: 'Updating the spec'
+}
+
+/** Steps whose target says nothing a person needs while it runs. */
+const NO_TARGET = new Set(['todo_write', 'present_plan', 'skill_list', 'rag_collections', 'session_list', 'shell_output', 'shell_stop', 'terminal_read', 'git_diff'])
+
+const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1)
+
+/** A tool's present-tense verb by name: "Reading", "Using playwright", "Do the thing" for one Cloth doesn't know. */
+export function liveVerb(name: string): string {
+  if (name.startsWith('mcp__')) return `Using ${name.split('__')[1] ?? 'a server'}`
+  return LIVE[name] ?? cap(name.replace(/_/g, ' '))
+}
+
+/**
+ * The step in progress, in the present tense, with what it acts on: "Reading" src/App.tsx, "Running" npm test,
+ * "Using playwright" browser navigate · http://localhost:5173. A step the model is still writing shows the same
+ * way, its target filling in as the arguments stream.
+ */
+export function liveStep(t: Trace): { verb: string; target: string } {
+  const verb = liveVerb(t.name)
+  if (NO_TARGET.has(t.name)) return { verb, target: '' }
+  if (t.name.startsWith('mcp__')) {
+    const tool = t.name.split('__').slice(2).join(' ').replace(/_/g, ' ')
+    const args = argValues(t.args)
+    return { verb, target: args ? `${tool} · ${args}` : tool }
+  }
+  if (t.name === 'bash' || t.name === 'powershell') return { verb, target: String((t.args as { command?: unknown })?.command ?? '').split('\n')[0] }
+  const a = (t.args ?? {}) as Record<string, unknown>
+  if (['read', 'read_file', 'ls', 'list_dir', 'write', 'edit'].includes(t.name)) return { verb, target: typeof a.path === 'string' ? a.path : '' }
+  if (t.name === 'grep' || t.name === 'ast_grep') return { verb, target: typeof a.pattern === 'string' ? a.pattern : '' }
+  if (t.name === 'web_search' || t.name === 'rag_search') return { verb, target: typeof a.query === 'string' && a.query ? `“${a.query}”` : '' }
+  if (t.name === 'task') return { verb, target: typeof a.description === 'string' ? a.description : '' }
+  if (t.name === 'agent_mention') return { verb, target: typeof a.name === 'string' ? a.name : '' }
+  const s = summarize(t)
+  // Unknown tools summarise as JSON: nothing worth reading while it runs.
+  return { verb, target: s.startsWith('{') ? '' : s }
 }
 
 /** An MCP call's arguments as their values ("http://127.0.0.1:4173"), not JSON. */

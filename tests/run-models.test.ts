@@ -3,7 +3,7 @@ import { lstatSync, mkdtempSync, readFileSync, readlinkSync, statSync, writeFile
 import { gzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { modelMeta, readGgufMeta, reasoningKind } from '../src/main/run/gguf'
+import { modelMeta, readGgufMeta, reasoningKind, reasoningOptions } from '../src/main/run/gguf'
 import { fitOf, groupFiles, paramsOf, prettyName, quantOf } from '../src/main/run/hub'
 import { backendsFor, buildNumber, isNewer, newestRelease, releaseAssets } from '../src/main/run/engines'
 import { untarGz } from '../src/main/run/untar'
@@ -59,7 +59,7 @@ describe('GGUF header', () => {
   it('works out the trained context, the cache per token and the reasoning kind', () => {
     const meta = modelMeta(file)
     expect(meta).toMatchObject({ architecture: 'qwen3', name: 'Qwen3 8B', trainedContext: 40960, reasoning: 'toggle' })
-    // 36 layers × 8 KV heads × (128 + 128) × 2 bytes.
+    // 36 layers Ã— 8 KV heads Ã— (128 + 128) Ã— 2 bytes.
     expect(meta.kvBytesPerToken).toBe(36 * 8 * 256 * 2)
   })
 
@@ -82,6 +82,22 @@ describe('GGUF header', () => {
     expect(reasoningKind('<think>')).toBe('toggle')
     expect(reasoningKind('{{ messages }}')).toBeNull()
     expect(reasoningKind(undefined)).toBeNull()
+  })
+
+  it('reads the levels, default and off switch a template takes', () => {
+    // Bonsai 2.5's template, as it ships.
+    const bonsai25 = [
+      "{%- if enable_thinking is undefined or enable_thinking is true %}",
+      "{%- set resolved_reasoning_effort = reasoning_effort|default('xhigh') %}",
+      "{%- if resolved_reasoning_effort not in ('xhigh', 'medium', 'low') %}",
+      "{{- raise_exception('Unexpected reasoning effort') }}",
+      "{%- if resolved_reasoning_effort == 'xhigh' %}"
+    ].join('\n')
+    expect(reasoningOptions(bonsai25)).toEqual({ levels: ['low', 'medium', 'xhigh'], default: 'xhigh', thinkingOff: true })
+    // gpt-oss prints whatever level it's given: no list of its own.
+    expect(reasoningOptions("{%- if not reasoning_effort is defined %}{%- set reasoning_effort = 'medium' %}{%- endif %}Reasoning: {{ reasoning_effort }}")).toEqual({ default: 'medium', thinkingOff: false })
+    expect(reasoningOptions('{%- if enable_thinking is defined and enable_thinking is false %}<think></think>')).toEqual({ thinkingOff: true })
+    expect(reasoningOptions(undefined)).toEqual({ thinkingOff: false })
   })
 })
 
@@ -175,7 +191,12 @@ describe('reasoning flags', () => {
     expect(reasoningArgs('off', 'levels')).toEqual([])
     expect(reasoningArgs('high', null)).toEqual([])
     expect(reasoningArgs('default', 'levels')).toEqual([])
-    const r = { modelPath: 'm.gguf', mmprojPath: null, device: null, gpuLayers: 99, flashAttention: true, contextSize: 8192, port: 8091, alias: 'm', sampling: {}, extraArgs: '--jinja', reasoning: 'medium' } as unknown as Runner
+    // Bonsai 2.5 takes low, medium and xhigh, and can turn thinking off.
+    const bonsai25 = { reasoningLevels: ['low', 'medium', 'xhigh'] as ('low' | 'medium' | 'xhigh')[], thinkingOff: true }
+    expect(reasoningArgs('high', 'levels', bonsai25)).toEqual(['--chat-template-kwargs', '{"reasoning_effort":"xhigh"}'])
+    expect(reasoningArgs('medium', 'levels', bonsai25)).toEqual(['--chat-template-kwargs', '{"reasoning_effort":"medium"}'])
+    expect(reasoningArgs('off', 'levels', bonsai25)).toEqual(['--reasoning-budget', '0'])
+    const r ={ modelPath: 'm.gguf', mmprojPath: null, device: null, gpuLayers: 99, flashAttention: true, contextSize: 8192, port: 8091, alias: 'm', sampling: {}, extraArgs: '--jinja', reasoning: 'medium' } as unknown as Runner
     const args = buildCommand(r, 'C:/llama/llama-server.exe', 'levels').args
     expect(args.slice(args.indexOf('--chat-template-kwargs'), args.indexOf('--chat-template-kwargs') + 2)).toEqual(['--chat-template-kwargs', '{"reasoning_effort":"medium"}'])
     // Extra flags still come last, so they can override.

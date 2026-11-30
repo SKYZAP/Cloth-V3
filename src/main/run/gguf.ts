@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
-import type { ModelMeta, ReasoningKind } from '@shared/types'
+import { REASONING_LEVELS, type ModelMeta, type ReasoningKind, type ReasoningLevel } from '@shared/types'
 
 /**
  * Reads a GGUF file's header (its key/value metadata) without loading the tensors: the trained
@@ -119,6 +119,32 @@ export function reasoningKind(template: string | null | undefined): ReasoningKin
   return null
 }
 
+/**
+ * What a chat template says about effort levels: the ones it accepts, its default, and whether thinking can be
+ * turned off. Read from how it uses `reasoning_effort` (or a variable named after it, like
+ * `resolved_reasoning_effort`): a list it checks against (`in ('xhigh', 'medium', 'low')`), values it compares
+ * with (`== 'low'`), and its fallback (`|default('xhigh')`, `set reasoning_effort = 'medium'`). A template that
+ * only prints the level (gpt-oss) gives no list.
+ */
+export function reasoningOptions(template: string | null | undefined): { levels?: ReasoningLevel[]; default?: ReasoningLevel; thinkingOff: boolean } {
+  if (!template) return { thinkingOff: false }
+  const known = (w: string): w is ReasoningLevel => (REASONING_LEVELS as readonly string[]).includes(w)
+  const found = new Set<ReasoningLevel>()
+  const v = String.raw`\w*reasoning_effort\w*`
+  for (const m of template.matchAll(new RegExp(`${v}\\s+(?:not\\s+)?in\\s*[(\\[]([^)\\]]*)[)\\]]`, 'g')))
+    for (const w of m[1].matchAll(/['"](\w+)['"]/g)) if (known(w[1])) found.add(w[1])
+  for (const m of template.matchAll(new RegExp(`${v}\\s*[!=]=\\s*['"](\\w+)['"]`, 'g'))) if (known(m[1])) found.add(m[1])
+  const def = new RegExp(`${v}\\s*\\|\\s*default\\(\\s*['"](\\w+)['"]|set\\s+${v}\\s*=\\s*['"](\\w+)['"]`).exec(template)
+  const fallback = def ? (def[1] ?? def[2]) : undefined
+  if (fallback && known(fallback)) found.add(fallback)
+  const levels = REASONING_LEVELS.filter((l) => found.has(l))
+  return {
+    ...(levels.length >= 2 ? { levels } : {}),
+    ...(fallback && known(fallback) ? { default: fallback } : {}),
+    thinkingOff: /enable_thinking/.test(template)
+  }
+}
+
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : Array.isArray(v) && typeof v[0] === 'number' ? Math.max(...(v as number[])) : null)
 
 /**
@@ -146,6 +172,8 @@ export function modelMeta(path: string, projectorPath?: string | null): ModelMet
   const keyLen = num(k('attention.key_length')) ?? (embed && heads ? embed / heads : null)
   const valueLen = num(k('attention.value_length')) ?? keyLen
   const kvBytesPerToken = layers && kvHeads && keyLen && valueLen ? Math.round(layers * kvHeads * (keyLen + valueLen) * 2) : null
+  const template = meta['tokenizer.chat_template'] as string | undefined
+  const opts = reasoningOptions(template)
   return {
     architecture: arch,
     name: typeof meta['general.name'] === 'string' ? (meta['general.name'] as string) : null,
@@ -153,7 +181,10 @@ export function modelMeta(path: string, projectorPath?: string | null): ModelMet
     kvBytesPerToken,
     fileBytes,
     projectorBytes,
-    reasoning: reasoningKind(meta['tokenizer.chat_template'] as string | undefined)
+    reasoning: reasoningKind(template),
+    ...(opts.levels ? { reasoningLevels: opts.levels } : {}),
+    ...(opts.default ? { reasoningDefault: opts.default } : {}),
+    ...(opts.thinkingOff ? { thinkingOff: true } : {})
   }
 }
 

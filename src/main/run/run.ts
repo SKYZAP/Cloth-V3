@@ -30,7 +30,7 @@ import type {
   RuntimeBackend,
   RuntimeOptions
 } from '@shared/types'
-import { RUNNER_LEVELS } from '@shared/types'
+import { REASONING_LEVELS, RUNNER_LEVELS } from '@shared/types'
 import { json } from '../core/db'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import { isReasoningModelId, type ProviderService } from '../providers/providers'
@@ -154,15 +154,26 @@ export function resolveServer(serverPath: string | null, platform: NodeJS.Platfo
  * llama-server arguments for a runner's reasoning setting, given what its chat template allows:
  * an effort level goes to the template; turning thinking off sets a zero reasoning budget.
  */
-export function reasoningArgs(reasoning: RunnerReasoning | undefined, kind: ReasoningKind): string[] {
+export function reasoningArgs(reasoning: RunnerReasoning | undefined, kind: ReasoningKind, model: Pick<ModelMeta, 'reasoningLevels' | 'thinkingOff'> = {}): string[] {
   if (!reasoning || reasoning === 'default' || !kind) return []
-  if (kind === 'levels' && (reasoning === 'low' || reasoning === 'medium' || reasoning === 'high' || reasoning === 'xhigh')) return ['--chat-template-kwargs', JSON.stringify({ reasoning_effort: reasoning })]
-  if (kind === 'toggle' && reasoning === 'off') return ['--reasoning-budget', '0']
+  // Thinking off: llama.cpp turns a zero budget into enable_thinking=false for the template.
+  if (reasoning === 'off') return kind === 'toggle' || model.thinkingOff ? ['--reasoning-budget', '0'] : []
+  if (kind === 'levels' && reasoning !== 'on') {
+    // A level the template doesn't take (it would stop with an error) goes as the nearest one it does, rounding up.
+    const allowed = model.reasoningLevels
+    const level = allowed?.length && !allowed.includes(reasoning) ? (REASONING_LEVELS.slice(REASONING_LEVELS.indexOf(reasoning)).find((l) => allowed.includes(l)) ?? allowed[allowed.length - 1]) : reasoning
+    return ['--chat-template-kwargs', JSON.stringify({ reasoning_effort: level })]
+  }
   return []
 }
 
+/** What the runner knows about a model's reasoning: just its kind, or the kind with its levels and off switch. */
+type ReasoningInfo = ReasoningKind | Pick<ModelMeta, 'reasoning' | 'reasoningLevels' | 'thinkingOff'>
+
 /** The command that starts a runner: always the full path, run from its own folder. */
-export function buildCommand(runner: Runner, server: string, kind: ReasoningKind = null): { file: string; args: string[]; cwd: string } {
+export function buildCommand(runner: Runner, server: string, info: ReasoningInfo = null): { file: string; args: string[]; cwd: string } {
+  const meta = info && typeof info === 'object' ? info : { reasoning: info }
+  const kind = meta.reasoning
   if (!runner.modelPath) throw new Error(`${runner.name} has no model file set`)
   const args = ['-m', runner.modelPath]
   if (runner.mmprojPath) args.push('--mmproj', runner.mmprojPath)
@@ -175,7 +186,8 @@ export function buildCommand(runner: Runner, server: string, kind: ReasoningKind
   if (s.topK !== undefined && s.topK !== null) args.push('--top-k', String(s.topK))
   if (s.minP !== undefined && s.minP !== null) args.push('--min-p', String(s.minP))
   // A built-in with its own levels takes an effort level whatever its header says.
-  args.push(...reasoningArgs(runner.reasoning, runner.builtin && RUNNER_LEVELS[runner.builtin] ? 'levels' : kind))
+  const builtinLevels = runner.builtin ? RUNNER_LEVELS[runner.builtin] : undefined
+  args.push(...reasoningArgs(runner.reasoning, builtinLevels ? 'levels' : kind, builtinLevels ? { reasoningLevels: [...builtinLevels], thinkingOff: meta.thinkingOff } : meta))
   args.push(...splitArgs(runner.extraArgs ?? ''))
   return { file: server, args, cwd: dirname(server) }
 }
@@ -431,13 +443,13 @@ export class RunService {
     if (!(await this.deps.portFree(runner.port))) return this.fail(id, `Port ${runner.port} is already in use by another program. Pick a different port.`)
     if (this.live.has(id)) return this.statusOf(id)
 
-    let kind: ReasoningKind = null
+    let info: ReasoningInfo = null
     try {
-      kind = modelMeta(runner.modelPath).reasoning
+      info = modelMeta(runner.modelPath)
     } catch {
       /* unreadable header: no reasoning flags */
     }
-    const { file, args, cwd } = buildCommand(runner, server, kind)
+    const { file, args, cwd } = buildCommand(runner, server, info)
     this.logs.set(id, [])
     this.pushLines(id, [`> ${file} ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`])
     let child: RunChild
@@ -602,7 +614,11 @@ export class RunService {
       vision: !!runner.mmprojPath,
       embedding: false,
       contextSource: 'server',
-      ...(runner.builtin && RUNNER_LEVELS[runner.builtin] ? { efforts: RUNNER_LEVELS[runner.builtin] } : {})
+      // A model that takes only some levels (Bonsai 2 and 2.5): chats offer just those.
+      ...((): Pick<ModelInfo, 'efforts'> => {
+        const levels = runner.builtin && RUNNER_LEVELS[runner.builtin] ? RUNNER_LEVELS[runner.builtin] : this.metaOf(runner)?.reasoningLevels
+        return levels && levels.length < REASONING_LEVELS.length ? { efforts: [...levels] } : {}
+      })()
     }
     const provider: Provider = {
       id: pid,
@@ -801,12 +817,16 @@ export class RunService {
     return meta
   }
 
-  private reasoningKindOf(r: Runner): ReasoningKind {
+  private metaOf(r: Runner): ModelMeta | null {
     try {
-      return this.modelMeta(r.id)?.reasoning ?? null
+      return this.modelMeta(r.id)
     } catch {
       return null
     }
+  }
+
+  private reasoningKindOf(r: Runner): ReasoningKind {
+    return this.metaOf(r)?.reasoning ?? null
   }
 
   // ── Hardware ──

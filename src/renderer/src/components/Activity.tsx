@@ -5,7 +5,7 @@ import { ArrowCounterClockwise, Brain, CaretRight, CircleNotch, Wrench } from '@
 import type { ToolTrace, UiBlock } from '@shared/types'
 import { duration } from '@/lib/format'
 import { activityStats, changedFiles, elapsed } from '@/lib/activity'
-import { describeTools, ICONS, ToolTraceCard, toolVerb } from './ToolTrace'
+import { describeTools, ICONS, liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 
@@ -111,7 +111,7 @@ function LiveLine({ last, open, onToggle }: { last: UiBlock | undefined; open: b
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  const step = last?.type === 'tool' && last.trace.status === 'running' ? toolVerb(last.trace) : null
+  const step = last?.type === 'tool' && last.trace.status === 'running' ? liveStep(last.trace) : null
   return (
     <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-[9px] text-left text-ui text-muted">
       <span aria-hidden className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-line-strong border-t-crimson-hi motion-reduce:animate-none" />
@@ -172,7 +172,8 @@ export function ThinkingRow({ text: raw }: { text: string }) {
 
 export function ToolRow({ trace, open, awaiting, onToggle }: { trace: ToolTrace; open: boolean; awaiting: boolean; onToggle(): void }) {
   const Icon = ICONS[trace.name] ?? Wrench
-  const { verb, target } = toolVerb(trace)
+  // Running steps read in the present tense ("Reading"), finished ones in the past ("Read").
+  const { verb, target } = trace.status === 'running' ? liveStep(trace) : toolVerb(trace)
   const failed = trace.status === 'error'
   return (
     <button

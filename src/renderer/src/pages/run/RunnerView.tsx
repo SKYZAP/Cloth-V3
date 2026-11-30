@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { CaretRight, ChatCircleDots, Play, Stop, Trash, Warning } from '@phosphor-icons/react'
-import type { EnginesState, Hardware, ModelMeta, ReasoningKind, Runner, RunnerPatch, RunnerReasoning, RunnerSampling, RunnerStatus } from '@shared/types'
+import type { EnginesState, Hardware, ModelMeta, ReasoningLevel, Runner, RunnerPatch, RunnerReasoning, RunnerSampling, RunnerStatus } from '@shared/types'
 import { RUNNER_LEVELS } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
@@ -69,7 +69,7 @@ export function RunnerView({
             </Section>
           )}
           {(meta?.reasoning || (runner.builtin && RUNNER_LEVELS[runner.builtin])) && (
-            <Reasoning kind={meta?.reasoning ?? 'levels'} only={runner.builtin ? RUNNER_LEVELS[runner.builtin] : undefined} value={runner.reasoning} locked={locked} onChange={(reasoning) => void save({ reasoning })} />
+            <Reasoning meta={meta ?? { reasoning: 'levels' }} only={runner.builtin ? RUNNER_LEVELS[runner.builtin] : undefined} value={runner.reasoning} locked={locked} onChange={(reasoning) => void save({ reasoning })} />
           )}
           <Section title="Hardware" aside={lock}>
             <div className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 px-3.5 py-3 mobile:grid-cols-1">
@@ -350,29 +350,32 @@ function ContextWindow({
   )
 }
 
-const LEVELS: { value: RunnerReasoning; label: string; title?: string }[] = [
-  { value: 'default', label: 'Default', title: "The model's own setting" },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'xhigh', label: 'Max', title: 'xhigh' }
-]
-const TOGGLE: { value: RunnerReasoning; label: string; title?: string }[] = [
-  { value: 'default', label: 'Default', title: "The model's own setting" },
-  { value: 'off', label: 'Off' },
-  { value: 'on', label: 'On' }
-]
+const LEVEL_LABEL: Record<ReasoningLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Max' }
 
-/** Reasoning for the runner. `only`: a model that takes just these levels (Bonsai 2), with no Default to fall back on. */
-function Reasoning({ kind, only, value, locked, onChange }: { kind: NonNullable<ReasoningKind>; only?: RunnerReasoning[]; value: RunnerReasoning; locked: boolean; onChange(v: RunnerReasoning): void }) {
-  const items = only ? LEVELS.filter((i) => only.includes(i.value)) : kind === 'levels' ? LEVELS.filter((i) => i.value !== 'xhigh') : TOGGLE
+/**
+ * Reasoning for the runner: exactly what the model's chat template takes. Its own levels when the template lists
+ * them (Bonsai 2.5: low, medium, xhigh), else Low, Medium and High for a template that takes any level (gpt-oss);
+ * Off when the template can turn thinking off; Default for the template's own choice, named when it says.
+ * `only`: a built-in model with fixed levels (Bonsai 2), with no Default to fall back on.
+ */
+function Reasoning({ meta, only, value, locked, onChange }: { meta: Pick<ModelMeta, 'reasoning' | 'reasoningLevels' | 'reasoningDefault' | 'thinkingOff'>; only?: ReasoningLevel[]; value: RunnerReasoning; locked: boolean; onChange(v: RunnerReasoning): void }) {
+  const levels: ReasoningLevel[] = only ?? meta.reasoningLevels ?? (meta.reasoning === 'levels' ? ['low', 'medium', 'high'] : [])
+  const def = meta.reasoningDefault
+  const items: { value: RunnerReasoning; label: string; title?: string }[] = [
+    ...(only ? [] : [{ value: 'default' as const, label: 'Default', title: def ? `The model's own setting: ${LEVEL_LABEL[def]}` : "The model's own setting" }]),
+    ...(meta.thinkingOff || meta.reasoning === 'toggle' ? [{ value: 'off' as const, label: 'Off', title: 'No thinking: answers straight away' }] : []),
+    ...levels.map((l) => ({ value: l, label: LEVEL_LABEL[l], ...(l === 'xhigh' ? { title: 'xhigh' } : {}) }))
+  ]
   const fallback = only ? only[only.length - 1] : 'default'
   const current = items.some((i) => i.value === value) ? value : fallback
   return (
     <Section title="Reasoning" aside={locked && <span className="text-caption text-dim">Stop it to change</span>}>
-      <fieldset disabled={locked} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-3 disabled:opacity-60">
+      <fieldset disabled={locked} className="grid gap-2 px-3.5 py-3 disabled:opacity-60">
         <legend className="sr-only">Reasoning</legend>
-        <Segmented value={current} onChange={onChange} items={items} />
+        <div>
+          <Segmented value={current} onChange={onChange} items={items} />
+        </div>
+        {!only && def && <p className="text-caption text-dim">Default is {LEVEL_LABEL[def]} for this model.</p>}
       </fieldset>
     </Section>
   )
