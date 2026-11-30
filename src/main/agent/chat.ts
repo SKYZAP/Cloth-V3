@@ -2559,6 +2559,7 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
           args: block.arguments,
           status: r ? (r.isError ? 'error' : 'ok') : writing || pending?.has(block.id) || a.stopReason === 'toolUse' ? 'running' : 'error',
           ...(writing ? { writing: true } : {}),
+          ...(a.timestamp ? { startedAt: a.timestamp } : {}),
           // A stripped result shows its original output; only the model sees the note.
           result: r ? ((r as StrippedResult).stripped ?? r.content).map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n') : '',
           durationMs: r?.details?.durationMs ?? null,

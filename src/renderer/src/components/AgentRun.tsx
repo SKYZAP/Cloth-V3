@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { CaretRight, CheckCircle, MinusCircle, SidebarSimple, WarningCircle, XCircle } from '@phosphor-icons/react'
 import type { ToolTrace } from '@shared/types'
 import { duration, formatCost } from '@/lib/format'
-import { elapsed, recentSteps, runNow, runState, runStepCount, runToolIds, type RunState } from '@/lib/activity'
+import { recentSteps, runNow, runState, runStepCount, runToolIds, type RunState } from '@/lib/activity'
 import { runAbout, runCardId, runName } from '@/lib/workbar'
 import { openAgentRun } from '@/pages/chat/setupNav'
+import { useSince } from '@/lib/since'
 import { ThinkingRow, ToolRow } from './Activity'
 import { liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
@@ -27,18 +28,6 @@ function StateIcon({ state }: { state: RunState }) {
   return <Icon size={14} weight="fill" aria-hidden className={clsx('shrink-0', RESULT[state].cls)} />
 }
 
-/** Seconds since mount, ticking while `on`. */
-function useElapsed(on: boolean): string {
-  const [start] = useState(() => Date.now())
-  const [now, setNow] = useState(start)
-  useEffect(() => {
-    if (!on) return
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [on])
-  return elapsed(now - start)
-}
-
 /** A subagent run as one quiet line, like the folded activity lines; opens into its latest steps. */
 export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTrace; fresh?: boolean; awaiting: Set<string>; onUndo?(toolCallId: string): Promise<void> }) {
   const run = trace.subagent!
@@ -54,7 +43,8 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
   const count = runStepCount(run)
   const { steps, earlier, offset } = recentSteps(run.blocks, RECENT, all)
   const now = runNow(run.blocks)
-  const timer = useElapsed(running)
+  // From when the hand-off began, not from when this line was drawn: a tab switch doesn't reset it.
+  const timer = useSince(trace.startedAt, `agent:${trace.id}`, running)
   const cost = run.usage?.cost ?? 0
   const stepWord = `${count} step${count === 1 ? '' : 's'}`
   const numbers = running ? `${stepWord} · ${timer}` : [stepWord, trace.durationMs !== null ? duration(trace.durationMs) : '', cost > 0 ? formatCost(cost) : ''].filter(Boolean).join(' · ')

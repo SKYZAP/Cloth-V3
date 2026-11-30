@@ -821,6 +821,8 @@ export interface ToolTrace {
   status: 'running' | 'ok' | 'error'
   /** The model is still writing this call (its arguments are streaming in); it hasn't started running. */
   writing?: boolean
+  /** When the reply that made this call began (ms): where live timers count from, so they survive a redraw. */
+  startedAt?: number
   result: string
   durationMs: number | null
   references: RagHit[]

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { CaretRight, CheckCircle, Circle } from '@phosphor-icons/react'
 import type { ToolTrace, UiBlock } from '@shared/types'
 import { duration } from '@/lib/format'
-import { activityStats, currentStep, elapsed, type RunPlan, type RunStep } from '@/lib/activity'
+import { activityStats, currentStep, type RunPlan, type RunStep } from '@/lib/activity'
+import { blocksKey, startOf, useSince } from '@/lib/since'
 import { ThinkingRow, ToolRow } from './Activity'
 import { AgentRunLine } from './AgentRun'
 import { describeTools, liveStep, ToolTraceCard } from './ToolTrace'
@@ -84,7 +85,7 @@ export function RunCard({
             transition={{ duration: 0.25, ease: EASE }}
             className={clsx('overflow-hidden rounded-[12px] border border-line bg-panel', !running && 'mt-1.5')}
           >
-            {running && <LiveHeader plan={plan} cur={cur} waiting={waiting >= 0} traces={stepTraces[cur] ?? []} stats={stats} />}
+            {running && <LiveHeader plan={plan} cur={cur} waiting={waiting >= 0} traces={stepTraces[cur] ?? []} start={startOf(traces)} startKey={blocksKey(blocks)} stats={stats} />}
             <div className="py-1">
               {plan.steps.map((s, k) => (
                 <StepRow
@@ -125,13 +126,9 @@ function Segments({ steps, cur, waiting, small }: { steps: RunStep[]; cur: numbe
 }
 
 /** The live card's top: what it is doing now, which step, a timer and the step meter. */
-function LiveHeader({ plan, cur, waiting, traces, stats }: { plan: RunPlan; cur: number; waiting: boolean; traces: ToolTrace[]; stats: ReturnType<typeof activityStats> }) {
-  const [start] = useState(() => Date.now())
-  const [now, setNow] = useState(start)
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [])
+function LiveHeader({ plan, cur, waiting, traces, start, startKey, stats }: { plan: RunPlan; cur: number; waiting: boolean; traces: ToolTrace[]; start: number | undefined; startKey: string; stats: ReturnType<typeof activityStats> }) {
+  // Since the run's first step began, so switching tabs doesn't start it again from 0.
+  const timer = useSince(start, `run:${startKey}`)
   const step = plan.steps[cur]
   const doing = [...traces].reverse().find((t) => t.status === 'running')
   const action = doing ? liveStep(doing) : null
@@ -155,7 +152,7 @@ function LiveHeader({ plan, cur, waiting, traces, stats }: { plan: RunPlan; cur:
             <span className="truncate">{step?.text}</span>
           )}
         </span>
-        <span className="ml-auto shrink-0 font-mono text-caption tabular-nums text-dim">{elapsed(now - start)}</span>
+        <span className="ml-auto shrink-0 font-mono text-caption tabular-nums text-dim">{timer}</span>
       </div>
       <div className="flex items-center gap-2 text-caption text-dim">
         <span>

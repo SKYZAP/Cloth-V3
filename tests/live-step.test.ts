@@ -32,6 +32,10 @@ describe('a tool call while it is written and run', () => {
     expect(t.writing).toBeUndefined()
   })
 
+  it('carries when its reply began, so live timers count from there', () => {
+    expect(traceOf([user, call('toolUse')]).startedAt).toBe(2)
+  })
+
   it('still reads as failed in a saved reply that ended without running it', () => {
     expect(traceOf([user, call('stop')])).toMatchObject({ status: 'error' })
   })

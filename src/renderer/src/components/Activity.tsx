@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowCounterClockwise, Brain, CaretRight, CircleNotch, Wrench } from '@phosphor-icons/react'
 import type { ToolTrace, UiBlock } from '@shared/types'
 import { duration } from '@/lib/format'
-import { activityStats, changedFiles, elapsed } from '@/lib/activity'
+import { activityStats, changedFiles } from '@/lib/activity'
+import { blocksKey, startOf, useSince } from '@/lib/since'
 import { describeTools, ICONS, liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
@@ -49,7 +50,7 @@ export function ActivityGroup({
   return (
     <motion.div initial={fresh ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 28 }} className="mb-3.5 mt-0.5">
       {live ? (
-        <LiveLine last={blocks[blocks.length - 1]} open={shown} onToggle={() => setOpen(!open)} />
+        <LiveLine blocks={blocks} start={startOf(traces)} open={shown} onToggle={() => setOpen(!open)} />
       ) : (
         <button
           onClick={() => setOpen(!open)}
@@ -103,14 +104,10 @@ export function ActivityGroup({
   )
 }
 
-/** The step in progress, updated in place, with a timer since the group started. */
-function LiveLine({ last, open, onToggle }: { last: UiBlock | undefined; open: boolean; onToggle(): void }) {
-  const [start] = useState(() => Date.now())
-  const [now, setNow] = useState(start)
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [])
+/** The step in progress, updated in place, with a timer since the group started (its first step's reply). */
+function LiveLine({ blocks, start, open, onToggle }: { blocks: UiBlock[]; start: number | undefined; open: boolean; onToggle(): void }) {
+  const last = blocks[blocks.length - 1]
+  const timer = useSince(start, blocksKey(blocks))
   const step = last?.type === 'tool' && last.trace.status === 'running' ? liveStep(last.trace) : null
   return (
     <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-[9px] text-left text-ui text-muted">
@@ -125,7 +122,7 @@ function LiveLine({ last, open, onToggle }: { last: UiBlock | undefined; open: b
           <span className="shimmer-text">{last?.type === 'thinking' ? 'Thinking' : 'Working'}</span>
         )}
       </span>
-      <span className="ml-auto shrink-0 font-mono text-caption text-dim">{elapsed(now - start)}</span>
+      <span className="ml-auto shrink-0 font-mono text-caption text-dim">{timer}</span>
     </button>
   )
 }

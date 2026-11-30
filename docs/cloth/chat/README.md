@@ -401,6 +401,11 @@ The ··· menu has Rename, which turns the title into a text box; plus move, ar
     so a long file write shows "Writing `path`" rather than waiting for the call to finish.
   - Between steps it says Thinking (the model is reasoning) or Working (a short pause before the next step). The
     reply itself shows as it streams.
+  - **Timers count from the real start** (`lib/since.ts › useSince`): each tool trace carries `startedAt`, the time
+    the reply that made it began (`toUiMessages`). The live line counts from its group's first step, a plan run's
+    header from the run's first step, an agent run from its hand-off. So switching tabs, or reloading, shows the
+    same time instead of starting again from 0. A stretch with no step yet (only thinking) counts from when it was
+    first seen this session (`firstSeen`).
 - Under each reply: model name, token counts, cost (with agents' share) and sources.
 
 ### Scrolling
