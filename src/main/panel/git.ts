@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { readFile, rm, stat } from 'node:fs/promises'
-import type { GitCommit, GitFile, GitStatus } from '@shared/types'
+import type { GitBranch, GitCommit, GitFile, GitStatus } from '@shared/types'
 import { inside } from './files'
 
 const MAX_DIFF = 400 * 1024
@@ -169,6 +169,69 @@ export async function gitPush(root: string): Promise<string> {
 
 export async function gitPull(root: string): Promise<string> {
   return (await must(root, ['pull', '--ff-only'], { timeoutMs: 120_000 })).trim()
+}
+
+/**
+ * `git for-each-ref` over local and remote branches, newest first. A remote branch is left out when a local one
+ * has the same name or tracks it (switching to the local one covers it), and so is each remote's HEAD.
+ */
+export function parseBranches(out: string): GitBranch[] {
+  const rows = out
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      const [ref, head, upstream, when] = l.split('\x1f')
+      return { ref, head, upstream, when }
+    })
+  const local = rows.filter((r) => r.ref.startsWith('refs/heads/'))
+  const names = new Set(local.map((r) => r.ref.slice(11)))
+  const tracked = new Set(local.map((r) => r.upstream).filter(Boolean))
+  const out2: GitBranch[] = local.map((r) => ({ name: r.ref.slice(11), current: r.head === '*', remote: false, upstream: r.upstream || null, when: r.when ?? '' }))
+  for (const r of rows) {
+    if (!r.ref.startsWith('refs/remotes/')) continue
+    const name = r.ref.slice(13)
+    const short = name.slice(name.indexOf('/') + 1)
+    if (name.endsWith('/HEAD') || tracked.has(name) || names.has(short)) continue
+    out2.push({ name, current: false, remote: true, upstream: null, when: r.when ?? '' })
+  }
+  return out2
+}
+
+export async function gitBranches(root: string): Promise<GitBranch[]> {
+  const out = await must(root, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)%1f%(HEAD)%1f%(upstream:short)%1f%(committerdate:relative)', 'refs/heads', 'refs/remotes'])
+  return parseBranches(out)
+}
+
+/** Git's refusal to switch, in words that say what to do. */
+function switchError(err: unknown, name: string): Error {
+  const msg = err instanceof Error ? err.message : String(err)
+  if (/would be overwritten|overwritten by checkout|commit your changes or stash them/i.test(msg)) return new Error(`Commit or discard your changes first: switching to ${name} would overwrite them.`)
+  if (/needs merge|resolve your current index|unmerged/i.test(msg)) return new Error('Finish resolving the merge conflicts first.')
+  return new Error(msg)
+}
+
+/**
+ * Switch to a branch. Uncommitted changes come along when they don't clash. A remote branch (`origin/feature`)
+ * becomes a local branch that tracks it, or switches to the local one of that name if there is one.
+ */
+export async function gitSwitch(root: string, name: string, remote: boolean): Promise<void> {
+  try {
+    if (!remote) return void (await must(root, ['switch', name]))
+    const local = name.slice(name.indexOf('/') + 1)
+    const exists = (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${local}`])).code === 0
+    await must(root, exists ? ['switch', local] : ['switch', '--track', name])
+  } catch (err) {
+    throw switchError(err, name)
+  }
+}
+
+/** A new branch from where you are now, switched to; uncommitted changes come along. */
+export async function gitCreateBranch(root: string, name: string): Promise<void> {
+  const clean = name.trim()
+  if (!clean) throw new Error('Name the branch')
+  if ((await git(root, ['check-ref-format', '--branch', clean])).code !== 0) throw new Error(`“${clean}” can’t be a branch name: no spaces, and none of ~ ^ : ? * [ \\ or “..”.`)
+  if ((await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${clean}`])).code === 0) throw new Error(`There’s already a branch called ${clean}.`)
+  await must(root, ['switch', '-c', clean])
 }
 
 /** What a commit message should describe: the staged diff, or everything when nothing is staged. */

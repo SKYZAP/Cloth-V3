@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
-import type { GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
+import type { GitBranch, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
 import type { ChatService } from '../agent/chat'
 import type { ContainerService } from '../agent/containers'
 import type { ProviderService } from '../providers/providers'
 import { inside, listDir, readWorkspaceFile } from './files'
-import { diffForMessage, gitCommit, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitUnstage, repoRoot } from './git'
+import { diffForMessage, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitSwitch, gitUnstage, repoRoot } from './git'
 import type { TerminalService } from './terminals'
 
 const COMMIT_SYSTEM = `You write git commit messages. Given a diff, answer with ONLY the message:
@@ -178,6 +178,20 @@ export class PanelService {
 
   async gitPull(sessionId: string, repo?: string): Promise<string> {
     return gitPull(await this.repo(sessionId, repo))
+  }
+
+  async gitBranches(sessionId: string, repo?: string): Promise<GitBranch[]> {
+    return gitBranches(await this.repo(sessionId, repo))
+  }
+
+  async gitSwitch(sessionId: string, name: string, remote: boolean, repo?: string): Promise<GitStatus> {
+    await gitSwitch(await this.repo(sessionId, repo), name, remote)
+    return this.gitStatus(sessionId, repo)
+  }
+
+  async gitCreateBranch(sessionId: string, name: string, repo?: string): Promise<GitStatus> {
+    await gitCreateBranch(await this.repo(sessionId, repo), name)
+    return this.gitStatus(sessionId, repo)
   }
 
   /** A commit message for the staged changes (or all of them), written by the chat's model. */

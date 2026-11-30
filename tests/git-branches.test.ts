@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { gitBranches, gitCreateBranch, gitStatus, gitSwitch, parseBranches } from '../src/main/panel/git'
+
+const hasGit = (() => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'pipe' })
+    return true
+  } catch {
+    return false
+  }
+})()
+
+/** A repository with a commit on main, and a clone of it (so it has remote branches). */
+function repos(): { origin: string; clone: string; run(cwd: string, ...args: string[]): string } {
+  const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString()
+  const setup = (dir: string) => {
+    run(dir, 'config', 'user.email', 'test@example.com')
+    run(dir, 'config', 'user.name', 'Test')
+    run(dir, 'config', 'commit.gpgsign', 'false')
+  }
+  const origin = mkdtempSync(join(tmpdir(), 'cloth-branches-'))
+  run(origin, 'init', '-q', '-b', 'main')
+  setup(origin)
+  writeFileSync(join(origin, 'a.txt'), 'one\n')
+  run(origin, 'add', '-A')
+  run(origin, 'commit', '-q', '-m', 'first')
+  run(origin, 'branch', 'feature/login')
+  const clone = mkdtempSync(join(tmpdir(), 'cloth-clone-'))
+  run(clone, 'clone', '-q', origin, '.')
+  setup(clone)
+  return { origin, clone, run }
+}
+
+describe('git branches in the panel', () => {
+  it('lists local branches, then remote ones with no local branch, without HEAD', () => {
+    const out = [
+      'refs/heads/main\x1f*\x1forigin/main\x1f2 hours ago',
+      'refs/heads/fix\x1f \x1f\x1f3 days ago',
+      'refs/remotes/origin/HEAD\x1f \x1f\x1f2 hours ago',
+      'refs/remotes/origin/main\x1f \x1f\x1f2 hours ago',
+      'refs/remotes/origin/fix\x1f \x1f\x1f3 days ago',
+      'refs/remotes/origin/feature/login\x1f \x1f\x1f5 days ago'
+    ].join('\n')
+    expect(parseBranches(out)).toEqual([
+      { name: 'main', current: true, remote: false, upstream: 'origin/main', when: '2 hours ago' },
+      { name: 'fix', current: false, remote: false, upstream: null, when: '3 days ago' },
+      { name: 'origin/feature/login', current: false, remote: true, upstream: null, when: '5 days ago' }
+    ])
+  })
+
+  it.skipIf(!hasGit)('creates a branch, switches back, and checks out a remote one as a tracking branch', async () => {
+    const { clone, run } = repos()
+    expect((await gitBranches(clone)).map((b) => b.name)).toEqual(['main', 'origin/feature/login'])
+
+    writeFileSync(join(clone, 'a.txt'), 'changed\n')
+    await gitCreateBranch(clone, 'try-it')
+    const status = await gitStatus(clone)
+    expect(status.branch).toBe('try-it')
+    // Uncommitted changes came along.
+    expect(status.files.map((f) => f.path)).toEqual(['a.txt'])
+
+    await gitSwitch(clone, 'main', false)
+    expect((await gitStatus(clone)).branch).toBe('main')
+
+    await gitSwitch(clone, 'origin/feature/login', true)
+    expect((await gitStatus(clone)).branch).toBe('feature/login')
+    expect(run(clone, 'rev-parse', '--abbrev-ref', '@{u}').trim()).toBe('origin/feature/login')
+    // Now it's local, the remote one isn't listed again.
+    expect((await gitBranches(clone)).filter((b) => b.remote)).toEqual([])
+  })
+
+  it.skipIf(!hasGit)('says what to do when a name is bad or taken, or changes would be overwritten', async () => {
+    const { clone, run } = repos()
+    await expect(gitCreateBranch(clone, 'has space')).rejects.toThrow(/can’t be a branch name/)
+    await expect(gitCreateBranch(clone, 'main')).rejects.toThrow(/already a branch called main/)
+    // other changes a.txt in a commit; the same file changed here blocks the switch.
+    run(clone, 'switch', '-q', '-c', 'other')
+    writeFileSync(join(clone, 'a.txt'), 'other\n')
+    run(clone, 'commit', '-q', '-am', 'other')
+    run(clone, 'switch', '-q', 'main')
+    writeFileSync(join(clone, 'a.txt'), 'mine\n')
+    await expect(gitSwitch(clone, 'other', false)).rejects.toThrow(/Commit or discard your changes first/)
+  })
+})

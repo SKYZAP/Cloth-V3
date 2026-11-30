@@ -1719,6 +1719,18 @@ export interface GitCommit {
   when: string
 }
 
+/** A branch for the Git panel's switcher: local ones, then remote ones with no local branch yet. */
+export interface GitBranch {
+  /** `feature/x`, or `origin/feature/x` for a remote one. */
+  name: string
+  current: boolean
+  remote: boolean
+  /** The remote branch a local one tracks. */
+  upstream: string | null
+  /** Its last commit, relative ("2 days ago"). */
+  when: string
+}
+
 // ─── External MCP servers (Cloth as a client) ─────────────────────────────────
 
 export interface McpClientConfig {

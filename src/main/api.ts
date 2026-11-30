@@ -238,6 +238,9 @@ export function createApi(s: Services): ClothApi {
       gitLog: (id, repo) => s.panel.gitLog(id, repo),
       gitPush: (id, repo) => s.panel.gitPush(id, repo),
       gitPull: (id, repo) => s.panel.gitPull(id, repo),
+      gitBranches: (id, repo) => s.panel.gitBranches(id, repo),
+      gitSwitch: (id, name, remote, repo) => s.panel.gitSwitch(id, name, remote, repo),
+      gitCreateBranch: (id, name, repo) => s.panel.gitCreateBranch(id, name, repo),
       commitMessage: (id, all, repo) => s.panel.commitMessage(id, all, repo)
     },
     chat: {

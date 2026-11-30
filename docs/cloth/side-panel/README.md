@@ -123,13 +123,17 @@ files, plus branch and upstream with ahead and behind.
 | History | `gitLog(root, 15)` |
 | Push / pull | `git push`; when there's no upstream, `git push -u origin <branch>` / `git pull --ff-only` (2-minute timeouts) |
 | Init | `gitInit(folder)` for a folder that isn't a repo yet |
+| Branches | The branch name at the top opens a switcher. `gitBranches`: `git for-each-ref --sort=-committerdate` over `refs/heads` and `refs/remotes` (`parseBranches`): local branches, then remote ones with no local branch of that name (each remote's `HEAD` left out). Typing filters; Enter switches to an exact match or creates the branch |
+| Switch | `gitSwitch(root, name, remote)`: `git switch <name>`; a remote branch switches to the local one of that name, else `git switch --track origin/<name>`. Uncommitted changes come along; when they would be overwritten, the error says to commit or discard them first |
+| New branch | `gitCreateBranch(root, name)`: checked with `git check-ref-format --branch` and against existing branches, then `git switch -c <name>` from where you are |
 
 The panel refreshes on chat `message` and `end` events, so changes the agent makes appear on their own.
 
 ## API (`panel.*`)
 
 `list`, `read`, `absolute`, `openTerminal`, `gitStatus`, `gitRepos`, `gitInit`, `gitDiff`, `gitStage`,
-`gitUnstage`, `gitDiscard`, `gitCommit`, `gitLog`, `gitPush`, `gitPull`, `commitMessage`, and terminal
+`gitUnstage`, `gitDiscard`, `gitCommit`, `gitLog`, `gitPush`, `gitPull`, `gitBranches`, `gitSwitch`,
+`gitCreateBranch`, `commitMessage`, and terminal
 `write`/`resize`/`kill` (through the `terminals` namespace).
 
 ## Tests

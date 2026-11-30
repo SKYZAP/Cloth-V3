@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ArrowDown, ArrowLeft, ArrowUp, ArrowUUpLeft, CaretDown, CaretRight, CaretUpDown, Check, GitBranch, GitCommit as CommitIcon, Minus, Plus, Sparkle, Stack } from '@phosphor-icons/react'
-import type { GitCommit, GitFile, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
+import type { GitBranch as Branch, GitCommit, GitFile, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, confirmAction } from '@/components/ui'
@@ -235,11 +235,19 @@ export function GitPanel({ sessionId, visible }: { sessionId: string; visible: b
   return (
     <div className="flex h-full min-h-0 flex-col">
       {bar}
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-2.5 py-1.5 text-caption">
-        <GitBranch size={14} className="shrink-0 text-dim" />
-        <span className="min-w-0 truncate font-medium" title={status.upstream ? `Tracking ${status.upstream}` : 'No upstream branch'}>
-          {status.branch ?? 'detached HEAD'}
-        </span>
+      <div className="relative flex shrink-0 items-center gap-1.5 border-b border-line px-1.5 py-1.5 text-caption">
+        <BranchMenu
+          sessionId={sessionId}
+          repo={arg}
+          status={status}
+          disabled={!!busy}
+          onChanged={(s, verb, name) => {
+            setStatus(s)
+            void api.panel.gitLog(sessionId, arg).then(setLog)
+            void api.panel.gitRepos(sessionId).then(setRepos, () => undefined)
+            useApp.getState().toast(`${verb} ${name}`, 'ok')
+          }}
+        />
         {(status.ahead > 0 || status.behind > 0) && (
           <span className="shrink-0 font-mono text-caption text-dim">
             {status.ahead > 0 && `↑${status.ahead}`} {status.behind > 0 && `↓${status.behind}`}
@@ -322,6 +330,127 @@ export function GitPanel({ sessionId, visible }: { sessionId: string; visible: b
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * The current branch, as a button that opens the branch switcher: find a branch by typing, switch to it (a remote
+ * one becomes a local branch tracking it), or create a new one from here with the name typed.
+ */
+function BranchMenu({ sessionId, repo, status, disabled, onChanged }: { sessionId: string; repo?: string; status: GitStatus; disabled: boolean; onChanged(s: GitStatus, verb: string, name: string): void }) {
+  const [open, setOpen] = useState(false)
+  const [branches, setBranches] = useState<Branch[] | null>(null)
+  const [query, setQuery] = useState('')
+  const [working, setWorking] = useState<string | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!open) return
+    setQuery('')
+    setBranches(null)
+    void api.panel.gitBranches(sessionId, repo).then(setBranches, () => setBranches([]))
+    input.current?.focus()
+    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return setOpen(false)
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      e.preventDefault()
+      const items = [...(ref.current?.querySelectorAll<HTMLElement>('[data-branch-item]') ?? [])]
+      const i = items.indexOf(document.activeElement as HTMLElement)
+      items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+    }
+    window.addEventListener('pointerdown', away, true)
+    window.addEventListener('keydown', keys)
+    return () => {
+      window.removeEventListener('pointerdown', away, true)
+      window.removeEventListener('keydown', keys)
+    }
+  }, [open, sessionId, repo])
+
+  const q = query.trim()
+  const shown = (branches ?? []).filter((b) => !q || b.name.toLowerCase().includes(q.toLowerCase()))
+  const local = shown.filter((b) => !b.remote)
+  const remote = shown.filter((b) => b.remote)
+  const exact = (branches ?? []).find((b) => !b.remote && b.name === q)
+  const canCreate = !!q && !exact && !/\s/.test(q)
+
+  const go = async (label: string, fn: () => Promise<GitStatus>, verb: string, name: string) => {
+    setWorking(label)
+    const s = await attempt(fn)
+    setWorking(null)
+    if (!s) return
+    setOpen(false)
+    onChanged(s, verb, name)
+  }
+  const switchTo = (b: Branch) => (b.current ? setOpen(false) : void go(b.name, () => api.panel.gitSwitch(sessionId, b.name, b.remote, repo), 'Switched to', b.remote ? b.name.slice(b.name.indexOf('/') + 1) : b.name))
+  const create = () => void go('create', () => api.panel.gitCreateBranch(sessionId, q, repo), 'Created', q)
+
+  const item = 'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ui transition-colors hover:bg-elev-2 focus-visible:bg-elev-2 focus-visible:outline-none disabled:opacity-50'
+  const row = (b: Branch) => (
+    <button key={b.name} data-branch-item role="menuitemradio" aria-checked={b.current} disabled={!!working} className={item} onClick={() => switchTo(b)} title={b.upstream ? `Tracks ${b.upstream}` : b.remote ? `Creates a local ${b.name.slice(b.name.indexOf('/') + 1)} that tracks it` : undefined}>
+      <GitBranch size={13} className={clsx('shrink-0', b.current ? 'text-crimson-hi' : 'text-dim')} />
+      <span className="min-w-0 flex-1 truncate font-mono text-caption text-fg">{b.name}</span>
+      {working === b.name ? <span className="shrink-0 text-micro text-dim">Switching…</span> : <span className="shrink-0 text-micro text-dim">{b.when.replace(' ago', '')}</span>}
+      <Check size={13} className={clsx('shrink-0 text-crimson-hi', !b.current && 'invisible')} />
+    </button>
+  )
+
+  return (
+    <div ref={ref} className="min-w-0">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={`${status.upstream ? `Tracking ${status.upstream}` : 'No upstream branch'}. Switch or create a branch`}
+        className="flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 text-fg transition-colors hover:bg-elev disabled:opacity-60"
+      >
+        <GitBranch size={14} className="shrink-0 text-dim" />
+        <span className="min-w-0 truncate font-medium">{status.branch ?? 'detached HEAD'}</span>
+        <CaretDown size={10} className="shrink-0 text-dim" />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Branches" className="absolute inset-x-1.5 top-full z-40 mt-1 flex max-h-96 flex-col rounded-xl border border-line-strong bg-panel shadow-[0_20px_50px_-10px_rgb(0_0_0/0.8)]">
+          <div className="border-b border-line p-1.5">
+            <input
+              ref={input}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || !q) return
+                e.preventDefault()
+                if (exact) switchTo(exact)
+                else if (canCreate) create()
+              }}
+              placeholder="Find or create a branch"
+              aria-label="Find or create a branch"
+              spellCheck={false}
+              autoComplete="off"
+              className="h-8 w-full rounded-lg border border-line bg-bg px-2.5 font-mono text-caption text-fg outline-none placeholder:font-sans placeholder:text-dim focus:border-crimson-line"
+            />
+          </div>
+          <div className="min-h-0 overflow-y-auto p-1">
+            {canCreate && (
+              <button data-branch-item disabled={!!working} className={item} onClick={create}>
+                <Plus size={13} className="shrink-0 text-dim" />
+                <span className="min-w-0 flex-1 truncate">
+                  {working === 'create' ? 'Creating' : 'Create branch'} <span className="font-mono text-caption">{q}</span>
+                </span>
+                <span className="shrink-0 text-micro text-dim">from {status.branch ?? 'here'}</span>
+              </button>
+            )}
+            {!branches && <div className="px-2 py-1.5 text-caption text-dim">Reading branches…</div>}
+            {local.length > 0 && <div className="px-2 pb-0.5 pt-1.5 text-micro font-medium text-dim">Branches</div>}
+            {local.map(row)}
+            {remote.length > 0 && <div className="px-2 pb-0.5 pt-1.5 text-micro font-medium text-dim">On the remote</div>}
+            {remote.map(row)}
+            {branches && !shown.length && !canCreate && <div className="px-2 py-1.5 text-caption text-dim">{q ? `No branch matches “${q}”. Branch names can’t have spaces.` : 'No branches yet: make the first commit.'}</div>}
+          </div>
+          <p className="border-t border-line px-2.5 py-1.5 text-micro text-dim">Uncommitted changes come with you when you switch.</p>
+        </div>
+      )}
     </div>
   )
 }

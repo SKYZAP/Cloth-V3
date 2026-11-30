@@ -230,6 +230,12 @@ export interface ClothApi {
     gitLog(sessionId: string, repo?: string): Promise<GitCommit[]>
     gitPush(sessionId: string, repo?: string): Promise<string>
     gitPull(sessionId: string, repo?: string): Promise<string>
+    /** Local branches, newest first, then remote ones with no local branch yet. */
+    gitBranches(sessionId: string, repo?: string): Promise<import('./types').GitBranch[]>
+    /** Switch branch (uncommitted changes come along when they don't clash); a remote one becomes a local branch tracking it. */
+    gitSwitch(sessionId: string, name: string, remote: boolean, repo?: string): Promise<GitStatus>
+    /** A new branch from where you are now, switched to. */
+    gitCreateBranch(sessionId: string, name: string, repo?: string): Promise<GitStatus>
     commitMessage(sessionId: string, all: boolean, repo?: string): Promise<string>
   }
   chat: {
