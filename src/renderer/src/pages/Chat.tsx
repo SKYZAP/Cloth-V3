@@ -33,7 +33,7 @@ import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, Cont
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { forgetUnsent, loadUnsent, saveUnsent, takeDraft } from '@/lib/drafts'
-import { copyMarkdown, copySelection, joinText } from '@/lib/copy'
+import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
 import { Button, Empty, Input, ListPane, chooseAction, confirmAction } from '@/components/ui'
 import { Markdown } from '@/components/Markdown'
 import { ReferenceCard, ToolTraceCard } from '@/components/ToolTrace'
@@ -1521,9 +1521,17 @@ function ChatView({
             value={draft}
             onPaste={(e) => {
               const files = [...e.clipboardData.files]
-              if (!files.length) return
+              if (files.length) {
+                e.preventDefault()
+                void attach(files)
+                return
+              }
+              // Formatted text (a web page, a document, an email) comes in as Markdown, keeping its lists, links and code.
+              const markdown = markdownFromPaste(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html'))
+              if (!markdown) return
               e.preventDefault()
-              void attach(files)
+              // As typing does, so Ctrl+Z takes it back out.
+              document.execCommand('insertText', false, markdown)
             }}
             onChange={(e) => {
               setDraft(e.target.value)
@@ -1981,18 +1989,24 @@ function UserBubble({ message, fresh }: { message: UiMessage; fresh: boolean }) 
   const agents = useMemo(() => new Map((message.agents ?? []).map((n) => [agentSlug(n), n] as const)), [message.agents])
   // Messages from before skills were written inline carry them only as a list: show those first.
   const leading = (message.skills ?? []).filter((n) => !invokedSkills(text, used).includes(n))
+  const tags = useMemo(() => ({ skills: new Set([...used].map((n) => n.toLowerCase())), agents }), [used, agents])
   const [copied, setCopied] = useState(false)
   return (
     <motion.div {...enterProps(fresh)} className="group relative mb-9 flex flex-col items-end gap-1.5">
       {message.attachments?.length ? <SentAttachments items={message.attachments} /> : null}
       {(text.trim() || leading.length > 0) && (
-        <div className="selectable max-w-[78%] whitespace-pre-wrap mobile:max-w-[86%] rounded-[20px] rounded-br-md border border-line bg-elev-2 px-4 py-[11px] text-body leading-relaxed">
-          {leading.map((n) => (
-            <span key={n}>
-              <SkillToken name={n} />{' '}
-            </span>
-          ))}
-          <SkillText text={text} known={used} agents={agents} />
+        // Written in Markdown like a reply (headings, lists, code, links), with the line breaks as typed.
+        <div className="selectable min-w-0 max-w-[78%] mobile:max-w-[86%] rounded-[20px] rounded-br-md border border-line bg-elev-2 px-4 py-[11px] text-body leading-relaxed">
+          {leading.length > 0 && (
+            <div className="mb-1">
+              {leading.map((n) => (
+                <span key={n}>
+                  <SkillToken name={n} />{' '}
+                </span>
+              ))}
+            </div>
+          )}
+          <Markdown text={text} user={tags} />
         </div>
       )}
       {text.trim() && (

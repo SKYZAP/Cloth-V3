@@ -390,6 +390,15 @@ The ··· menu has Rename, which turns the title into a text box; plus move, ar
 
 - User bubbles, and assistant turns made of Markdown text, collapsible thinking, tool trace cards and activity
   groups (`lib/activity.ts › groupTurn`, `planRun`).
+- **Your messages are Markdown too** (`Markdown` with `user`): headings, lists, links, bold, code and tables, with
+  the line breaks as typed (`.prose-user` keeps them; Markdown would join them) and nothing scrolling sideways (long
+  lines, links and code blocks wrap). `/skill` and `@agent` tags show as tokens (`tagLinks` in
+  `shared/message-tags.ts` turns them into `#skill:` / `#agent:` links outside code; in code they stay as written).
+- **Pasting keeps formatting** (`markdownFromPaste` in `lib/copy.ts`): formatted text from a web page, a document or
+  an email (headings, lists, quotes, code, tables, links, bold, italic) comes into the message box as Markdown, as one
+  undoable step. Plain text, text that is already Markdown (a copy from a chat or a README) and code from an editor
+  (styled spans) paste as they are. Google Docs' whole-copy `<b>` isn't taken as bold. Copying from the transcript
+  already gives Markdown and HTML (`copySelection`).
 - Special cards: plans, question rounds, stage gates, OpenSpec steps, swatches, agent runs and changed files with
   Undo.
 - **The step in progress.** While a turn streams, its last activity group shows one live line with what Cloth is

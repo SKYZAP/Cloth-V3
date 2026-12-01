@@ -294,6 +294,31 @@
   padding: 0;
   font-size: inherit;
 }
+/* A message the person wrote: in their bubble's size and colour, line breaks kept as typed (Markdown would join
+   them), and nothing scrolls sideways: long lines, links and code wrap. */
+.prose-cloth.prose-user {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+.prose-user p,
+.prose-user li {
+  white-space: pre-wrap;
+}
+.prose-user pre {
+  white-space: pre-wrap;
+  overflow-x: visible;
+  background: var(--color-panel);
+}
+.prose-user pre code {
+  white-space: inherit;
+}
+.prose-user h1,
+.prose-user h2,
+.prose-user h3,
+.prose-user h4 {
+  margin: 0.8em 0 0.4em;
+}
 .prose-cloth blockquote {
   border-left: 2px solid var(--color-crimson-line);
   padding-left: 12px;

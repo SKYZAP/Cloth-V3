@@ -7,12 +7,18 @@ import type { RagHit } from '@shared/types'
 import { Diagram } from './Diagram'
 import { FileCode, useFileHref } from './FileLink'
 import { openWorkspaceFile } from '@/pages/chat/setupNav'
+import { AgentToken, SkillToken } from '@/pages/chat/slash'
+import { tagLinks, type MessageTags } from '@shared/message-tags'
 
-/** Markdown renderer with code-copy buttons and [n] citation chips linked to RAG hits. */
-export const Markdown = memo(function Markdown({ text, references, streaming, className }: { text: string; references?: RagHit[]; streaming?: boolean; className?: string }) {
+/**
+ * Markdown renderer with code-copy buttons and [n] citation chips linked to RAG hits. `user`: a message the person
+ * wrote: line breaks kept as typed, long lines and code wrapped, and its `/skill` and `@agent` tags shown as tokens.
+ */
+export const Markdown = memo(function Markdown({ text, references, streaming, className, user }: { text: string; references?: RagHit[]; streaming?: boolean; className?: string; user?: MessageTags }) {
   const withCites = references?.length ? text.replace(/\[(\d{1,2})\](?!\()/g, (m, n) => (Number(n) <= references.length ? `[${n}](#cite-${n})` : m)) : text
+  const source = user ? tagLinks(withCites, user) : withCites
   return (
-    <div className={clsx('prose-cloth', streaming && 'streaming-caret', className)}>
+    <div className={clsx('prose-cloth', user && 'prose-user', streaming && 'streaming-caret', className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -20,6 +26,11 @@ export const Markdown = memo(function Markdown({ text, references, streaming, cl
             if (href?.startsWith('#cite-') && references) {
               const hit = references[Number(href.slice(6)) - 1]
               return <Citation n={Number(href.slice(6))} hit={hit} />
+            }
+            if (user && href?.startsWith('#skill:')) return <SkillToken name={decodeURIComponent(href.slice(7))} />
+            if (user && href?.startsWith('#agent:')) {
+              const slug = decodeURIComponent(href.slice(7))
+              return <AgentToken slug={slug} name={user.agents.get(slug.toLowerCase()) ?? slug} />
             }
             return <ReplyLink href={href}>{children}</ReplyLink>
           },
@@ -48,7 +59,7 @@ export const Markdown = memo(function Markdown({ text, references, streaming, cl
           }
         }}
       >
-        {withCites}
+        {source}
       </ReactMarkdown>
     </div>
   )

@@ -65,6 +65,30 @@ function toMarkdown(el: HTMLElement): string {
   return turndown.turndown(el)
 }
 
+/** HTML that has formatting worth keeping: headings, lists, quotes, code, tables, links, bold or italic. */
+const STRUCTURE = /<(h[1-6]|ul|ol|li|pre|blockquote|table|strong|em|code)[\s>]|<a\s[^>]*href|<(b|i)>/i
+/** Plain text that is already Markdown (copied from a chat, an editor or a README): pasted as it is. */
+const MARKDOWN = /^\s{0,3}(#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|```)|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)/m
+
+/**
+ * What a paste into a message box should insert when it carries formatting: the HTML (from a web page, a document or
+ * an email) as Markdown, so headings, lists, links, bold and code survive. Null to paste the plain text as it is:
+ * no formatting in it (code from an editor comes as styled spans, which stay plain), or the plain text is already
+ * Markdown.
+ */
+export function markdownFromPaste(plain: string, html: string): string | null {
+  if (!html || !STRUCTURE.test(html) || MARKDOWN.test(plain)) return null
+  // The clipboard often holds a fragment: give it a body to sit in.
+  const doc = new DOMParser().parseFromString(/<body[\s>]/i.test(html) ? html : `<html><body>${html}</body></html>`, 'text/html')
+  doc.querySelectorAll('style, script, meta, title, link').forEach((n) => n.remove())
+  // Google Docs wraps a whole copy in a <b> it doesn't mean as bold.
+  doc.querySelectorAll('b[id^="docs-internal-guid"]').forEach((b) => b.replaceWith(...b.childNodes))
+  const markdown = toMarkdown(doc.body)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return markdown && markdown !== plain.trim() ? markdown : null
+}
+
 /**
  * A copy from the transcript (Ctrl+C on selected text): Markdown and clean HTML instead of the browser's copy, which
  * carries the page's dark colours and the gaps between laid-out blocks. Buttons, icons and hover cards are left out.
