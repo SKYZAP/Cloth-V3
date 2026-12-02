@@ -74,12 +74,12 @@ const SUBAGENT_INSTRUCTIONS = (role: SubagentRun['role']) =>
   ].join('\n')
 
 /**
- * Whether a finished stage moves on without the person: the spec (unless they want to approve it), a build, and a
- * review with nothing left that must be fixed. Grilling always waits: its decisions are the person's.
+ * Whether a finished stage moves on without the person: a build, and a review with nothing left that must be fixed.
+ * Grilling always waits: its decisions and the spec are the person's. (An older chat's Spec stage goes on, as it did.)
  */
 export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | null | undefined): boolean {
   if (!gate || !flow || flow.autoContinue === false) return false
-  if (gate.stage === 'spec' || gate.stage === 'tickets') return !flow.approveSpec
+  if (gate.stage === 'spec' || gate.stage === 'tickets') return true
   if (gate.stage === 'build') return true
   if (gate.stage === 'review') return !(gate.findings ?? []).some(openFix)
   return false
@@ -97,7 +97,7 @@ export function workflowReport(r: { error?: string; finished?: StageGate; onward
     r.finished.stage === 'review' && open
       ? `${open} finding${open === 1 ? '' : 's'} to fix before shipping still open: pick what to fix.`
       : r.finished.stage === 'grill'
-        ? 'The decisions are settled: approve them to start the spec.'
+        ? 'The spec is written: approve it to start building.'
         : `${STAGE_NAME[r.finished.stage]} is waiting for your OK.`
   return { title: `Spec → Ship needs you${what}`, body }
 }
@@ -377,13 +377,6 @@ export function throttle<T>(fn: (v: T) => void, ms: number): ((v: T) => void) & 
 }
 
 /** The todo list as the latest successful todo_write left it. */
-/** Worker agents (`task`, access operator) handed work since the current Spec → Ship stage started (ones that failed count too). */
-export function stageWorkerRuns(messages: AgentMessage[]): number {
-  const isStart = (m: AgentMessage) => m.role === 'user' && typeof m.content !== 'string' && m.content.some((c) => c.type === 'text' && c.text.startsWith(STAGE_OPEN))
-  const start = Math.max(0, messages.findLastIndex(isStart))
-  return messages.slice(start).filter((m) => m.role === 'toolResult' && m.toolName === 'task' && (m.details as { subagent?: { role?: string } } | undefined)?.subagent?.role === 'worker').length
-}
-
 export function latestTodos(messages: AgentMessage[]): TodoItem[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
@@ -1888,7 +1881,6 @@ export class ChatService {
       sessionId: id,
       // Spec → Ship works through agents (scouts map the code, workers build), whatever the chat's own setting.
       subagents: session.subagents || (!!session.workflow && session.workflow.stage !== 'done') || (!!session.openspec && session.openspec.step !== 'done'),
-      stageWorkers: () => stageWorkerRuns(this.active.get(id)?.state.messages ?? this.rawMessages(id)),
       codeIntel: session.codeIntel,
       images: session.imagesEnabled,
       computerUse: session.computerUse,
@@ -1911,10 +1903,6 @@ export class ChatService {
         if (w && w.slug !== slug) this.update(id, { workflow: { ...w, slug } })
       },
       stageFinished: (gate) => void this.finished.set(id, gate),
-      setWorkflowRoute: (route) => {
-        const w = this.get(id).workflow
-        if (w && w.route !== route) this.update(id, { workflow: { ...w, route } })
-      },
       openspec: () => this.get(id).openspec ?? null,
       setOpenSpec: (patch) => {
         const r = this.get(id).openspec
@@ -1972,7 +1960,7 @@ export class ChatService {
     if (this.busy(id)) throw new Error('This chat is already running')
     const w = this.get(id).workflow
     if (!w || w.stage === 'done') throw new Error('This chat is not running Spec → Ship')
-    const stage = nextStage(w.stage, w.route)
+    const stage = nextStage(w.stage)
     const workspace = this.get(id).workspace
     // Build remembers where it started, so the review can diff exactly this change.
     const root = workspace && (stage === 'build' || stage === 'review') ? await repoRoot(workspace).catch(() => null) : null
@@ -1983,7 +1971,7 @@ export class ChatService {
     // The next stage starts from a handover instead of the whole conversation so far (still shown in the chat).
     const gates = this.workflowGates(id)
     const verifyGuide = workspace && (stage === 'build' || stage === 'review') ? existsSync(join(workspace, 'docs', 'verify', 'README.md')) : undefined
-    if (stage !== 'grill') this.handOver(id, handoverText({ route: w.route, slug: w.slug, gates, said: this.workflowSaid(id), ...(stage === 'review' && base ? { base, changed } : {}), ...(verifyGuide !== undefined ? { verifyGuide } : {}) }))
+    if (stage !== 'grill') this.handOver(id, handoverText({ slug: w.slug, gates, said: this.workflowSaid(id), ...(stage === 'review' && base ? { base, changed } : {}), ...(verifyGuide !== undefined ? { verifyGuide } : {}) }))
     if (stage === 'done' && workspace && w.slug) {
       await this.indexSpec(workspace, w.slug).catch((err) => this.ctx.log('chat', 'spec index failed', errorMessage(err)))
       const findings = gates.find((g) => g.stage === 'review')?.findings ?? []
@@ -1991,7 +1979,7 @@ export class ChatService {
     }
     const session = this.update(id, { workflow: { ...w, stage, ...(base ? { base } : {}) } })
     if (stage === 'done') this.wrapping.add(id)
-    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug, w.route) }, { type: 'text', text: stageText(stage, w.route) }], timestamp: Date.now() }, '')
+    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug) }, { type: 'text', text: stageText(stage) }], timestamp: Date.now() }, '')
     return session
   }
 
@@ -2055,13 +2043,6 @@ export class ChatService {
     const cur = await readFile(file, 'utf8').catch(() => null)
     await mkdir(dir, { recursive: true })
     await writeFile(file, `${(cur ?? FINDINGS_HEAD).replace(/\s*$/, '')}\n${lines.join('\n')}\n`)
-  }
-
-  /** Whether the spec waits for the person's OK before Build, when the workflow otherwise goes on by itself. */
-  setWorkflowApproveSpec(id: string, on: boolean): ChatSession {
-    const w = this.get(id).workflow
-    if (!w) throw new Error('This chat is not running Spec → Ship')
-    return this.update(id, { workflow: { ...w, approveSpec: on } })
   }
 
   /** Whether a finished Build goes straight on to the Review (on unless switched off). */

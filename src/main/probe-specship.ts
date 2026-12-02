@@ -226,9 +226,7 @@ export async function probeSpecShip(s: Services, outDir: string, note: (m: strin
     events.push(line)
     note(line)
   }
-  // CLOTH_PROBE_ROUTE pins the route, so runs of different versions are comparable.
-  const route = process.env.CLOTH_PROBE_ROUTE
-  await s.chat.startWorkflow(id, route ? `${PROBE_IDEA}\n\nUse the ${route[0].toUpperCase()}${route.slice(1)} route.` : PROBE_IDEA)
+  await s.chat.startWorkflow(id, PROBE_IDEA)
   log('started')
   const deadline = t0 + Number(process.env.CLOTH_PROBE_MINUTES ?? 90) * 60_000
   let nudges = 0
@@ -287,7 +285,6 @@ export async function probeSpecShip(s: Services, outDir: string, note: (m: strin
     model,
     minutes: Math.round((Date.now() - t0) / 600) / 100,
     finalStage: s.chat.get(id).workflow?.stage ?? null,
-    route: s.chat.get(id).workflow?.route ?? null,
     slug: s.chat.get(id).workflow?.slug ?? null,
     total,
     perStage,

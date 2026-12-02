@@ -645,22 +645,14 @@ export type AutoApprove = 'none' | 'edits' | 'all'
 export type Permissions = 'auto' | 'manual' | 'plan'
 
 /** A plan the agent proposed with `present_plan` (Plan mode). */
-/** The stages of Spec → Ship, in order; `done` once the review is accepted. `tickets` is only where older chats may still be:
- * the Spec stage now writes the spec and its tickets together. */
+/** The stages of Spec → Ship; `done` once the review is accepted. `spec` and `tickets` are only where older chats may
+ * still be: Grill now writes the spec (and tickets, when the work splits). */
 export type WorkflowStage = 'grill' | 'spec' | 'tickets' | 'build' | 'review' | 'done'
-export const WORKFLOW_STAGES: Exclude<WorkflowStage, 'done' | 'tickets'>[] = ['grill', 'spec', 'build', 'review']
-
-/**
- * How much process a change gets, chosen by the agent when grilling starts (the person can overrule it). Quick (a bug fix or a small, clear change): the grilling writes
- * a short spec and there are no tickets, so it goes Grill → Build → Review. Standard: Grill → Spec (spec and tickets) → Build → Review. Preserve (an upgrade,
- * migration or refactor): every stage, and today's behaviour is pinned by tests before anything changes.
- */
-export type WorkflowRoute = 'quick' | 'standard' | 'preserve'
-
-/** The stages a route walks through, in order. Quick writes its spec while grilling and has no tickets. */
-export function routeStages(route?: WorkflowRoute | null): Exclude<WorkflowStage, 'done'>[] {
-  return route === 'quick' ? ['grill', 'build', 'review'] : WORKFLOW_STAGES
-}
+/** The stages every Spec → Ship change walks through, in order. */
+export const FLOW_STAGES = ['grill', 'build', 'review'] as const satisfies readonly WorkflowStage[]
+export type FlowStage = (typeof FLOW_STAGES)[number]
+/** Where a stage sits in the flow, 0-based; an older chat's Spec or Tickets stage counts as Grill. */
+export const flowIndex = (s: WorkflowStage): number => Math.max(0, FLOW_STAGES.indexOf((s === 'spec' || s === 'tickets' ? 'grill' : s) as FlowStage))
 
 /** OpenSpec mode's steps, in order: the openspec CLI takes a change from proposal to a committed local branch on its own (a pull request only when asked). */
 export type OpenSpecStep = 'setup' | 'propose' | 'validate' | 'apply' | 'verify' | 'archive' | 'ship' | 'done'
@@ -700,13 +692,9 @@ export interface SpecWorkflow {
   stage: WorkflowStage
   /** The feature's folder name under docs/specs/, set once the spec is written. */
   slug: string | null
-  /** Set when the grilling finishes; none means standard. */
-  route?: WorkflowRoute
-  /** Go on without waiting for the person when nothing needs them (on unless switched off): the spec straight into Build
-   * (unless approveSpec), Build to Review, and a review that leaves nothing to fix to Done. */
+  /** Go on without waiting for the person when nothing needs them (on unless switched off): Build to Review, and a
+   * review that leaves nothing to fix to Done. The spec always waits for their OK. */
   autoContinue?: boolean
-  /** Stop for the person's OK on the spec and tickets before Build, even when going on by itself. */
-  approveSpec?: boolean
   /** The commit the Build stage started from (git folders only): the review diffs against it. */
   base?: string
 }
@@ -748,8 +736,6 @@ export interface QuestionRound {
 export interface StageGate {
   stage: Exclude<WorkflowStage, 'done'>
   summary: string[]
-  /** The route the grilling settled on (Grill only). */
-  route?: WorkflowRoute
   /** The review's findings (Review only). */
   findings?: ReviewFinding[]
   /** Review only: how many rounds of fixes the review made itself. */

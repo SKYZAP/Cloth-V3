@@ -3,10 +3,10 @@ import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { CaretDown, CaretRight, CheckCircle, Circle, WarningCircle } from '@phosphor-icons/react'
 import type { SpecWorkflow, WorkflowStage } from '@shared/types'
-import { routeStages } from '@shared/types'
+import { FLOW_STAGES, flowIndex } from '@shared/types'
 import { formatCost } from '@/lib/format'
 import type { StageItem, StageRecord } from '@/lib/stages'
-import { RouteBadge, STAGE_LABEL, STAGE_YOU } from '@/pages/chat/Workflow'
+import { STAGE_LABEL, STAGE_YOU } from '@/pages/chat/Workflow'
 import { barSegments, runCardId, shortfall, type BarRow, type RunInfo, type StepStatus, type WorkBar as Bar } from '@/lib/workbar'
 
 /** Scroll the chat to a run's card and flash it briefly. */
@@ -118,11 +118,6 @@ function StageRow({ n, stage, status, record, live, note }: { n: number; stage: 
         <StatusIcon status={status} />
         <span className={clsx('min-w-0 truncate', current ? 'text-fg' : status === 'completed' ? 'text-muted' : 'text-dim')}>
           {n} · {STAGE_LABEL[stage]}
-          {record?.route && (
-            <span className="ml-1.5 align-[1px]">
-              <RouteBadge route={record.route} />
-            </span>
-          )}
         </span>
         <span className="flex shrink-0 items-center gap-2 text-caption">
           {current && STAGE_YOU[stage] ? <span className="text-warn">needs you</span> : note ? <span className="text-dim">{note}</span> : null}
@@ -199,10 +194,9 @@ export function WorkBar({
 }) {
   const [open, setOpen] = useState(false)
   const stage = flow && flow.stage !== 'done' ? flow.stage : null
-  // Only the stages this change's route walks through: Quick has no Spec or Tickets stage.
-  const stages = routeStages(flow?.route)
-  // An older chat may still be at the Tickets stage, which is part of Spec now.
-  const at = stage ? stages.indexOf(stage === 'tickets' ? 'spec' : stage) : -1
+  const stages = FLOW_STAGES
+  // An older chat may still be at the Spec or Tickets stage, which Grill does now.
+  const at = stage ? flowIndex(stage) : -1
   const autoContinue = flow?.autoContinue !== false
   const title = bar ? (bar.mode === 'todos' ? (bar.current ?? 'All steps done') : 'Agents at work') : ''
   return (
@@ -218,11 +212,6 @@ export function WorkBar({
           <>
             <span className="min-w-0 flex-1 truncate text-ui text-fg">
               <b className="mr-1.5 font-semibold text-mode">Spec → Ship</b>
-              {flow?.route && (
-                <span className="mr-1.5 align-[1px]">
-                  <RouteBadge route={flow.route} />
-                </span>
-              )}
               {STAGE_LABEL[stage]}
               {STAGE_YOU[stage] ? <span className="text-warn"> · {STAGE_YOU[stage]}</span> : bar?.current ? <span className="text-muted"> · {bar.current}</span> : null}
             </span>
@@ -262,7 +251,7 @@ export function WorkBar({
                     status={i < at ? 'completed' : i === at ? 'in_progress' : 'pending'}
                     record={i <= at ? records?.[s] : undefined}
                     live={i === at ? bar : null}
-                    note={i > at && autoContinue && (s === 'review' || (s === 'build' && (flow?.route === 'quick' || !flow?.approveSpec))) ? 'continues on its own' : ''}
+                    note={i > at && autoContinue && s === 'review' ? 'continues on its own' : ''}
                   />
                 ))}
               {stage && onAutoContinue && (

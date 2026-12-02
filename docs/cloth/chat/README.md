@@ -459,7 +459,7 @@ picker. Changing the model applies straight away; the context meter updates when
 | Nudges | `nudge`, `unnudge`, `nudges` |
 | Context | `contextUsage`, `compact`, `stripToolResults`, `setup` |
 | Approvals and questions | `pendingApprovals`, `resolveApproval`, `pendingQuestions`, `answerQuestion`, `undoChange` |
-| Workflows | `approvePlan`, `startWorkflow`, `advanceWorkflow`, `stopWorkflow`, `setWorkflowAutoContinue`, `setWorkflowApproveSpec` |
+| Workflows | `approvePlan`, `startWorkflow`, `advanceWorkflow`, `stopWorkflow`, `setWorkflowAutoContinue` |
 
 Events go out on `chat`, with the `ChatEvent` union: `start`, `message`, `end`, `title`, `setup`, `approval`,
 `approval-done`, `question`, `question-done`, `compacting`, `compacted`, `report` and `nudges`.

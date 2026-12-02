@@ -1,5 +1,5 @@
 // Pure helpers behind the work bar's stage rows: what each Spec → Ship stage did and what it cost.
-import type { StageGate, TodoItem, UiBlock, UiMessage, WorkflowRoute, WorkflowStage } from '@shared/types'
+import type { StageGate, TodoItem, UiBlock, UiMessage, WorkflowStage } from '@shared/types'
 import { agentCost } from './agentCost'
 import { collectRuns, shortfall, type RunInfo } from './workbar'
 
@@ -25,7 +25,6 @@ export interface StageRecord {
   cost: number
   /** Counts for the row's right side, e.g. "2 rounds · 3 runs". */
   summary: string
-  route?: WorkflowRoute
   items: StageItem[]
   /** Files the stage wrote, from its gate. */
   files: string[]
@@ -88,7 +87,7 @@ function record(stage: Stage, messages: UiMessage[]): StageRecord {
     gate?.findings?.length ? plural(gate.findings.length, 'finding') : '',
     !rounds.length && !tickets && files.length ? plural(files.length, 'file') : ''
   ]
-  return { stage, cost, summary: parts.filter(Boolean).join(' · '), route: gate?.route, items, files }
+  return { stage, cost, summary: parts.filter(Boolean).join(' · '), items, files }
 }
 
 /** Each stage the chat's current workflow has reached, keyed by stage: the messages from its start marker up to the next one. */
@@ -104,7 +103,7 @@ export function stageRecords(all: UiMessage[]): Partial<Record<Stage, StageRecor
     const r = record(stage, messages.slice(start, end))
     const prev = out[stage]
     out[stage] = prev
-      ? { ...r, cost: prev.cost + r.cost, items: [...prev.items, ...r.items], files: [...new Set([...prev.files, ...r.files])], route: r.route ?? prev.route, summary: r.summary || prev.summary }
+      ? { ...r, cost: prev.cost + r.cost, items: [...prev.items, ...r.items], files: [...new Set([...prev.files, ...r.files])], summary: r.summary || prev.summary }
       : r
   }
   messages.forEach((m, i) => {

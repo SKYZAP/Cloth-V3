@@ -1,6 +1,6 @@
-This folder is a small task-list CLI (todo.mjs, src/, its tests in test/). Add due dates, tags, filtering and sorting, and move the saved file to a new format. Use Node 22 and only Node's standard library: no npm dependencies.
+This folder is a small task-list CLI (todo.mjs, src/, its tests in test/). New feature: due dates and tags on tasks, with filtering and sorting in `todo list` and a new `todo tags` command. Tasks now store a due date and tags, so the saved file gets a version number. Use Node 22 and only Node's standard library: no npm dependencies.
 
-Everything that works today keeps working exactly as it does now: the same commands, the same output, the same errors and exit codes, unless a rule below changes it.
+`todo add`, `todo list` and `todo done` behave as they do now (the same output, errors and exit codes) except where a rule below says otherwise.
 
 Adding
 - `todo add <text> [--due YYYY-MM-DD] [--tag <name>]...` (flags may come before, between or after the words of the text; the text is every other word, joined by single spaces). The reply stays `Added #<id>: <text>`.

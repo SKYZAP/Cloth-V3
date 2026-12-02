@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
 import { CheckCircle, ListChecks, ListBullets } from '@phosphor-icons/react'
-import type { QuestionRound, SpecWorkflow, StageGate, UiMessage, WorkflowRoute, WorkflowStage } from '@shared/types'
-import { FINDING_AXES, openFix, routeStages } from '@shared/types'
+import type { QuestionRound, SpecWorkflow, StageGate, UiMessage, WorkflowStage } from '@shared/types'
+import { FINDING_AXES, FLOW_STAGES, flowIndex, openFix } from '@shared/types'
 import { Markdown } from '@/components/Markdown'
 import { api } from '@/lib/api'
 import { parseTicket, ticketStatus, type Ticket, type TicketStatus } from '@/lib/tickets'
@@ -11,19 +11,18 @@ import { AXIS_NAME, fixMessage, isNothing, splitSummary } from '@/lib/stageGate'
 import { Modal } from '@/components/ui'
 
 export const STAGE_LABEL: Record<WorkflowStage, string> = { grill: 'Grill', spec: 'Spec', tickets: 'Tickets', build: 'Build', review: 'Review', done: 'Done' }
-export const ROUTE_LABEL: Record<WorkflowRoute, string> = { quick: 'Quick', standard: 'Standard', preserve: 'Preserve' }
 /** What the person does at the end of each stage (none for Build: it runs on its own). */
-export const STAGE_YOU: Record<WorkflowStage, string> = { grill: 'Answer the questions', spec: 'Approve the spec and tickets', tickets: 'Approve the tickets', build: '', review: 'Accept the review', done: '' }
+export const STAGE_YOU: Record<WorkflowStage, string> = { grill: 'Answer the questions, approve the spec', spec: 'Approve the spec', tickets: 'Approve the spec', build: '', review: 'Accept the review', done: '' }
 const APPROVE: Record<Exclude<WorkflowStage, 'done'>, string> = {
-  grill: 'Approve and write the spec',
+  grill: 'Approve and build',
   spec: 'Approve and build',
   tickets: 'Approve and build',
   build: 'Approve and review',
   review: 'Accept and finish'
 }
-const GATE_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Grilling done', spec: 'Approve the spec and tickets', tickets: 'Approve the tickets', build: 'Build done', review: 'Accept the review' }
+const GATE_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Approve the spec', spec: 'Approve the spec', tickets: 'Approve the spec', build: 'Build done', review: 'Accept the review' }
 /** A stop that's behind it (approved, or gone on by itself). */
-const PAST_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Grilling done', spec: 'Spec and tickets', tickets: 'Tickets', build: 'Build done', review: 'Review done' }
+const PAST_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Spec', spec: 'Spec', tickets: 'Spec', build: 'Build done', review: 'Review done' }
 
 const BTN = 'h-8 rounded-[9px] px-3 text-ui transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson-hi'
 const PRIMARY = clsx(BTN, 'bg-crimson font-semibold text-white hover:bg-crimson-hi disabled:bg-elev-2 disabled:text-dim disabled:opacity-100')
@@ -31,8 +30,8 @@ const SECONDARY = clsx(BTN, 'border border-line-strong text-fg hover:bg-elev-2')
 const GHOST = clsx(BTN, 'text-muted hover:bg-elev-2 hover:text-fg')
 const CARD = 'mb-2 rounded-[14px] border border-crimson-line bg-[linear-gradient(var(--color-crimson-soft),transparent_60%)] px-4 py-3.5'
 
-/** Where a stage sits on its route: 0-based, for "stage n of N". */
-export const stageIndex = (s: WorkflowStage, route?: WorkflowRoute | null) => Math.max(0, routeStages(route).indexOf(s as Exclude<WorkflowStage, 'done'>))
+/** Where a stage sits: 0-based, for "stage n of N". */
+export const stageIndex = flowIndex
 
 /** A grilling round: each question with the recommended answer; answered ones go back as one message. */
 export function RoundCard({ round, actionable, onAnswer }: { round: QuestionRound; actionable: boolean; onAnswer(text: string): Promise<void> }) {
@@ -114,11 +113,6 @@ export function RoundCard({ round, actionable, onAnswer }: { round: QuestionRoun
   )
 }
 
-/** A route's badge: Quick, Standard or Preserve. */
-export function RouteBadge({ route }: { route: WorkflowRoute }) {
-  return <span className="inline-flex h-[18px] items-center rounded-[5px] border border-mode-line bg-mode-soft px-1.5 text-caption font-semibold text-mode">{ROUTE_LABEL[route]}</span>
-}
-
 /** A finished stage waiting for the person's OK, with what it produced: the spec itself, the tickets as a board, or the review's findings to pick from. */
 export function StageGateCard({
   gate,
@@ -128,7 +122,6 @@ export function StageGateCard({
   onFix,
   flow,
   onAutoContinue,
-  onApproveSpec,
   docs
 }: {
   gate: StageGate
@@ -137,33 +130,28 @@ export function StageGateCard({
   onRevise(): void
   /** Send the chosen review findings back to be fixed. */
   onFix?(text: string): Promise<void>
-  /** The chat's workflow now, for the route and whether Build goes straight on to Review. */
+  /** The chat's workflow now: whether Build goes straight on to Review. */
   flow?: SpecWorkflow | null
   onAutoContinue?(on: boolean): void
-  /** Whether the spec and tickets wait for the person's OK before Build. */
-  onApproveSpec?(on: boolean): void
   /** The chat's folder and feature, to show the documents this stage wrote. */
   docs?: { sessionId: string; slug: string | null; version: number; active: ReadonlySet<string>; finished: ReadonlySet<string> }
 }) {
   const [busy, setBusy] = useState(false)
-  const route = gate.route ?? flow?.route
-  const quick = route === 'quick'
   const wants = gate.stage !== 'review'
   const loaded = useSpecDocs(wants ? (docs?.sessionId ?? null) : null, docs?.slug ?? null, docs?.version ?? 0)
   // The proposed UI comes with the grilling; it's still there to compare while approving the spec.
   const showMockup = (gate.stage === 'grill' || gate.stage === 'spec') && !!loaded.mockup && !!docs
-  // The Quick route writes its spec while grilling, so that stop shows it.
-  const showSpec = (gate.stage === 'spec' || (gate.stage === 'grill' && quick)) && !!loaded.spec
-  const showBoard = (gate.stage === 'spec' || gate.stage === 'tickets' || gate.stage === 'build') && loaded.tickets.length > 0
+  // Grilling writes the spec (and tickets, when the work splits), so that stop shows them.
+  const showSpec = (gate.stage === 'grill' || gate.stage === 'spec') && !!loaded.spec
+  const showBoard = gate.stage !== 'review' && loaded.tickets.length > 0
   const { bullets, assumed, unverified } = splitSummary(gate.summary)
   const findings = gate.stage === 'review' ? (gate.findings ?? []) : []
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(findings.flatMap((f, i) => (openFix(f) ? [i] : []))))
   const axes = FINDING_AXES.filter((a) => findings.some((f) => f.axis === a))
   const fixed = findings.filter((f) => f.status === 'fixed').length
-  // The grilling is the last stop that always waits for you: that's where you decide how much of the rest does.
-  // While the spec still waits for an OK, its stop offers the same choice.
+  // The spec is the last stop that always waits for you: that's where you decide how much of the rest does.
   const autoContinue = flow?.autoContinue !== false
-  const showAuto = gate.stage === 'grill' || (gate.stage === 'spec' && !!flow?.approveSpec)
+  const showAuto = gate.stage === 'grill' || gate.stage === 'spec'
   const go = async (fn: () => Promise<void>) => {
     setBusy(true)
     try {
@@ -176,8 +164,7 @@ export function StageGateCard({
     <div className={CARD}>
       <h4 className="mb-2 flex items-center gap-2 text-body font-semibold">
         <ListChecks size={15} weight="fill" className="shrink-0 text-muted" aria-hidden="true" />
-        {gate.stage === 'grill' && quick ? 'Grilling and spec done' : (actionable ? GATE_TITLE : PAST_TITLE)[gate.stage]}
-        {gate.stage === 'grill' && route && <RouteBadge route={route} />}
+        {(actionable ? GATE_TITLE : PAST_TITLE)[gate.stage]}
       </h4>
       {bullets.length > 0 && (
         <ul className="mb-3 list-disc space-y-0.5 pl-[18px] text-ui leading-relaxed text-muted marker:text-dim">
@@ -285,12 +272,6 @@ export function StageGateCard({
               <span className="block text-dim">It stops only when something needs your decision or a must-fix finding is still open after two rounds of fixes. You’ll still see every result.</span>
             </span>
           </label>
-          {autoContinue && !quick && onApproveSpec && (
-            <label className="ml-[22px] flex cursor-pointer items-start gap-2 text-ui text-muted">
-              <input type="checkbox" checked={!!flow?.approveSpec} onChange={(e) => onApproveSpec(e.target.checked)} className="mt-0.5 size-[14px] shrink-0 accent-crimson" />
-              <span>Let me approve the spec and tickets before it builds</span>
-            </label>
-          )}
         </div>
       )}
       {actionable && (
@@ -306,7 +287,7 @@ export function StageGateCard({
             </>
           )}
           <button type="button" disabled={busy} onClick={() => void go(onApprove)} className={findings.length > 0 && onFix ? SECONDARY : PRIMARY}>
-            {gate.stage === 'grill' && quick ? 'Approve and build' : APPROVE[gate.stage]}
+            {APPROVE[gate.stage]}
           </button>
           <button type="button" disabled={busy} onClick={onRevise} className={findings.length > 0 && onFix ? GHOST : SECONDARY}>
             Change something…
@@ -441,7 +422,7 @@ export function TicketBoard({ tickets, active, finished = NONE, compact }: { tic
 }
 
 /** The line where a stage starts: a divider, then what the person said (their idea, or the approval). */
-export function StageDivider({ message, fresh, route }: { message: UiMessage; fresh: boolean; route?: WorkflowRoute | null }) {
+export function StageDivider({ message, fresh }: { message: UiMessage; fresh: boolean }) {
   const stage = message.workflowStage!
   const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
   const isIdea = stage === 'grill' && text && text !== 'Started Spec → Ship'
@@ -454,7 +435,7 @@ export function StageDivider({ message, fresh, route }: { message: UiMessage; fr
           {stage !== 'grill' && <CheckCircle size={13} weight="fill" className="text-ok" aria-hidden="true" />}
           {stage !== 'grill' && <span>{text} ·</span>}
           <b className="font-semibold text-mode">{STAGE_LABEL[stage]}</b>
-          {stage !== 'done' && <span className="tabular-nums">· stage {stageIndex(stage, route) + 1} of {routeStages(route).length}</span>}
+          {stage !== 'done' && <span className="tabular-nums">· stage {stageIndex(stage) + 1} of {FLOW_STAGES.length}</span>}
         </span>
         <span className="h-px flex-1 bg-gradient-to-l from-transparent to-line-strong" />
       </div>

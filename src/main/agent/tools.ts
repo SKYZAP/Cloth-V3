@@ -1,4 +1,4 @@
-import type { AutoApprove, FileAccess, FileChange, Permissions, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem, WorkflowRoute, ReviewFinding } from '@shared/types'
+import type { AutoApprove, FileAccess, FileChange, Permissions, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem, ReviewFinding } from '@shared/types'
 import type { SettingsService } from '../core/settings'
 import type { LspManager } from './lsp'
 import { asksBeforeRisky } from '@shared/permissions'
@@ -112,14 +112,10 @@ export interface ToolScope {
   autoTiers?: boolean
   /** The chat's current todo list (from its latest todo_write), for `task`'s step. */
   todos?: () => TodoItem[]
-  /** Worker agents handed work since the current Spec → Ship stage started. */
-  stageWorkers?: () => number
   /** The chat's Spec → Ship workflow, live (none outside such chats). */
   workflow?: () => SpecWorkflow | null
   /** Record the feature's docs folder name once the spec stage picks it. */
   setWorkflowSlug?: (slug: string) => void
-  /** Record the route chosen while grilling. */
-  setWorkflowRoute?: (route: WorkflowRoute) => void
   /** A stage of the workflow was just finished with `finish_stage` (the chat may move on by itself). */
   stageFinished?: (gate: StageGate) => void
   /** The chat's OpenSpec run, live (none outside OpenSpec mode). */
@@ -268,8 +264,7 @@ export const BUILTINS: BuiltinSpec[] = [
         }),
         { description: 'Every decision that can be settled now (its prerequisites are answered)' }
       ),
-      recorded: Type.Optional(Type.String({ description: 'What you wrote down this round, e.g. "Glossary +2 terms · 1 decision record"' })),
-      route: Type.Optional(Type.Union([Type.Literal('quick'), Type.Literal('standard'), Type.Literal('preserve')], { description: 'The route you chose for this task (always in round 1; again only to change it). Shown to the person straight away.' }))
+      recorded: Type.Optional(Type.String({ description: 'What you wrote down this round, e.g. "Glossary +2 terms · 1 decision record"' }))
     }),
     description: () =>
       'Ask the person this round of grilling questions and stop. Each question gets your recommended answer. They answer each one (or accept all your recommendations) and the next round starts from their answers.',
@@ -279,7 +274,6 @@ export const BUILTINS: BuiltinSpec[] = [
         .map((q) => ({ title: String(q.title ?? '').trim(), ...(q.context?.trim() ? { context: q.context.trim() } : {}), recommendation: String(q.recommendation ?? '').trim() }))
         .filter((q) => q.title && q.recommendation)
       if (!questions.length) throw new Error('A round needs at least one question with a recommendation')
-      if (p.route) ctx.scope.setWorkflowRoute?.(p.route)
       const round: QuestionRound = { round: Math.max(1, Math.round(Number(p.round) || 1)), questions, ...(p.recorded?.trim() ? { recorded: p.recorded.trim() } : {}) }
       return {
         text: `Round ${round.round} sent (${questions.length} question${questions.length === 1 ? '' : 's'}). Stop here and wait for the answers.`,
@@ -296,13 +290,12 @@ export const BUILTINS: BuiltinSpec[] = [
     parameters: Type.Object({
       summary: Type.Array(Type.String(), { description: 'What this stage produced, one short line each' }),
       files: Type.Optional(Type.Array(Type.String(), { description: 'Files this stage wrote, relative to the workspace' })),
-      slug: Type.Optional(Type.String({ description: 'The feature folder name under docs/specs/: in the Spec stage, or in Grill when you wrote a mockup or (Quick route) the spec there' })),
-      route: Type.Optional(Type.Union([Type.Literal('quick'), Type.Literal('standard'), Type.Literal('preserve')], { description: 'Grill only: the route this task takes (needed unless a round already set it)' })),
+      slug: Type.Optional(Type.String({ description: 'Grill: the feature folder name under docs/specs/ the spec was written to' })),
       unfinished: Type.Optional(Type.Array(Type.String(), { description: 'Build only: numbers of the tickets left partly done, with criteria still unticked' })),
       findings: Type.Optional(
         Type.Array(
           Type.Object({
-            axis: Type.Union([Type.Literal('spec'), Type.Literal('break'), Type.Literal('safety'), Type.Literal('standards')], { description: 'spec: a criterion missing or wrong; break: an adversary broke it; safety: the blast-radius check; standards: the read-only review' }),
+            axis: Type.Union([Type.Literal('spec'), Type.Literal('break'), Type.Literal('safety'), Type.Literal('standards')], { description: 'spec: a criterion missing or wrong; break: the break check broke it, or found something else it breaks; standards: your own review of the diff' }),
             fix: Type.Boolean({ description: 'true: must be fixed before this ships; false: optional' }),
             title: Type.String({ description: 'What is wrong, in one or two sentences' }),
             where: Type.Optional(Type.String({ description: 'File and line, or the criterion' })),
@@ -315,7 +308,7 @@ export const BUILTINS: BuiltinSpec[] = [
         )
       ),
       rounds: Type.Optional(Type.Integer({ description: 'Review only: how many rounds of fixes you made' })),
-      attention: Type.Optional(Type.Array(Type.String(), { description: 'Review only: the second opinion\'s flags, one line each' }))
+      attention: Type.Optional(Type.Array(Type.String(), { description: 'Review only: weak evidence or gaps a reader should know, one line each' }))
     }),
     description: () =>
       "Finish the workflow's current stage: show the person what it produced and stop. Cloth starts the next stage by itself when nothing needs the person, and otherwise waits for their OK; if they ask for changes, make them and call this again.",
@@ -330,15 +323,7 @@ export const BUILTINS: BuiltinSpec[] = [
       if (slug && slug !== w.slug && ctx.scope.workspace && (await earlierSpec(ctx.scope.workspace, slug)))
         throw new Error(`docs/specs/${slug} is an earlier, finished spec. Give this feature its own new slug; if it changes that feature, name the earlier spec and its criteria under "Changes to earlier specs".`)
       if (slug) ctx.scope.setWorkflowSlug?.(slug)
-      const route = w.stage === 'grill' ? (p.route ?? w.route) : undefined
-      if (w.stage === 'grill' && !route) throw new Error('Say which route this task takes: quick, standard or preserve')
-      if (route === 'quick' && !(slug || w.slug)) throw new Error('The Quick route writes the spec while grilling: give its slug')
-      if (route) ctx.scope.setWorkflowRoute?.(route)
-      // Build is done by workers: one that used none has to say what it built itself and why.
-      if (w.stage === 'build' && ctx.scope.subagents && ctx.scope.stageWorkers && ctx.scope.stageWorkers() === 0 && !summary.some((l) => /^built here:/i.test(l)))
-        throw new Error(
-          'Build hands its work to worker agents (`task`, access operator): one per ticket, or on the Quick route one for the whole change, while you brief, check, merge and tick. Start them now. If something really was too small to hand over, add a summary line "Built here: <what>, because <why>" and call finish_stage again.'
-        )
+      if ((w.stage === 'grill' || w.stage === 'spec' || w.stage === 'tickets') && !(slug || w.slug)) throw new Error('Grill ends with the spec written: give its slug (the folder under docs/specs/)')
       // A built ticket is ticked off in its file, which is what the board shows; one left partly done is named.
       if (w.stage === 'build' && w.slug && ctx.scope.workspace) {
         const unfinished = new Set((p.unfinished ?? []).map((n) => String(n).replace(/\D/g, '').padStart(2, '0')))
@@ -372,7 +357,6 @@ export const BUILTINS: BuiltinSpec[] = [
         stage: w.stage,
         summary,
         ...(files.length ? { files } : {}),
-        ...(route ? { route } : {}),
         ...(findings.length ? { findings } : {}),
         ...(rounds ? { rounds } : {}),
         ...(attention.length ? { attention } : {})

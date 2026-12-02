@@ -15,16 +15,15 @@ describe('stageRecords', () => {
       user('grill'),
       reply(0.1, [tool('ask_questions', { questions: { round: 1, questions: [{ title: 'a', recommendation: 'x' }, { title: 'b', recommendation: 'y' }], recorded: '2 terms' } })]),
       user(),
-      reply(0.05, [tool('finish_stage', { stageGate: { stage: 'grill', summary: ['Route chosen'], route: 'standard', files: ['GLOSSARY.md'] } })]),
+      reply(0.05, [tool('finish_stage', { stageGate: { stage: 'grill', summary: ['Spec written'], files: ['GLOSSARY.md'] } })]),
       user('tickets'),
       reply(0.2, [tool('finish_stage', { stageGate: { stage: 'tickets', summary: [], files: ['docs/specs/x/tickets/01-a.md', 'docs/specs/x/tickets/02-b.md'] } })]),
       user('build'),
       reply(0.3, [task(1.5, { files: ['a.ts', 'b.ts'] }), task(0.5, { outcome: 'partial' })])
     ])
     expect(r.grill?.cost).toBeCloseTo(0.15)
-    expect(r.grill?.route).toBe('standard')
     expect(r.grill?.summary).toBe('1 round')
-    expect(r.grill?.items.map((i) => i.text)).toEqual(['Round 1: 2 questions', 'Route chosen'])
+    expect(r.grill?.items.map((i) => i.text)).toEqual(['Round 1: 2 questions', 'Spec written'])
     expect(r.grill?.files).toEqual(['GLOSSARY.md'])
     expect(r.tickets?.summary).toBe('2 tickets')
     expect(r.build?.cost).toBeCloseTo(2.3)

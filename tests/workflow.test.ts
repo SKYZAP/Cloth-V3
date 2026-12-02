@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall, getCurrentSystemPrompt, type Context } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, Permissions, ToolTrace } from '../src/shared/types'
-import { DOCS_ONLY_REFUSAL, docsOnly, isDocPath, nextStage, routeStages, stageNote, stageText, workflowSection } from '../src/main/agent/workflow'
+import { DOCS_ONLY_REFUSAL, docsOnly, FLOW_STAGES, isDocPath, nextStage, stageNote, stageText, workflowSection } from '../src/main/agent/workflow'
 import { makeServices } from './helpers'
 import { git } from '../src/main/panel/git'
 
@@ -49,70 +49,55 @@ describe('Spec → Ship helpers', () => {
     expect(docsOnly(null)).toBe(false)
   })
 
-  it('walks the stages in order and ends at done', () => {
-    // Spec writes the spec and its tickets; an older chat still at Tickets goes on to Build.
-    expect(['grill', 'spec', 'build', 'review'].map((s) => nextStage(s as never))).toEqual(['spec', 'build', 'review', 'done'])
+  it('walks one route: Grill (with the spec), Build, Review, Done', () => {
+    expect(FLOW_STAGES).toEqual(['grill', 'build', 'review'])
+    expect(['grill', 'build', 'review'].map((s) => nextStage(s as never))).toEqual(['build', 'review', 'done'])
+    // An older chat still at Spec or Tickets goes on to Build, following Grill's text meanwhile.
+    expect(nextStage('spec')).toBe('build')
     expect(nextStage('tickets')).toBe('build')
-    expect(workflowSection({ kind: 'spec-ship', stage: 'tickets', slug: 'x' })).toContain('### Stage: Spec')
+    expect(workflowSection({ kind: 'spec-ship', stage: 'tickets', slug: 'x' })).toContain('### Stage: Grill')
     expect(nextStage('done')).toBe('done')
     expect(workflowSection(null)).toBeNull()
-    expect(workflowSection({ kind: 'spec-ship', stage: 'spec', slug: 'saved-searches' })).toContain('docs/specs/saved-searches')
-    expect(workflowSection({ kind: 'spec-ship', stage: 'grill', slug: null })).toContain('### Stage: Grill')
-    // A feature with visible changes shows its UI as a one-page mockup before the spec, and the spec keeps to it.
-    expect(workflowSection({ kind: 'spec-ship', stage: 'grill', slug: null })).toMatch(/docs\/specs\/<slug>\/mockup\.html/)
-    expect(workflowSection({ kind: 'spec-ship', stage: 'spec', slug: 'x' })).toContain('the spec keeps to it')
+    expect(workflowSection({ kind: 'spec-ship', stage: 'build', slug: 'saved-searches' })).toContain('docs/specs/saved-searches')
+    expect(stageText('build')).toBe('Approved the spec')
+    expect(stageNote('build', 'x')).toContain('The spec is approved')
+    // A feature with visible changes shows its UI as a one-page mockup before the spec.
+    expect(workflowSection({ kind: 'spec-ship', stage: 'grill', slug: null })).toContain('write mockup.html first')
     expect(isDocPath('docs/specs/x/mockup.html')).toBe(true)
+    // No routes any more.
+    for (const stage of ['grill', 'build', 'review'] as const) expect(workflowSection({ kind: 'spec-ship', stage, slug: 'x' })).not.toMatch(/Quick|Preserve|Standard route/)
   })
 
-  it('sizes the stages to the route', () => {
-    // Quick writes its spec while grilling and has no tickets; Standard and Preserve walk every stage.
-    expect(routeStages('quick')).toEqual(['grill', 'build', 'review'])
-    expect(routeStages('preserve')).toEqual(routeStages(undefined))
-    expect(['grill', 'build', 'review'].map((s) => nextStage(s as never, 'quick'))).toEqual(['build', 'review', 'done'])
-    expect(nextStage('grill', 'preserve')).toBe('spec')
-    expect(stageText('build', 'quick')).toBe('Approved the spec')
-    expect(stageText('build')).toBe('Approved the spec and tickets')
-    expect(routeStages('standard')).toEqual(['grill', 'spec', 'build', 'review'])
-    expect(stageNote('build', 'x', 'quick')).toContain('The grilling and spec are approved')
-    expect(workflowSection({ kind: 'spec-ship', stage: 'build', slug: 'x', route: 'quick' })).toContain('Quick route')
-  })
-
-  it('asks for criteria, assumptions and a current spec', () => {
-    const at = (stage: 'grill' | 'spec' | 'tickets' | 'build' | 'review') => workflowSection({ kind: 'spec-ship', stage, slug: 'x' }) ?? ''
-    expect(at('grill')).toContain('A default you would pick yourself is still a decision')
-    // The route is chosen, not asked: it comes with round 1, and only a real toss-up becomes a question.
-    expect(at('grill')).toContain('Choose the route yourself before round 1')
-    expect(at('grill')).toContain('do not ask about it')
-    // A Quick bug fix settles the symptom while grilling and is diagnosed before it is changed.
-    expect(at('grill')).toContain('settle the symptom, not the cause')
-    expect(at('build')).toContain('Build a feedback loop first')
-    expect(at('review')).toContain('undoes the fix in its copy and confirms the regression test then fails')
-    expect(at('spec')).toMatch(/numbered AC-1/)
-    expect(at('tickets')).toContain('never restate their text')
-    // Preserve pins behaviour on a real running instance: an in-process stand-in missed a Spring Security error-dispatch change.
-    expect(at('tickets')).toContain('not an in-process stand-in')
-    expect(at('tickets')).toContain('normal test suite, not a side script')
-    expect(at('build')).toContain('every new test appears in its output')
-    expect(at('review')).toContain('whether it must be fixed before this ships')
+  it('asks for criteria and assumptions, and keeps the work in the main agent', () => {
+    const at = (stage: 'grill' | 'build' | 'review') => workflowSection({ kind: 'spec-ship', stage, slug: 'x' }) ?? ''
+    // Grill writes the spec, with numbered criteria copied word for word, and asks only what changes the result.
+    expect(at('grill')).toContain('Acceptance criteria AC-1, AC-2')
+    expect(at('grill')).toContain('word for word')
+    expect(at('grill')).toContain('A fully specified request needs no round')
+    expect(at('grill')).toContain('Read the files it touches yourself')
+    // Behaviour that must keep working gets criteria, pinned by tests first (the old Preserve route).
+    expect(at('grill')).toContain('Build pins it with tests first')
+    expect(at('build')).toContain('Criteria that pin existing behaviour come first')
+    // Tickets only when the work really splits; then they build in parallel worktrees.
+    expect(at('grill')).toContain('Tickets only when the work splits')
+    expect(at('build')).toContain('Build it yourself, test first')
+    expect(at('build')).toContain('Without tickets, use no workers')
+    expect(at('build')).toContain('one todo item per ticket ("Ticket 01: …")')
+    expect(at('build')).toContain('the full suite once at the end')
+    // A bug is diagnosed before it is changed, and the review proves the regression test catches it.
+    expect(at('build')).toContain('A bug fix starts with one command that fails on the exact symptom')
+    expect(at('review')).toContain('undoes the fix and confirms the regression test then fails')
+    expect(at('review')).toContain("don't rerun them unless something changed")
+    expect(at('review')).toContain('whether it must be fixed before shipping')
     expect(at('review')).toContain('"Assumed: …"')
     expect(stageNote('done', 'x')).toContain('docs/specs/README.md')
-    // Fix rounds are for behaviour; a test that covers a criterion without naming it is optional.
-    expect(at('review')).toContain('naming, traceability and style gaps')
-    // A Quick change rarely makes a decision worth recording, so Done only asks when one clearly does.
-    expect(stageNote('done', 'x', 'quick')).toContain('Skip decision records unless one decision made here clearly meets the bar')
-    expect(stageNote('done', 'x', 'standard')).toContain('one multiple-choice question listing them')
-    // Token savings: Build checks workers without redoing their reading, Review reuses Build's results and gets the
-    // change itself, the wrap-up doesn't explore, and a clear Quick change skips the questions.
-    expect(at('build')).toContain("never to redo a worker's reading")
-    expect(at('build')).toContain('the full suite runs once, at the end')
-    // The board follows Build's progress: a todo item per ticket, boxes ticked as each one finishes.
-    expect(at('build')).toContain('one item per ticket starting with its number ("Ticket 01: …")')
-    expect(at('build')).toContain("tick a ticket's boxes when you finish that ticket, before starting the next")
-    expect(at('review')).toContain("don't rerun them unless something changed since")
-    expect(at('review')).toContain('Brief each with the change itself')
-    expect(stageNote('done', 'x', 'standard')).toContain("don't explore the code")
-    expect(at('grill')).toContain('ask no round at all')
-    expect(at('spec')).toContain('approves the spec and its tickets together')
+    expect(stageNote('done', 'x')).toContain("don't explore the code")
+    expect(stageNote('done', 'x')).toContain('one `ask_user` question which to record')
+  })
+
+  it('keeps the instructions short', () => {
+    // Every stage's text rides on every turn: keep it lean.
+    for (const stage of ['grill', 'build', 'review'] as const) expect((workflowSection({ kind: 'spec-ship', stage, slug: 'x' }) ?? '').length).toBeLessThan(7_000)
   })
 })
 
@@ -124,27 +109,21 @@ describe('Spec → Ship in a chat', () => {
     const push = (ctx: Context) => void seen.push(ctx)
     faux.setResponses([
       // Grill: a round of questions, then stop.
-      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('ask_questions', { round: 1, questions: [{ title: 'Where do they appear?', recommendation: 'Beside the search box.' }], recorded: 'Glossary +1 term', route: 'standard' }, { id: 'q' })], { stopReason: 'toolUse' })),
-      // Answered: writes the glossary (allowed) and tries code (refused), then finishes the stage.
-      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('write', { path: 'GLOSSARY.md', content: '# Search\n' }, { id: 'g' }), fauxToolCall('write', { path: 'src/x.ts', content: 'x' }, { id: 'c' })], { stopReason: 'toolUse' })),
-      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['1 decision'], files: ['GLOSSARY.md'] }, { id: 'f1' })], { stopReason: 'toolUse' })),
-      // Spec: writes it and names the slug.
-      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('write', { path: 'docs/specs/saved-searches/spec.md', content: '# Spec\n' }, { id: 's' })], { stopReason: 'toolUse' })),
-      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['3 stories'], slug: 'Saved Searches' }, { id: 'f2' })], { stopReason: 'toolUse' }))
+      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('ask_questions', { round: 1, questions: [{ title: 'Where do they appear?', recommendation: 'Beside the search box.' }], recorded: 'Glossary +1 term' }, { id: 'q' })], { stopReason: 'toolUse' })),
+      // Answered: writes the glossary and the spec (allowed) and tries code (refused), then finishes the stage.
+      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('write', { path: 'GLOSSARY.md', content: '# Search\n' }, { id: 'g' }), fauxToolCall('write', { path: 'src/x.ts', content: 'x' }, { id: 'c' }), fauxToolCall('write', { path: 'docs/specs/saved-searches/spec.md', content: '# Spec\n' }, { id: 's' })], { stopReason: 'toolUse' })),
+      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['1 decision', '3 criteria'], files: ['GLOSSARY.md'], slug: 'Saved Searches' }, { id: 'f1' })], { stopReason: 'toolUse' })),
+      // Build starts from a handover.
+      (ctx) => (push(ctx), fauxAssistantMessage('Building.'))
     ])
     const started = await env.services.chat.startWorkflow(env.session.id, 'Add saved searches')
     // Plan mode is read-only; the workflow needs to write documents.
     expect(started).toMatchObject({ permissions: 'manual', workflow: { kind: 'spec-ship', stage: 'grill', slug: null } })
-    // The person approves the spec, so it waits at the Spec gate rather than going into Build on its own: that step
-    // runs just after the chat stops, and a fast machine would otherwise see Build before the checks below.
-    env.services.chat.update(env.session.id, { workflow: { ...started.workflow!, approveSpec: true } })
     const r1 = await settle(env)
     expect(seen).toHaveLength(1)
     expect(getCurrentSystemPrompt(seen[0].messages)).toContain('### Stage: Grill')
     expect(system(seen[0])).toMatch(/"name":"ask_questions"/)
     expect(r1.traces.find((t) => t.id === 'q')?.questions).toEqual({ round: 1, questions: [{ title: 'Where do they appear?', recommendation: 'Beside the search box.' }], recorded: 'Glossary +1 term' })
-    // The route chosen with round 1 shows straight away; finishing the stage keeps it.
-    expect(env.services.chat.get(env.session.id).workflow?.route).toBe('standard')
     // The first user line shows the idea, marked as the grill stage.
     expect(r1.msgs[0]).toMatchObject({ role: 'user', workflowStage: 'grill', blocks: [{ type: 'text', text: 'Add saved searches' }] })
 
@@ -154,14 +133,17 @@ describe('Spec → Ship in a chat', () => {
     expect(existsSync(join(env.root, 'src/x.ts'))).toBe(false)
     expect(r2.traces.find((t) => t.id === 'c')).toMatchObject({ status: 'error' })
     expect(r2.traces.find((t) => t.id === 'c')?.result).toContain(DOCS_ONLY_REFUSAL)
-    expect(r2.traces.find((t) => t.id === 'f1')?.stageGate).toEqual({ stage: 'grill', summary: ['1 decision'], files: ['GLOSSARY.md'], route: 'standard' })
+    expect(r2.traces.find((t) => t.id === 'f1')?.stageGate).toEqual({ stage: 'grill', summary: ['1 decision', '3 criteria'], files: ['GLOSSARY.md'] })
+    expect(readFileSync(join(env.root, 'docs/specs/saved-searches/spec.md'), 'utf8')).toBe('# Spec\n')
+    // The grilling, with its spec, always waits for the person.
+    expect(env.services.chat.get(env.session.id).workflow).toEqual({ kind: 'spec-ship', stage: 'grill', slug: 'saved-searches' })
 
     const advanced = await env.services.chat.advanceWorkflow(env.session.id)
-    expect(advanced.workflow?.stage).toBe('spec')
+    expect(advanced.workflow?.stage).toBe('build')
     const r3 = await settle(env)
-    const specPrompt = getCurrentSystemPrompt(seen[3].messages)
-    expect(specPrompt).toContain('### Stage: Spec')
-    expect(specPrompt).not.toContain('### Stage: Grill')
+    const buildPrompt = getCurrentSystemPrompt(seen[3].messages)
+    expect(buildPrompt).toContain('### Stage: Build')
+    expect(buildPrompt).not.toContain('### Stage: Grill')
     // The stage starts from a handover, not the grilling: no ask_questions, and the earlier turns aren't sent.
     expect(system(seen[3])).not.toMatch(/"name":"ask_questions"/)
     const firstUser = JSON.stringify(seen[3].messages.find((m) => m.role === 'user'))
@@ -173,32 +155,27 @@ describe('Spec → Ship in a chat', () => {
     expect(JSON.stringify(seen[3].messages)).not.toContain('Where do they appear?')
     // The person still sees the grilling.
     expect(env.services.chat.messages(env.session.id).some((m) => m.archived && m.blocks.some((b) => b.type === 'tool' && b.trace.id === 'q'))).toBe(true)
-    expect(readFileSync(join(env.root, 'docs/specs/saved-searches/spec.md'), 'utf8')).toBe('# Spec\n')
-    // finish_stage records the slug, cleaned up.
-    expect(env.services.chat.get(env.session.id).workflow).toEqual({ kind: 'spec-ship', stage: 'spec', slug: 'saved-searches', route: 'standard', approveSpec: true })
     const line = r3.msgs.filter((m) => m.role === 'user').at(-1)!
-    expect(line).toMatchObject({ workflowStage: 'spec', blocks: [{ type: 'text', text: 'Approved the grilling' }] })
+    expect(line).toMatchObject({ workflowStage: 'build', blocks: [{ type: 'text', text: 'Approved the spec' }] })
 
     // Leaving the mode drops the section on the next run.
     expect(env.services.chat.stopWorkflow(env.session.id).workflow).toBeNull()
   }, 30_000)
 
-  it('records the route while grilling, and the Quick route goes straight to Build', async () => {
+  it('finishes the grilling only once the spec is written, then goes to Build', async () => {
     const env = setup('manual')
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses([
-      // No route: refused. Quick without the spec's slug: refused. Then a proper finish.
+      // No slug: refused. Then a proper finish.
       () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Fixed casing'] }, { id: 'a' })], { stopReason: 'toolUse' }),
-      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Fixed casing'], route: 'quick' }, { id: 'b' })], { stopReason: 'toolUse' }),
-      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Fixed casing', 'Assumed: nothing'], route: 'quick', slug: 'flag-casing' }, { id: 'c' })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Fixed casing', 'Assumed: nothing'], slug: 'flag-casing' }, { id: 'c' })], { stopReason: 'toolUse' }),
       () => fauxAssistantMessage('Building.')
     ])
     await env.services.chat.startWorkflow(env.session.id, 'Flag names should ignore case')
     const r = await settle(env)
-    expect(r.traces.find((t) => t.id === 'a')?.result).toMatch(/which route/)
-    expect(r.traces.find((t) => t.id === 'b')?.result).toMatch(/give its slug/)
-    expect(r.traces.find((t) => t.id === 'c')?.stageGate).toMatchObject({ stage: 'grill', route: 'quick' })
-    expect(env.services.chat.get(env.session.id).workflow).toEqual({ kind: 'spec-ship', stage: 'grill', slug: 'flag-casing', route: 'quick' })
+    expect(r.traces.find((t) => t.id === 'a')?.result).toMatch(/give its slug/)
+    expect(r.traces.find((t) => t.id === 'c')?.stageGate).toMatchObject({ stage: 'grill' })
+    expect(env.services.chat.get(env.session.id).workflow).toEqual({ kind: 'spec-ship', stage: 'grill', slug: 'flag-casing' })
     const advanced = await env.services.chat.advanceWorkflow(env.session.id)
     expect(advanced.workflow?.stage).toBe('build')
     const r2 = await settle(env)
@@ -207,7 +184,7 @@ describe('Spec → Ship in a chat', () => {
 
   it('goes from Build to Review on its own unless switched off, and the review reports its findings', async () => {
     const env = setup('manual')
-    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', route: 'quick' } })
+    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x' } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     const seen: Context[] = []
     faux.setResponses([
@@ -245,7 +222,7 @@ describe('Spec → Ship in a chat', () => {
     expect(r.traces.find((t) => t.id === 'r')?.stageGate?.findings).toEqual([{ axis: 'spec', fix: true, title: 'AC-2 untested', where: 'AC-2', status: 'open' }])
 
     // Switched off, a finished build waits for the person.
-    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', route: 'quick' } })
+    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x' } })
     expect(env.services.chat.setWorkflowAutoContinue(env.session.id, false).workflow?.autoContinue).toBe(false)
     faux.setResponses([() => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built', 'Built here: a one-line change, because it was too small to brief'] }, { id: 'b2' })], { stopReason: 'toolUse' })])
     await env.services.chat.send(env.session.id, 'build again')
@@ -355,13 +332,13 @@ describe('Spec → Ship in a chat', () => {
     mkdirSync(join(env.root, 'docs/specs/feat-a'), { recursive: true })
     writeFileSync(join(env.root, 'docs/specs/feat-a/spec.md'), '# Feature A\n')
     writeFileSync(join(env.root, 'docs/specs/README.md'), '# Specs\n\n- [feat-a](feat-a/spec.md): Feature A\n')
-    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'done', slug: 'feat-a', route: 'quick', autoContinue: false } })
+    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'done', slug: 'feat-a', autoContinue: false } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     const seen: Context[] = []
     faux.setResponses([
       () => fauxAssistantMessage('The secret first-feature detail.'),
-      (ctx) => (seen.push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Settled'], route: 'quick', slug: 'feat-a' }, { id: 'same' })], { stopReason: 'toolUse' })),
-      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Settled'], route: 'quick', slug: 'feat-b' }, { id: 'own' })], { stopReason: 'toolUse' })
+      (ctx) => (seen.push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Settled'], slug: 'feat-a' }, { id: 'same' })], { stopReason: 'toolUse' })),
+      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Settled'], slug: 'feat-b' }, { id: 'own' })], { stopReason: 'toolUse' })
     ])
     await env.services.chat.send(env.session.id, 'Thanks, looks good')
     await settle(env)
@@ -380,25 +357,20 @@ describe('Spec → Ship in a chat', () => {
     expect(env.services.chat.messages(env.session.id).some((m) => m.archived && m.blocks.some((b) => b.type === 'text' && b.text === 'The secret first-feature detail.'))).toBe(true)
   }, 30_000)
 
-  it('works through agents: on whatever the chat says, and Build finishes only after handing work to a worker', async () => {
+  it('turns agents on for the workflow, and Build may finish without handing work to a worker', async () => {
     const env = setup('manual')
-    // The chat has subagents off; Spec → Ship turns them on.
-    env.services.chat.update(env.session.id, { subagents: false, workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', route: 'quick', autoContinue: false } })
+    // The chat has subagents off; Spec → Ship turns them on (for tickets and checks).
+    env.services.chat.update(env.session.id, { subagents: false, workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', autoContinue: false } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     const seen: Context[] = []
     faux.setResponses([
-      // Builds it itself and tries to finish: refused.
-      (ctx) => (seen.push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built'] }, { id: 'f1' })], { stopReason: 'toolUse' })),
-      // Hands the change to a worker, which reports back.
-      () => fauxAssistantMessage([fauxToolCall('task', { description: 'Quick change: flag casing', prompt: 'Make flag names ignore case, test first.', role: 'worker' }, { id: 'w' })], { stopReason: 'toolUse' }),
-      () => fauxAssistantMessage('Result: done. Flag names ignore case; 2 tests added.'),
-      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built by a worker'] }, { id: 'f2' })], { stopReason: 'toolUse' })
+      // Builds it itself and finishes.
+      (ctx) => (seen.push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built'] }, { id: 'f1' })], { stopReason: 'toolUse' }))
     ])
     await env.services.chat.send(env.session.id, 'build it')
     const { traces } = await settle(env)
     expect(system(seen[0])).toMatch(/"name":"task"/)
-    expect(traces.find((t) => t.id === 'f1')?.result).toMatch(/Build hands its work to worker agents/)
-    expect(traces.find((t) => t.id === 'f2')?.stageGate).toMatchObject({ stage: 'build' })
+    expect(traces.find((t) => t.id === 'f1')?.stageGate).toMatchObject({ stage: 'build' })
   }, 30_000)
 
   it('finishes Build only once every ticket is ticked off or named as unfinished', async () => {
@@ -453,7 +425,7 @@ describe('Spec → Ship in a chat', () => {
     writeFileSync(join(env.root, 'README.md'), '# app')
     await g('add', '-A')
     await g('commit', '-q', '-m', 'start')
-    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'spec', slug: 'feat', route: 'standard' } })
+    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'spec', slug: 'feat' } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     const seen: Context[] = []
     faux.setResponses([

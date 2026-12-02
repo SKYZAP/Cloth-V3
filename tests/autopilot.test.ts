@@ -15,12 +15,10 @@ describe('Spec → Ship on its own', () => {
     expect(autoAdvances(gate('grill'), flow())).toBe(false)
   })
 
-  it('stops for the person when a must-fix finding is still open, when they want to approve the spec, or when switched off', () => {
+  it('stops for the person when a must-fix finding is still open, or when switched off', () => {
     expect(autoAdvances(gate('review', [mustFix('open')]), flow())).toBe(false)
     // A finding from before statuses existed counts as open.
     expect(autoAdvances(gate('review', [mustFix()]), flow())).toBe(false)
-    expect(autoAdvances(gate('spec'), flow({ approveSpec: true }))).toBe(false)
-    expect(autoAdvances(gate('build'), flow({ approveSpec: true }))).toBe(true)
     expect(autoAdvances(gate('build'), flow({ autoContinue: false }))).toBe(false)
     expect(autoAdvances(undefined, flow())).toBe(false)
   })
@@ -33,28 +31,29 @@ describe('Spec → Ship on its own', () => {
       title: 'Spec → Ship needs you (due-dates)',
       body: '1 finding to fix before shipping still open: pick what to fix.'
     })
-    expect(workflowReport({ finished: gate('grill'), onward: false, wrapped: false, slug: null, reply: '' })?.body).toMatch(/decisions are settled/)
+    expect(workflowReport({ finished: gate('grill'), onward: false, wrapped: false, slug: null, reply: '' })?.body).toMatch(/spec is written/)
     expect(workflowReport({ error: 'Model overloaded', finished: gate('build'), onward: true, wrapped: false, slug: 'x', reply: '' })).toEqual({ title: 'Spec → Ship stopped (x)', body: 'Model overloaded' })
   })
 })
 
 describe('the review stage', () => {
-  it('checks with verifiers, tries to break the change, fixes what it proves and gets a second opinion', () => {
-    const text = workflowSection(flow({ route: 'standard' })) ?? ''
-    expect(text).toContain('`task` with kind check')
-    expect(text).toContain('- Break (verifiers)')
-    expect(text).toContain('- Safety (a verifier')
-    expect(text).toContain('Keep only what reproduces')
-    expect(text).toContain('At most two rounds of fixes')
+  it('runs two proven checks, reviews the diff itself, and fixes what is proven', () => {
+    const text = workflowSection(flow()) ?? ''
+    expect(text).toContain('start two checks in one turn (`task`, kind check')
+    expect(text).toContain('- Spec: drive every criterion')
+    // The break check also covers what else the change could break (the old safety check).
+    expect(text).toContain('- Break: break it')
+    expect(text).toContain('check what depends on what changed')
+    expect(text).toContain('review the diff yourself')
+    expect(text).not.toContain('second opinion')
     // Findings must be reachable by real callers; fixes keep to public APIs and leave the project's mocks alone.
-    expect(text).toContain('how a real caller reaches it')
-    expect(text).toContain('never their private fields or internals')
-    expect(text).toContain('never edits the project\'s existing test helpers or mocks')
-    expect(text).toContain('Standards check again on the fixes\' diff')
-    expect(text).toContain('second opinion')
+    expect(text).toContain('a failure a real caller can reach')
+    expect(text).toContain('the libraries\' public APIs')
+    expect(text).toContain('no edits to existing test helpers or mocks')
+    expect(text).toContain('At most two rounds')
     // Work happens without the person; they are told when it's done.
-    expect(text).toContain('Work on your own and report back')
-    expect(stageNote('done', 'x')).toContain('report back')
+    expect(text).toContain('Work on your own.')
+    expect(stageNote('done', 'x')).toContain('Report in a short message')
     expect(stageNote('done', 'x')).toContain('docs/specs/FINDINGS.md')
   })
 
@@ -62,10 +61,10 @@ describe('the review stage', () => {
     expect(handoverText({ slug: 'x', gates: [], said: [], verifyGuide: false })).toContain("docs/verify/README.md doesn't exist")
     expect(handoverText({ slug: 'x', gates: [], said: [], verifyGuide: true })).toContain('Verification guide: docs/verify/README.md (use it')
     expect(handoverText({ slug: 'x', gates: [], said: [] })).not.toContain('Verification guide')
-    expect(workflowSection(flow({ stage: 'build' }))).toContain('`verify-guide` skill')
+    expect(workflowSection(flow({ stage: 'build' }))).toContain('when that guide is missing, add a short one')
   })
 
-  it("hands the review's proof, fixes and second opinion on to the wrap-up", () => {
+  it("hands the review's proof, fixes and attention notes on to the wrap-up", () => {
     const review: StageGate = {
       stage: 'review',
       summary: ['checked'],
@@ -74,7 +73,7 @@ describe('the review stage', () => {
     }
     const text = handoverText({ slug: 'x', gates: [review], said: [] })
     expect(text).toContain('Finding (break, fix before shipping, fixed): invalid date saved (AC-2); shown by `node bin/todo.js add x --due 2026-02-30`')
-    expect(text).toContain('Second opinion: the safety check only ran on the new file format')
+    expect(text).toContain('Attention: the safety check only ran on the new file format')
   })
 
   it('logs each finding for the repeat check, with whether it was proven and fixed', () => {
