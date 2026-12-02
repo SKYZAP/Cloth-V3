@@ -1,6 +1,3 @@
-## New
-- Your messages show Markdown: headings, lists, links, bold, code and tables, with line breaks kept as you typed them. Skill and agent tags keep their colours.
-- Pasting formatted text from a web page, document or email keeps its formatting as Markdown. Plain text, Markdown and code from an editor paste as they are, and Ctrl+Z undoes the whole paste.
-
-## Fixes
-- Long links, long lines and code blocks in your messages wrap inside the bubble instead of running off the edge.
+## Changed
+- Spec → Ship has one route instead of three: Grill, Build, Review. Grill writes the spec and always waits for you to approve it. The main agent builds the feature itself, and only splits the work into tickets for helper agents when the parts touch different files. Review runs two checks, and the main agent fixes what they find.
+- Spec → Ship is faster and cheaper: on the benchmark tasks it took 43 minutes instead of 116 and cost less than half as much, with every hidden test passing.
