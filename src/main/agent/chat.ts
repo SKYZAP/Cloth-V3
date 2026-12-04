@@ -347,6 +347,22 @@ export function resolveDelegation(input: {
   }
 }
 
+/**
+ * The `model` a `task` call asked for: "provider/model" or a model id that only one switched-on provider has.
+ * Unknown or ambiguous names are ignored with a note, and the job runs on the model it would have had.
+ */
+export function resolveModelArg(arg: string | undefined, providers: { id: string; enabled: boolean; models: { id: string; embedding?: boolean; image?: unknown }[] }[]): { model?: ModelRef; note?: string } {
+  const want = arg?.trim()
+  if (!want) return {}
+  const chatModels = providers.filter((p) => p.enabled).flatMap((p) => p.models.filter((m) => !m.embedding && !m.image).map((m) => ({ providerId: p.id, modelId: m.id })))
+  const slash = want.indexOf('/')
+  const exact = slash > 0 ? chatModels.find((m) => m.providerId === want.slice(0, slash) && m.modelId === want.slice(slash + 1)) : undefined
+  if (exact) return { model: exact }
+  const byId = chatModels.filter((m) => m.modelId === want)
+  if (byId.length === 1) return { model: byId[0] }
+  return { note: `Note: ${byId.length ? `"${want}" is offered by more than one provider (${byId.map((m) => m.providerId).join(', ')}); give it as provider/model` : `there is no switched-on model "${want}"`}, so the job ran on its usual model.` }
+}
+
 /** Calls fn at most once per `ms` with the latest value (the first at once, the last after the wait). */
 export function throttle<T>(fn: (v: T) => void, ms: number): ((v: T) => void) & { cancel(): void } {
   let last = 0
@@ -454,6 +470,12 @@ export class AgentRuntime {
 
   private tiers(): AgentTier[] {
     return this.ws.settings?.get().agentTiers ?? DEFAULT_AGENT_TIERS
+  }
+
+  /** The user's starred chat models, as a hint for the `task` tool's model ("; the user's favourites: a/b, c/d"). */
+  private starredHint(): string {
+    const keys = (this.ws.settings?.get().starredModels ?? []).map((k) => k.replace('::', '/')).slice(0, 8)
+    return keys.length ? `; the user's favourites: ${keys.join(', ')}` : ''
   }
 
   // Subagents running now across every chat, and the tasks waiting for a slot.
@@ -999,6 +1021,7 @@ export class AgentRuntime {
               )
             }
           : {}),
+        model: Type.Optional(Type.String({ description: `Optional: the model the job runs on, as provider/model${this.starredHint()}. Only when the user asked for one or the job clearly needs a different model; otherwise leave it out.` })),
         ...(steps ? { step: Type.Optional(Type.Integer({ description: 'Which step of your todo list this work is for.' })) } : {}),
         ...(parent.scope.workflow?.()?.stage === 'build'
           ? { continueFrom: Type.Optional(Type.String({ description: 'Spec → Ship Build only: a branch an earlier worker left unfinished work on (named in its error). The new worker starts from that work instead of from scratch.' })) }
@@ -1006,7 +1029,7 @@ export class AgentRuntime {
       }),
       execute: async (id, params, signal, onUpdate) => {
         // `role` is what older turns sent (scout, worker, verifier); it maps onto access and kind.
-        const p = params as { description: string; prompt: string; access?: AgentAccess; kind?: 'build' | 'check'; role?: SubagentRun['role']; agent?: string; tier?: string; step?: number; continueFrom?: string }
+        const p = params as { description: string; prompt: string; access?: AgentAccess; kind?: 'build' | 'check'; role?: SubagentRun['role']; agent?: string; tier?: string; model?: string; step?: number; continueFrom?: string }
         const cfg = this.subagentSettings()
         const named = p.agent ? this.ws.agents?.byName(p.agent) : null
         if (p.agent && !named) throw new Error(`There is no agent called "${p.agent}". Run a plain job with an access level instead.`)
@@ -1046,9 +1069,11 @@ export class AgentRuntime {
           fallback: { model: usable(cfg.model) ? cfg.model : parent.model, thinking: cfg.thinking === 'inherit' ? parent.thinking : cfg.thinking },
           usable
         })
-        const { thinking, tier, note } = delegation
-        // Checks run on the review model when one is set: a second family catches what the builder's own misses.
-        const model = role === 'verifier' && usable(cfg.reviewModel) ? cfg.reviewModel : delegation.model
+        const { thinking, tier } = delegation
+        // A model the call names wins; otherwise checks run on the review model when one is set (a second family catches what the builder's own misses).
+        const pinned = resolveModelArg(p.model, this.providers.list())
+        const note = [delegation.note, pinned.note].filter(Boolean).join(' ') || undefined
+        const model = pinned.model ?? (role === 'verifier' && usable(cfg.reviewModel) ? cfg.reviewModel : delegation.model)
         const todos = steps && typeof p.step === 'number' && Number.isInteger(p.step) ? (parent.scope.todos?.() ?? []) : []
         const step = p.step !== undefined && p.step >= 1 && p.step <= todos.length ? { step: p.step, stepText: todos[p.step - 1].content } : {}
         const base = {

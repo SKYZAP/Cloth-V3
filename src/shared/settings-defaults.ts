@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   titleModel: null,
   starredModels: [],
   imageModel: null,
+  containerRuntime: 'auto',
   remoteEnabled: false,
   remotePort: 7812,
   remoteKeepAwake: true,

@@ -16,8 +16,8 @@ export interface DockerStream {
 
 export type DockerSpawn = (args: string[]) => DockerStream
 
-export function dockerSpawn(bin = 'docker'): DockerSpawn {
-  return (args) => spawn(bin, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) as unknown as DockerStream
+export function dockerSpawn(bin: string | (() => string) = 'docker'): DockerSpawn {
+  return (args) => spawn(typeof bin === 'function' ? bin() : bin, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) as unknown as DockerStream
 }
 
 /** A port listening inside the container and the address to reach it at from inside. */

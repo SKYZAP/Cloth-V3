@@ -32,7 +32,7 @@ import {
 import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, ContextUsage, PendingApproval, PendingNudge, PendingQuestion, PlanProposal, RagHit, Skill, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { forgetUnsent, loadUnsent, saveUnsent, takeDraft } from '@/lib/drafts'
+import { forgetUnsent, loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
 import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
 import { Button, Empty, Input, ListPane, chooseAction, confirmAction } from '@/components/ui'
 import { Markdown } from '@/components/Markdown'
@@ -58,7 +58,7 @@ import { Breadcrumb } from './chat/Switcher'
 import { ordered } from '@shared/chat-order'
 import { ContextMenu, type MenuEntry } from '@/components/ContextMenu'
 import { ContainerPill } from './chat/ContainerChanges'
-import { MAX_ATTACHMENTS, PendingAttachments, readAttachments, SentAttachments, type Pending } from './chat/Attachments'
+import { MAX_ATTACHMENTS, PendingAttachments, readAttachments, restorePending, SentAttachments, type Pending } from './chat/Attachments'
 import { PanelDock, SidePanel, usePanelState } from './chat/SidePanel'
 import { FileLinks } from '@/components/FileLink'
 import { ChatBackdrop } from '@/components/ChatBackdrop'
@@ -742,6 +742,23 @@ function ChatView({
   const [mention, setMention] = useState<{ query: string; start: number; end: number } | null>(null)
   const [mentionIndex, setMentionIndex] = useState(0)
   const [attachments, setAttachments] = useState<Pending[]>([])
+  // Attachments left unsent in this chat come back with its text; they're saved whenever they change, once loaded.
+  const filesLoaded = useRef(false)
+  useEffect(() => {
+    let cancelled = false
+    filesLoaded.current = false
+    void loadUnsentFiles(session.id).then((files) => {
+      if (cancelled) return
+      if (files.length) setAttachments((cur) => [...files.map(restorePending), ...cur])
+      filesLoaded.current = true
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [session.id])
+  useEffect(() => {
+    if (filesLoaded.current) void saveUnsentFiles(session.id, attachments)
+  }, [attachments, session.id])
   const [dragging, setDragging] = useState(false)
   // A one-off prompt in the empty message box (after "Change the plan…"); cleared on send.
   const [hint, setHint] = useState<string | null>(null)

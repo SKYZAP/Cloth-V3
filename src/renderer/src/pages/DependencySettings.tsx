@@ -3,7 +3,9 @@ import clsx from 'clsx'
 import { ArrowClockwise, ArrowSquareOut } from '@phosphor-icons/react'
 import type { Dependency, DependencyReport } from '@shared/deps'
 import { api } from '@/lib/api'
-import { Badge, Button, Spinner } from '@/components/ui'
+import { Badge, Button, Segmented, Spinner } from '@/components/ui'
+import { useApp } from '@/lib/store'
+import type { ContainerRuntime } from '@shared/types'
 
 /*
  * Settings → Dependencies: what Cloth ships, and the programs it uses from this PC, each with what it's for.
@@ -42,6 +44,7 @@ export function DependencySettings() {
     <>
       <DependencyGroup title="Shipped with Cloth" items={bundled} />
       <DependencyGroup title="On this PC" items={system} />
+      <ContainerEngine onChange={() => void refresh()} />
       <div className="flex items-center gap-3 px-1 text-caption text-dim">
         <span>Checked {new Date(report.checkedAt).toLocaleTimeString()}</span>
         <Button size="sm" icon={<ArrowClockwise size={13} className={clsx(checking && 'animate-spin')} />} onClick={() => void refresh()} disabled={checking}>
@@ -49,6 +52,32 @@ export function DependencySettings() {
         </Button>
       </div>
     </>
+  )
+}
+
+/** Which program container chats use. Automatic takes whichever engine answers: Docker first, then Rancher Desktop. */
+function ContainerEngine({ onChange }: { onChange(): void }) {
+  const value = useApp((s) => s.settings?.containerRuntime) ?? 'auto'
+  const pick = async (v: ContainerRuntime) => {
+    await useApp.getState().updateSettings({ containerRuntime: v })
+    onChange()
+  }
+  return (
+    <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-panel px-4 py-3">
+      <div className="min-w-0">
+        <div className="text-ui font-medium">Container engine</div>
+        <div className="text-caption text-dim">What container chats run on. Rancher Desktop works in either of its modes (dockerd or containerd).</div>
+      </div>
+      <Segmented<ContainerRuntime>
+        value={value}
+        onChange={(v) => void pick(v)}
+        items={[
+          { value: 'auto', label: 'Automatic', title: 'Whichever is running: Docker first, then Rancher Desktop' },
+          { value: 'docker', label: 'Docker Desktop' },
+          { value: 'rancher', label: 'Rancher Desktop' }
+        ]}
+      />
+    </section>
   )
 }
 

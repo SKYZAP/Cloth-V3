@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { AgentTier, ChatEvent, ModelRef, ToolTrace } from '../src/shared/types'
-import { parseOutcome, resolveDelegation, throttle } from '../src/main/agent/chat'
+import { parseOutcome, resolveDelegation, resolveModelArg, throttle } from '../src/main/agent/chat'
 import { DEFAULT_TIER_INSTRUCTIONS } from '../src/main/core/settings'
 import { makeServices } from './helpers'
 
@@ -325,5 +325,26 @@ describe('agent tiers', () => {
     expect(task.subagent).toMatchObject({ running: false, files: ['config.txt'] })
     expect(task.subagent?.current).toBeUndefined()
     expect(task.subagent?.usage?.input).toBeGreaterThan(0)
+  })
+})
+
+describe('resolveModelArg', () => {
+  const providers = [
+    { id: 'openai', enabled: true, models: [{ id: 'gpt-6-luna' }, { id: 'shared' }, { id: 'text-embed', embedding: true }] },
+    { id: 'anthropic', enabled: true, models: [{ id: 'claude-sonnet-5-5' }, { id: 'shared' }] },
+    { id: 'off', enabled: false, models: [{ id: 'hidden' }] }
+  ]
+  it('takes provider/model or a model id only one switched-on provider has', () => {
+    expect(resolveModelArg('anthropic/claude-sonnet-5-5', providers).model).toEqual({ providerId: 'anthropic', modelId: 'claude-sonnet-5-5' })
+    expect(resolveModelArg('gpt-6-luna', providers).model).toEqual({ providerId: 'openai', modelId: 'gpt-6-luna' })
+    expect(resolveModelArg(undefined, providers)).toEqual({})
+  })
+  it('ignores ambiguous, unknown, switched-off and non-chat models with a note', () => {
+    expect(resolveModelArg('shared', providers).note).toMatch(/more than one provider \(openai, anthropic\)/)
+    for (const m of ['nope', 'hidden', 'text-embed']) {
+      const r = resolveModelArg(m, providers)
+      expect(r.model).toBeUndefined()
+      expect(r.note).toMatch(/no switched-on model/)
+    }
   })
 })

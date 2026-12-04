@@ -209,6 +209,32 @@ describe('OnboardingService imports', () => {
     const { services } = makeServices()
     await expect(new OnboardingService(services).bestPractices({ languages: ['python'], frameworks: [], cadence: 'monthly' })).rejects.toThrow(/Connect a model/)
   })
+
+  it('sets up one best-practice library however often setup runs, even when its saved ids are lost', async () => {
+    const { services } = makeServices()
+    services.settings.update({ defaultModel: { providerId: 'faux', modelId: 'none' } })
+    services.workflows.run = async () => undefined as never
+    const ob = new OnboardingService(services)
+    const first = await ob.bestPractices({ languages: ['python'], frameworks: [], cadence: 'monthly' })
+    expect(services.settings.get().onboarding?.bestPractices).toEqual(first)
+    const again = await ob.bestPractices({ languages: ['python', 'typescript'], frameworks: [], cadence: 'weekly' })
+    services.settings.update({ onboarding: { completedAt: null, skipped: [], step: 'langs' } })
+    const lost = await ob.bestPractices({ languages: ['python'], frameworks: [], cadence: 'monthly' })
+    expect(again).toEqual(first)
+    expect(lost).toEqual(first)
+    expect(services.rag.listCollections().filter((c) => c.name === 'Best practices')).toHaveLength(1)
+    expect(services.workflows.list().filter((w) => w.name === 'Refresh best practices')).toHaveLength(1)
+  })
+
+  it('replaces a refreshed note of the same title instead of adding another', async () => {
+    const { services } = makeServices()
+    const col = services.rag.createCollection({ name: 'Notes', description: '' })
+    await services.rag.ingestText(col.id, 'Old copy', 'kept')
+    await services.rag.ingestText(col.id, 'Python best practices', 'Use ruff.', { replace: true })
+    await services.rag.ingestText(col.id, 'Python best practices', 'Use ruff and uv.', { replace: true })
+    const docs = services.rag.listDocuments(col.id)
+    expect(docs.map((d) => d.title).sort()).toEqual(['Old copy', 'Python best practices'])
+  })
 })
 
 describe('main working folder', () => {

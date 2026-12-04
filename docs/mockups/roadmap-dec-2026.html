@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloth December roadmap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an evaluation and plan for the person who builds Cloth
+   IDEA Cloth's own app: its dark panels, crimson accent and card grids, so the plan looks like the product
+   PICTURE a five-phase board: every request as a card, sized by effort and coloured by the page it belongs to
+   COLOUR Cloth's near-black and panel greys, crimson for what matters, Cloth's series colours for pages
+   TYPE Inter throughout, JetBrains Mono only for file paths
+   LAYOUT title and verdict, then the phase board full width; below, one section per page with a card per request */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#09090c);--panel:light-dark(#f4f4f6,#141518);--card:light-dark(#ffffff,#0f0f12);--elev:light-dark(#ececef,#1e1e22);
+--line:light-dark(#dcdce1,#36363c);--ink:light-dark(#121216,#f1f1f4);--muted:light-dark(#4a4a52,#bdbdc5);--dim:light-dark(#6b6b74,#94949e);
+--crim:light-dark(#b81f3a,#e54056);--crim-soft:light-dark(rgb(207 40 69/.09),rgb(207 40 69/.14));
+--ok:light-dark(#1f8a4f,#5ccb89);--warn:light-dark(#9a6510,#f6b84d);
+--p-global:light-dark(#5b5b66,#9a9aa6);--p-chat:light-dark(#2f6fb8,#6ea6e6);--p-agent:light-dark(#7c56cf,#a68cf0);--p-know:light-dark(#178573,#3cc0a6);
+--p-board:light-dark(#b0741a,#e0a243);--p-auto:light-dark(#b8467e,#e07aae);--p-model:light-dark(#3f7d27,#7cc25a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,ui-sans-serif,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.015em;margin:0 0 6px}
+h3{font-size:17px;margin:0 0 6px;line-height:1.3}
+p{margin:0 0 10px}
+.lede{font-size:18px;color:var(--muted);max-width:70ch}
+.lede b{color:var(--ink)}
+code{font:13px/1.4 'JetBrains Mono',ui-monospace,monospace;overflow-wrap:anywhere;background:var(--elev);padding:1px 5px;border-radius:5px}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2}}
+nav a{flex:none;color:var(--muted);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:9px;min-height:40px;display:flex;align-items:center;gap:7px}
+nav a:hover,nav a:focus-visible{background:var(--elev);color:var(--ink);outline:none}
+.dot{width:9px;height:9px;border-radius:3px;flex:none;display:inline-block}
+.board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:26px}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.col h3{font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.col h3 span{font-weight:500;color:var(--dim);font-size:13px;white-space:nowrap}
+.col p.why{font-size:13px;color:var(--dim);margin:-2px 0 4px;line-height:1.4}
+.chip{display:block;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:9px;padding:8px 10px;font-size:13.5px;line-height:1.3}
+.chip:hover,.chip:focus-visible{border-color:var(--c);outline:none}
+.chip small{display:block;color:var(--dim);font-size:12.5px;margin-top:3px}
+.chip.L{padding-block:12px}.chip.XL{padding-block:16px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:14px;font-size:13px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:6px}
+.sec{border-top:1px solid var(--line)}
+.sechead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px;align-items:end;margin-bottom:20px}
+.sechead p{color:var(--muted);margin:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.card .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.tags{display:flex;gap:6px;flex:none}
+.tag{font-size:12.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.tag.e{color:var(--ink)}
+.tag.bug{border-color:var(--crim);color:var(--crim);background:var(--crim-soft)}
+.row{font-size:14.5px;line-height:1.5}
+.row b{display:block;font-size:13px;color:var(--dim);font-weight:600;margin-bottom:1px}
+.row ul{margin:2px 0 0;padding-left:18px}
+.row li{margin:2px 0}
+.ask{border-left:3px solid var(--warn);padding:4px 0 4px 10px;font-size:14px;color:var(--muted)}
+.decide{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.q h3{font-size:16px}
+.q p{font-size:14.5px;color:var(--muted);margin:0}
+.q p b{color:var(--ink)}
+.process{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:6px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.step h3{font-size:15px}
+.step p{color:var(--muted);margin:0}
+footer{color:var(--dim);font-size:13px}
+@media(max-width:1000px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}.board .col:last-child{grid-column:1/-1}.process{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.board,.process{grid-template-columns:minmax(0,1fr)}.sechead{grid-template-columns:minmax(0,1fr);gap:8px}.lede{font-size:16px}}
+@media(prefers-reduced-motion:no-preference){.chip{transition:border-color .15s}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:20px">
+<div class="wrap">
+<h1>Cloth's next release: 22 requests in five phases</h1>
+<p class="lede">Most of this list builds on parts Cloth already has: Docker containers, worktrees for Spec → Ship workers, Plane and Jira trackers, a Markdown-aware chunker, and starred models. So the work is mostly <b>reshaping and joining up</b>, not starting from scratch. I'd start with the two bugs and the small fixes, then give five pages a shared card layout, and leave the Boards rework and the squad to the end, because they depend on the rest. Five decisions below need your call before the phases they block.</p>
+<div class="board" id="board"></div>
+<div class="legend" id="legend"></div>
+</div>
+</header>
+<nav class="scroll" aria-label="Sections" id="nav"></nav>
+<main id="sections"></main>
+<section class="band sec" id="decide"><div class="wrap">
+<div class="sechead"><h2>Decisions I need from you</h2><p>Each one blocks a single phase. Until you answer, I'll go with the recommendation.</p></div>
+<div class="decide" id="qs"></div>
+</div></section>
+<section class="band sec" id="how"><div class="wrap">
+<div class="sechead"><h2>How each UI change gets built</h2><p>Your three design skills run at fixed points on every UI change, and every change is checked on both Windows and macOS.</p></div>
+<div class="process">
+<div class="step"><h3>1. Direction</h3><p><code>/frontend-design</code> writes a short plan (colour, type, layout, principles), and I check it against Cloth's existing card pages.</p></div>
+<div class="step"><h3>2. Rules</h3><p><code>/ui-ux-pro-max</code> with <code>--stack react</code> and the html-tailwind stack for spacing, states, accessibility and motion.</p></div>
+<div class="step"><h3>3. Build</h3><p>Shared card components first, then each page. Screenshots at full width and phone width.</p></div>
+<div class="step"><h3>4. Audit</h3><p><code>/web-design-guidelines</code> on every changed page, and I fix what it finds before the change counts as done.</p></div>
+</div>
+</div></section>
+<footer class="band sec"><div class="wrap">What exists today was read from the code on master (v1.7.0 plus the uncommitted as-built change). Effort sizes: S is under a day, M one to two days, L three to five days, XL more than a week.</div></footer>
+<script>
+{
+const P={global:['Global','--p-global'],chat:['Chat','--p-chat'],agent:['Agents','--p-agent'],know:['Knowledge','--p-know'],board:['Boards','--p-board'],auto:['Automation','--p-auto'],model:['Models','--p-model']};
+const items=[
+{id:'g1',p:'global',ph:2,e:'M',t:'One card layout for every page',has:'Chats, Run and Skills already use card grids. Agents, Automation, Models and Boards each have their own layout.',plan:['Pull the card, page header, empty state and filter bar out into shared components.','Move the four other pages onto them, so new pages get the theme for free.']},
+{id:'g2',p:'global',ph:1,e:'M',t:'Rancher Desktop for containers',has:'<code>src/main/agent/containers.ts</code> calls only the <code>docker</code> command. Rancher in dockerd (moby) mode already works if its <code>docker</code> is on PATH; in containerd mode it ships <code>nerdctl</code> instead.',plan:['Detect the runtime: Docker Desktop, Rancher (moby), Rancher (containerd through nerdctl) and Podman.','Find Rancher’s binaries where it installs them: <code>~/.rd/bin</code> on macOS, its resources folder on Windows.','Add a Container runtime picker in Settings, with “Automatic” as the default.','Map the few flags that differ between docker and nerdctl.']},
+{id:'g3',p:'global',ph:1,e:'S',t:'Checked on macOS and Windows',has:'The Tests workflow runs on one GitHub runner, so problems specific to one system only show up by hand.',plan:['Run the tests on both macos-latest and windows-latest.','Use OS-safe paths, shells and process handling in every new feature, especially worktrees and containers.']},
+{id:'c1',p:'chat',ph:2,e:'M',t:'Plan box and a Plan tab',has:'<code>PlanCard</code> shows the whole plan inline in the chat, with Approve and Revise buttons.',plan:['In the chat: a compact box with the plan’s title, step count and state. Clicking it opens the plan in the side panel.','Rename the side panel’s Spec button to Documents and add a Plan tab next to Glossary, Decisions, Spec, As built and Tickets.','The Plan tab lists the chat’s plans; clicking one opens its Markdown in a modal, the way specs open now.','Approve and Revise stay on the box in the chat.']},
+{id:'c2',p:'chat',ph:2,e:'M',t:'State machine view in Plan mode',has:'pstack’s <code>statechart</code> skill checks a TLA+ model with TLC (Java, installed through mise) and draws it as Mermaid. It needs Node 22.18 or later, and the native Windows invocation differs from the macOS one.',plan:['Plan mode adds a Mermaid state diagram to each plan, written by pstack’s labelling rules: states in the user’s words, 20 arrows or fewer, conditions in brackets.','The Plan tab draws it.','An optional “Check it” runs the real statechart skill with TLC when Java is available and marks states that break a rule (experimental).']},
+{id:'c3',p:'chat',ph:3,e:'L',t:'Git worktrees for chats',has:'Worktrees exist only for Spec → Ship ticket workers (<code>src/main/agent/worktrees.ts</code>: create, merge, park, clean up).',plan:['A new chat can choose to work in its own worktree on a new branch.','The chat’s folder becomes that worktree, and the panel shows its branch.','Actions: Merge back, Open pull request, Keep, Discard.','Leftovers are cleaned up on start, reusing <code>sweepLeftovers</code>.']},
+{id:'c4',p:'chat',ph:1,e:'S',t:'Unsent attachments are kept',has:'<code>src/renderer/src/lib/drafts.ts</code> keeps unsent text per chat in localStorage. Attachments are lost when you switch chats.',plan:['Keep attachments in Cloth’s data folder per chat, since localStorage is too small for images.','Restore them with the text when you come back; forget them on send or clear.']},
+{id:'a1',p:'agent',ph:2,e:'L',t:'Agents page with Cloth up front',has:'The page has an orbit view (<code>agents/Orbit.tsx</code>), tiles and a compare view. I couldn’t find the earlier research on agents with eyes, in the repo or in past sessions.',plan:['Cloth as the large central figure, drawn in code: eyes that follow the pointer, blink, and change while it thinks or works.','The other agents as cards around it in the shared card layout.','The layout adapts to how many agents you have.','Motion is off when the system asks for reduced motion.']},
+{id:'a2',p:'agent',ph:2,e:'M',t:'A name and look for each new agent',has:'Agents have names and settings, but no visual identity.',plan:['Each new agent gets a generated look from a seed: body shape, colour and eye style.','You can reroll or tweak the look and rename the agent at any time.','The same look appears in chats, boards and the squad.']},
+{id:'a3',p:'agent',ph:1,e:'S',t:'Choose the model when handing off',has:'The <code>task</code> tool takes an optional <code>tier</code> (a Settings tier), but not a model.',plan:['Add an optional <code>model</code> (provider and model id), checked against your connected models.','Fall back to the tier, then to the chat’s model.','Show the model on the subagent’s card.']},
+{id:'a4',p:'agent',ph:5,e:'XL',t:'Squads (experimental)',has:'Nothing yet. Spec → Ship already runs the same arc (decide, specify, build, review) with one agent.',plan:['Roles: Product manager, Business analyst, Tech lead / architect, Developer, QA. Optional: UX designer, Security reviewer, Release / DevOps.','Each role has a name and look, its own model and its own instructions.','“Talk to squad” is a group chat: you pitch a feature, the PM and BA question you, the tech lead writes the spec, developers build, QA reviews. Under the hood it reuses Spec → Ship, with each stage given to a role.','More options: Estimate (each role sizes the work), Groom the backlog (from Boards), Stand-up (a summary of what moved), Retro after each feature (feeds <code>FINDINGS.md</code>).']},
+{id:'a5',p:'agent',ph:3,e:'L',t:'Merge confidence agent',has:'Review already proves findings with commands, and the as-built document maps each criterion to its code and tests.',plan:['A packaged agent that scores a pull request or local change from 0 to 100, with every point explained.','Metrics: a summary of the change; size and spread (files, lines, modules); legacy code touched (lines last changed long ago, from git blame); blast radius (callers and dependents).','More metrics: tests added against code changed; CI status; risky areas (migrations, auth, config, dependencies, public API); spec coverage when an as-built exists; review findings still open; how easily it can be reverted.','It never merges; it tells you why it is or isn’t safe.']},
+{id:'k1',p:'know',ph:1,e:'M',t:'Chunks follow the document’s structure',has:'<code>src/main/rag/chunker.ts</code> already splits on headings and keeps the heading path, but packs paragraphs to a fixed size with overlap. Web pages are already converted to Markdown (Turndown).',plan:['Keep a whole section as one chunk when it fits; merge tiny sibling sections; split large ones at sub-headings first, then paragraphs.','Never break a table, list or code block.','Size chunks from the embedding model’s limit instead of one fixed number.','Strip navigation and footers from web pages before chunking.','Offer to re-index existing collections.']},
+{id:'b1',p:'board',ph:4,e:'L',t:'Boards built around tickets',has:'<code>src/main/boards</code> already syncs Plane and Jira (<code>trackers.ts</code>), and Boards.tsx is over 1,000 lines.',plan:['A ticket is the main object: details are filled in from Jira or Plane, and gaps are inferred from linked docs, code and earlier specs.','You can see what was inferred and edit it.']},
+{id:'b2',p:'board',ph:4,e:'M',t:'Holographic ticket cards',has:'Plain cards.',plan:['A foil sheen that follows the pointer, with each state’s colour (to do, building, in review, failing, done).','A detailed preview when a card is opened.','No 3D or moving effects past about 300 cards, or with reduced motion.']},
+{id:'b3',p:'board',ph:4,e:'L',t:'Tickets follow their pull requests',has:'Nothing yet.',plan:['Link pull requests to tickets through <code>gh</code>.','Show checks and reviews on the card.','When a workflow fails, an agent writes a fix in a worktree and pushes it to the PR branch. This only runs once you turn it on (see decisions).']},
+{id:'b4',p:'board',ph:4,e:'XL',t:'Board setup and Clothling',has:'Onboarding exists, but there is no board setup.',plan:['Setup: connect GitHub and a ticket provider, then design Clothling (name and look) in a short tutorial.','Clothling has full memory and the core tools.','The core flow: added tickets land on one default board; agents write the spec, fill in the ticket, build it, open the PR and keep it mergeable, scored by the merge confidence agent.']},
+{id:'b5',p:'board',ph:4,e:'S',t:'Empty board, centred tickets',has:'Columns are shown even when empty.',plan:['The board starts empty, with one action: add a ticket.','Tickets gather in the centre, horizontally and vertically, and spread as more arrive. Columns are offered as an alternative layout to try.']},
+{id:'u1',p:'auto',ph:2,e:'M',t:'Automation page redesign',has:'Automations can be started by a schedule, by hand, or when files change (the <code>watch</code> field).',plan:['Move the page onto the shared cards, with a clearer composer and run history.','Remove file-change triggers. Existing ones become manual, and you’re told once which ones changed.']},
+{id:'u2',p:'auto',ph:1,e:'S',bug:1,t:'Best-practice setup duplicates itself',has:'Two likely causes, to confirm. First: <code>save_to_knowledge</code> calls <code>rag.ingestText</code>, which keys each note on a hash of its title and text, so every run adds a new note instead of replacing the one with the same title. Second: setup saves the new collection and automation ids into <code>settings.onboarding</code> after the call; a later save from an older copy of those settings loses them, and the next run creates both again.',plan:['Replace a note that has the same title in the same collection.','Make setup idempotent: find the existing collection and automation by id, then by name.','Clean up the copies already made.','Add a test that runs setup and the automation twice.']},
+{id:'m1',p:'model',ph:2,e:'M',t:'Models page redesign',has:'Starring several models already works (<code>settings.starredModels</code>), but it’s buried in each provider’s list.',plan:['Providers as cards; their models in a searchable table with capabilities and prices.','A Favourites row across providers at the top.','Star any number of models, from any provider.']},
+{id:'m2',p:'model',ph:1,e:'S',t:'Embedding and image models move to Settings',has:'Settings already has both pickers (<code>Settings.tsx</code>), and the Models page shows them again.',plan:['Remove them from the Models page and link to Settings instead.']}
+];
+const phases=[['Phase 1','Fixes and quick wins','Two bugs and small changes that help right away.'],['Phase 2','One card layout','Shared components, then the pages that need redesigns.'],['Phase 3','Safer changes','Worktree chats and merge confidence, which the Boards flow needs.'],['Phase 4','Ticket boards','Built on worktrees, pull requests and merge confidence.'],['Phase 5','Experimental','Squads, reusing Spec → Ship.']];
+const qs=[
+['Where are plans saved?','Phase 2','<b>Recommended: in Cloth’s data folder</b>, so nothing is written into your repo. The other option is <code>docs/plans/</code> in the project, which you can commit.'],
+['The agents-with-eyes research','Phase 2','I couldn’t find it. <b>Send the link or file if you have it</b>; otherwise I’ll design Cloth’s face from scratch.'],
+['Automatic fixes for failing workflows','Phase 4','<b>Recommended: off by default, turned on per board.</b> When on, the agent pushes fixes to the PR branch and never merges.'],
+['Existing file-change automations','Phase 2','<b>Recommended: convert them to manual</b> and tell you once which ones changed, rather than deleting them.'],
+['The state machine check','Phase 2','<b>Recommended: draw the diagram first</b>, and keep the real TLC check as an experiment for when Java is installed, since it needs Java and network access the first time.']
+];
+const esc=s=>s;
+const byP=k=>items.filter(i=>i.p===k);
+document.getElementById('board').innerHTML=phases.map((ph,n)=>{const list=items.filter(i=>i.ph===n+1);return `<div class="col"><h3>${ph[0]} <span>${list.length} items</span></h3><p class="why"><b style="color:var(--ink)">${ph[1]}.</b> ${ph[2]}</p>${list.map(i=>`<a class="chip ${i.e}" href="#${i.id}" style="--c:var(${P[i.p][1]})">${i.t}<small>${P[i.p][0]} · ${i.e}${i.bug?' · bug':''}</small></a>`).join('')}</div>`}).join('');
+document.getElementById('legend').innerHTML=Object.values(P).map(([n,c])=>`<span><i class="dot" style="background:var(${c})"></i>${n}</span>`).join('');
+const blurb={global:'Changes that apply to every page.',chat:'Plans you can read and see, worktrees, and drafts that keep their files.',agent:'Agents get a face, and work as a squad.',know:'Chunks that follow the document’s own structure.',board:'Boards built around tickets, linked to their pull requests.',auto:'A redesign, and a duplication bug from onboarding.',model:'Providers and favourites; model defaults move to Settings.'};
+document.getElementById('nav').innerHTML=Object.entries(P).map(([k,[n,c]])=>`<a href="#s-${k}"><i class="dot" style="background:var(${c})"></i>${n}</a>`).join('')+'<a href="#decide">Decisions</a>';
+document.getElementById('sections').innerHTML=Object.entries(P).map(([k,[n,c]])=>`<section class="band sec" id="s-${k}"><div class="wrap"><div class="sechead"><h2><i class="dot" style="background:var(${c});width:12px;height:12px;margin-right:10px"></i>${n}</h2><p>${blurb[k]}</p></div><div class="cards">${byP(k).map(i=>`<article class="card" id="${i.id}"><div class="top"><h3>${i.t}</h3><div class="tags">${i.bug?'<span class="tag bug">Bug</span>':''}<span class="tag e" title="Effort">${i.e}</span><span class="tag">Phase ${i.ph}</span></div></div><div class="row"><b>Today</b>${i.has}</div><div class="row"><b>Plan</b><ul>${i.plan.map(x=>`<li>${x}</li>`).join('')}</ul></div></article>`).join('')}</div></div></section>`).join('');
+document.getElementById('qs').innerHTML=qs.map(([h,ph,p])=>`<div class="q"><h3>${h}</h3><p style="font-size:13px;color:var(--dim);margin-bottom:6px">Blocks ${ph}</p><p>${p}</p></div>`).join('');
+}
+</script>
+</body>
+</html>

@@ -28,7 +28,8 @@ the network is on.
 
 | File | Role |
 |---|---|
-| `src/main/agent/containers.ts` | `ContainerService`: Docker status, the copy, running the container, exec, changes / apply / discard / reset, idle stop, the `dockerCli` wrapper |
+| `src/main/agent/containers.ts` | `ContainerService`: engine status, the copy, running the container, exec, changes / apply / discard / reset, idle stop, the `dockerCli` wrapper |
+| `src/main/agent/runtime-cli.ts` | Which container program to run: Docker Desktop's `docker`, or Rancher Desktop's `docker` or `nerdctl` |
 | `src/main/agent/ports.ts` | `PortService`: opens servers listening inside a container on this computer |
 | `src/main/agent/workspace.ts` | Folder tools, path confinement, checkpoints; see [agent-runtime](../agent-runtime/README.md) |
 | `src/main/panel/terminals.ts` | Terminals open inside the container when the chat has one |
@@ -36,11 +37,27 @@ the network is on.
 
 ## Containers in depth
 
-### Docker status
+### Container engine
 
-`status(force)` runs `docker version --format {{.Server.Version}}` (cached for 15 s) and returns one of:
+Container chats run on **Docker Desktop** or **Rancher Desktop**, picked in Settings › Dependencies
+(`containerRuntime`: `auto`, `docker` or `rancher`). `runtimeCli` finds the program and remembers it until the
+setting changes (or, while nothing answers, for a minute):
+
+- **Where it looks.** `docker` on the PATH first; then Rancher Desktop's own folder (`~/.rd/bin` and the app bundle
+  on macOS, `%LOCALAPPDATA%\Programs\Rancher Desktop\resources\resources\win32\bin` or Program Files on Windows),
+  with its `docker` (dockerd mode) and `nerdctl` (containerd mode); then Docker Desktop's (`/usr/local/bin`,
+  `/opt/homebrew/bin`, `~/.docker/bin` and the app bundle on macOS, Program Files on Windows). An app opened from
+  Finder doesn't get the shell's PATH, which is why the folders are tried. `auto` tries all of these, `docker` only
+  Docker's, `rancher` only Rancher's.
+- **Which it takes.** The first whose engine answers; else the first installed one, so the error says to start it;
+  else plain `docker`, so the error says nothing is installed.
+- **nerdctl.** It takes docker's arguments for everything Cloth runs (`run`, `exec`, `inspect`, `start`, `stop`,
+  `rm`, `ps`, named volumes); only the engine check differs (`info --format {{.ServerVersion}}`).
+- Terminals and port forwarding start the same program.
+
+`status(force)` asks the engine for its version (cached for 15 s) and returns one of:
 - available, with the version;
-- not running ("start Docker Desktop");
+- not running ("Start Docker Desktop or Rancher Desktop");
 - not installed.
 
 ### The private copy

@@ -60,6 +60,8 @@ export interface ProviderInput {
   enabled?: boolean
 }
 
+export type ContainerRuntime = 'auto' | 'docker' | 'rancher'
+
 export interface ModelRef {
   providerId: string
   modelId: string
@@ -1300,6 +1302,8 @@ export interface Settings {
   starredModels: string[]
   /** Model used by the generate_image tool and the image playground. */
   imageModel: ModelRef | null
+  /** Which container program container chats use: whichever answers first, Docker Desktop's, or Rancher Desktop's (docker or nerdctl). */
+  containerRuntime: ContainerRuntime
   /** Let paired phones connect over the network (home Wi-Fi / Tailscale). */
   remoteEnabled: boolean
   remotePort: number

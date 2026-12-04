@@ -190,7 +190,7 @@ describe('container copies', () => {
     expect(runs[1]).toEqual(expect.arrayContaining(['--network', 'none', 'python:3.12']))
 
     const missing = makeServices({ docker: fakeDocker({ installed: false }).run }).services.containers
-    expect((await missing.status()).error).toMatch(/isn’t installed/)
+    expect((await missing.status()).error).toMatch(/No container engine is installed/)
     const stopped = makeServices({ docker: fakeDocker({ running: false }).run }).services.containers
     expect((await stopped.status()).error).toMatch(/isn’t running/)
     await stopped.prepare('ses_3', null)

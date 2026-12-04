@@ -135,6 +135,9 @@ export class ContainerService {
   private cached: { at: number; status: ContainerStatus } | null = null
   watcher: ContainerWatcher | null = null
 
+  /** The container program to start directly (terminals): Docker's or Rancher's, as last found. */
+  cliBin: () => string = () => 'docker'
+
   constructor(
     private ctx: Ctx,
     private docker: DockerRun = dockerCli(),
@@ -159,9 +162,9 @@ export class ContainerService {
       status =
         r.code === 0 && r.stdout.trim()
           ? { available: true, version: r.stdout.trim(), error: null }
-          : { available: false, version: null, error: 'Docker isn’t running — start Docker Desktop (or the Docker service) and try again.' }
+          : { available: false, version: null, error: 'The container engine isn’t running. Start Docker Desktop or Rancher Desktop (or the Docker service) and try again.' }
     } catch {
-      status = { available: false, version: null, error: 'Docker isn’t installed. Install Docker Desktop to run agents in a container.' }
+      status = { available: false, version: null, error: 'No container engine is installed. Install Docker Desktop or Rancher Desktop to run agents in a container.' }
     }
     this.cached = { at: Date.now(), status }
     return status

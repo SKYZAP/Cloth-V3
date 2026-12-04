@@ -73,7 +73,8 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
   const network = { check: net, fixed: netFixed, later: netLater, onChecked: netChecked, onLater: () => setNetLater(true), recheck: () => (setNetLater(false), recheckNet()) }
 
   const save = (patch: Partial<OnboardingState>) => {
-    const base: OnboardingState = settings.onboarding ?? { completedAt: null, skipped: [], step: 'welcome' }
+    // Read the settings as they are now, not as this render saw them: a save made since (the best-practice ids) must survive.
+    const base: OnboardingState = useApp.getState().settings?.onboarding ?? settings.onboarding ?? { completedAt: null, skipped: [], step: 'welcome' }
     return updateSettings({ onboarding: { ...base, ...patch } })
   }
   const go = (next: OnboardingStep, mark?: 'done' | 'skipped') => {
@@ -627,8 +628,9 @@ function LanguagesStep({
       if (!settings.defaultModel) toast('The best-practice library needs a model: connect one, then run setup again from Settings.', 'error')
       else {
         try {
-          const made = await api.onboarding.bestPractices({ languages: [...langs], frameworks: offered.filter((f) => frameworks.has(f)), cadence })
-          await updateSettings({ onboarding: { ...(useApp.getState().settings?.onboarding ?? { completedAt: null, skipped: [], step: 'langs' }), bestPractices: made } })
+          // Cloth saves the library's ids itself; reload so the next step's save starts from them.
+          await api.onboarding.bestPractices({ languages: [...langs], frameworks: offered.filter((f) => frameworks.has(f)), cadence })
+          useApp.setState({ settings: await api.settings.get() })
           toast('Building your best-practice library in the background. It shows in Knowledge as it fills.', 'ok')
         } catch (err) {
           toast(`Couldn’t set up the best-practice library: ${err instanceof Error ? err.message : String(err)}`, 'error')

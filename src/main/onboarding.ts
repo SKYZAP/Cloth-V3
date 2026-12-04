@@ -31,6 +31,10 @@ const PROJECT_FILES = ['package.json', 'pyproject.toml', 'requirements.txt', 'go
 const MAX_FILES = 6000
 const MAX_DEPTH = 6
 
+/** The best-practice library's names: setup finds an earlier one by these when its saved ids are gone. */
+const BP_COLLECTION = 'Best practices'
+const BP_WORKFLOW = 'Refresh best practices'
+
 /** Words in a project file that name a framework the setup offers. */
 const FRAMEWORK_HINTS: [RegExp, string][] = [
   [/"react"\s*:/, 'React'], [/"next"\s*:/, 'Next.js'], [/"electron"\s*:/, 'Electron'], [/"vue"\s*:/, 'Vue'], [/"svelte"\s*:/, 'Svelte'],
@@ -422,8 +426,10 @@ export class OnboardingService {
     if (!settings.defaultModel) throw new Error('Connect a model first: the library is written by your default model')
     const names = [...input.languages.map((id) => LANGUAGES.find((l) => l.id === id)?.name ?? id), ...input.frameworks]
     if (!names.length) throw new Error('Pick at least one language')
+    // Setup can run more than once (and the saved ids can be lost): reuse the library by id, then by name, never make a second one.
     const prev = settings.onboarding?.bestPractices
-    const collection = (prev && this.s.rag.listCollections().find((c) => c.id === prev.collectionId)) || this.s.rag.createCollection({ name: 'Best practices', description: `Current good practice for ${names.join(', ')}, kept up to date by an automation.` })
+    const cols = this.s.rag.listCollections()
+    const collection = (prev && cols.find((c) => c.id === prev.collectionId)) || cols.find((c) => c.name === BP_COLLECTION) || this.s.rag.createCollection({ name: BP_COLLECTION, description: `Current good practice for ${names.join(', ')}, kept up to date by an automation.` })
     const prompt = [
       `Keep the "Best practices" knowledge collection current for these languages and frameworks: ${names.join(', ')}.`,
       '',
@@ -437,11 +443,15 @@ export class OnboardingService {
     ].join('\n')
     const cron = input.cadence === 'weekly' ? '0 9 * * 1' : input.cadence === 'monthly' ? '0 9 1 * *' : null
     const automation = { prompt, agentId: null, tools: ['web_search', 'web_fetch'], servers: [], collectionIds: [collection.id], skills: [], watch: null, commands: null }
-    const existing = prev ? this.s.workflows.list().find((w) => w.id === prev.workflowId) : undefined
+    const flows = this.s.workflows.list()
+    const existing = (prev && flows.find((w) => w.id === prev.workflowId)) || flows.find((w) => w.name === BP_WORKFLOW)
     const wf = existing
       ? this.s.workflows.saveAutomation(existing.id, { automation, cron, cronEnabled: !!cron })
-      : this.s.workflows.createAutomation({ name: 'Refresh best practices', automation, cron, cronEnabled: !!cron })
+      : this.s.workflows.createAutomation({ name: BP_WORKFLOW, automation, cron, cronEnabled: !!cron })
+    const made = { collectionId: collection.id, workflowId: wf.id }
+    const now = this.s.settings.get().onboarding
+    this.s.settings.update({ onboarding: { ...(now ?? { completedAt: null, skipped: [], step: 'langs' }), bestPractices: made } })
     void this.s.workflows.run(wf.id, undefined).catch(() => undefined)
-    return { collectionId: collection.id, workflowId: wf.id }
+    return made
   }
 }

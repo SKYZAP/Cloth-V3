@@ -79,7 +79,8 @@ export function reportTools(report: RunReport, deps: { rag: RagService; collecti
         const allowed = collections()
         const col = allowed.find((c) => c.id === want) ?? allowed.find((c) => c.name.toLowerCase() === want.toLowerCase())
         if (!col) throw new Error(`"${want}" is not one of this automation's collections. Use one of: ${allowed.map((c) => c.name).join(', ') || '(none)'}`)
-        const doc = await deps.rag.ingestText(col.id, String(p.title ?? '').trim() || 'Note', String(p.text ?? ''))
+        // A note with the same title replaces the older one: automations refresh notes, they don't pile them up.
+        const doc = await deps.rag.ingestText(col.id, String(p.title ?? '').trim() || 'Note', String(p.text ?? ''), { replace: true })
         report.saved.push({ collection: col.name, title: doc.title })
         return done(`Saved "${doc.title}" to ${col.name}.`, { collection: col.name })
       }

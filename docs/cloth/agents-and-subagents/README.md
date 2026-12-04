@@ -96,6 +96,7 @@ The description adapts to what's allowed.
 | `kind` | `build` (default) or `check` (tests or reviews finished work, changes no project files) |
 | `agent` | A saved agent's name, when any can take work |
 | `tier` | A tier id, when auto tiers is on |
+| `model` | Optional: the model the job runs on, as `provider/model` (or a model id only one switched-on provider has). The description lists the user's starred models. An unknown or ambiguous name is ignored with a note in the result. It wins over the tier, the agent's own model and the review model |
 | `step` | Which todo item this job is for (chat, top level) |
 | `continueFrom` | Spec → Ship Build: a parked branch to carry on from |
 

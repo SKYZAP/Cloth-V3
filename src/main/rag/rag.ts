@@ -199,9 +199,22 @@ export class RagService {
 
   // ─── Ingestion ────────────────────────────────────────────────────────────
 
-  ingestText(collectionId: string, title: string, text: string): Promise<RagDocument> {
-    const source = `text:${createHash('sha1').update(title + text).digest('hex').slice(0, 12)}`
-    return this.enqueue(() => this.index(collectionId, 'text', source, async () => ({ title, text, code: false })))
+  /**
+   * Add a note. With `replace`, it takes the place of every note of the same title in the collection (an automation
+   * that refreshes "Python best practices" keeps one note, not one per run).
+   */
+  ingestText(collectionId: string, title: string, text: string, opts: { replace?: boolean } = {}): Promise<RagDocument> {
+    const key = opts.replace ? `title:${title.trim().toLowerCase()}` : title + text
+    const source = `text:${createHash('sha1').update(key).digest('hex').slice(0, 12)}`
+    return this.enqueue(async () => {
+      const doc = await this.index(collectionId, 'text', source, async () => ({ title, text, code: false }))
+      if (opts.replace) {
+        const same = (this.ctx.db.prepare("SELECT id, title FROM documents WHERE collection_id = ? AND source_type = 'text' AND id != ?").all(collectionId, doc.id) as { id: string; title: string }[])
+          .filter((d) => d.title.trim().toLowerCase() === title.trim().toLowerCase())
+        for (const d of same) this.deleteDocument(d.id)
+      }
+      return doc
+    })
   }
 
   async ingestPaths(collectionId: string, paths: string[]): Promise<{ queued: number }> {

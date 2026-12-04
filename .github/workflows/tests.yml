@@ -16,8 +16,13 @@ permissions:
 
 jobs:
   test:
-    name: Typecheck and tests
-    runs-on: ubuntu-latest
+    # Cloth ships for Windows and macOS: every change is tested on both, and on Linux (the benchmark runner).
+    name: Typecheck and tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
@@ -36,12 +41,13 @@ jobs:
         run: npx vitest run --testTimeout=60000 --reporter=default --reporter=json --outputFile.json=test-results.json
       - name: Summary
         if: always()
+        shell: bash
         run: |
           node -e '
             const fs = require("fs")
             if (!fs.existsSync("test-results.json")) process.exit(0)
             const r = JSON.parse(fs.readFileSync("test-results.json", "utf8"))
-            const failed = r.testResults.flatMap((f) => f.assertionResults.filter((a) => a.status === "failed").map((a) => `- ${f.name.replace(process.cwd() + "/", "")} › ${a.fullName}`))
-            const lines = [`## Tests: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests + r.numTodoTests} skipped`, "", ...failed]
+            const failed = r.testResults.flatMap((f) => f.assertionResults.filter((a) => a.status === "failed").map((a) => `- ${f.name.replace(process.cwd(), "").replace(/^[\\/]/, "")} › ${a.fullName}`))
+            const lines = [`## Tests on ${process.env.RUNNER_OS}: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests + r.numTodoTests} skipped`, "", ...failed]
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n")
           '

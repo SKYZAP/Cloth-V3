@@ -4,6 +4,7 @@ import type { Dependency, DependencyReport } from '@shared/deps'
 import type { Ctx } from './core/context'
 import { bundledOpenSpec } from './agent/openspec'
 import { run } from './web/process'
+import { serverCheck, type ResolvedRuntime } from './agent/runtime-cli'
 
 /*
  * Settings → Dependencies: what Cloth ships (from the VERSION files the staging scripts write) and which
@@ -40,7 +41,11 @@ export class DependencyService {
   private last: DependencyReport | null = null
   private checking: Promise<DependencyReport> | null = null
 
-  constructor(private ctx: Ctx) {}
+  constructor(
+    private ctx: Ctx,
+    /** The container program Settings picks (Docker Desktop or Rancher Desktop), found where each app installs it. */
+    private containerCli?: () => Promise<ResolvedRuntime>
+  ) {}
 
   /** The last check, or a first one. */
   async list(): Promise<DependencyReport> {
@@ -94,12 +99,13 @@ export class DependencyService {
 
   private async check(): Promise<DependencyReport> {
     const win = process.platform === 'win32'
+    const rt: ResolvedRuntime = (await this.containerCli?.().catch(() => null)) ?? { kind: 'docker', bin: 'docker', name: 'Docker' }
     const [git, gh, ghAuth, docker, dockerServer, node, python, bash, pwsh] = await Promise.all([
       probe('git', ['--version']),
       probe('gh', ['--version']),
       probe('gh', ['auth', 'status']),
-      probe('docker', ['--version']),
-      probe('docker', ['version', '--format', '{{.Server.Version}}']),
+      probe(rt.bin, ['--version']),
+      probe(rt.bin, serverCheck(rt.kind)),
       probe('node', ['--version']),
       (async () => (await probe('python3', ['--version'])) ?? (await probe('python', ['--version'])) ?? (win ? await probe('py', ['-3', '--version']) : null))(),
       probe('bash', ['--version']),
@@ -130,12 +136,12 @@ export class DependencyService {
       },
       {
         id: 'docker',
-        name: 'Docker',
+        name: rt.kind === 'nerdctl' ? 'Rancher Desktop (nerdctl)' : rt.name,
         source: 'system',
         status: !docker ? 'missing' : dockerServer ? 'ok' : 'warn',
         version: versionIn(dockerServer) ?? versionIn(docker),
         usedFor: 'Container chats, where the agent works inside a Linux container, with their terminals and ports',
-        ...(!docker ? { detail: 'Chats run on this PC instead.' } : dockerServer ? {} : { detail: 'Installed but not running. Start Docker Desktop.' }),
+        ...(!docker ? { detail: 'Chats run on this PC instead. Install Docker Desktop or Rancher Desktop.' } : dockerServer ? {} : { detail: `Installed but not running. Start ${rt.name === 'Docker' ? 'Docker Desktop or Rancher Desktop' : rt.name}.` }),
         optional: true,
         url: 'https://www.docker.com/products/docker-desktop/'
       },

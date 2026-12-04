@@ -38,6 +38,17 @@ export async function readAttachments(files: File[]): Promise<{ ok: Pending[]; e
   return { ok, errors }
 }
 
+/** An attachment kept unsent (lib/drafts) back in the composer, with a fresh thumbnail for an image. */
+export function restorePending(f: { name: string; mimeType: string; data: string; size: number }): Pending {
+  const image = f.mimeType.startsWith('image/') && f.mimeType !== 'image/svg+xml'
+  let preview: string | undefined
+  if (image) {
+    const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))
+    preview = URL.createObjectURL(new Blob([bytes], { type: f.mimeType }))
+  }
+  return { key: `${Date.now()}-${Math.random()}`, name: f.name, mimeType: f.mimeType, data: f.data, size: f.size, ...(preview ? { preview } : {}) }
+}
+
 async function fitImage(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file).catch(() => null)
   if (!bitmap) throw new Error(`${file.name || 'The image'} couldn't be read`)

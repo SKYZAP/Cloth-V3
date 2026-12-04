@@ -15,7 +15,8 @@ import { ProjectService } from './agent/projects'
 import { AgentService } from './agent/agents'
 import { SkillInsights } from './skills/insights'
 import { DesignService } from './design/designs'
-import { ContainerService, dockerCli, type DockerRun } from './agent/containers'
+import { ContainerService, type DockerRun } from './agent/containers'
+import { runtimeCli } from './agent/runtime-cli'
 import { PortService, dockerSpawn, type DockerSpawn } from './agent/ports'
 import { PanelService } from './panel/panel'
 import { McpClientService } from './mcp/client'
@@ -161,8 +162,11 @@ export function createServices(opts: {
   const runtime = new AgentRuntime(providers, rag, skills, web, custom, { approvals, checkpoints, lsp, rulesDir, formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background })
   const designs = new DesignService(ctx, providers)
   const projects: ProjectService = new ProjectService(ctx, () => chat, designs, () => settings.get().defaultDesignId)
-  const containers = new ContainerService(ctx, opts.docker)
-  const ports = new PortService(ctx, opts.docker ?? dockerCli(), opts.dockerSpawn ?? dockerSpawn())
+  // Docker Desktop or Rancher Desktop (docker or nerdctl), as Settings › Dependencies picks; tests pass a stand-in.
+  const cli = runtimeCli(() => settings.get().containerRuntime ?? 'auto')
+  const containers = new ContainerService(ctx, opts.docker ?? cli.run)
+  containers.cliBin = () => (opts.docker ? 'docker' : cli.current().bin)
+  const ports = new PortService(ctx, opts.docker ?? cli.run, opts.dockerSpawn ?? dockerSpawn(() => cli.current().bin))
   // A stand-in docker without a stand-in spawn (tests): no port forwarding.
   if (!opts.docker || opts.dockerSpawn) containers.watcher = ports
   const chat = new ChatService(ctx, runtime, settings, skills, providers.usage, approvals, checkpoints, projects, containers, agents)
@@ -262,5 +266,5 @@ ${files['components.css'] ?? ''}` }
   const dashboard = new DashboardService(ctx, { usage: providers.usage, providers, rag, skills, custom, workflows, chat })
 
   const updates = new UpdateService(ctx, { version: opts.updates?.version ?? '0.0.0', updater: opts.updates?.updater ?? null, channelFile: opts.updates?.channelFile, fetch: opts.updates?.fetch ?? ((...a) => fetch(...a)) })
-  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, background, chat, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx) }
+  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, background, chat, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

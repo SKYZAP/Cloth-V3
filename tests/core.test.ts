@@ -25,6 +25,38 @@ describe('chunker', () => {
     expect(chunks.every((c) => c.text.length <= 600)).toBe(true)
   })
 
+  it('keeps a section that fits as one chunk, sub-sections and all', () => {
+    const md = '# API\n\nOverview.\n\n## Auth\n\nUse a token.\n\n### Scopes\n\nread, write.'
+    const chunks = chunkText(md, { size: 1000, overlap: 100 })
+    expect(chunks).toHaveLength(1)
+    expect(chunks[0].headingPath).toBe('API')
+    expect(chunks[0].text).toContain('## Auth\n\nUse a token.\n\n### Scopes\n\nread, write.')
+  })
+
+  it('puts small neighbouring sections together under their parent, and splits only what is too big', () => {
+    const big = `${'Long paragraph about errors. '.repeat(12)}\n\n${'More on retries. '.repeat(12)}`
+    const md = `# Guide\n\n## Install\n\nnpm i x\n\n## Usage\n\nCall x().\n\n## Errors\n\n${big}\n\n## FAQ\n\nAsk us.`
+    const chunks = chunkText(md, { size: 400, overlap: 0 })
+    const first = chunks[0]
+    expect(first.headingPath).toBe('Guide › Install / Usage')
+    expect(first.text).toContain('## Install')
+    expect(first.text).toContain('## Usage')
+    const errors = chunks.filter((c) => c.headingPath === 'Guide › Errors')
+    expect(errors.length).toBeGreaterThan(1)
+    expect(chunks.at(-1)!.text).toBe('Ask us.')
+    expect(chunks.at(-1)!.headingPath).toBe('Guide › FAQ')
+    expect(chunks.every((c) => c.text.length <= 400)).toBe(true)
+  })
+
+  it('repeats a big table’s header row in every piece', () => {
+    const rows = Array.from({ length: 40 }, (_, i) => `| item ${i} | ${i * 3} |`).join('\n')
+    const md = `# Prices\n\n| Name | Cost |\n|---|---|\n${rows}`
+    const chunks = chunkText(md, { size: 300, overlap: 0 })
+    expect(chunks.length).toBeGreaterThan(1)
+    for (const c of chunks) expect(c.text.startsWith('| Name | Cost |\n|---|---|')).toBe(true)
+    expect(chunks.map((c) => c.text).join('\n')).toContain('| item 39 | 117 |')
+  })
+
   it('does not treat # inside code fences as headings', () => {
     const chunks = chunkText('# Real\n\n```sh\n# comment\necho hi\n```', { size: 1000, overlap: 0 })
     expect(chunks).toHaveLength(1)
@@ -140,7 +172,8 @@ describe('rag', () => {
     await services.rag.ingestText(col.id, 'Other', 'Unrelated content about cooking pasta.')
     const res = await services.rag.search({ query: 'how do guards handle requests', collectionIds: [col.id] })
     expect(res.hits[0].title).toBe('Guards')
-    expect(res.hits[0].headingPath).toBe('Guards')
+    // A short document is one chunk; its path names both of its sections.
+    expect(res.hits[0].headingPath).toBe('Guards / Pipes')
     expect(res.notes.join()).toMatch(/keyword-only/)
     expect(services.rag.listCollections()[0]).toMatchObject({ docCount: 2 })
   })

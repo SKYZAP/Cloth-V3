@@ -56,9 +56,14 @@ First-run setup, the Settings page and where its settings live, the Dependencies
 ### The best-practice library
 
 `bestPractices({languages, frameworks, cadence})` creates (or updates, when setup runs again):
-- a **Knowledge collection**;
-- an **automation** that searches the web for current guidance on those languages and frameworks and saves it
-  there, on the chosen schedule. It runs once straight away.
+- a **Knowledge collection** ("Best practices");
+- an **automation** ("Refresh best practices") that searches the web for current guidance on those languages and
+  frameworks and saves it there, on the chosen schedule. It runs once straight away.
+
+There is only ever one of each. Setup finds the earlier ones by the ids saved in `settings.onboarding.bestPractices`,
+then by name, and saves the ids itself (the setup screen reloads settings afterwards, so its next step doesn't
+overwrite them). Each run of the automation **replaces** its note for a language (`save_to_knowledge` replaces a
+note of the same title) instead of adding another.
 
 ## Settings
 

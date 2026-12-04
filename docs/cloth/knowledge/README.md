@@ -58,10 +58,15 @@ All indexing work runs **one job at a time** through `enqueue`, and progress goe
 2. Extract and hash the text. **If the hash and status are unchanged and it's embedded (or the collection has no
    embedding model), it's done.** Re-indexing unchanged content is free.
 3. `chunkText(text, {size: chunkSize (1,600 chars), overlap: chunkOverlap (200), code})`:
-   - split on Markdown headings, tracking the **heading path** (`Guide › Setup › Windows`) so each chunk carries
-     its context;
-   - keep fenced code blocks whole where possible;
-   - pack paragraphs up to `size`, with an overlap measured in paragraphs;
+   - follow the document's own structure: Markdown headings form a tree, and every chunk carries its **heading
+     path** (`Guide › Setup › Windows`); web pages are converted to Markdown first, so their headings count too;
+   - a section that fits in `size` is one chunk, sub-sections and all (their headings stay in the text);
+   - small neighbouring sections share a chunk, whose path names them all (`Guide › Install / Usage`);
+   - only a section too big for one chunk is split: its sub-sections first, then its text by paragraphs, with an
+     overlap measured in paragraphs;
+   - fenced code blocks, lists and tables stay whole where they fit, and a table split across chunks repeats its
+     header row;
+   - a heading with nothing of its own but one sub-section (often the title) is skipped;
    - code files skip heading detection.
 4. With an embedding model, embed each chunk as `embedText(headingPath, text)`. An embedding error keeps the
    chunks (keyword search still works) and records the error.

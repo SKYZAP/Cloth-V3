@@ -94,7 +94,7 @@ export class TerminalService {
       if (!this.containers) throw new Error('Containers are not available')
       await this.containers.prepare(target.sessionId, target.folder)
       await this.containers.ensureRunning(target.sessionId, target.container)
-      file = 'docker'
+      file = this.containers.cliBin()
       args = ['exec', '-it', '-w', '/workspace', '-e', 'TERM=xterm-256color', this.containers.containerName(target.sessionId), 'sh', '-c', 'command -v bash >/dev/null && exec bash || exec sh']
       cwd = homedir()
       title = `container ${n}`

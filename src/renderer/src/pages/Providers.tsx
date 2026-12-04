@@ -10,6 +10,7 @@ import { Button, Empty, Field, IconButton, Input, Modal, Switch, Textarea, confi
 import { SplitBack, SplitDetail, SplitRoot } from '@/components/SplitView'
 import { useSideBySide } from '@/lib/platform'
 import { GeneratedImageCard } from '@/components/GeneratedImageCard'
+import { openSettingsSection } from './Settings'
 
 const isLocal = (url: string) => /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/.test(url)
 
@@ -65,7 +66,7 @@ export function ProvidersPage() {
           })}
           {!providers.length && <p className="p-3 text-caption text-dim">No providers yet. Add one to connect OpenAI, Anthropic or a server on this computer.</p>}
         </div>
-        <Jobs providers={providers} />
+        <Jobs />
       </aside>
       <SplitDetail>
         <div className="h-full overflow-y-auto">
@@ -122,31 +123,15 @@ function Health({ enabled, test }: { enabled: boolean; test?: ProviderTestResult
   )
 }
 
-/** Which model does each job, so it's visible where models are managed. Changed in Settings › Models. */
-function Jobs({ providers }: { providers: Provider[] }) {
-  const settings = useApp((s) => s.settings)
-  if (!settings) return null
-  const jobs: [string, ModelRef | null, string][] = [
-    ['Chat', settings.defaultModel, 'Not set'],
-    ['Embeddings', settings.embeddingModel, 'Words only'],
-    ['Images', settings.imageModel, 'First available'],
-    ['Chat titles', settings.aiTitles ? (settings.titleModel ?? settings.defaultModel) : null, settings.aiTitles ? 'Same as chat' : 'Off']
-  ]
-  const exists = (r: ModelRef | null) => !!r && providers.some((p) => p.id === r.providerId && p.models.some((m) => m.id === r.modelId))
+/** Which model does each job (chat, embeddings, images, titles) is set in Settings › Models; this page is for providers and favourites. */
+function Jobs() {
   return (
-    <div className="border-t border-line/60 px-5 pb-4 pt-3 mobile:hidden">
-      {jobs.map(([job, ref, none]) => (
-        <div key={job} className="flex justify-between gap-3 py-1 text-caption">
-          <span className="text-dim">{job}</span>
-          {ref ? (
-            <span className={clsx('truncate font-mono', exists(ref) ? 'text-fg' : 'text-warn')} title={exists(ref) ? ref.modelId : `${ref.modelId} is no longer offered`}>
-              {ref.modelId}
-            </span>
-          ) : (
-            <span className={clsx('truncate', job === 'Chat' ? 'text-warn' : 'text-dim')}>{none}</span>
-          )}
-        </div>
-      ))}
+    <div className="border-t border-line/60 px-5 pb-4 pt-3 text-caption text-dim mobile:hidden">
+      Pick the models for chat, knowledge search, images and titles in{' '}
+      <button type="button" className="rounded text-crimson-text underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson" onClick={() => openSettingsSection('models')}>
+        Settings › Models
+      </button>
+      .
     </div>
   )
 }

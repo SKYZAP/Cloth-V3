@@ -49,3 +49,58 @@ export function loadUnsent(sessionId: string): string {
 export function forgetUnsent(sessionId: string): void {
   saveUnsent(sessionId, '')
 }
+
+/*
+ * Files attached in a chat's message box and not sent: kept per chat beside the unsent text, in IndexedDB (images are
+ * too big for local storage). Sending, or removing them, forgets them.
+ */
+export interface UnsentFile {
+  name: string
+  mimeType: string
+  /** Base64, as the composer holds it. */
+  data: string
+  size: number
+}
+
+const FILES_DB = 'cloth-unsent'
+const FILES_STORE = 'files'
+
+function filesDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(FILES_DB, 1)
+    req.onupgradeneeded = () => req.result.createObjectStore(FILES_STORE)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+async function filesTx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await filesDb()
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const req = run(db.transaction(FILES_STORE, mode).objectStore(FILES_STORE))
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+
+export async function saveUnsentFiles(sessionId: string, files: UnsentFile[]): Promise<void> {
+  try {
+    const keep = files.map(({ name, mimeType, data, size }) => ({ name, mimeType, data, size }))
+    await filesTx<unknown>('readwrite', (s) => (keep.length ? s.put(keep, sessionId) : s.delete(sessionId)) as IDBRequest<unknown>)
+  } catch {
+    /* storage unavailable: the files aren't kept */
+  }
+}
+
+export async function loadUnsentFiles(sessionId: string): Promise<UnsentFile[]> {
+  try {
+    const got = await filesTx<UnsentFile[] | undefined>('readonly', (s) => s.get(sessionId))
+    return Array.isArray(got) ? got : []
+  } catch {
+    return []
+  }
+}

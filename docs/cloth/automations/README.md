@@ -115,7 +115,7 @@ They're active while `cronEnabled` is on.
 |---|---|
 | `report_in_chat(title, text)` | One chat per run; later calls add to it. `workflows.deliver` turns the run's transcript + report into a real chat (`chat.fromTranscript`) filed under the **Automation** project, with `origin: {kind: 'automation', workflowId}`. Container automations get their chat id up front so the chat can review the container's changes |
 | `notify(title, text)` | A desktop notification (`notifyAutomation`). A failed run notifies too |
-| `save_to_knowledge(collection, title, text)` | A note in one of the automation's collections |
+| `save_to_knowledge(collection, title, text)` | A note in one of the automation's collections. It replaces an earlier note of the same title (`ingestText(…, {replace: true})`), so a refreshing automation keeps one note per title |
 
 You can **reply** in the report chat, which carries on as a normal chat with the automation's context.
 
