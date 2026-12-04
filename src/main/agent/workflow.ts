@@ -49,7 +49,7 @@ const COMMON = [
   'This chat runs Spec → Ship: Grill (settle the decisions and write the spec) → Build → Review → Done. Each stage ends with `finish_stage`; Cloth starts the next one (Build once the person approves the spec; Review, and Done when nothing must be fixed, on its own). Never start a stage yourself.',
   'Work on your own. Ask the person (`ask_user`, one specific question with your recommendation) only for a product call that changes the result, or before something irreversible. Never push or open a pull request unless asked in this chat.',
   'Each stage starts fresh from the handover at the top of its first message: trust it, open documents only for the part you need, and don\'t re-read code unless you are about to change it. Keep command output small (quiet test reporters, filter long output).',
-  'Documents: docs/specs/<slug>/spec.md (the spec; <slug> is a new kebab-case name, never an earlier spec\'s), tickets/NN-slug.md beside it when there are any, mockup.html when the UI changes, and log.md, the decision log (append `| stage | decision | why | evidence |` for real decisions only: an approach, a pivot, a blocker, a failed check). Project-wide: GLOSSARY.md, decision records in docs/adr/NNNN-slug.md listed in docs/adr/README.md, the verification guide docs/verify/README.md (how to launch, drive and check the project), and docs/specs/README.md (Cloth adds this spec\'s line at Done).',
+  'Documents: docs/specs/<slug>/spec.md (the spec; <slug> is a new kebab-case name, never an earlier spec\'s), tickets/NN-slug.md beside it when there are any, mockup.html when the UI changes, as-built.md (how the finished feature works, written at the end of Build), and log.md, the decision log (append `| stage | decision | why | evidence |` for real decisions only: an approach, a pivot, a blocker, a failed check). Project-wide: GLOSSARY.md, decision records in docs/adr/NNNN-slug.md listed in docs/adr/README.md, the verification guide docs/verify/README.md (how to launch, drive and check the project), and docs/specs/README.md (Cloth adds this spec\'s line at Done).',
   'Every `finish_stage` summary ends with "Assumed: …" (what you settled without the person, or "nothing") and "Unverified: …" (what you could not check and why, or "nothing").'
 ].join('\n')
 
@@ -74,6 +74,7 @@ const STAGES: Record<(typeof FLOW_STAGES)[number], string> = {
     'With tickets, put one todo item per ticket ("Ticket 01: …") and start every ticket whose blockers are done at once, each as a worker (`task`, access operator, job named "Ticket NN: …"): each gets its own git copy, merged back when it finishes. Brief it with its ticket, the spec and the seam, not their text. Check each report from its diff stat and tests; resolve a merge conflict yourself or send the ticket back; continue a worker that stopped early with continueFrom. Without tickets, use no workers.',
     'A bug fix starts with one command that fails on the exact symptom (a test at a seam that reaches it). Shrink it, list two or three likely causes with what would confirm each, test them one at a time (tag debug logs, e.g. [DEBUG-a4f2], and remove them after), then write the regression test, then the fix. Name the cause in the summary.',
     'Run the tests you touch as you go and the full suite once at the end. Then use the change once as its user would, through the real entry point, as docs/verify/README.md says; when that guide is missing, add a short one from the commands you just used (launch, drive, check, clean up). Tick each checklist item (spec or ticket) as soon as it is met and checked; leave unmet ones unticked.',
+    'Last, write docs/specs/<slug>/as-built.md from the code as it now is, for someone who will maintain it without this chat; about a page, no diff: how it works (the path a call or request takes through the code, in order); the files, types and functions it added or changed, one line each on what they do; a table `| AC | implemented in | tested by |` with file and symbol names; and anything that differs from the spec, with why.',
     'Call `finish_stage` with what was built, the test and check results, and any ticket left partly done in `unfinished`.'
   ].join('\n'),
   review: [
@@ -84,7 +85,7 @@ const STAGES: Record<(typeof FLOW_STAGES)[number], string> = {
     '- Break: break it with inputs, states and sequences the criteria don\'t cover, and check what depends on what changed (callers, stored data, file and wire formats). Only what a real caller can reach counts. For a bug fix it also undoes the fix and confirms the regression test then fails.',
     'While they run, review the diff yourself against the repo\'s documented standards (CLAUDE.md, CONTRIBUTING.md, linter configs) and the checks Build noted, and look for duplicated logic, unclear names, work nobody asked for, and code that disagrees with the spec. These are judgement calls: optional unless they change behaviour.',
     'Keep only findings whose command shows a failure a real caller can reach; drop the rest, naming them under "Unverified" when they matter. A check Cloth calls incomplete gets one rerun; a second miss is a gap under "Unverified". Merge findings that share a cause.',
-    'Fix each proven finding that breaks a criterion or working behaviour yourself: first a regression test that fails, then the fix, within Build\'s bounds (the libraries\' public APIs, the project\'s conventions, no edits to existing test helpers or mocks to make it pass). Hand a large fix to a worker, independent ones in parallel. Then rerun those findings\' commands and the full suite yourself. At most two rounds; what still fails stays open for the person. Leave optional findings alone.',
+    'Fix each proven finding that breaks a criterion or working behaviour yourself: first a regression test that fails, then the fix, within Build\'s bounds (the libraries\' public APIs, the project\'s conventions, no edits to existing test helpers or mocks to make it pass). Hand a large fix to a worker, independent ones in parallel. Then rerun those findings\' commands and the full suite yourself. At most two rounds; what still fails stays open for the person. Leave optional findings alone. When a fix changes what as-built.md describes, update it.',
     'Call `finish_stage` with every finding (axis spec, break or standards; whether it must be fixed before shipping; what and where; its proof: command, observed, expected; status "fixed" once its command passes), `rounds`, `attention` (weak evidence or gaps a reader should know, one line each; empty when none) and a summary: what was checked and passed, with the commands, what was fixed, and what is open.'
   ].join('\n')
 }
@@ -124,7 +125,7 @@ export function stageNote(stage: WorkflowStage, slug: string | null): string {
       '1. Where this change altered what an earlier spec states, or the review found code and spec disagree, update that spec\'s criteria (or mark them replaced, linking here).',
       '2. If a decision made while building or reviewing meets the decision-record bar and isn\'t recorded, ask with one `ask_user` question which to record, then write those.',
       '3. If a kind of mistake this review found also shows up in docs/specs/FINDINGS.md for an earlier spec, propose with one `ask_user` question the highest-level way to make it impossible (a type or structure, then a lint, then a test, a written rule last), and do it if they agree.',
-      '4. Report in a short message: what shipped, how it was checked, what the review found and fixed, what is open or unverified, and the spec folder.'
+      '4. Report in a short message: what shipped, how it was checked, what the review found and fixed, what is open or unverified, and the spec folder with its as-built.md.'
     ].join('\n')
   }
   return [`${STAGE_OPEN}${stage}">`, `${what[stage]}${slug ? ` The feature's folder is docs/specs/${slug}.` : ''}`, STAGE_CLOSE].join('\n')
@@ -167,7 +168,7 @@ const SAID_FLOOR = 240
 
 /** The handover at the top of a stage's first message: the earlier stages' results, in place of their conversation. */
 export function handoverText(h: Handover): string {
-  const docs = h.slug ? `docs/specs/${h.slug}/ (spec.md, tickets/, mockup.html when there is one)` : 'not chosen yet'
+  const docs = h.slug ? `docs/specs/${h.slug}/ (spec.md, as-built.md, tickets/, mockup.html when there is one)` : 'not chosen yet'
   const lines = [
     'Spec → Ship handover. The earlier stages were moved out of this conversation to save context (the person still sees them); their results are below and in the documents.',
     `Feature folder: ${docs}. Glossary: GLOSSARY.md. Decision records: docs/adr/README.md.`

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall, getCurrentSystemPrompt, type Context } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, Permissions, ToolTrace } from '../src/shared/types'
-import { DOCS_ONLY_REFUSAL, docsOnly, FLOW_STAGES, isDocPath, nextStage, stageNote, stageText, workflowSection } from '../src/main/agent/workflow'
+import { DOCS_ONLY_REFUSAL, docsOnly, FLOW_STAGES, isDocPath, nextStage, stageNote, stageText, workflowSection, handoverText } from '../src/main/agent/workflow'
 import { makeServices } from './helpers'
 import { git } from '../src/main/panel/git'
 
@@ -93,6 +93,14 @@ describe('Spec → Ship helpers', () => {
     expect(stageNote('done', 'x')).toContain('docs/specs/README.md')
     expect(stageNote('done', 'x')).toContain("don't explore the code")
     expect(stageNote('done', 'x')).toContain('one `ask_user` question which to record')
+  })
+
+  it('ends Build with an as-built document written from the code, kept current by Review', () => {
+    const build = workflowSection({ kind: 'spec-ship', stage: 'build', slug: 'x' }) ?? ''
+    expect(build).toContain('write docs/specs/<slug>/as-built.md from the code')
+    expect(build).toContain('| AC | implemented in | tested by |')
+    expect(workflowSection({ kind: 'spec-ship', stage: 'review', slug: 'x' })).toContain('update it')
+    expect(handoverText({ slug: 'x', gates: [], said: [] })).toContain('as-built.md')
   })
 
   it('keeps the instructions short', () => {

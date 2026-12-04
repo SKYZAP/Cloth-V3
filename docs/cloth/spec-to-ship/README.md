@@ -47,6 +47,7 @@ Older chats may still carry `route` or `approveSpec`; both are ignored.
 | `docs/adr/NNNN-slug.md` + `docs/adr/README.md` | Decision records, only for hard-to-reverse, surprising, real trade-offs |
 | `docs/specs/<slug>/mockup.html` | When the feature changes the UI: the main screens and states |
 | `docs/specs/<slug>/spec.md` | Problem, Solution, acceptance criteria `AC-n` as Given / When / Then, Changes to earlier specs, Decisions, Testing seam, Out of scope, and a `- [ ] AC-n` checklist ticked during Build |
+| `docs/specs/<slug>/as-built.md` | Written at the end of Build from the code: how it works, the files, types and functions it added or changed, an `\| AC \| implemented in \| tested by \|` table, and where it differs from the spec. Review updates it when a fix changes it. Shown as the **As built** tab |
 | `docs/specs/<slug>/tickets/NN-slug.md` | Only when the work splits into parts that touch different files: What to build, Covers, Blocked by, checklist |
 | `docs/specs/<slug>/log.md` | Decision log: `\| stage \| decision \| why \| evidence \|`, real decisions only, append-only |
 | `docs/specs/README.md` | One line per spec; **Cloth** adds the line at Done (`indexSpec`) |
@@ -88,6 +89,7 @@ command output small; where the documents live; and end every summary with "Assu
 - A bug fix starts from one failing command on the exact symptom, then likely causes tested one at a time, then the
   regression test, then the fix.
 - Runs the tests it touches as it goes and the full suite once; uses the change once through the real entry point.
+- Last, writes `as-built.md` from the code as it now is, for someone maintaining it without the chat.
 - Ticks the checklist (spec or tickets); `finish_stage` is refused while a ticket has unticked criteria and isn't
   listed in `unfinished`.
 
@@ -195,7 +197,7 @@ and the tool result says so.
 - **Stage bar** (`WorkBar.tsx`): Grill, Build, Review. A toggle for auto-continue, and Stop (`stopWorkflow`).
 - **Cards:** question rounds (answer, accept recommendations), stage gates (Approve / Revise / Fix), and review
   findings with their proof.
-- **Spec tab** in the side panel (`SpecTab.tsx`): the feature's documents (spec, tickets, mockup, log), read live
+- **Spec tab** in the side panel (`SpecTab.tsx`): the feature's documents (spec, as built, tickets, mockup, log), read live
   from the folder.
 - **Boards:** a Spec → Ship chat's tickets show as cards with progress (`lib/tickets.ts › ticketProgress`); see
   [boards](../boards/README.md).

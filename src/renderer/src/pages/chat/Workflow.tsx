@@ -445,9 +445,9 @@ export function StageDivider({ message, fresh }: { message: UiMessage; fresh: bo
 
 type DocFile = { path: string; text: string }
 
-/** The workflow's documents in the chat's folder: glossary, decision records, the spec and its tickets. */
+/** The workflow's documents in the chat's folder: glossary, decision records, the spec, how it was built, and its tickets. */
 export function useSpecDocs(sessionId: string | null, slug: string | null, version: number) {
-  const [docs, setDocs] = useState<{ glossary: DocFile | null; adrs: DocFile[]; mockup: DocFile | null; spec: DocFile | null; tickets: Ticket[] }>({ glossary: null, adrs: [], mockup: null, spec: null, tickets: [] })
+  const [docs, setDocs] = useState<{ glossary: DocFile | null; adrs: DocFile[]; mockup: DocFile | null; spec: DocFile | null; built: DocFile | null; tickets: Ticket[] }>({ glossary: null, adrs: [], mockup: null, spec: null, built: null, tickets: [] })
   useEffect(() => {
     if (!sessionId) return
     let cancelled = false
@@ -460,18 +460,20 @@ export function useSpecDocs(sessionId: string | null, slug: string | null, versi
       const feature = slug ? await list(`docs/specs/${slug}`) : []
       const specPath = feature.find((e) => e.name === 'spec.md')?.path
       const mockupPath = feature.find((e) => e.name === 'mockup.html')?.path
+      const builtPath = feature.find((e) => e.name === 'as-built.md')?.path
       const ticketPaths = slug ? (await list(`docs/specs/${slug}/tickets`)).filter((e) => !e.dir && e.name.endsWith('.md')).map((e) => e.path) : []
-      const [glossary, adrs, mockup, spec, tickets] = await Promise.all([
+      const [glossary, adrs, mockup, spec, built, tickets] = await Promise.all([
         glossaryPath ? read(glossaryPath) : null,
         Promise.all(adrPaths.map(read)),
         mockupPath ? read(mockupPath) : null,
         specPath ? read(specPath) : null,
+        builtPath ? read(builtPath) : null,
         Promise.all(ticketPaths.map(async (p) => {
           const d = await read(p)
           return parseTicket(d.path, d.text)
         }))
       ])
-      if (!cancelled) setDocs({ glossary, adrs, mockup, spec, tickets })
+      if (!cancelled) setDocs({ glossary, adrs, mockup, spec, built, tickets })
     })()
     return () => {
       cancelled = true
@@ -499,7 +501,7 @@ function useSpecFolders(sessionId: string | null, version: number): string[] {
   return folders
 }
 
-type DocTab = 'glossary' | 'decisions' | 'mockup' | 'spec' | 'tickets'
+type DocTab = 'glossary' | 'decisions' | 'mockup' | 'spec' | 'built' | 'tickets'
 
 /** The side panel's Spec tab: the workflow's documents, read from the chat's folder; tickets as a board. */
 export function SpecPanel({ sessionId, workflow, version, active, finished }: { sessionId: string; workflow: SpecWorkflow | null | undefined; version: number; active?: ReadonlySet<string>; finished?: ReadonlySet<string> }) {
@@ -517,10 +519,11 @@ export function SpecPanel({ sessionId, workflow, version, active, finished }: { 
     { id: 'decisions', label: 'Decisions', count: docs.adrs.length },
     ...(docs.mockup ? [{ id: 'mockup' as const, label: 'Mockup', count: 1 }] : []),
     { id: 'spec', label: 'Spec', count: docs.spec ? 1 : 0 },
+    ...(docs.built ? [{ id: 'built' as const, label: 'As built', count: 1 }] : []),
     { id: 'tickets', label: 'Tickets', count: docs.tickets.length }
   ]
   if (!workflow) return <p className="px-4 py-6 text-ui text-dim">This chat isn’t running Spec → Ship. Start it from the mode menu in the message box.</p>
-  const shown: DocFile[] = tab === 'glossary' ? (docs.glossary ? [docs.glossary] : []) : tab === 'decisions' ? docs.adrs : tab === 'spec' ? (docs.spec ? [docs.spec] : []) : []
+  const shown: DocFile[] = tab === 'glossary' ? (docs.glossary ? [docs.glossary] : []) : tab === 'decisions' ? docs.adrs : tab === 'spec' ? (docs.spec ? [docs.spec] : []) : tab === 'built' ? (docs.built ? [docs.built] : []) : []
   return (
     <div className="flex h-full min-h-0 flex-col">
       {folders.length > (current && folders.includes(current) ? 1 : 0) && (
@@ -547,7 +550,7 @@ export function SpecPanel({ sessionId, workflow, version, active, finished }: { 
             className={clsx('flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-ui', tab === d.id ? 'bg-elev-2 font-semibold text-fg' : d.count ? 'text-muted hover:text-fg' : 'text-dim hover:text-muted')}
           >
             {d.label}
-            {d.count > 0 && d.id !== 'spec' && d.id !== 'mockup' && <span className="text-caption tabular-nums text-dim">{d.count}</span>}
+            {d.count > 0 && d.id !== 'spec' && d.id !== 'built' && d.id !== 'mockup' && <span className="text-caption tabular-nums text-dim">{d.count}</span>}
           </button>
         ))}
       </div>
