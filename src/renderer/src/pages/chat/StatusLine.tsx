@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Code, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, GlobeHemisphereWest, X } from '@phosphor-icons/react'
+import { Code, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, GitBranch, GlobeHemisphereWest, X } from '@phosphor-icons/react'
+import { startWorktree, WorktreeOptions } from './Worktree'
 import { DEFAULT_CONTAINER } from '@shared/types'
 import type { ChatSession, ContainerStatus, Project } from '@shared/types'
 import { effortFor, effortLabel, effortOptions, type Effort } from '@shared/effort'
@@ -116,16 +117,16 @@ export function FolderMenu({ session, update }: { session: ChatSession; update: 
       {!isMobile && <div className="-mb-1.5 text-caption text-dim">Folder</div>}
       <div className={clsx('flex items-center gap-2 rounded-[10px] border px-2.5 py-2', session.workspace ? 'border-line bg-bg' : 'border-dashed border-line-strong')}>
         {session.workspace ? <FolderSimple size={15} weight="fill" className="shrink-0 text-muted" /> : <FolderDashed size={15} className="shrink-0 text-dim" />}
-        <span className={clsx('min-w-0 flex-1 truncate font-mono text-caption', session.workspace ? 'text-fg' : 'text-dim')} title={session.workspace ?? undefined}>
-          {session.workspace ?? "No folder: the agent can't read files"}
+        <span className={clsx('min-w-0 flex-1 truncate font-mono text-caption', session.workspace ? 'text-fg' : 'text-dim')} title={session.worktree?.origin ?? session.workspace ?? undefined}>
+          {session.worktree?.origin ?? session.workspace ?? "No folder: the agent can't read files"}
         </span>
-        {session.workspace && (
+        {session.workspace && !session.worktree && (
           <button onClick={() => void update({ workspace: null })} aria-label="Clear the folder" title="Clear the folder" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-dim hover:bg-elev-2 hover:text-fg">
             <X size={12} />
           </button>
         )}
       </div>
-      <div className="grid gap-0.5">
+      <div className={clsx('grid gap-0.5', session.worktree && 'hidden')}>
         {folders.map((f) => (
           <button key={f} onClick={() => void update({ workspace: f })} title={f} className="flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-lg px-2 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg">
             <FolderSimple size={14} className="shrink-0" />
@@ -140,15 +141,27 @@ export function FolderMenu({ session, update }: { session: ChatSession; update: 
       </div>
       <Field label="Runs in">
         <Segmented
-          value={session.container ? 'container' : 'local'}
-          onChange={(v) => void update(v === 'container' ? { container: session.container ?? DEFAULT_CONTAINER, fileAccess: 'write', shell: true } : { container: null })}
+          value={session.worktree ? 'worktree' : session.container ? 'container' : 'local'}
+          onChange={(v) => {
+            if (v === 'worktree') return void (!session.worktree && session.workspace && startWorktree(session, update))
+            if (session.worktree) return
+            void update(v === 'container' ? { container: session.container ?? DEFAULT_CONTAINER, fileAccess: 'write', shell: true } : { container: null })
+          }}
           options={[
             { value: 'local', label: 'This computer', icon: Desktop },
+            { value: 'worktree', label: 'Git worktree', icon: GitBranch },
             { value: 'container', label: 'Linux container', icon: Cube }
           ]}
+          disabled={session.worktree ? ['local', 'container'] : session.workspace && !session.container ? [] : ['worktree']}
           label="Runs in"
         />
       </Field>
+      {session.worktree ? (
+        <WorktreeOptions session={session} update={update} />
+      ) : (
+        !session.container &&
+        session.workspace && <p className="-mt-1.5 text-caption text-dim">A git worktree gives the chat its own branch and checkout, so its changes stay apart until you merge them back or open a pull request.</p>
+      )}
       {session.container && <ContainerOptions session={session} update={update} />}
       {(session.workspace || session.container) && (
         <label className="flex cursor-pointer items-center gap-2 text-caption text-muted">

@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowCounterClockwise, Books, Brain, CaretRight, ChatCircleDots, Copy, Cpu, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, Wrench } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, Wrench } from '@phosphor-icons/react'
 import { AGENT_TEMPLATES, type Agent, type AgentActivity, type AgentInput, type AgentSetup, type ChatSetup, type McpClientStatus, type ModelRef } from '@shared/types'
 import { EFFORT_OPTIONS, effortLabel, normalizeEffortOrNull, type Effort } from '@shared/effort'
 import { ACCESS_LEVELS, accessCaps, accessLabel, accessOf } from '@shared/access'
+import { parseMemory } from '@shared/memory'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { useSideBySide } from '@/lib/platform'
-import { Button, Input, Modal, Spinner, Textarea, confirmAction, PageTitle } from '@/components/ui'
-import { SplitBack, SplitDetail, SplitRoot } from '@/components/SplitView'
+import { Button, Input, Modal, Spinner, Textarea, confirmAction } from '@/components/ui'
+import { AddTile, CardButton, CardGrid, FilterBar, PageSection, PageShell } from '@/components/Page'
+import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
+import { AgentFace } from '@/components/AgentFace'
+import { CLOTH_LOOK, randomLook } from '@shared/agent-look'
 import { ModelPicker } from '@/components/ModelPicker'
 import { FOCUS } from './automation/AutomationDetail'
 import { Segmented } from './chat/StatusLine'
@@ -16,31 +19,29 @@ import { KnowledgeView, ServersView, SkillsView, ToolsView, k, useCapabilities }
 import { Tile } from './agents/Tile'
 import { useTeamLive, type Live } from './agents/Orbit'
 import { CompareTable, WeekStrip, alwaysSkills } from './agents/Compare'
+import { SquadsSection } from './agents/Squads'
 
 export { initials } from './agents/Tile'
 
 type Activity = Record<string, AgentActivity>
-/** What the detail side shows: an agent, or the team (Cloth and every agent side by side). */
-const TEAM = 'team'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const NO_WEEK = [0, 0, 0, 0, 0, 0, 0]
 
 /**
- * The team, laid out like Models and Automations: the agents listed on the left (Cloth, the built-in ones, then
- * yours) and the selected one edited in place on the right. Cloth's row opens the team view, every agent side by side.
+ * The team, in the card layout of the other pages: Cloth in the middle of its team (who is working, and the work
+ * travelling out and back), every agent as a card with its own face, and the team side by side. An agent opens in
+ * the inspector.
  */
 export function AgentsPage() {
-  const side = useSideBySide()
   const [agents, setAgents] = useState<Agent[]>([])
   const [activity, setActivity] = useState<Activity>({})
   const [chatsUsing, setChatsUsing] = useState<Record<string, number>>({})
   const [loaded, setLoaded] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState('')
   const [creating, setCreating] = useState(false)
-  const listRef = useRef<HTMLDivElement>(null)
+  const [comparing, setComparing] = useState(false)
 
   const load = async () => {
     const [list, act, chats] = await Promise.all([api.agents.list(), api.agents.activity().catch(() => ({})), api.chat.list().catch(() => [])])
@@ -58,101 +59,79 @@ export function AgentsPage() {
   useEvent('agents', (e) => (e.type === 'changed' || e.state !== 'start') && void load())
   const team = useTeamLive(activity)
 
-  // Side by side, something is always selected: the first agent, or the team when there are none.
-  useEffect(() => {
-    if (!loaded) return
-    if (selected === TEAM || agents.some((a) => a.id === selected)) return
-    setSelected(side ? (agents[0]?.id ?? TEAM) : null)
-  }, [loaded, agents, selected, side])
-
   const q = filter.trim().toLowerCase()
-  const shown = agents.filter((a) => !q || a.name.toLowerCase().includes(q) || a.purpose.toLowerCase().includes(q))
-  const builtin = shown.filter((a) => a.builtin)
-  const yours = shown.filter((a) => !a.builtin)
+  const match = (a: Agent) => !q || a.name.toLowerCase().includes(q) || a.purpose.toLowerCase().includes(q)
+  const shown = agents.filter(match)
   const current = agents.find((a) => a.id === selected) ?? null
-  const select = (id: string) => {
-    setSelected(id)
-    setOpen(true)
-  }
-  const order = [TEAM, ...builtin.map((a) => a.id), ...yours.map((a) => a.id)]
-  const move = (dir: 1 | -1) => {
-    const i = order.indexOf(selected ?? '')
-    const next = order[Math.min(order.length - 1, Math.max(0, i + dir))]
-    select(next)
-    requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(next)}"]`)?.focus())
+  const close = () => {
+    const key = selected
+    setSelected(null)
+    refocus(key && `agent-${key}`)
   }
 
   const week = Object.values(activity)
   const jobs = week.reduce((n, a) => n + (a.jobs ?? 0), 0)
   const failed = week.reduce((n, a) => n + (a.failed ?? 0), 0)
-  const busiest = agents.reduce<Agent | null>((best, a) => ((activity[a.id]?.jobs ?? 0) > (best ? (activity[best.id]?.jobs ?? 0) : 0) ? a : best), null)
   const working = agents.filter((a) => team.live[a.id]?.state === 'working').length
 
   return (
-    <SplitRoot open={open} onBack={() => setOpen(false)}>
-      <aside aria-label="Agents" className={clsx('flex h-full shrink-0 flex-col', side ? 'w-[300px] border-r border-line' : 'w-full')}>
-        <div className="flex items-center gap-2.5 px-4 pb-2.5 pt-[18px]">
-          <PageTitle className="flex-1">Agents</PageTitle>
+    <div className="relative h-full">
+      <PageShell
+        title="Agents"
+        actions={
           <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>
-            New
+            New agent
           </Button>
-        </div>
-        <div className="relative mx-3 mb-1.5">
-          <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-          <Input className="pl-7" placeholder="Filter agents" aria-label="Filter agents" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </div>
+        }
+      >
+        <section aria-labelledby="team-title" className="flex flex-wrap items-center gap-[18px] rounded-[18px] border border-crimson-line bg-[linear-gradient(100deg,rgb(207_40_69/0.14),var(--color-panel)_55%)] px-[22px] py-5">
+          <AgentFace look={CLOTH_LOOK} size={64} mood={working ? 'working' : 'idle'} />
+          <div className="min-w-[240px] flex-1">
+            <h2 id="team-title" className="text-section font-semibold">Cloth and its team</h2>
+            <p className="text-ui text-muted">
+              Cloth hands each job to the agent that fits and checks what comes back. {loaded ? `${working ? `${working} working now, ` : ''}${plural(jobs, 'job')} this week${failed ? `, ${failed} failed` : ''}.` : ''}
+            </p>
+          </div>
+        </section>
 
-        <div
-          ref={listRef}
-          className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
-          onKeyDown={(e) => {
-            if (!side || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
-            e.preventDefault()
-            move(e.key === 'ArrowDown' ? 1 : -1)
-          }}
-        >
-          {!q && (
-            <Row id={TEAM} selected={side && selected === TEAM} onSelect={() => select(TEAM)} tile={<ClothTile />} name="Cloth" sub={working ? `Main agent · ${working} working` : 'Main agent in every chat'} />
+        <PageSection title="Agents" aside="Mention one with @ in a chat to hand it a job yourself">
+          {agents.length > 3 && (
+            <FilterBar>
+              <div className="relative w-[min(320px,100%)]">
+                <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+                <Input className="pl-7" placeholder="Filter agents" aria-label="Filter agents" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              </div>
+            </FilterBar>
           )}
-          {builtin.length > 0 && <Group label="Built in" />}
-          {builtin.map((a) => (
-            <AgentRow key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} selected={side && a.id === selected} onSelect={() => select(a.id)} />
-          ))}
-          {(yours.length > 0 || !q) && <Group label="Yours" />}
-          {yours.map((a) => (
-            <AgentRow key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} selected={side && a.id === selected} onSelect={() => select(a.id)} />
-          ))}
-          {!q && (
-            <button type="button" onClick={() => setCreating(true)} className={clsx('mt-0.5 flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-ui text-muted hover:bg-panel hover:text-fg', FOCUS)}>
-              <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-dashed border-line-strong">
-                <Sparkle size={14} />
-              </span>
-              Describe an agent
-            </button>
-          )}
-          {q && !shown.length && <p className="px-2.5 py-2 text-ui text-dim">No agent matches “{filter.trim()}”.</p>}
-        </div>
+          <CardGrid label="Agents" min={200}>
+            {shown.map((a) => (
+              <AgentCard key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} selected={a.id === selected} onOpen={() => setSelected(a.id)} />
+            ))}
+            {!q && <AddTile label="Describe an agent" hint="Cloth names it and gives it a face" onClick={() => setCreating(true)} />}
+          </CardGrid>
+          {q && !shown.length && <p className="px-0.5 text-ui text-dim">No agent matches “{filter.trim()}”.</p>}
+        </PageSection>
 
-        {loaded && (
-          <div className="border-t border-line px-5 pb-4 pt-3 mobile:hidden">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-caption font-semibold text-muted">This week</span>
-              <button type="button" onClick={() => select(TEAM)} className={clsx('rounded px-1 text-caption text-dim hover:text-fg', FOCUS)}>
-                Compare all
-              </button>
-            </div>
-            <Stat label="Jobs" value={String(jobs)} />
-            <Stat label="Failed" value={String(failed)} tone={failed ? 'text-danger-hi' : undefined} />
-            <Stat label="Busiest" value={busiest ? busiest.name : 'None yet'} />
+        {loaded && <SquadsSection agents={agents} onOpenAgent={setSelected} />}
+
+        {agents.length > 0 && (
+          <div className="grid gap-3">
+            <Button variant="outline" className={clsx('justify-self-start', FOCUS)} aria-expanded={comparing} aria-controls="agents-compare" onClick={() => setComparing(!comparing)}>
+              {comparing ? 'Hide the comparison' : 'Compare what each agent may use'}
+            </Button>
+            {comparing && (
+              <div id="agents-compare">
+                <CompareTable agents={agents} activity={activity} selected={selected} onOpen={setSelected} />
+              </div>
+            )}
           </div>
         )}
-      </aside>
+      </PageShell>
 
-      <SplitDetail>
-        <div className="@container h-full overflow-y-auto">
-          {!loaded ? null : selected === TEAM || !current ? (
-            <TeamView agents={agents} activity={activity} working={working} jobs={jobs} onOpen={select} />
-          ) : (
+      <Inspector open={!!current} label={current?.name ?? 'Agent'} onClose={close} width={820}>
+        <InspectorHead title={current?.builtin ? 'Built-in agent' : 'Agent'} onClose={close} />
+        <div className="@container min-h-0 flex-1 overflow-y-auto">
+          {current && (
             <AgentDetail
               key={current.id}
               agent={current}
@@ -162,106 +141,54 @@ export function AgentsPage() {
               onSaved={(a) => setAgents((list) => list.map((x) => (x.id === a.id ? a : x)))}
               onRemoved={() => {
                 setSelected(null)
-                setOpen(false)
                 void load()
               }}
-              onDuplicated={(a) => void load().then(() => select(a.id))}
+              onDuplicated={(a) => void load().then(() => setSelected(a.id))}
             />
           )}
         </div>
-      </SplitDetail>
+      </Inspector>
 
       <NewAgentDialog
         open={creating}
         onClose={() => setCreating(false)}
         onCreated={(a) => {
           setCreating(false)
-          void load().then(() => select(a.id))
+          void load().then(() => setSelected(a.id))
         }}
       />
-    </SplitRoot>
-  )
-}
-
-function Group({ label }: { label: string }) {
-  return <div className="px-2 pb-1 pt-2.5 text-caption text-dim">{label}</div>
-}
-
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="flex justify-between gap-3 py-0.5 text-caption">
-      <span className="text-dim">{label}</span>
-      <span className={clsx('truncate tabular-nums', tone ?? 'text-fg')}>{value}</span>
     </div>
   )
 }
 
-function ClothTile({ large }: { large?: boolean }) {
-  return (
-    <span aria-hidden="true" className={clsx('flex shrink-0 items-center justify-center bg-crimson font-semibold text-white', large ? 'h-10 w-10 rounded-[10px] text-body' : 'h-9 w-9 rounded-[9px] text-caption')}>
-      C
-    </span>
-  )
-}
-
-function Row({ id, selected, onSelect, tile, name, sub, subTone, busy }: { id: string; selected: boolean; onSelect(): void; tile: ReactNode; name: string; sub: string; subTone?: string; busy?: boolean }) {
-  return (
-    <button
-      type="button"
-      data-id={id}
-      aria-current={selected ? 'true' : undefined}
-      onClick={onSelect}
-      className={clsx('grid w-full grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left mobile:min-h-[56px]', selected ? 'bg-elev' : 'hover:bg-panel', FOCUS)}
-    >
-      {tile}
-      <span className="min-w-0">
-        <span className="block truncate text-ui font-semibold" title={name}>
-          {name}
-        </span>
-        <span className={clsx('block truncate text-caption', subTone ?? 'text-dim')} title={sub}>
-          {sub}
-        </span>
-      </span>
-      {busy ? <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-info motion-reduce:animate-none" /> : <span />}
-    </button>
-  )
-}
-
-/** What an agent is up to in a few words: working, just finished, or its access and how much it's used. */
-function status(a: Agent, activity: AgentActivity | undefined, live: Live | undefined): { text: string; tone?: string } {
+/** What an agent is up to in a few words: working, just finished, or how much it's used. */
+function status(activity: AgentActivity | undefined, live: Live | undefined): { text: string; tone?: string } {
   if (live?.state === 'working') return { text: live.text ? `Working: ${live.text}` : 'Working', tone: 'text-info' }
   if (live?.state === 'done') return { text: 'Done just now', tone: 'text-ok' }
   if (live?.state === 'failed') return { text: 'Failed just now', tone: 'text-danger-hi' }
-  const used = activity?.jobs ? `${plural(activity.jobs, 'job')} this week` : 'not used yet'
-  return { text: `${accessLabel(accessOf(a))} · ${used}` }
+  return { text: activity?.jobs ? `${plural(activity.jobs, 'job')} this week${activity.failed ? `, ${activity.failed} failed` : ''}` : 'Not used yet' }
 }
 
-function AgentRow({ agent: a, activity, live, selected, onSelect }: { agent: Agent; activity?: AgentActivity; live?: Live; selected: boolean; onSelect(): void }) {
-  const s = status(a, activity, live)
-  return <Row id={a.id} selected={selected} onSelect={onSelect} tile={<Tile name={a.name} builtin={a.builtin} />} name={a.name} sub={s.text} subTone={s.tone} busy={live?.state === 'working'} />
-}
+const DOT: Record<string, string> = { 'text-info': 'bg-info', 'text-ok': 'bg-ok', 'text-danger-hi': 'bg-danger' }
 
-// ─── The team (Cloth) ────────────────────────────────────────────────────────
-
-function TeamView({ agents, activity, working, jobs, onOpen }: { agents: Agent[]; activity: Activity; working: number; jobs: number; onOpen(id: string): void }) {
+/** An agent as a portrait: its face large, its name and purpose, and what it's doing now. */
+function AgentCard({ agent: a, activity, live, selected, onOpen }: { agent: Agent; activity?: AgentActivity; live?: Live; selected: boolean; onOpen(): void }) {
+  const s = status(activity, live)
+  const level = accessOf(a)
   return (
-    <div className="mx-auto max-w-[1100px] px-8 pb-16 pt-[22px] @max-[620px]:px-4 mobile:px-4">
-      <div className="flex items-center gap-3">
-        <SplitBack />
-        <ClothTile large />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-title font-semibold">Cloth</h1>
-          <p className="text-ui text-dim">The main agent in every chat. It hands jobs to the team and checks what comes back.</p>
-        </div>
-      </div>
-      <p className="mt-3 text-ui text-muted">
-        {working ? `${plural(working, 'agent')} working now. ` : ''}
-        {plural(jobs, 'job')} handed out this week. Mention an agent with @ in a chat to hand it a message yourself.
-      </p>
-      <Section title="The team side by side">
-        {agents.length ? <CompareTable agents={agents} activity={activity} selected={null} onOpen={onOpen} /> : <p className="text-ui text-dim">No agents yet.</p>}
-      </Section>
-    </div>
+    <CardButton data-focus-key={`agent-${a.id}`} selected={selected} onClick={onOpen} aria-haspopup="dialog" className={clsx('items-center gap-1.5 rounded-[18px] px-3.5 pt-[22px] pb-4 text-center', live?.state === 'working' && 'border-info/40')}>
+      <AgentFace agent={a} size={84} mood={live?.state === 'working' ? 'working' : live?.state === 'failed' ? 'failed' : 'idle'} />
+      <span className="mt-1 block max-w-full truncate text-body font-semibold">{a.name}</span>
+      <span className="line-clamp-2 min-h-[2lh] max-w-full text-caption text-dim">{a.purpose || 'No purpose given yet.'}</span>
+      <span className={clsx('mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-elev-2 px-2 py-0.5 text-caption', s.tone ?? 'text-muted')} title={s.text}>
+        <i aria-hidden className={clsx('size-1.5 shrink-0 rounded-full', (s.tone && DOT[s.tone]) ?? 'bg-line-strong')} />
+        <span className="truncate">{s.text}</span>
+      </span>
+      <span className="flex flex-wrap justify-center gap-1.5 text-micro">
+        <span className={ACCESS_TONE[level]}>{accessLabel(level)}</span>
+        {a.builtin && <span className="text-dim">Built in</span>}
+      </span>
+    </CardButton>
   )
 }
 
@@ -269,7 +196,7 @@ function TeamView({ agents, activity, working, jobs, onOpen }: { agents: Agent[]
 
 const EFFORT: { value: Effort | 'chat'; label: string }[] = [...EFFORT_OPTIONS, { value: 'chat', label: 'As chat' }]
 const ACCESS_TONE = { reader: 'text-info', writer: 'text-warn', operator: 'text-danger-hi' } as const
-type Open = 'instructions' | 'skills' | 'servers' | 'tools' | 'knowledge' | null
+type Open = 'instructions' | 'memory' | 'skills' | 'servers' | 'tools' | 'knowledge' | null
 
 function AgentDetail({
   agent,
@@ -299,7 +226,7 @@ function AgentDetail({
   // Agents set to a tier before Access and Reasoning: it shows as their own level until they are changed here.
   const tier = agent.tier ? (tiers.find((t) => t.id === agent.tier) ?? null) : null
   // Researcher and Code reviewer are Readers by design.
-  const fixedRead = agent.builtin === 'researcher' || agent.builtin === 'reviewer'
+  const fixedRead = agent.builtin === 'researcher' || agent.builtin === 'reviewer' || agent.builtin === 'merger'
   const settingsLoaded = useApp((s) => !!s.settings)
   useEffect(() => {
     if (!settingsLoaded) void useApp.getState().loadSettings()
@@ -355,8 +282,15 @@ function AgentDetail({
   return (
     <div className="mx-auto max-w-[760px] px-8 pb-16 pt-[22px] @max-[620px]:px-4 mobile:px-4">
       <div className="flex flex-wrap items-center gap-3">
-        <SplitBack />
-        <Tile name={agent.name} builtin={agent.builtin} size="lg" />
+        <button
+          type="button"
+          onClick={() => void save({ look: randomLook() })}
+          title="New face"
+          aria-label={`Give ${agent.name} a new face`}
+          className={clsx('rounded-[16px]', FOCUS)}
+        >
+          <Tile agent={agent} size="xl" mood={live?.state === 'working' ? 'working' : 'idle'} />
+        </button>
         <div className="min-w-[180px] flex-1">
           {agent.builtin ? (
             <h1 className="truncate text-title font-semibold">{agent.name}</h1>
@@ -438,6 +372,9 @@ function AgentDetail({
           )}
           <UseRow id="instructions" icon={FileText} label="Instructions" open={open} setOpen={setOpen} action="Edit" value={<span className="truncate text-ui text-muted">{instructionLine || 'None yet'}</span>}>
             <InstructionsEditor agent={agent} value={instructions} onChange={setInstructions} onSave={(text) => void save({ instructions: text })} />
+          </UseRow>
+          <UseRow id="memory" icon={Notebook} label="Memory" open={open} setOpen={setOpen} value={<span className={clsx('text-ui', agent.memory ? 'text-muted' : 'text-dim')}>{agent.memory ? 'Keeps notes across chats' : 'Off'}</span>}>
+            <MemoryEditor agent={agent} onToggle={(memory) => void save({ memory })} />
           </UseRow>
         </div>
         <p className="mt-2 text-caption text-dim">
@@ -538,6 +475,156 @@ function FixedRow({ icon, label, children }: { icon: typeof Wrench; label: strin
 }
 
 /** A row showing what's set, with Change (or Edit) opening its editor below; one at a time. */
+/** Memory on or off, and the notes the agent kept, which you can correct or clear. */
+/** Unsaved memory edits by agent, kept while the app runs so switching agents or closing the row loses nothing. */
+const memoryDrafts = new Map<string, string>()
+
+function MemoryEditor({ agent, onToggle }: { agent: Agent; onToggle(on: boolean): void }) {
+  const [text, setText] = useState<string | null>(null)
+  const [saved, setSaved] = useState('')
+  const [failed, setFailed] = useState<string | null>(null)
+  const [restored, setRestored] = useState(false)
+  useEffect(() => {
+    let live = true
+    setText(null)
+    setFailed(null)
+    void api.agents.memory(agent.id).then(
+      (t) => {
+        if (!live) return
+        const draft = memoryDrafts.get(agent.id)
+        setSaved(t)
+        setText(draft ?? t)
+        setRestored(draft !== undefined && draft.trim() !== t.trim())
+      },
+      (err) => live && setFailed(err instanceof Error ? err.message : String(err))
+    )
+    return () => {
+      live = false
+    }
+  }, [agent.id])
+  const dirty = text !== null && text.trim() !== saved.trim()
+  const edit = (t: string) => {
+    setText(t)
+    if (t.trim() === saved.trim()) memoryDrafts.delete(agent.id)
+    else memoryDrafts.set(agent.id, t)
+  }
+  const keep = (t: string) => {
+    memoryDrafts.delete(agent.id)
+    setText(t)
+    setSaved(t)
+    setRestored(false)
+  }
+  const [asText, setAsText] = useState(false)
+  const notes = useMemo(() => parseMemory(saved), [saved])
+  const titles = useChatTitles(notes.some((n) => n.chatId))
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
+  const fresh = notes.filter((n) => n.date && n.date >= weekAgo).length
+  const forget = async (line: string) => {
+    const next = saved.split(/\r?\n/).filter((l) => l !== line).join('\n')
+    const t = await attempt(() => api.agents.setMemory(agent.id, next))
+    if (t !== null && t !== undefined) keep(t)
+  }
+  const editing = asText || dirty
+  return (
+    <div className="grid gap-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-[220px] max-w-full">
+          <Segmented size="sm" label="Memory" value={agent.memory ? 'on' : 'off'} onChange={(v) => onToggle(v === 'on')} options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'Keep notes' }]} />
+        </div>
+        <span className="flex-1" />
+        {text !== null && !failed && (
+          <Button size="sm" variant="outline" aria-pressed={editing} disabled={dirty} onClick={() => setAsText(!asText)}>{editing ? 'Show as list' : 'Edit as text'}</Button>
+        )}
+      </div>
+      <p className="text-caption text-dim">
+        {agent.memory ? `Read at the start of every job, in any chat or board.${fresh ? ` Learned ${fresh} ${fresh === 1 ? 'note' : 'notes'} this week.` : ''}` : `Off: ${agent.name} keeps no new notes and doesn’t read these.`}
+      </p>
+      {failed ? (
+        <p role="alert" className="text-caption text-danger-hi">Couldn’t read {agent.name}’s notes: {failed}. Close this row and open it again to retry.</p>
+      ) : text === null ? (
+        <Spinner />
+      ) : editing ? (
+        <>
+          {restored && dirty && <p className="text-caption text-warn">Your unsaved changes are back. Save them, or Discard to go back to the saved notes.</p>}
+          <Textarea aria-label={`${agent.name}'s memory`} value={text} onChange={(e) => edit(e.target.value)} rows={6} placeholder="No notes yet. One note a line." className="font-mono text-caption" />
+          <div className="flex gap-2">
+            <Button size="sm" variant="primary" disabled={!dirty} onClick={async () => { const t = await attempt(() => api.agents.setMemory(agent.id, text)); if (t !== null && t !== undefined) { keep(t); setAsText(false) } }}>
+              Save notes
+            </Button>
+            {dirty && <Button size="sm" variant="ghost" onClick={() => keep(saved)}>Discard changes</Button>}
+            <Button size="sm" variant="ghost" disabled={!text.trim()} onClick={async () => { if (await confirmAction(`${agent.name} forgets every note it kept.`, { title: 'Clear memory?', confirmLabel: 'Clear', danger: true })) { await attempt(() => api.agents.setMemory(agent.id, '')); keep('') } }}>
+              Clear
+            </Button>
+          </div>
+        </>
+      ) : notes.length === 0 ? (
+        <p className="rounded-[10px] border border-dashed border-line px-3 py-4 text-center text-caption text-dim">No notes yet. {agent.name} adds them with its remember tool, or write some with Edit as text.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-[12px] border border-line bg-card">
+          <table className="w-full min-w-[440px] border-collapse text-ui">
+            <caption className="sr-only">{agent.name}’s notes and where each was learned</caption>
+            <thead>
+              <tr className="text-left text-micro text-dim">
+                <th scope="col" className="px-3 py-2 font-medium">Note</th>
+                <th scope="col" className="w-[34%] px-3 py-2 font-medium">Learned from</th>
+                <th scope="col" className="w-px px-2 py-2"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...notes].reverse().map((n) => (
+                <tr key={n.line} className="border-t border-line/70 align-top">
+                  <td className="px-3 py-2.5 [overflow-wrap:anywhere]">
+                    {n.text}
+                    {n.date && n.date >= weekAgo && <span className="ml-1.5 inline-block rounded-full border border-info/40 px-1.5 align-[1px] text-micro font-semibold text-info">New</span>}
+                  </td>
+                  <td className="px-3 py-2.5 text-caption text-dim">
+                    {n.chatId ? (
+                      titles.has(n.chatId) ? (
+                        <button type="button" onClick={() => openChat(n.chatId!)} className={clsx('text-left text-crimson-hi hover:underline', FOCUS)}>{titles.get(n.chatId) || 'A chat'}</button>
+                      ) : (
+                        'A chat since deleted'
+                      )
+                    ) : n.date ? (
+                      'A job'
+                    ) : (
+                      'Written by hand'
+                    )}
+                    {n.date && <span className="tabular-nums">, {new Date(`${n.date}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <Button size="sm" variant="ghost" aria-label={`Forget: ${n.text}`} onClick={() => void forget(n.line)}>Forget</Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!editing && notes.length > 0 && <p className="text-caption text-dim">Forget a note and {agent.name} won’t use it again.</p>}
+    </div>
+  )
+}
+
+/** Chat titles by id, loaded when some note came from a chat. */
+function useChatTitles(want: boolean): Map<string, string> {
+  const [titles, setTitles] = useState<Map<string, string>>(new Map())
+  useEffect(() => {
+    if (!want) return
+    void api.chat.list().then((list) => setTitles(new Map(list.map((c) => [c.id, c.title]))), () => undefined)
+  }, [want])
+  return titles
+}
+
+/** Opens a chat on the Chat page. */
+function openChat(id: string): void {
+  try {
+    localStorage.setItem('cloth.chat', id)
+  } catch {
+    /* storage unavailable */
+  }
+  useApp.getState().setPage('chat')
+}
+
 function UseRow({ id, icon, label, value, open, setOpen, action = 'Change', children }: { id: Exclude<Open, null>; icon: typeof Wrench; label: string; value: ReactNode; open: Open; setOpen(o: Open): void; action?: string; children: ReactNode }) {
   const expanded = open === id
   const panel = `agent-${id}`
@@ -643,10 +730,12 @@ function NewAgentDialog({ open, onClose, onCreated }: { open: boolean; onClose()
   const [model, setModel] = useState<ModelRef | null>(null)
   const [draft, setDraft] = useState<{ name: string; purpose: string } | null>(null)
   const [busy, setBusy] = useState<'draft' | 'generate' | null>(null)
+  const [look, setLook] = useState(randomLook)
   useEffect(() => {
     if (open) {
       setDescription('')
       setDraft(null)
+      setLook(randomLook())
       setModel(settings?.defaultModel ?? null)
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -661,7 +750,7 @@ function NewAgentDialog({ open, onClose, onCreated }: { open: boolean; onClose()
   const generate = async () => {
     if (!draft) return
     setBusy('generate')
-    const a = await attempt(() => api.agents.generate({ description, name: draft.name, purpose: draft.purpose, model }))
+    const a = await attempt(() => api.agents.generate({ description, name: draft.name, purpose: draft.purpose, model, look }))
     setBusy(null)
     if (a) onCreated(a)
   }
@@ -724,10 +813,16 @@ function NewAgentDialog({ open, onClose, onCreated }: { open: boolean; onClose()
             </div>
           ) : draft ? (
             <>
-              <label className="grid gap-1">
-                <span className="text-caption text-dim">Name</span>
-                <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-              </label>
+              <div className="flex items-end gap-3">
+                <AgentFace look={look} size={56} />
+                <label className="grid min-w-0 flex-1 gap-1">
+                  <span className="text-caption text-dim">Name</span>
+                  <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                </label>
+              </div>
+              <button type="button" onClick={() => setLook(randomLook())} className={clsx('-mt-1 justify-self-start rounded px-1 text-caption text-dim hover:text-fg', FOCUS)}>
+                Try another face
+              </button>
               <label className="grid gap-1">
                 <span className="text-caption text-dim">Purpose</span>
                 <Textarea rows={4} value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} />

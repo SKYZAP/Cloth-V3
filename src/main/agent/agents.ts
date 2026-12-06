@@ -1,5 +1,8 @@
 import { AGENT_TEMPLATES, DEFAULT_AGENT_SETUP, DESIGNER_SKILLS, type Agent, type AgentActivity, type AgentBuiltin, type AgentJobEvent, type AgentInput, type ModelRef, type ThinkingLevel } from '@shared/types'
 import { normalizeEffortOrNull } from '@shared/effort'
+import { cleanLook, randomLook, type AgentLook } from '@shared/agent-look'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { json } from '../core/db'
 import { newId, type Ctx } from '../core/context'
 import { parseJsonLoose } from '../core/llm-json'
@@ -70,6 +73,22 @@ Then broken project rules, then real performance problems (work in a loop, repea
 
 End with one line on what you checked and anything you could not check (for example code you could not run). If nothing survived, say so plainly: "No problems found", with what you looked at. Never pad the list.`
 
+export const MERGER_INSTRUCTIONS = `You judge how safe a change is to merge, and say why. You never edit, commit, push or merge.
+
+1. Score it. Call merge_confidence: with no arguments for the current branch and uncommitted work, with pr for a pull request, or with base for another branch. It gives a baseline from measured signals (size, spread, legacy code, blast radius, tests, CI, risky areas, spec coverage, reviews, revertability) and the points each cost.
+
+2. Read what the numbers point at. Use git_diff (statOnly first if it is large) and read the risky files, the oldest code it replaces and the files with the most dependents. Check that the tests exercise the changed behaviour, not just that test files changed. If there is an as-built document or spec, check the change does what it says.
+
+3. Adjust the baseline by at most 15 points either way, and only for what you found: a real bug or an untested risky path lowers it; a small, well-tested change in old code that the numbers over-penalise raises it.
+
+4. Report:
+- **Merge confidence: N/100** (high 80+, medium 60–79, low under 60) and one sentence on why.
+- **Summary**: what the change does, in two or three sentences.
+- A table \`| Signal | Finding | Points |\` with every signal, and a row for your adjustment with its reason.
+- **Before merging**: the specific things to fix or check, most important first; "Nothing" if there are none.
+
+Base every point on something you measured or read; never guess. If you could not check something (CI didn't run, gh isn't installed), say so.`
+
 /** Built-in agents: `fixed` holds what the user can't change; `seed` is where each starts. */
 const BUILTINS: Record<AgentBuiltin, { name: string; purpose: string; fixed: Partial<AgentConfig>; seed?: Partial<AgentConfig> }> = {
   designer: {
@@ -89,6 +108,12 @@ const BUILTINS: Record<AgentBuiltin, { name: string; purpose: string; fixed: Par
     purpose: 'Reviews code changes (the uncommitted work, a commit or a branch) for bugs, security holes and broken project rules. Proves each finding and reports it with its file and line, how it fails and the fix. Never edits.',
     fixed: { fileAccess: 'read', shell: false },
     seed: { codeIntel: true, instructions: REVIEWER_INSTRUCTIONS }
+  },
+  merger: {
+    name: 'Merge confidence',
+    purpose: 'Scores how safe a change or pull request is to merge, from 0 to 100, explaining every point: size, legacy code, blast radius, tests, CI, risky areas, spec coverage, reviews and how easy it is to revert. Hand it a PR number, a branch or the uncommitted work. Never merges.',
+    fixed: { fileAccess: 'read', shell: false },
+    seed: { codeIntel: true, instructions: MERGER_INSTRUCTIONS }
   }
 }
 
@@ -99,12 +124,19 @@ const BUILTINS: Record<AgentBuiltin, { name: string; purpose: string; fixed: Par
 const RETIRED_BUILTINS = ['scout', 'worker']
 const LIVE = `(builtin IS NULL OR builtin NOT IN (${RETIRED_BUILTINS.map((b) => `'${b}'`).join(', ')}))`
 
+/** Agents' memory files, in Cloth's config folder. */
+export const MEMORY_DIR = 'agent-memory'
+/** The most an agent's memory keeps (its oldest notes go first). */
+export const MEMORY_MAX = 12_000
+
 const DEFAULTS: AgentConfig = {
   purpose: '',
   instructions: '',
   model: null,
   thinking: null,
   tier: null,
+  look: null,
+  memory: false,
   ...DEFAULT_AGENT_SETUP
 }
 
@@ -116,6 +148,7 @@ const toAgent = (f: AgentFile): Agent => ({
   ...f.config,
   // Efforts saved before the four levels ('off', 'minimal') read as Light.
   thinking: normalizeEffortOrNull(f.config.thinking),
+  look: cleanLook(f.config.look),
   createdAt: f.createdAt,
   updatedAt: f.updatedAt
 })
@@ -212,6 +245,32 @@ export class AgentService {
     this.cache = null
   }
 
+  /** Where an agent's memory is kept: one Markdown file per agent, beside the agents' own files. */
+  private memoryFile(id: string): string {
+    if (!/^[\w-]+$/.test(id)) throw new Error('Not an agent id')
+    return join(this.settings.files.path(MEMORY_DIR), `${id}.md`)
+  }
+
+  /** An agent's memory notes ('' when it has none). */
+  readMemory(id: string): string {
+    const f = this.memoryFile(id)
+    return existsSync(f) ? readFileSync(f, 'utf8') : ''
+  }
+
+  /** Replace an agent's memory; '' forgets everything. Kept to MEMORY_MAX characters, newest last. */
+  writeMemory(id: string, text: string): string {
+    const f = this.memoryFile(id)
+    const clean = text.replace(/\r\n/g, '\n').trim()
+    if (!clean) {
+      rmSync(f, { force: true })
+      return ''
+    }
+    const kept = clean.length > MEMORY_MAX ? clean.slice(clean.length - MEMORY_MAX).replace(/^[^\n]*\n/, '') : clean
+    mkdirSync(this.settings.files.path(MEMORY_DIR), { recursive: true })
+    writeFileSync(f, `${kept}\n`)
+    return kept
+  }
+
   find(id: string | null | undefined): Agent | null {
     if (!id) return null
     try {
@@ -237,7 +296,8 @@ export class AgentService {
     const merged: AgentInput = { ...(template?.agent ?? {}), ...rest }
     const name = this.uniqueName(merged.name?.trim() || 'New agent')
     const id = newId('agt_')
-    const config: AgentConfig = { ...DEFAULTS, ...pickConfig(merged) }
+    // Every new agent gets its own look; a duplicate or an import keeps the one it came with.
+    const config: AgentConfig = { ...DEFAULTS, look: randomLook(), ...pickConfig(merged) }
     this.write({ id, name, builtin: null, config })
     this.changed()
     return this.get(id)
@@ -267,6 +327,7 @@ export class AgentService {
     if (cur.builtin) throw new Error(`${cur.name} is built in; you can edit it but not delete it`)
     const file = this.files().find((f) => f.id === id)!.file
     this.settings.files.remove(`${AGENTS_DIR}/${file}`)
+    rmSync(this.memoryFile(id), { force: true })
     this.cache = null
     this.changed()
   }
@@ -284,13 +345,13 @@ export class AgentService {
   }
 
   /** Write the agent's instructions from the description and the checked draft, and save it. */
-  async generate(input: { description: string; name: string; purpose: string; model?: ModelRef | null; thinking?: ThinkingLevel }): Promise<Agent> {
+  async generate(input: { description: string; name: string; purpose: string; model?: ModelRef | null; thinking?: ThinkingLevel; look?: AgentLook | null }): Promise<Agent> {
     const ref = this.model(input.model)
     const prompt = [`Agent name: ${input.name}`, `Purpose: ${input.purpose}`, '', 'What the user asked for:', input.description.trim()].join('\n')
     const { text } = await this.providers.complete(ref, { system: INSTRUCTIONS_SYSTEM, prompt, maxTokens: 1200, temperature: 0.4, thinking: input.thinking ?? 'off' })
     const instructions = clean(text)
     if (!instructions) throw new Error('The model returned no instructions. Try again or another model.')
-    return this.create({ name: input.name, purpose: input.purpose, instructions })
+    return this.create({ name: input.name, purpose: input.purpose, instructions, ...(cleanLook(input.look) ? { look: cleanLook(input.look) } : {}) })
   }
 
   /** The instructions with a change applied ("be stricter about mobile layouts"). Not saved. */
@@ -428,7 +489,7 @@ export class AgentService {
   }
 }
 
-const KEYS: (keyof AgentConfig)[] = ['purpose', 'instructions', 'model', 'thinking', 'tier', ...(Object.keys(DEFAULT_AGENT_SETUP) as (keyof AgentConfig)[])]
+const KEYS: (keyof AgentConfig)[] = ['purpose', 'instructions', 'model', 'thinking', 'tier', 'look', 'memory', ...(Object.keys(DEFAULT_AGENT_SETUP) as (keyof AgentConfig)[])]
 /** Midnight (local) of today and each of the six days before, oldest first. */
 export function weekDayStarts(now: number): number[] {
   const d = new Date(now)

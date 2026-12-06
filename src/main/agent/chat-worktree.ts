@@ -1,0 +1,120 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import type { ChatWorktree, WorktreeFinish, WorktreeStatus } from '@shared/types'
+import { git } from '../panel/git'
+import type { Ctx } from '../core/context'
+import { createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, sweepLeftovers, type WorkerTree } from './worktrees'
+import type { ChatService } from './chat'
+
+/*
+ * A chat can work in its own git worktree: a separate checkout of its folder's repository on a new branch, so
+ * its changes stay apart from the folder (and from other chats) until you merge them back, open a pull request,
+ * keep the branch for later, or discard it. Built on the worktrees Spec → Ship gives its ticket workers.
+ */
+
+const AUTHOR = ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost']
+
+function exec(cmd: string, args: string[], cwd: string, timeoutMs = 120_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        const missing = (err as NodeJS.ErrnoException).code === 'ENOENT'
+        reject(new Error(missing ? `${cmd} isn't installed or isn't on the PATH.` : String(stderr || stdout || err.message).trim().split('\n').slice(-3).join(' ')))
+      } else resolve(String(stdout))
+    })
+  })
+}
+
+const asTree = (w: ChatWorktree): WorkerTree => ({ root: w.root, dir: w.dir, workspace: w.dir, branch: w.branch, base: w.base })
+
+export class ChatWorktrees {
+  constructor(
+    private ctx: Ctx,
+    private chat: ChatService,
+    /** Where chats' checkouts live (kept across restarts, unlike the ticket workers' in the temp folder). */
+    readonly dir = join(ctx.dataDir, 'worktrees')
+  ) {}
+
+  /** Move a chat into a worktree of its folder's repository, on a new branch from the folder's current one. */
+  async start(id: string): Promise<WorktreeStatus> {
+    const cur = this.chat.get(id)
+    if (cur.worktree) throw new Error(`This chat already works on branch ${cur.worktree.branch}`)
+    if (this.chat.isRunning(id)) throw new Error('Wait for the agent to finish first')
+    if (cur.container) throw new Error('A container chat already works on a copy of its folder')
+    if (!cur.workspace) throw new Error('Choose the chat’s folder first')
+    const t = await createWorkerTree(cur.workspace, this.dir, { slug: 'chat', label: cur.title || 'chat', id: Date.now().toString(36) })
+    if (!t) throw new Error('The folder isn’t in a git repository on a branch, so it can’t have a worktree')
+    const worktree: ChatWorktree = { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: cur.workspace }
+    this.chat.update(id, { workspace: t.workspace, worktree })
+    this.changed(id)
+    return this.status(id)
+  }
+
+  async status(id: string): Promise<WorktreeStatus> {
+    const w = this.chat.get(id).worktree
+    if (!w) throw new Error('This chat isn’t in a worktree')
+    const count = async (range: string) => Number((await git(w.root, ['rev-list', '--count', range])).stdout.trim()) || 0
+    const uncommitted = existsSync(w.dir) ? (await git(w.dir, ['status', '--porcelain'])).stdout.split('\n').filter((l) => l.trim()).length : 0
+    return { branch: w.branch, base: w.base, ahead: await count(`${w.base}..${w.branch}`), behind: await count(`${w.branch}..${w.base}`), uncommitted, prUrl: w.prUrl ?? null }
+  }
+
+  /** End the worktree: merge it back, open a pull request (the worktree stays), keep the branch, or throw the work away. */
+  async finish(id: string, action: WorktreeFinish['action'], message?: string): Promise<WorktreeFinish> {
+    const cur = this.chat.get(id)
+    const w = cur.worktree
+    if (!w) throw new Error('This chat isn’t in a worktree')
+    if (this.chat.isRunning(id)) throw new Error('Wait for the agent to finish first')
+    const msg = (message?.trim() || cur.title || 'Work from a Cloth chat').slice(0, 200)
+    const back = () => {
+      this.chat.update(id, { workspace: w.origin, worktree: null })
+      this.changed(id)
+    }
+    if (action === 'pr') {
+      await git(w.dir, ['add', '-A'])
+      if ((await git(w.dir, ['diff', '--cached', '--name-only'])).stdout.trim()) await git(w.dir, [...AUTHOR, 'commit', '-m', msg])
+      const ahead = Number((await git(w.root, ['rev-list', '--count', `${w.base}..${w.branch}`])).stdout.trim()) || 0
+      if (!ahead) return { action, ok: false, message: `Branch ${w.branch} has no changes yet, so there’s nothing to open a pull request for.` }
+      const push = await git(w.dir, ['push', '-u', 'origin', w.branch], { timeoutMs: 120_000 })
+      if (push.code !== 0) return { action, ok: false, message: `Couldn’t push ${w.branch}: ${(push.stderr || push.stdout).trim().split('\n').slice(-2).join(' ')}` }
+      let url = w.prUrl ?? ''
+      try {
+        if (!url) url = (await exec('gh', ['pr', 'create', '--base', w.base, '--head', w.branch, '--title', msg, '--body', `From the Cloth chat “${cur.title}”.`], w.dir)).trim().split('\n').pop() ?? ''
+      } catch (err) {
+        return { action, ok: false, message: `Pushed ${w.branch}, but couldn’t open the pull request: ${err instanceof Error ? err.message : String(err)}` }
+      }
+      this.chat.update(id, { worktree: { ...w, prUrl: url } })
+      this.changed(id)
+      return { action, ok: true, prUrl: url, branch: w.branch, message: w.prUrl ? `Pushed the latest work to ${url}` : `Opened ${url}` }
+    }
+    if (action === 'merge') {
+      const r = await finishWorkerTree(asTree(w), msg)
+      back()
+      if (r.merged) return { action, ok: true, message: r.files.length ? `Merged ${r.files.length} changed file${r.files.length === 1 ? '' : 's'} into ${w.base}.` : `Nothing to merge: ${w.branch} had no changes.` }
+      return { action, ok: false, branch: w.branch, message: r.error ?? `Couldn’t merge into ${w.base}; the work is kept on branch ${w.branch}.` }
+    }
+    if (action === 'keep') {
+      const kept = await parkWorkerTree(asTree(w), msg)
+      back()
+      return kept ? { action, ok: true, branch: kept, message: `The work is kept on branch ${kept}; the chat is back in ${w.origin}.` } : { action, ok: true, message: 'There was nothing to keep; the chat is back in its folder.' }
+    }
+    await removeWorkerTree(asTree(w), true)
+    back()
+    return { action, ok: true, message: `Discarded branch ${w.branch}; the chat is back in its folder.` }
+  }
+
+  /** At start: chats whose worktree folder is gone go back to their own folder; checkouts that couldn't be removed are tried again. */
+  async sweep(): Promise<void> {
+    await sweepLeftovers().catch(() => undefined)
+    for (const s of this.chat.list()) {
+      const w = s.worktree
+      if (!w || existsSync(w.dir)) continue
+      this.chat.update(s.id, { workspace: existsSync(w.origin) ? w.origin : null, worktree: null })
+      this.ctx.log('worktree', `${s.title}: its worktree ${w.dir} is gone; back in its folder (branch ${w.branch} kept)`)
+    }
+  }
+
+  private changed(id: string) {
+    this.ctx.emit('chat', { sessionId: id, type: 'setup' })
+  }
+}

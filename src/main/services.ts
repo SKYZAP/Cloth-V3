@@ -1,3 +1,6 @@
+import { ChatWorktrees } from './agent/chat-worktree'
+import { SquadService } from './agent/squads'
+import { PLANS_DIR } from './agent/plans'
 import { SwatchService } from './swatches/swatches'
 import { join } from 'node:path'
 import { BUILTIN_SKILLS, seedBuiltinSkills } from './skills/builtin'
@@ -60,6 +63,9 @@ export interface Services {
   /** Commands chats started with run_in_background. */
   background: BackgroundShells
   chat: ChatService
+  /** Chats working in their own git worktree. */
+  worktrees: ChatWorktrees
+  squads: SquadService
   agents: AgentService
   projects: ProjectService
   containers: ContainerService
@@ -159,7 +165,7 @@ export function createServices(opts: {
     )
   const swatches = new SwatchService(ctx, settings)
   const background = new BackgroundShells()
-  const runtime = new AgentRuntime(providers, rag, skills, web, custom, { approvals, checkpoints, lsp, rulesDir, formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background })
+  const runtime = new AgentRuntime(providers, rag, skills, web, custom, { approvals, checkpoints, lsp, rulesDir, plansDir: join(ctx.configDir, PLANS_DIR), formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background })
   const designs = new DesignService(ctx, providers)
   const projects: ProjectService = new ProjectService(ctx, () => chat, designs, () => settings.get().defaultDesignId)
   // Docker Desktop or Rancher Desktop (docker or nerdctl), as Settings › Dependencies picks; tests pass a stand-in.
@@ -263,8 +269,9 @@ ${files['components.css'] ?? ''}` }
   }
 
   const boards = new BoardService(ctx, { runtime, agents, settings, projects })
+  const squads = new SquadService(ctx, agents)
   const dashboard = new DashboardService(ctx, { usage: providers.usage, providers, rag, skills, custom, workflows, chat })
 
   const updates = new UpdateService(ctx, { version: opts.updates?.version ?? '0.0.0', updater: opts.updates?.updater ?? null, channelFile: opts.updates?.channelFile, fetch: opts.updates?.fetch ?? ((...a) => fetch(...a)) })
-  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, background, chat, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
+  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, background, chat, worktrees: new ChatWorktrees(ctx, chat), squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

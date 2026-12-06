@@ -1,7 +1,10 @@
+import { listPlans, PLANS_DIR, readPlan } from './agent/plans'
+import { SQUAD_RITUALS } from '@shared/squads'
+import { squadPrompt } from './agent/squads'
 import { certificateInfo, checkNetwork, saveSystemCertificate } from './web/trust'
 import { formatterStatuses, installFormatter, INSTALLABLE, uninstallFormatter, type InstallableFormatter } from './agent/formatter-install'
 import { runOpenSpec } from './agent/openspec'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog, shell, BrowserWindow } from 'electron'
 import { MCP_PRESETS, mcpToolName } from './mcp/client'
@@ -282,7 +285,7 @@ export function createApi(s: Services): ClothApi {
       setup: (id) => s.chat.setup(id),
       useAgent: async (id, agentId) => s.chat.useAgent(id, agentId),
       approvePlan: (id, mode) => s.chat.approvePlan(id, mode),
-      startWorkflow: (id, idea) => s.chat.startWorkflow(id, idea),
+      startWorkflow: (id, idea, squadId) => s.chat.startWorkflow(id, idea, squadId),
       advanceWorkflow: (id) => s.chat.advanceWorkflow(id),
       setWorkflowAutoContinue: async (id, on) => s.chat.setWorkflowAutoContinue(id, on),
       stopWorkflow: async (id) => s.chat.stopWorkflow(id)
@@ -293,6 +296,8 @@ export function createApi(s: Services): ClothApi {
       create: async (input) => s.agents.create(input ?? {}),
       update: async (id, patch) => s.agents.update(id, patch),
       duplicate: async (id) => s.agents.duplicate(id),
+      memory: async (id) => s.agents.readMemory(id),
+      setMemory: async (id, text) => s.agents.writeMemory(id, text),
       remove: async (id) => s.agents.remove(id),
       setup: (id) => s.chat.agentSetup(id),
       draft: (description, model, thinking) => s.agents.draft(description, model, thinking),
@@ -358,6 +363,10 @@ export function createApi(s: Services): ClothApi {
       resume: async (id) => s.boards.resume(id),
       stopAgents: async (id) => s.boards.stopAgents(id),
       fixChecks: async (id) => s.boards.fixChecks(id),
+      answerFeedback: async (id) => s.boards.answerFeedback(id),
+      details: async (id) => s.boards.details(id),
+      editDetails: async (id, edit) => s.boards.editDetails(id, edit),
+      github: async () => s.boards.github(),
       createProject: (name) => s.boards.createProject(name),
       renameProject: (id, name) => s.boards.renameProject(id, name),
       deleteProject: (id) => s.boards.deleteProject(id),
@@ -425,11 +434,54 @@ export function createApi(s: Services): ClothApi {
       update: async (id, patch) => s.projects.update(id, patch),
       remove: async (id, opts) => s.projects.remove(id, opts ?? {})
     },
+    squads: {
+      list: async () => s.squads.list(),
+      create: async (input) => s.squads.create(input),
+      rename: async (id, name) => s.squads.rename(id, name),
+      addRole: async (id, role) => s.squads.addRole(id, role),
+      removeRole: async (id, role, del) => s.squads.removeRole(id, role, del),
+      remove: async (id, del) => s.squads.remove(id, del),
+      talk: async (id, workspace, idea) => {
+        const squad = s.squads.get(id)
+        if (!idea.trim()) throw new Error('Pitch the feature first')
+        const chat = s.chat.create({ workspace })
+        s.chat.update(chat.id, { title: `${squad.name}: ${idea.trim().slice(0, 50)}` })
+        // Starts the first stage; the chat shows it running.
+        void s.chat.startWorkflow(chat.id, idea, id).catch((err) => s.ctx.log('squads', `couldn't start ${squad.name}: ${err instanceof Error ? err.message : String(err)}`))
+        return s.chat.get(chat.id)
+      },
+      ritual: async (id, ritual, workspace) => {
+        const squad = s.squads.get(id)
+        const r = SQUAD_RITUALS[ritual]
+        if (!r) throw new Error('Unknown ceremony')
+        const prompt = squadPrompt(s.ctx.kv, s.agents, id, null) ?? ''
+        const made = s.chat.create({ workspace, systemPrompt: prompt })
+        const chat = s.chat.update(made.id, { title: `${squad.name}: ${r.label}` })
+        return { chat, message: r.message(squad.name) }
+      }
+    },
+    worktrees: {
+      start: (id) => s.worktrees.start(id),
+      status: (id) => s.worktrees.status(id),
+      finish: (id, action, message) => s.worktrees.finish(id, action, message)
+    },
+    plans: {
+      list: async () => listPlans(join(s.ctx.configDir, PLANS_DIR)),
+      read: async (file) => readPlan(join(s.ctx.configDir, PLANS_DIR), file),
+      reveal: async (file) => {
+        const dir = join(s.ctx.configDir, PLANS_DIR)
+        mkdirSync(dir, { recursive: true })
+        if (file && /^[\w.-]+\.md$/i.test(file)) shell.showItemInFolder(join(dir, file))
+        else await shell.openPath(dir)
+      }
+    },
     workflows: {
       createAutomation: async (input) => s.workflows.createAutomation(input),
       draftAutomation: (description) => s.workflows.draftAutomation(description),
       saveAutomation: async (id, input) => s.workflows.saveAutomation(id, input),
       watchState: async (id) => s.workflows.watchState(id),
+      retiredWatches: async () => s.workflows.retiredWatches(),
+      dismissRetiredWatches: async () => s.workflows.dismissRetiredWatches(),
       checkNow: (id) => s.workflows.checkNow(id),
       overview: async () => s.workflows.overview(),
       list: async () => s.workflows.list(),

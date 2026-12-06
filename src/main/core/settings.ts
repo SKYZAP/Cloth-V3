@@ -1,4 +1,4 @@
-import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type Settings, type SubagentSettings } from '@shared/types'
+import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type ModelRef, type Settings, type SubagentSettings } from '@shared/types'
 import { DEFAULT_AGENT_TIERS, DEFAULT_SETTINGS } from '@shared/settings-defaults'
 import { newId, type Ctx } from './context'
 import { normalizeEffort, normalizeEffortOrNull } from '@shared/effort'
@@ -148,6 +148,9 @@ export class SettingsService {
     const prev = this.get()
     const next = { ...prev, ...patch }
     if (patch.agentTiers) next.agentTiers = cleanTiers(patch.agentTiers)
+    // The first model someone favourites becomes the default for new chats.
+    const first = !prev.starredModels?.length && patch.starredModels?.length && !patch.defaultModel ? firstStar(patch.starredModels) : null
+    if (first) next.defaultModel = first
     if (patch.subagents) {
       // "Allow workers" and the access level say the same thing: whichever this change moved decides the other.
       const sub = { ...next.subagents }
@@ -184,6 +187,13 @@ export class SettingsService {
   onChange(fn: (s: Settings, prev: Settings) => void): void {
     this.listeners.push(fn)
   }
+}
+
+/** A starred model key (`providerId::modelId`) as a ModelRef. */
+export function firstStar(keys: string[]): ModelRef | null {
+  const k = keys[0] ?? ''
+  const at = k.indexOf('::')
+  return at > 0 && at < k.length - 2 ? { providerId: k.slice(0, at), modelId: k.slice(at + 2) } : null
 }
 
 /** What settings.json holds: only values that differ from the defaults, so new defaults reach everyone. */

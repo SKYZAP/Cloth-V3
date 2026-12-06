@@ -5,13 +5,10 @@ import {
   ArrowSquareOut,
   ArrowUUpLeft,
   ArrowsClockwise,
-  CaretDoubleUp,
   CaretDown,
-  CaretUp,
   Check,
   CircleNotch,
   CloudArrowUp,
-  Equals,
   Eye,
   FileText,
   Flask,
@@ -37,12 +34,37 @@ import {
   PencilSimple,
   Trash
 } from '@phosphor-icons/react'
-import { MAPPED_STAGES, STAGES, TRACKER_NAMES, goalOf, stageLabel, type BoardAgents, type BoardOverview, type BoardProjectSettings, type BoardTicket, type GitMode, type MappedStage, type Stage, type TicketPriority, type TrackerKind } from '@shared/boards'
+import { MAPPED_STAGES, STAGES, TRACKER_NAMES, goalOf, stageLabel, type BoardAgents, type BoardOverview, type BoardProjectSettings, type BoardTicket, type GitMode, type MappedStage, type Stage, type TrackerKind } from '@shared/boards'
 import type { Agent } from '@shared/types'
 import { api, useAsync, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { leaveDraft } from '@/lib/drafts'
 import { Badge, Button, confirmAction, Empty, Field, IconButton, Input, Modal, PageHeader, PageTitle, Segmented, Select, Spinner, Switch, Textarea } from '@/components/ui'
+import { HoloCard, LIVE_LIMIT } from './boards/HoloCard'
+import { ConfidenceRow, LinkedPrBox, TicketDetailsBox } from './boards/Details'
+import { BoardSetup } from './boards/Setup'
+import { MergeLedger } from '@/components/MergeLedger'
+
+type Layout = 'gather' | 'columns'
+const LAYOUT_KEY = 'cloth.boards.layout'
+/** Set while board setup is under way, so connecting a provider doesn't end it. */
+const SETUP_KEY = 'cloth.boards.setup'
+const stored = (k: string) => {
+  try {
+    return localStorage.getItem(k)
+  } catch {
+    return null
+  }
+}
+const store = (k: string, v: string | null) => {
+  try {
+    if (v === null) localStorage.removeItem(k)
+    else localStorage.setItem(k, v)
+  } catch {
+    /* storage unavailable */
+  }
+}
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 /*
  * Boards: one tracker's project as columns of agent stages. Each stage moves the ticket to its mapped tracker
@@ -77,14 +99,6 @@ const GIT_MODES: { value: GitMode; label: string; hint: string }[] = [
 /** The ticket's finished changes wait, uncommitted, in their own copy of the code (a worktree or a plain copy). */
 const inCopy = (m: string | undefined) => m === 'none' || m === 'copy'
 
-const PRIORITY: Record<TicketPriority, { icon: ReactNode; label: string } | null> = {
-  urgent: { icon: <CaretDoubleUp size={13} className="text-danger" />, label: 'Urgent' },
-  high: { icon: <CaretUp size={13} className="text-danger" />, label: 'High' },
-  medium: { icon: <Equals size={13} className="text-warn" />, label: 'Medium' },
-  low: { icon: <CaretDown size={13} className="text-dim" />, label: 'Low' },
-  none: null
-}
-
 type Filter = 'all' | 'agents' | 'you'
 
 const waitingForYou = (t: BoardTicket) => t.pipeline?.status === 'needsYou' || t.pipeline?.status === 'error'
@@ -98,6 +112,12 @@ export function BoardsPage() {
   const [modal, setModal] = useState<'new' | 'settings' | 'connect' | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [switchTo, setSwitchTo] = useState<TrackerKind>('cloth')
+  const [layout, setLayoutState] = useState<Layout>(() => (stored(LAYOUT_KEY) === 'columns' ? 'columns' : 'gather'))
+  const setLayout = (l: Layout) => {
+    setLayoutState(l)
+    store(LAYOUT_KEY, l)
+  }
+  const [setup, setSetup] = useState(() => stored(SETUP_KEY) === 'open')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEvent('boards', () => {
     if (timer.current) clearTimeout(timer.current)
@@ -113,14 +133,31 @@ export function BoardsPage() {
     }
   }
 
+  // A board with no provider starts setup, which stays open until it's finished.
+  useEffect(() => {
+    if (data && !data.connection && !setup) {
+      store(SETUP_KEY, 'open')
+      setSetup(true)
+    }
+  }, [data, setup])
+
   if (loading && !data) return <div className="flex h-full items-center justify-center"><Spinner /></div>
-  if (!data?.connection)
+  if (!data?.connection || setup) {
+    const pid = data?.connection ? data.projectId : null
     return (
-      <div className="flex h-full flex-col">
-        <PageHeader title={<PageTitle>Boards</PageTitle>} />
-        <ConnectForm onConnected={(o) => setData(o)} />
-      </div>
+      <BoardSetup
+        overview={data?.connection ? data : null}
+        connectForm={() => <ConnectForm compact onConnected={(o) => setData(o)} />}
+        onSaveSettings={async (patch) => {
+          if (pid) await run(() => api.boards.saveSettings(pid, patch))
+        }}
+        onDone={() => {
+          store(SETUP_KEY, null)
+          setSetup(false)
+        }}
+      />
     )
+  }
 
   const o = data
   const conn = o.connection!
@@ -131,6 +168,9 @@ export function BoardsPage() {
   const shown = o.tickets.filter((t) => filter === 'all' || (filter === 'agents' && t.pipeline) || (filter === 'you' && waitingForYou(t)))
   const local = conn.kind === 'cloth'
   const writes = !!o.settings && writesTo(conn.kind, o.settings)
+  // Past LIVE_LIMIT cards, or with reduced motion, cards stay flat and still.
+  const still = o.tickets.length > LIVE_LIMIT || reducedMotion()
+  const addTicket = () => setModal('new')
 
   return (
     <div className="flex h-full flex-col">
@@ -151,6 +191,7 @@ export function BoardsPage() {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-2.5 text-caption text-dim">
             <Segmented<Filter> value={filter} onChange={setFilter} items={[{ value: 'all', label: 'All' }, { value: 'agents', label: 'With agents' }, { value: 'you', label: `Waiting for you${o.tickets.some(waitingForYou) ? ` · ${o.tickets.filter(waitingForYou).length}` : ''}` }]} />
+            <Segmented<Layout> value={layout} onChange={setLayout} items={[{ value: 'gather', label: 'Gathered' }, { value: 'columns', label: 'Columns' }]} />
             <span className="ml-auto flex items-center gap-3">
               {local && <Badge tone="dim"><Desktop size={11} />On this PC</Badge>}
               {!local && o.settings && !o.settings.trackerUpdates && <Badge tone="dim" title={`Cloth reads ${tracker} but changes nothing there. Turn on ticket updates in Project settings.`}>Read-only in {tracker}</Badge>}
@@ -162,17 +203,41 @@ export function BoardsPage() {
                 <>
                   {o.error ? <span className="text-danger-hi" title={o.error}>Sync failed</span> : <span>{o.syncedAt ? `Synced ${ago(o.syncedAt)}` : 'Syncing…'}</span>}
                   <IconButton aria-label="Sync now" title="Sync now" onClick={async () => { setSyncing(true); await run(() => api.boards.sync()); setSyncing(false) }}>
-                    <ArrowsClockwise size={14} className={clsx(syncing && 'animate-spin')} />
+                    <ArrowsClockwise size={14} className={clsx(syncing && 'animate-spin motion-reduce:animate-none')} />
                   </IconButton>
                 </>
               )}
             </span>
           </div>
           {o.error && <div className="border-b border-line bg-danger-soft px-5 py-2 text-caption text-danger-hi">{o.error}</div>}
-          {project && o.settings ? (
-            <div className="grid min-h-0 flex-1 auto-cols-[minmax(200px,1fr)] grid-flow-col gap-3 overflow-auto px-5 pt-3.5 pb-5">
+          {project && o.settings && !o.tickets.length ? (
+            <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+              <div className="grid max-w-sm justify-items-center gap-3 text-center">
+                <button type="button" onClick={addTicket} disabled={!writes} className="flex h-[150px] w-[264px] flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-line-strong text-muted transition-colors hover:border-crimson-line hover:text-fg focus-visible:outline-2 focus-visible:outline-crimson-line disabled:opacity-50">
+                  <Plus size={22} />
+                  <span className="text-body font-medium">Add a ticket</span>
+                </button>
+                <p className="text-caption text-dim">{writes ? 'Describe what you want built. Agents write the requirements, build it and bring it back to you.' : `Ticket updates are off for this project, so Cloth won't create tickets in ${tracker}. Turn them on in Project settings, or add tickets in ${tracker} and sync.`}</p>
+              </div>
+            </div>
+          ) : project && o.settings && layout === 'gather' ? (
+            <div className="min-h-0 flex-1 overflow-auto">
+              {shown.length ? (
+                <ul aria-label="Tickets" className="flex min-h-full list-none flex-wrap content-center items-stretch justify-center gap-4 p-8 mobile:p-4">
+                  {shown.map((t) => (
+                    <li key={t.id} className="flex mobile:w-full">
+                      <HoloCard ticket={t} agents={agents.data ?? []} active={t.id === selected} still={still} onOpen={() => setSelected(t.id)} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="flex min-h-full items-center justify-center p-8 text-ui text-dim">No tickets match this filter.</p>
+              )}
+            </div>
+          ) : project && o.settings ? (
+            <div className="grid min-h-0 flex-1 auto-cols-[minmax(220px,1fr)] grid-flow-col gap-3 overflow-auto px-5 pt-3.5 pb-5">
               {STAGES.map((st) => (
-                <Column key={st} stage={st} label={stageLabel(st, o.settings)} tracker={local || !writes ? null : tracker} stateName={o.states.find((s) => s.id === o.settings!.stateMap[st])?.name ?? 'not mapped'} tickets={shown.filter((t) => t.stage === st)} selected={selected} onSelect={setSelected} autoMerge={o.settings!.autoMerge} />
+                <Column key={st} stage={st} label={stageLabel(st, o.settings)} tracker={local || !writes ? null : tracker} stateName={o.states.find((s) => s.id === o.settings!.stateMap[st])?.name ?? 'not mapped'} tickets={shown.filter((t) => t.stage === st)} selected={selected} onSelect={setSelected} agents={agents.data ?? []} still={still} />
               ))}
             </div>
           ) : (
@@ -224,9 +289,14 @@ export function BoardsPage() {
   )
 }
 
+const RELATIVE = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' })
+
 function ago(at: number): string {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000))
-  return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`
+  if (s < 60) return RELATIVE.format(-s, 'second')
+  if (s < 3600) return RELATIVE.format(-Math.round(s / 60), 'minute')
+  if (s < 86400) return RELATIVE.format(-Math.round(s / 3600), 'hour')
+  return RELATIVE.format(-Math.round(s / 86400), 'day')
 }
 
 // ---- Tracker connection ----
@@ -414,7 +484,7 @@ function ConnectForm({ onConnected, compact, initialKind = 'cloth', current }: {
 // ---- Board ----
 
 /** `tracker` is null when Cloth doesn't move tickets in one (a Cloth board, or ticket updates off). */
-function Column({ stage, label, tracker, stateName, tickets, selected, onSelect, autoMerge }: { stage: Stage; label: string; tracker: string | null; stateName: string; tickets: BoardTicket[]; selected: string | null; onSelect(id: string): void; autoMerge: boolean }) {
+function Column({ stage, label, tracker, stateName, tickets, selected, onSelect, agents, still }: { stage: Stage; label: string; tracker: string | null; stateName: string; tickets: BoardTicket[]; selected: string | null; onSelect(id: string): void; agents: Agent[]; still: boolean }) {
   const look = STAGE_LOOK[stage]
   return (
     <section aria-label={label} className="flex min-h-0 min-w-0 flex-col rounded-xl border border-line bg-card">
@@ -427,78 +497,11 @@ function Column({ stage, label, tracker, stateName, tickets, selected, onSelect,
         {tracker && <div className="mt-0.5 flex items-center gap-1 text-micro text-dim"><ArrowRight size={11} />{tracker}: {stateName}</div>}
       </div>
       <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-2">
-        {tickets.map((t) => <TicketCard key={t.id} ticket={t} active={t.id === selected} onClick={() => onSelect(t.id)} autoMerge={autoMerge} />)}
+        {tickets.map((t) => <HoloCard key={t.id} ticket={t} agents={agents} active={t.id === selected} still={still} compact onOpen={() => onSelect(t.id)} />)}
         {!tickets.length && <div className="px-1 py-2.5 text-center text-caption text-dim">Nothing here</div>}
       </div>
     </section>
   )
-}
-
-const AGENT_TAG: Partial<Record<Stage, { label: string; className: string }>> = {
-  req: { label: 'P', className: 'bg-skill-soft text-skill' },
-  rev: { label: 'CR', className: 'bg-warn/15 text-warn' },
-  build: { label: 'I', className: 'bg-agent-soft text-agent' }
-}
-
-function TicketCard({ ticket: t, active, onClick, autoMerge }: { ticket: BoardTicket; active: boolean; onClick(): void; autoMerge: boolean }) {
-  const p = t.pipeline
-  const pri = PRIORITY[t.priority]
-  const tag = p?.status === 'running' ? AGENT_TAG[p.stage] : undefined
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-current={active ? 'true' : undefined}
-      onClick={onClick}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onClick())}
-      className={clsx(
-        'cursor-default rounded-[10px] border p-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
-        active ? 'border-line-strong bg-elev-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]' : 'border-line bg-panel hover:border-line-strong'
-      )}
-    >
-      <div className="flex items-center gap-1.5 font-mono text-micro text-dim">
-        {pri && <span title={pri.label}>{pri.icon}</span>}
-        {t.key}
-        {tag && <span title="Agent working" className={clsx('ml-auto flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] px-1 font-sans text-[9px] font-semibold', tag.className)}>{tag.label}</span>}
-      </div>
-      <div className="mt-1 mb-2 leading-snug font-medium [overflow-wrap:anywhere] text-fg">{t.title}</div>
-      <div className="flex flex-wrap items-center gap-1.5"><CardChip ticket={t} autoMerge={autoMerge} /></div>
-    </div>
-  )
-}
-
-function CardChip({ ticket: t, autoMerge }: { ticket: BoardTicket; autoMerge: boolean }) {
-  const p = t.pipeline
-  if (!p) return <Badge tone="dim">Manual</Badge>
-  if (p.status === 'error') return <Badge tone="danger">Stopped</Badge>
-  if (p.status === 'paused') return <Badge tone="dim"><Pause size={11} />Paused</Badge>
-  if (p.status === 'queued') return <Badge tone="dim"><Robot size={11} />{p.fixing ? 'Queued to fix checks' : 'Queued'}</Badge>
-  if (p.pr && p.fixing)
-    return (
-      <>
-        <Badge>#{p.pr.number}</Badge>
-        <Badge className="border-agent/30 bg-agent-soft text-agent"><CircleNotch size={11} className="animate-spin" />Fixing checks</Badge>
-      </>
-    )
-  if (p.pr)
-    return (
-      <>
-        <Badge>#{p.pr.number}</Badge>
-        {p.pr.checks === 'pass' || p.pr.checks === 'none' ? <Badge tone="ok"><Check size={11} />{p.pr.checks === 'pass' ? 'Checks pass' : 'No checks'}</Badge> : p.pr.checks === 'fail' ? <Badge tone="danger">Checks failed</Badge> : <Badge tone="info"><CircleNotch size={11} className="animate-spin" />Checks running</Badge>}
-        {p.pr.merging && autoMerge ? <Badge tone="warn"><Flask size={11} />Merging</Badge> : p.status === 'needsYou' ? <Badge tone="crimson">Your review</Badge> : null}
-      </>
-    )
-  if (p.local && p.status === 'needsYou')
-    return (
-      <>
-        {p.local.mode === 'commit' ? <Badge><GitBranch size={11} />Committed</Badge> : <Badge>{p.files ? `${p.files} file${p.files === 1 ? '' : 's'}` : 'Changes'} uncommitted</Badge>}
-        <Badge tone="crimson">Your review</Badge>
-      </>
-    )
-  if (p.status === 'needsYou') return <Badge tone="crimson">Needs you</Badge>
-  if (p.stage === 'req' && p.sendBacks > 0) return <Badge tone="warn"><ArrowUUpLeft size={11} />Sent back {p.sendBacks === 1 ? 'once' : `${p.sendBacks}×`}</Badge>
-  if (p.stage === 'build' && p.files) return <Badge className="border-agent/30 bg-agent-soft text-agent">{p.files} file{p.files === 1 ? '' : 's'} changed</Badge>
-  return <Badge className="border-skill-dot/30 bg-skill-soft text-skill"><CircleNotch size={11} className="animate-spin" /><span className="max-w-[150px] truncate">{p.activity ?? 'Working'}</span></Badge>
 }
 
 // ---- Ticket panel ----
@@ -525,6 +528,8 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
   const writes = writesTo(kind, settings)
   const busy = p?.status === 'running' || p?.status === 'queued'
   const ready = p?.stage === 'pr' && p.local && p.status === 'needsYou'
+  // A PR waiting for you opens on its tab; everything else on the overview.
+  const [tab, setTab] = useState<PanelTab>(p?.pr && p.status === 'needsYou' ? 'pr' : 'overview')
   const open = () => void api.app.openExternal(t.url)
   const markDone = async () => {
     if (inCopy(p?.local?.mode) && !(await confirmAction('The uncommitted changes in its copy of the code are deleted. Apply them first to keep them.', { title: `Mark ${t.key} done without applying?`, confirmLabel: 'Mark done', danger: true }))) return
@@ -548,9 +553,58 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
     }
     useApp.getState().setPage('chat')
   }
+  const pr = p?.pr ?? null
+  const hasPr = !!pr || !!t.linkedPr
+  const activity = local && !!t.comments?.length
+  const tabs: { id: PanelTab; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'details', label: 'Details' },
+    ...(hasPr ? [{ id: 'pr' as const, label: 'Pull request' }] : []),
+    ...(activity ? [{ id: 'activity' as const, label: 'Activity' }] : [])
+  ]
+  const shown: PanelTab = tabs.some((x) => x.id === tab) ? tab : 'overview'
+  const tabKeys = (e: React.KeyboardEvent) => {
+    const i = tabs.findIndex((x) => x.id === shown)
+    const next = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1
+    if (next < 0) return
+    e.preventDefault()
+    setTab(tabs[next].id)
+    document.getElementById(`ticket-tab-${tabs[next].id}`)?.focus()
+  }
+  const actions = p ? (
+    <>
+      {ready && p.local && (
+        <>
+          <Button size="sm" variant="primary" icon={<DownloadSimple size={14} />} onClick={() => run(() => api.boards.applyChanges(t.id), `Applied ${t.key} to your code folder, uncommitted`)} title={`Copies the changes into ${settings.repo ?? 'the code folder'} as uncommitted changes, then marks the ticket done`}>Apply to code folder</Button>
+          {inCopy(p.local.mode) && p.local.dir && <Button size="sm" icon={<FolderOpen size={14} />} onClick={() => void api.app.openPath(p.local!.dir!)}>Open the copy</Button>}
+          <Button size="sm" variant="ghost" icon={<CheckCircle size={14} />} onClick={() => void markDone()}>Mark done</Button>
+        </>
+      )}
+      {busy ? (
+        <Button size="sm" icon={<Pause size={14} />} onClick={() => run(() => api.boards.pause(t.id))}>Pause agents</Button>
+      ) : p.stage !== 'pr' || p.status === 'error' ? (
+        <Button size="sm" icon={<Play size={14} />} onClick={() => run(() => api.boards.resume(t.id))}>{p.stage !== 'pr' ? (p.stage === 'build' && p.status === 'needsYou' && settings.approveRequirements && p.review?.verdict === 'approve' ? 'Approve and build' : 'Resume') : p.fixing ? 'Resume the fix' : p.responding ? 'Resume answering' : 'Watch the PR again'}</Button>
+      ) : null}
+      {p.pr?.checks === 'fail' && !p.fixing && p.status !== 'running' && p.status !== 'queued' && (
+        <Button size="sm" variant="primary" icon={<Wrench size={14} />} onClick={() => run(() => api.boards.fixChecks(t.id), 'An agent is fixing the checks')}>Fix checks</Button>
+      )}
+      {p.pr && !p.pr.merging && !busy && !p.responding && settings.git === 'pr' && (
+        <Button size="sm" variant="outline" icon={<ChatCircleDots size={14} />} title="An agent reads every comment and review on the pull request and changes the code where they need it" onClick={() => run(() => api.boards.answerFeedback(t.id), 'An agent is reading the PR comments')}>Answer comments</Button>
+      )}
+      {p.pr && <Button size="sm" variant={p.status === 'needsYou' ? 'primary' : 'outline'} icon={<GitMerge size={14} />} onClick={() => void api.app.openExternal(p.pr!.url)}>{p.pr.merging ? `View PR #${p.pr.number}` : `Review PR #${p.pr.number}`}</Button>}
+      {p.status !== 'running' && !ready && <Button size="sm" variant="ghost" onClick={() => run(() => api.boards.stopAgents(t.id), 'Agents are off for this ticket')}>Take agents off</Button>}
+      {local && !busy && <Button size="sm" variant="ghost" icon={<Check size={14} />} onClick={async () => { await run(() => api.boards.closeTicket(t.id), `Closed ${t.key}`); onClose() }}>Close ticket</Button>}
+      {local && !busy && <IconButton aria-label={`Delete ${t.key}`} title="Delete ticket" onClick={() => void remove()}><Trash size={14} /></IconButton>}
+    </>
+  ) : local ? (
+    <>
+      <Button size="sm" variant="ghost" icon={<Check size={14} />} onClick={async () => { await run(() => api.boards.closeTicket(t.id), `Closed ${t.key}`); onClose() }}>Close ticket</Button>
+      <IconButton aria-label={`Delete ${t.key}`} title="Delete ticket" onClick={() => void remove()}><Trash size={14} /></IconButton>
+    </>
+  ) : null
   return (
-    <aside aria-label={t.key} className="flex w-[420px] shrink-0 flex-col border-l border-line bg-panel">
-      <div className="border-b border-line px-4 pt-3.5 pb-3">
+    <aside aria-label={t.key} className="flex w-[440px] shrink-0 flex-col border-l border-line bg-panel">
+      <div className="px-4 pt-3.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 font-mono text-caption whitespace-nowrap text-dim">{t.key}</span>
           <span className="min-w-0 truncate">
@@ -562,46 +616,41 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
             <IconButton aria-label="Close" onClick={onClose}><X size={15} /></IconButton>
           </span>
         </div>
-        <div className="mt-1.5 mb-2 text-section leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">{t.title}</div>
-        {ready && p?.local && (
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            <Button size="sm" variant="primary" icon={<DownloadSimple size={14} />} onClick={() => run(() => api.boards.applyChanges(t.id), `Applied ${t.key} to your code folder, uncommitted`)} title={`Copies the changes into ${settings.repo ?? 'the code folder'} as uncommitted changes, then marks the ticket done`}>Apply to code folder</Button>
-            {inCopy(p.local.mode) && p.local.dir && <Button size="sm" icon={<FolderOpen size={14} />} onClick={() => void api.app.openPath(p.local!.dir!)}>Open the copy</Button>}
-            <Button size="sm" variant="ghost" icon={<CheckCircle size={14} />} onClick={() => void markDone()}>Mark done</Button>
-          </div>
-        )}
-        {p && (
-          <div className="flex flex-wrap gap-1.5">
-            {busy ? (
-              <Button size="sm" icon={<Pause size={14} />} onClick={() => run(() => api.boards.pause(t.id))}>Pause agents</Button>
-            ) : p.stage !== 'pr' || p.status === 'error' ? (
-              <Button size="sm" icon={<Play size={14} />} onClick={() => run(() => api.boards.resume(t.id))}>{p.stage !== 'pr' ? (p.stage === 'build' && p.status === 'needsYou' && settings.approveRequirements && p.review?.verdict === 'approve' ? 'Approve and build' : 'Resume') : p.fixing ? 'Resume the fix' : 'Watch the PR again'}</Button>
-            ) : null}
-            {p.pr?.checks === 'fail' && !p.fixing && p.status !== 'running' && p.status !== 'queued' && (
-              <Button size="sm" variant="primary" icon={<Wrench size={14} />} onClick={() => run(() => api.boards.fixChecks(t.id), 'An agent is fixing the checks')}>Fix checks</Button>
-            )}
-            {p.pr && <Button size="sm" variant={p.status === 'needsYou' ? 'primary' : 'outline'} icon={<GitMerge size={14} />} onClick={() => void api.app.openExternal(p.pr!.url)}>{p.pr.merging ? `View PR #${p.pr.number}` : `Review PR #${p.pr.number}`}</Button>}
-            {p.status !== 'running' && !ready && <Button size="sm" variant="ghost" onClick={() => run(() => api.boards.stopAgents(t.id), 'Agents are off for this ticket')}>Take agents off</Button>}
-            {local && !busy && <Button size="sm" variant="ghost" icon={<Check size={14} />} onClick={async () => { await run(() => api.boards.closeTicket(t.id), `Closed ${t.key}`); onClose() }}>Close ticket</Button>}
-            {local && !busy && <IconButton aria-label={`Delete ${t.key}`} title="Delete ticket" onClick={() => void remove()}><Trash size={14} /></IconButton>}
-          </div>
-        )}
-        {!p && local && (
-          <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="ghost" icon={<Check size={14} />} onClick={async () => { await run(() => api.boards.closeTicket(t.id), `Closed ${t.key}`); onClose() }}>Close ticket</Button>
-            <IconButton aria-label={`Delete ${t.key}`} title="Delete ticket" onClick={() => void remove()}><Trash size={14} /></IconButton>
-          </div>
-        )}
+        <h2 className="mt-1.5 text-section leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">{t.title}</h2>
+        <div role="tablist" aria-label="Ticket" onKeyDown={tabKeys} className="mt-2 flex gap-4 border-b border-line">
+          {tabs.map((x) => (
+            <button
+              key={x.id}
+              id={`ticket-tab-${x.id}`}
+              role="tab"
+              type="button"
+              aria-selected={shown === x.id}
+              aria-controls="ticket-tabpanel"
+              tabIndex={shown === x.id ? 0 : -1}
+              onClick={() => setTab(x.id)}
+              className={clsx('-mb-px h-10 border-b-2 px-0.5 text-ui font-medium transition-colors focus-visible:outline-2 focus-visible:outline-crimson-line', shown === x.id ? 'border-crimson text-fg' : 'border-transparent text-dim hover:text-muted')}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3.5 pb-5 [overflow-wrap:anywhere]">
-        {!p ? (
-          <ManualTicket ticket={t} tracker={tracker} local={local} settings={settings} agents={agents} run={run} />
-        ) : (
+      <div id="ticket-tabpanel" role="tabpanel" aria-labelledby={`ticket-tab-${shown}`} tabIndex={0} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-5 outline-none [overflow-wrap:anywhere]">
+        {shown === 'overview' &&
+          (!p ? (
+            <ManualTicket ticket={t} tracker={tracker} local={local} settings={settings} agents={agents} run={run} />
+          ) : (
+            <>
+              {p.note && <div className={clsx('rounded-md border px-3 py-2 text-caption leading-relaxed', p.status === 'error' ? 'border-danger-line bg-danger-soft text-danger-hi' : 'border-crimson-line bg-crimson-soft text-crimson-text')}>{p.note}</div>}
+              <Section label="Goal"><GoalBox ticket={t} editable={!busy} run={run} /></Section>
+              <ConfidenceRow ticket={t} onOpen={hasPr ? () => setTab('pr') : undefined} />
+              <Section label="Progress"><Steps ticket={t} tracker={tracker} kind={kind} settings={settings} /></Section>
+            </>
+          ))}
+        {shown === 'details' && (
           <>
-            {p.note && <div className={clsx('rounded-md border px-3 py-2 text-caption leading-relaxed', p.status === 'error' ? 'border-danger-line bg-danger-soft text-danger-hi' : 'border-crimson-line bg-crimson-soft text-crimson-text')}>{p.note}</div>}
-            <Section label="Goal"><GoalBox ticket={t} editable={!busy} run={run} /></Section>
-            <Section label="Progress"><Steps ticket={t} tracker={tracker} kind={kind} settings={settings} /></Section>
-            {p.requirements.length > 0 && (
+            <Section label="Details"><TicketDetailsBox ticket={t} editable={!busy} /></Section>
+            {p && p.requirements.length > 0 && (
               <Section label="Requirements">
                 <div className="rounded-[10px] border border-line bg-card">
                   <ul className="flex list-disc flex-col gap-1.5 py-2.5 pr-3 pl-7 leading-relaxed text-muted">{p.requirements.map((r, i) => <li key={i}>{r}</li>)}</ul>
@@ -633,20 +682,52 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
             )}
           </>
         )}
-        {local && t.comments && t.comments.length > 0 && (
-          <Section label="Activity">
-            <div className="flex flex-col rounded-[10px] border border-line bg-card">
-              {t.comments.map((c, i) => (
-                <div key={i} className={clsx('px-3 py-2', i > 0 && 'border-t border-line')}>
-                  <div className="text-micro text-dim">{new Date(c.at).toLocaleString()}</div>
-                  <div className="text-[12.5px] leading-relaxed whitespace-pre-wrap text-muted">{c.text}</div>
-                </div>
-              ))}
-            </div>
-          </Section>
+        {shown === 'pr' && (pr ? <PrTab ticket={t} /> : <LinkedPrBox ticket={t} />)}
+        {shown === 'activity' && (
+          <div className="flex flex-col rounded-[10px] border border-line bg-card">
+            {t.comments!.map((c, i) => (
+              <div key={i} className={clsx('px-3 py-2', i > 0 && 'border-t border-line')}>
+                <div className="text-micro text-dim">{new Date(c.at).toLocaleString()}</div>
+                <div className="text-[12.5px] leading-relaxed whitespace-pre-wrap text-muted">{c.text}</div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
+      {actions && <div className="flex flex-wrap justify-end gap-1.5 border-t border-line px-4 py-3">{actions}</div>}
     </aside>
+  )
+}
+
+type PanelTab = 'overview' | 'details' | 'pr' | 'activity'
+
+/** The agents' pull request: its merge confidence and what each point cost, its checks and its review. */
+function PrTab({ ticket: t }: { ticket: BoardTicket }) {
+  const pr = t.pipeline!.pr!
+  const c = pr.confidence
+  const open = <Button size="sm" variant="outline" icon={<ArrowSquareOut size={14} />} onClick={() => void api.app.openExternal(pr.url)}>Open on GitHub</Button>
+  const checks = pr.checks === 'fail' ? `Failed${pr.failing?.length ? `: ${pr.failing.join(', ')}` : ''}` : pr.checks === 'pending' ? 'Running' : pr.checks === 'pass' ? 'All passing' : 'None set up'
+  const review = pr.review === 'approved' ? 'Approved' : pr.review === 'changes' ? 'Changes requested' : pr.review === 'pending' ? 'Requested, none yet' : 'Not requested'
+  return (
+    <>
+      {c?.signals ? (
+        <MergeLedger score={c.score} verdict={c.verdict} subject={`PR #${pr.number}${t.pipeline?.branch ? ` on ${t.pipeline.branch}` : ''}`} summary={c.summary} signals={c.signals} action={open} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line bg-card px-3 py-2.5 text-ui text-muted">
+          <GitPullRequest size={15} className="text-ok" />
+          <span className="flex-1">PR #{pr.number}{c ? `, merge confidence ${c.score}/100 (${c.verdict}).` : '. Not scored yet.'}</span>
+          {open}
+        </div>
+      )}
+      <Section label="Checks">
+        <p className={clsx('flex items-center gap-2 text-ui', pr.checks === 'fail' ? 'text-danger-hi' : pr.checks === 'pass' ? 'text-ok' : 'text-muted')}>
+          <span aria-hidden className={clsx('h-2 w-2 rounded-full', pr.checks === 'fail' ? 'bg-danger' : pr.checks === 'pass' ? 'bg-ok' : pr.checks === 'pending' ? 'bg-info' : 'bg-line-strong')} />
+          {checks}
+          {(pr.fixes ?? 0) > 0 && <span className="text-dim">, {pr.fixes} {pr.fixes === 1 ? 'fix' : 'fixes'} pushed by agents</span>}
+        </p>
+      </Section>
+      <Section label="Review"><p className="text-ui text-muted">{review}</p></Section>
+    </>
   )
 }
 
@@ -897,9 +978,9 @@ function NewTicketModal({ open, onClose, projectName, tracker, local, settings, 
   return (
     <Modal open={open} onClose={onClose} title={`New ticket in ${projectName}`} width={560} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}>Create ticket</Button></>}>
       <div className="flex flex-col gap-3.5">
-        <Field label="Title"><Input id="nt-title" value={title} onChange={(e) => { setTitle(e.target.value); setError(null) }} placeholder="Show token count in the message box" autoFocus /></Field>
+        <Field label="Title"><Input id="nt-title" value={title} onChange={(e) => { setTitle(e.target.value); setError(null) }} placeholder="Show token count in the message box…" autoFocus /></Field>
         <Field label="Goal" hint="What should be true when it's done. The planner writes the requirements from this and the title.">
-          <Textarea id="nt-goal" rows={3} value={goal} onChange={(e) => { setGoal(e.target.value); setError(null) }} placeholder="People see how big their message is before they send it." />
+          <Textarea id="nt-goal" rows={3} value={goal} onChange={(e) => { setGoal(e.target.value); setError(null) }} placeholder="People see how big their message is before they send it…" />
         </Field>
         <div className="rounded-[10px] border border-line bg-card">
           <div className="flex items-start gap-3 p-3">
@@ -1011,7 +1092,19 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
               </Select>
             </SettingRow>
             {s.git === 'pr' && !noGit && (
-              <SettingRow title="Automatic check fixes" hint="When a PR's checks fail, an agent reads the logs and pushes a fix this many times before the PR waits for you. 0 leaves every failure to you.">
+              <SettingRow title="Answer PR comments" hint="When people comment on or review a pull request, an agent reads what's new, changes the code where it's needed (pushing to the same PR), and says what it did with each comment on the ticket (and on the PR when Reply on the pull request is on). Only comments from people who can write to the repository are read. Up to this many rounds before the PR waits for you; 0 turns it off.">
+                <Select className="w-20" value={String(s.feedbackRounds)} onChange={(e) => void onSave({ feedbackRounds: Number(e.target.value) })} aria-label="Rounds of answering PR comments">
+                  {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+                </Select>
+              </SettingRow>
+            )}
+            {s.git === 'pr' && !noGit && s.feedbackRounds > 0 && (
+              <SettingRow title="Reply on the pull request" hint="Off by default. When on, the agent's answer to each comment is posted as one reply on the PR from your GitHub account. When off, the answers go on the ticket only.">
+                <Switch checked={s.prReplies} onChange={(v) => void onSave({ prReplies: v })} ariaLabel="Reply on the pull request" />
+              </SettingRow>
+            )}
+            {s.git === 'pr' && !noGit && (
+              <SettingRow title="Automatic check fixes" hint="Off (0) by default. When on, and a PR's checks fail, an agent reads the logs, writes a fix in the PR's worktree and pushes it, up to this many times before the PR waits for you. It never merges.">
                 <Select className="w-20" value={String(s.checkFixes)} onChange={(e) => void onSave({ checkFixes: Number(e.target.value) })} aria-label="Automatic check fixes">
                   {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
                 </Select>

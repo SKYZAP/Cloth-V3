@@ -1,22 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import clsx from 'clsx'
+import { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
-import type { Workflow, WorkflowOverview, WorkflowRun } from '@shared/types'
+import type { Agent, Workflow, WorkflowOverview, WorkflowRun } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
-import { useSideBySide } from '@/lib/platform'
-import { Button, PageTitle } from '@/components/ui'
-import { SplitDetail, SplitRoot } from '@/components/SplitView'
+import { Button } from '@/components/ui'
+import { AddTile, EmptyCard, PageShell, PanelCard } from '@/components/Page'
+import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
 import { AutomationDetail, FOCUS, useNow } from './automation/AutomationDetail'
 import { Compose } from './automation/Compose'
-import { daySlots, nextUp, relativeIn, scheduleSentence, shortWhen } from './automation/schedule'
+import { FlowLane } from './automation/FlowLane'
 
-/** On: it runs by itself (a schedule that's on, or a watch, which has no pause). */
 /** On: its switch (`cronEnabled`) is on and it has a schedule or a watch to act on. */
 const isActive = (w: Workflow) => w.cronEnabled && (!!w.cron || !!w.automation?.watch)
 
 /**
- * Automations: a list (what's on, what's paused, and the next scheduled run) beside the selected automation,
- * edited in place. "New" drafts one from a description.
+ * Automations as flow lanes: each one a line from when it starts to where its result goes, the ones that are on
+ * first. An automation, or a new one, opens in the inspector.
  */
 export function WorkflowsPage() {
   const [flows, setFlows] = useState<Workflow[]>([])
@@ -24,14 +22,13 @@ export function WorkflowsPage() {
   const [loaded, setLoaded] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [composing, setComposing] = useState(false)
-  // Phone: whether the detail (or New) shows over the list.
-  const [open, setOpen] = useState(false)
   const [drafted, setDrafted] = useState<Set<string>>(new Set())
+  const [retired, setRetired] = useState<string[]>([])
   // The latest run status per automation, from run events (the overview is a snapshot).
   const [live, setLive] = useState<Record<string, WorkflowRun['status']>>({})
-  const side = useSideBySide()
-  const listRef = useRef<HTMLDivElement>(null)
   const now = useNow(30_000)
+  const [agents, setAgents] = useState<Map<string, Agent>>(new Map())
+  useEffect(() => void api.agents.list().then((l) => setAgents(new Map(l.map((x) => [x.id, x]))), () => undefined), [])
 
   const refreshOverview = () => void api.workflows.overview().then(setOverview, () => undefined)
   useEffect(() => {
@@ -40,6 +37,7 @@ export function WorkflowsPage() {
       setOverview(o)
       setLoaded(true)
     })
+    void api.workflows.retiredWatches().then(setRetired, () => undefined)
   }, [])
   useEvent('workflow', (e) => {
     if (e.type === 'schedule') setFlows((fs) => fs.map((f) => (f.id === e.workflowId ? { ...f, nextRunAt: e.nextRunAt } : f)))
@@ -53,181 +51,115 @@ export function WorkflowsPage() {
   const ordered = useMemo(() => [...flows].sort((a, b) => b.createdAt - a.createdAt), [flows])
   const onList = ordered.filter(isActive)
   const pausedList = ordered.filter((f) => !isActive(f))
-  const visual = [...onList, ...pausedList]
   const info = new Map(overview?.flows.map((f) => [f.id, f]) ?? [])
   const lastStatus = (id: string) => live[id] ?? info.get(id)?.runs[0]?.status
-
-  // Side by side, something is always selected (or New shows when there's nothing yet).
   const current = flows.find((f) => f.id === selected) ?? null
-  useEffect(() => {
-    if (!loaded || !side || composing) return
-    if (!current && visual.length) setSelected(visual[0].id)
-  }, [loaded, side, composing, current, visual.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const upsert = (w: Workflow) => setFlows((fs) => (fs.some((f) => f.id === w.id) ? fs.map((f) => (f.id === w.id ? w : f)) : [w, ...fs]))
-  const select = (id: string) => {
-    setSelected(id)
+  const close = () => {
+    const key = selected
+    setSelected(null)
     setComposing(false)
-    setOpen(true)
+    refocus(key && `automation-${key}`)
   }
-  const startNew = () => {
-    setComposing(true)
-    setOpen(true)
-  }
-
-  // Next up: the soonest scheduled run, and today's hours with a run.
-  const scheduled = flows.filter((f) => f.cron && f.cronEnabled).map((f) => ({ id: f.id, name: f.name, times: [...(info.get(f.id)?.upcoming ?? []), ...(f.nextRunAt ? [f.nextRunAt] : [])] }))
-  const next = nextUp(scheduled, now)
-  const { slots, nowHour } = daySlots(
-    scheduled.flatMap((s) => s.times),
-    now
-  )
-
-  const move = (dir: 1 | -1) => {
-    if (!visual.length) return
-    const i = visual.findIndex((f) => f.id === selected)
-    const target = visual[Math.min(visual.length - 1, Math.max(0, i + dir))]
-    select(target.id)
-    requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(target.id)}"]`)?.focus())
-  }
-
-  const empty = loaded && !flows.length
-  const showCompose = composing || empty
 
   return (
-    <SplitRoot
-      open={open}
-      onBack={() => {
-        setOpen(false)
-        setComposing(false)
-      }}
-    >
-      <aside aria-label="Automations" className={clsx('flex h-full shrink-0 flex-col', side ? 'w-[340px] border-r border-line' : 'w-full')}>
-        <div className="flex items-center gap-2.5 px-4 pb-2.5 pt-[18px]">
-          <PageTitle className="flex-1">Automations</PageTitle>
-          <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={startNew}>
-            New
+    <div className="relative h-full">
+      <PageShell
+        title="Automations"
+        actions={
+          <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
+            New automation
           </Button>
-        </div>
-
-        {next && (
-          <div className="mx-3 mb-2.5 rounded-[12px] border border-line bg-panel px-3 py-2.5">
-            <div className="text-caption text-dim">Next up</div>
-            <div className="mt-0.5 flex min-w-0 items-baseline gap-2">
-              <span className="truncate font-semibold" title={next.name}>
-                {next.name}
-              </span>
-              <span className="shrink-0 text-caption tabular-nums text-muted">
-                {shortWhen(next.at, now)} · {relativeIn(next.at, now)}
-              </span>
-            </div>
-            <div className="mt-[9px] flex h-[18px] items-end gap-[2px]" aria-hidden="true">
-              {slots.flatMap((on, h) => [
-                ...(h === nowHour ? [<i key="now" className="h-[18px] w-[2px] shrink-0 rounded-[1px] bg-fg" />] : []),
-                <i key={h} className={clsx('flex-1 rounded-[2px]', on ? 'h-3 bg-crimson-line' : 'h-1 bg-line')} />
-              ])}
-            </div>
-            <span className="sr-only">{`${slots.filter(Boolean).length} hours today with a scheduled run.`}</span>
-            <div className="mt-[3px] flex justify-between text-caption tabular-nums text-dim" aria-hidden="true">
-              <span>00:00</span>
-              <span>today</span>
-              <span>24:00</span>
-            </div>
-          </div>
+        }
+      >
+        {retired.length > 0 && (
+          <PanelCard role="status" className="flex-row flex-wrap items-center gap-3 border-warn/40">
+            <p className="min-w-[240px] flex-1 text-ui text-muted">
+              Automations no longer run when files change.{' '}
+              {retired.length === 1 ? (
+                <>
+                  <b className="text-fg">{retired[0]}</b> now runs on its schedule or when you run it.
+                </>
+              ) : (
+                <>
+                  These now run on their schedule or when you run them: <b className="text-fg">{retired.join(', ')}</b>.
+                </>
+              )}
+            </p>
+            <Button
+              size="sm"
+              className={FOCUS}
+              onClick={() => {
+                setRetired([])
+                void api.workflows.dismissRetiredWatches()
+              }}
+            >
+              Got it
+            </Button>
+          </PanelCard>
         )}
 
-        <div
-          ref={listRef}
-          className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
-          onKeyDown={(e) => {
-            if (!side || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
-            e.preventDefault()
-            move(e.key === 'ArrowDown' ? 1 : -1)
-          }}
-        >
-          {empty && <p className="px-2 py-2.5 text-ui text-dim">No automations yet.</p>}
-          {onList.length > 0 && <Group label={`On · ${onList.length}`} />}
-          {onList.map((f) => (
-            <ListRow key={f.id} flow={f} active selected={side && !showCompose && f.id === selected} status={lastStatus(f.id)} onSelect={() => select(f.id)} />
-          ))}
-          {pausedList.length > 0 && <Group label={`Paused · ${pausedList.length}`} />}
-          {pausedList.map((f) => (
-            <ListRow key={f.id} flow={f} active={false} selected={side && !showCompose && f.id === selected} status={lastStatus(f.id)} onSelect={() => select(f.id)} />
-          ))}
-        </div>
-      </aside>
-
-      <SplitDetail>
-        {!loaded ? null : showCompose ? (
-          <Compose
-            onCancel={
-              empty
-                ? undefined
-                : () => {
-                    setComposing(false)
-                    setOpen(false)
-                  }
+        {!loaded ? null : !flows.length ? (
+          <EmptyCard
+            title="Nothing runs by itself yet"
+            action={
+              <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
+                Describe an automation
+              </Button>
             }
-            onCreated={(w, wasDrafted) => {
-              upsert(w)
-              if (wasDrafted) setDrafted((d) => new Set(d).add(w.id))
-              refreshOverview()
-              select(w.id)
-            }}
-          />
-        ) : current ? (
-          <AutomationDetail
-            key={current.id}
-            workflow={current}
-            drafted={drafted.has(current.id)}
-            onSaved={(w) => {
-              upsert(w)
-              refreshOverview()
-            }}
-            onDuplicated={(w) => {
-              upsert(w)
-              select(w.id)
-            }}
-            onDeleted={() => {
-              setFlows((fs) => fs.filter((f) => f.id !== current.id))
-              setSelected(null)
-              setOpen(false)
-              refreshOverview()
-            }}
-          />
-        ) : null}
-      </SplitDetail>
-    </SplitRoot>
-  )
-}
+          >
+            Say what should happen and when, like “every weekday at 8:30, summarise the issues opened yesterday”. Cloth drafts it for you to check.
+          </EmptyCard>
+        ) : (
+          <>
+            <p className="-mt-2 text-ui text-dim">Read each line left to right: when it starts, who does the work, and where the result goes.</p>
+            <ul aria-label="Automations" className="grid gap-3">
+              {[...onList, ...pausedList].map((f) => (
+                <FlowLane key={f.id} flow={f} active={isActive(f)} selected={f.id === selected} status={lastStatus(f.id)} runs={info.get(f.id)?.runs ?? []} agents={agents} now={now} onOpen={() => setSelected(f.id)} onSaved={(w) => { upsert(w); refreshOverview() }} />
+              ))}
+            </ul>
+            <AddTile label="New automation" hint="Describe what should happen and when" onClick={() => setComposing(true)} />
+          </>
+        )}
+      </PageShell>
 
-function Group({ label }: { label: string }) {
-  return <div className="px-2 pb-1 pt-2.5 text-caption text-dim">{label}</div>
-}
-
-function ListRow({ flow, active, selected, status, onSelect }: { flow: Workflow; active: boolean; selected: boolean; status: WorkflowRun['status'] | undefined; onSelect(): void }) {
-  const when = scheduleSentence(flow.cron, flow.automation?.watch ?? null)
-  const running = status === 'running'
-  return (
-    <button
-      type="button"
-      data-id={flow.id}
-      aria-current={selected ? 'true' : undefined}
-      onClick={onSelect}
-      className={clsx('grid w-full grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] text-left mobile:min-h-[56px]', selected ? 'bg-elev' : 'hover:bg-panel', FOCUS)}
-    >
-      <span aria-hidden="true" className={clsx('h-2 w-2 rounded-full', running ? 'bg-warn ring-[3px] ring-warn/20' : active ? 'bg-ok' : 'bg-line-strong')} />
-      <span className="min-w-0">
-        <span className={clsx('block truncate text-ui font-semibold', !active && 'text-muted')} title={flow.name}>
-          {flow.name}
-        </span>
-        <span className="block truncate text-caption text-dim" title={when}>
-          {when}
-        </span>
-      </span>
-      <span className={clsx('whitespace-nowrap text-caption font-semibold', running ? 'font-normal text-muted' : status === 'ok' ? 'text-ok' : 'text-danger-hi')}>
-        {running ? 'Running' : status === 'ok' ? 'Done' : status === 'error' ? 'Failed' : ''}
-      </span>
-    </button>
+      <Inspector open={!!current || composing} label={composing ? 'New automation' : (current?.name ?? 'Automation')} onClose={close} width={820}>
+        <InspectorHead title={composing ? 'New automation' : 'Automation'} onClose={close} />
+        <div className="min-h-0 flex-1">
+          {composing ? (
+            <Compose
+              onCancel={close}
+              onCreated={(w, wasDrafted) => {
+                upsert(w)
+                if (wasDrafted) setDrafted((d) => new Set(d).add(w.id))
+                refreshOverview()
+                setComposing(false)
+                setSelected(w.id)
+              }}
+            />
+          ) : current ? (
+            <AutomationDetail
+              key={current.id}
+              workflow={current}
+              drafted={drafted.has(current.id)}
+              onSaved={(w) => {
+                upsert(w)
+                refreshOverview()
+              }}
+              onDuplicated={(w) => {
+                upsert(w)
+                setSelected(w.id)
+              }}
+              onDeleted={() => {
+                setFlows((fs) => fs.filter((f) => f.id !== current.id))
+                setSelected(null)
+                refreshOverview()
+              }}
+            />
+          ) : null}
+        </div>
+      </Inspector>
+    </div>
   )
 }

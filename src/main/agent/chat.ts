@@ -1,4 +1,5 @@
 import { basename, join } from 'node:path'
+import { squadModel, squadPrompt } from './squads'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { git, repoRoot } from '../panel/git'
@@ -52,6 +53,8 @@ import type { UsageService } from '../core/usage'
 import type { HubAdmin } from './admin'
 import { OPENSPEC_SECTION, openspecSection } from './openspec'
 import type { NudgeInput, OpenSpecStepReport, PendingNudge } from '@shared/types'
+import type { MergeConfidence } from '@shared/merge'
+import { memoryForPrompt } from '@shared/memory'
 
 /** A nudge held for the running agent: its prepared message and what was written, to hand back if the run doesn't take it. */
 interface HeldNudge {
@@ -165,7 +168,7 @@ export function permissionSection(p: Permissions, where: { workspace: string | n
   if (p === 'plan') {
     return [
       '## Permissions: Plan mode',
-      'This chat is in Plan mode (this replaces anything said earlier about changing files or approvals): you can read and search, but not change files, run commands or use the computer. First explore what you need to understand the task (read the relevant files, search, look things up). Then call `present_plan` once, with a short title and concrete, ordered steps (which files change and how, what to run, how to check it), plus notes for risks or open questions (notes are Markdown and may include a ```mermaid diagram of the change), and stop — do not write the plan out again as text. The user approves the plan (the chat then leaves Plan mode and you carry it out) or asks for changes; then revise it and call `present_plan` again. Answer plain questions directly, without a plan.'
+      'This chat is in Plan mode (this replaces anything said earlier about changing files or approvals): you can read and search, but not change files, run commands or use the computer. First explore what you need to understand the task (read the relevant files, search, look things up). Then call `present_plan` once, with a short title and concrete, ordered steps (which files change and how, what to run, how to check it), plus notes for risks or open questions (notes are Markdown and may include a ```mermaid diagram of the change), and, when the change adds or changes states (a status, a workflow, a lifecycle, a UI flow), a state diagram of them, and stop — do not write the plan out again as text. The user approves the plan (the chat then leaves Plan mode and you carry it out) or asks for changes; then revise it and call `present_plan` again. Answer plain questions directly, without a plan.'
     ].join('\n')
   }
   if (!where.workspace) return null
@@ -280,7 +283,9 @@ export function agentScope(agent: AgentSetup, base: ToolScope): ToolScope {
     collectionIds: agent.collectionIds,
     disabledTools: agent.disabledTools,
     fileAccess: write ? 'write' : 'read',
-    shell: !!base.shell && agent.shell
+    shell: !!base.shell && agent.shell,
+    // A saved agent is who's working: its memory, and it doesn't delegate to itself.
+    ...('id' in agent && typeof agent.id === 'string' ? { agentId: agent.id } : {})
   }
 }
 
@@ -417,7 +422,7 @@ export class AgentRuntime {
     private skills: SkillService,
     private web: WebService,
     private custom: CustomToolService,
-    private ws: { approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals } = {}
+    private ws: { approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals } = {}
   ) {}
 
   /** Commands chats started with run_in_background. */
@@ -536,6 +541,11 @@ export class AgentRuntime {
     }
     for (const s of installed.filter((x) => scope.skillsAlways?.includes(x.name))) {
       lines.push('', `## Skill: ${s.name} (always on)`, 'Follow this skill whenever it applies.', '', this.skills.instructions(s))
+    }
+    const self = scope.agentId ? this.ws.agents?.find(scope.agentId) : null
+    if (self?.memory) {
+      const notes = memoryForPrompt(this.ws.agents!.readMemory(self.id))
+      lines.push('', '## Your memory', notes ? `Notes you kept from earlier jobs (save new ones with \`remember\`, remove wrong ones with its forget):\n${notes}` : 'You have no notes yet. Save what will matter in later jobs with `remember`.')
     }
     if (scope.webEnabled) {
       lines.push('', '## Web', 'You can search the public web with `web_search` and read pages with `web_fetch`. Prefer the local knowledge base for project-specific questions; use the web for current or external information, and cite web results as [n].')
@@ -1398,6 +1408,7 @@ export class ChatService {
       titleTurns: cur.titleTurns,
       projectId: cur.projectId,
       container: cur.container,
+      worktree: cur.worktree ?? null,
       mcpServers: cur.mcpServers,
       disabledTools: cur.disabledTools,
       skillsOff: cur.skillsOff,
@@ -1964,7 +1975,7 @@ export class ChatService {
    * Start Spec → Ship in this chat: it grills first, then writes the spec and tickets (documents only), builds and
    * reviews, waiting for the person's OK between stages. `idea` (optional) is what to build, sent as the first message.
    */
-  async startWorkflow(id: string, idea?: string): Promise<ChatSession> {
+  async startWorkflow(id: string, idea?: string, squadId?: string | null): Promise<ChatSession> {
     if (this.busy(id)) throw new Error('This chat is already running')
     const cur = this.get(id)
     if (!cur.workspace) throw new Error('Spec → Ship needs a folder: choose one for this chat first')
@@ -1973,8 +1984,10 @@ export class ChatService {
     const prev = cur.workflow
     if (prev?.stage === 'done') this.handOver(id, nextFeatureNote(prev.slug, this.saidSinceDone(id)))
     // Plan mode is read-only, and the documents need writing: back to the chat's access (Manual if it has none).
-    const workflow: SpecWorkflow = { kind: 'spec-ship', stage: 'grill', slug: null, ...(prev?.autoContinue === false ? { autoContinue: false } : {}) }
-    const session = this.update(id, { workflow, ...(cur.permissions === 'plan' ? { permissions: cur.access ?? 'manual' } : {}) })
+    const squad = squadId ?? prev?.squadId ?? null
+    const workflow: SpecWorkflow = { kind: 'spec-ship', stage: 'grill', slug: null, ...(prev?.autoContinue === false ? { autoContinue: false } : {}), ...(squad ? { squadId: squad } : {}) }
+    const model = squad && this.agents ? squadModel(this.ctx.kv, this.agents, squad, 'grill') : null
+    const session = this.update(id, { workflow, ...(cur.permissions === 'plan' ? { permissions: cur.access ?? 'manual' } : {}), ...(model ? { model } : {}) })
     const text = idea?.trim()
     await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote('grill', null) }, { type: 'text', text: text || stageText('grill') }], timestamp: Date.now() }, text ? text.slice(0, 60) : '')
     return session
@@ -2002,7 +2015,9 @@ export class ChatService {
       const findings = gates.find((g) => g.stage === 'review')?.findings ?? []
       await this.logFindings(workspace, w.slug, findings).catch((err) => this.ctx.log('chat', 'findings log failed', errorMessage(err)))
     }
-    const session = this.update(id, { workflow: { ...w, stage, ...(base ? { base } : {}) } })
+    // A squad's stage runs on its leading role's model, when that role has one.
+    const model = w.squadId && this.agents ? squadModel(this.ctx.kv, this.agents, w.squadId, stage) : null
+    const session = this.update(id, { workflow: { ...w, stage, ...(base ? { base } : {}) }, ...(model ? { model } : {}) })
     if (stage === 'done') this.wrapping.add(id)
     await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug) }, { type: 'text', text: stageText(stage) }], timestamp: Date.now() }, '')
     return session
@@ -2174,7 +2189,8 @@ export class ChatService {
       agent.state.messages = [...agent.state.messages, update]
     }
     // And the Spec → Ship stage, the same way: a section replaced whenever the stage moves on.
-    const stage = workflowSection(session.workflow)
+    const squad = session.workflow?.squadId && this.agents ? squadPrompt(this.ctx.kv, this.agents, session.workflow.squadId, session.workflow.stage) : null
+    const stage = [workflowSection(session.workflow), squad].filter(Boolean).join('\n\n') || null
     const toldStage = getCurrentSystemMessage(agent.state.messages)?.sections?.[WORKFLOW_SECTION] ?? null
     if (stage !== toldStage) {
       const update: SystemMessage = { role: 'system', content: '', sections: { [WORKFLOW_SECTION]: stage }, timestamp: Date.now() }
@@ -2185,6 +2201,14 @@ export class ChatService {
     const toldSpec = getCurrentSystemMessage(agent.state.messages)?.sections?.[OPENSPEC_SECTION] ?? null
     if (spec !== toldSpec) {
       const update: SystemMessage = { role: 'system', content: '', sections: { [OPENSPEC_SECTION]: spec }, timestamp: Date.now() }
+      agent.state.messages = [...agent.state.messages, update]
+    }
+    // And the chat's worktree, the same way.
+    const tree = session.worktree
+    const wt = tree ? `This chat works in its own git worktree: a separate checkout on branch \`${tree.branch}\` (started from \`${tree.base}\`), so its changes stay apart from ${tree.origin} until the user merges them back or opens a pull request from the chat's branch menu. Work and commit here as usual; don't switch branches, and don't merge into ${tree.base} yourself.` : null
+    const toldWt = getCurrentSystemMessage(agent.state.messages)?.sections?.worktree ?? null
+    if (wt !== toldWt) {
+      const update: SystemMessage = { role: 'system', content: '', sections: { worktree: wt }, timestamp: Date.now() }
       agent.state.messages = [...agent.state.messages, update]
     }
     this.active.set(id, agent)
@@ -2600,7 +2624,8 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
           ...(block.name === 'present_plan' && r?.details?.plan ? { plan: r.details.plan as unknown as PlanProposal } : {}),
           ...(block.name === 'ask_questions' && r?.details?.questions ? { questions: r.details.questions as unknown as QuestionRound } : {}),
           ...(block.name === 'finish_stage' && r?.details?.stageGate ? { stageGate: r.details.stageGate as unknown as StageGate } : {}),
-          ...(block.name === 'openspec_step' && r?.details?.openspecStep ? { openspecStep: r.details.openspecStep as unknown as OpenSpecStepReport } : {})
+          ...(block.name === 'openspec_step' && r?.details?.openspecStep ? { openspecStep: r.details.openspecStep as unknown as OpenSpecStepReport } : {}),
+          ...(block.name === 'merge_confidence' && Array.isArray((r?.details as { signals?: unknown } | undefined)?.signals) ? { merge: r!.details as unknown as MergeConfidence } : {})
         }
         if (!r && a.stopReason !== 'toolUse' && !pending?.has(block.id)) trace.result = 'Interrupted before the tool ran'
         turn.blocks.push({ type: 'tool', trace })

@@ -44,6 +44,7 @@ import {
 } from './lsp'
 import { ruleNotes } from './rules'
 import { git, repoRoot } from '../panel/git'
+import { formatMergeConfidence, mergeConfidence } from './merge-confidence'
 
 const IGNORED_DIRS = ['node_modules', '.git', 'dist', 'out', 'build', '.next', 'target', '.venv', '__pycache__']
 const MAX_DIFF_LINES = 600
@@ -328,7 +329,7 @@ function allowCovers(command: string, allow: string[], shell: 'bash' | 'powershe
   })
 }
 
-export const WORKSPACE_TOOL_NAMES = ['read', 'ls', 'find', 'write', 'edit', 'bash', 'powershell', 'shell_output', 'shell_stop', 'terminal_read', 'ast_grep', 'ast_edit', 'git_diff', 'lsp']
+export const WORKSPACE_TOOL_NAMES = ['read', 'ls', 'find', 'write', 'edit', 'bash', 'powershell', 'shell_output', 'shell_stop', 'terminal_read', 'ast_grep', 'ast_edit', 'git_diff', 'merge_confidence', 'lsp']
 
 const MAX_GIT_DIFF_CHARS = 60_000
 /** A ref or range the model may pass to git: no leading dash (it would read as an option), no spaces or shell-ish characters. */
@@ -447,6 +448,7 @@ export function describeWorkspaceTools(): BuiltinToolInfo[] {
     t('find', 'Find files', 'Find files by glob pattern (e.g. **/*.ts) in the workspace.', 'Chats with a workspace folder', obj({ pattern: 'string', path: 'string', limit: 'number' }, ['pattern'])),
     t('ast_grep', 'AST search', 'Structural code search with ast-grep patterns ($VAR, $$ARGS). TS/JS/TSX/HTML/CSS, Python, Go, Rust, Java.', 'Chats with a workspace folder', obj({ pattern: 'string', language: 'string', path: 'string' }, ['pattern'])),
     t('git_diff', 'Git diff', 'Read-only: the uncommitted changes, or the changes against a branch, commit or range, as a unified diff with a per-file summary and the new untracked files.', 'Chats with a workspace folder in a git repository', obj({ base: 'string', staged: 'boolean', path: 'string', statOnly: 'boolean' }, [])),
+    t('merge_confidence', 'Merge confidence', 'Read-only: how safe a change or pull request is to merge, 0 to 100, with every point explained (size, legacy code, blast radius, tests, CI, risky areas, spec coverage, reviews, revertability).', 'Chats with a workspace folder in a git repository', obj({ base: 'string', pr: 'number' }, [])),
     t('ast_edit', 'AST rewrite', 'Rewrite every match of an ast-grep pattern, reusing captured $VARS. One approval (combined diff) for all files; undoable.', 'Chats with a workspace in read & write mode', obj({ pattern: 'string', rewrite: 'string', language: 'string', path: 'string' }, ['pattern', 'rewrite'])),
     t('lsp', 'Code intelligence', 'Language-server diagnostics, definition, references, hover, symbols and rename for TypeScript/JavaScript (TypeScript 7 native server) and Python (Pyright). Also reports type errors right after each edit.', 'Chats with a workspace and code intelligence on', obj({ action: 'string', path: 'string', symbol: 'string', line: 'number', query: 'string', newName: 'string' }, ['action'])),
     t('write', 'Write file', 'Create or overwrite a file. Asks for approval (with a diff) unless edits are auto-approved; undoable.', 'Chats with a workspace in read & write mode', obj({ path: 'string', content: 'string' }, ['path', 'content'])),
@@ -685,6 +687,22 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     }
   }
 
+  const mergeConfidenceTool: AgentTool<any> = {
+    name: 'merge_confidence',
+    label: 'Merge confidence',
+    description:
+      'Read-only: score how safe a change is to merge, 0 to 100, from measured signals, each with the points it cost: size, spread, how old the replaced code is (git blame), blast radius (files that refer to the changed ones), tests against code, CI (pull requests), risky areas (auth, schema, dependencies, CI, secrets, payments), spec coverage (as-built documents), reviews (pull requests) and revertability (conflicts, deletions, schema). With no arguments: the current branch and uncommitted work against the default branch. base: compare with another branch or commit. pr: a GitHub pull request number (needs gh). Never merges.',
+    parameters: Type.Object({
+      base: Type.Optional(Type.String({ description: 'Branch or commit to compare with (default: the default branch)' })),
+      pr: Type.Optional(Type.Number({ description: 'GitHub pull request number' }))
+    }),
+    async execute(_id, params) {
+      const p = params as { base?: string; pr?: number }
+      const m = await mergeConfidence(await realpath(o.root), { base: p.base, pr: p.pr })
+      return { content: [{ type: 'text', text: formatMergeConfidence(m) }], details: m }
+    }
+  }
+
   const readOps = {
     readFile: async (p: string) => readFile(await readable(p)),
     access: async (p: string) => void (await stat(await readable(p)))
@@ -719,6 +737,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     }),
     astGrep,
     gitDiffTool,
+    mergeConfidenceTool,
     ...(o.lsp ? [lspTool] : [])
   ]
 

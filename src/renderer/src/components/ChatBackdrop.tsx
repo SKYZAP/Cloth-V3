@@ -10,9 +10,9 @@ import { useApp } from '@/lib/store'
  * four colours and a few dials per theme. It sits under the conversation, dimmed by the theme's strength.
  */
 
-const VERT = 'attribute vec2 a_position;void main(){gl_Position=vec4(a_position,0.0,1.0);}'
+export const VERT = 'attribute vec2 a_position;void main(){gl_Position=vec4(a_position,0.0,1.0);}'
 
-const FRAG = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+export const FRAG = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
 precision mediump float;
@@ -107,7 +107,7 @@ void main(){
   gl_FragColor=vec4(clamp(col,0.0,1.0),1.0);
 }`
 
-const hexToRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+export const hexToRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 const FRAME_MS = 1000 / 30
 /** Contexts are let go a moment after unmounting, so a remount straight after (React's dev double run) keeps its context. */
 const pendingRelease = new WeakMap<HTMLCanvasElement, number>()

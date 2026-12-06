@@ -155,6 +155,22 @@ come from here.
 | image model | `generate_image` ([images](../images/README.md)) |
 | `subagents.model`, `reviewModel`, tiers | Delegated jobs ([agents-and-subagents](../agents-and-subagents/README.md)) |
 
+## The Models page
+
+A side list and a detail pane (`SplitRoot`; on a phone the detail opens over the list):
+- **Side list:** a **Favourites** card (how many, from how many providers), then a card per provider (initial tile,
+  model count, health).
+- **A provider:** a header card (name, kind, Test connection, on/off) with the connection underneath (address, key,
+  Edit connection). Below it, every favourite from every provider as a chip: the name opens its provider, ✕ unstars
+  it. Then the models as a grid of cards: id and star, context bar, capability pills (click to correct them), price
+  (click to set it), and on hover Use for chat/embeddings/images, Ping or Generate, and Remove. The models card has
+  quick views (All, Favourites, Reasoning, Vision), a filter, Fetch list, and Add a model by its id.
+- **Favourites:** every starred model (`starredModels`, any number, from any provider) as a card, in the order the
+  model pickers show them, with a link to its provider.
+- Star a model on its card or in any model picker. The first model starred, when none was, becomes the default
+  model for new chats (`SettingsService.update`). The models for chat, knowledge search, images and titles are
+  picked in **Settings › Models**.
+
 ## The model picker
 
 `ModelPicker` (a field, a popover, a bottom sheet on the phone) and `ModelMenu` (the status line's model and effort

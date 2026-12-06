@@ -4,6 +4,8 @@ import { motion, useReducedMotion } from 'motion/react'
 import type { Agent, AgentActivity } from '@shared/types'
 import { useEvent } from '@/lib/api'
 import { Tile } from './Tile'
+import { AgentFace } from '@/components/AgentFace'
+import { CLOTH_LOOK } from '@shared/agent-look'
 
 /** What an agent is doing right now, from the jobs Cloth hands it. */
 export type Live = { state: 'working' | 'done' | 'failed'; text: string; at: number }
@@ -66,8 +68,7 @@ export function useTeamLive(activity: Record<string, AgentActivity>) {
   return { live, pulses, latest, done }
 }
 
-const HEIGHT = 292
-const CY = 128
+const CY = 136
 
 /**
  * Cloth in the middle with the team around it. Each line is the path Cloth hands work along: a crimson dot
@@ -102,24 +103,27 @@ export function TeamOrbit({
     return () => ro.disconnect()
   }, [])
 
-  const cx = width / 2
-  const rx = Math.min(width * 0.38, 440)
-  // Tall enough that an agent straight below Cloth clears its name and line.
-  const ry = 102
   const n = agents.length
+  const cx = width / 2
+  // The ring widens and deepens as the team grows, so names don't collide.
+  const rx = Math.min(width * 0.4, 300 + n * 28)
+  // Tall enough that an agent straight below Cloth clears its name and line.
+  const ry = 108 + Math.min(48, Math.max(0, n - 6) * 8)
+  const height = CY + ry + 72
   // Spread around the ring, starting so that nobody sits right on top of Cloth.
   const pos = agents.map((_, i) => {
     const t = -Math.PI / 2 + Math.PI / Math.max(n, 1) + (i * 2 * Math.PI) / Math.max(n, 1)
     return { x: cx + rx * Math.cos(t), y: CY + ry * Math.sin(t) }
   })
   const index = new Map(agents.map((a, i) => [a.id, i]))
+  const working = agents.some((a) => team.live[a.id]?.state === 'working')
   const focus = hover
 
   return (
-    <div ref={box} className="relative w-full" style={{ height: HEIGHT }} onMouseLeave={() => setHover(null)}>
+    <div ref={box} className="relative w-full" style={{ height }} onMouseLeave={() => setHover(null)}>
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_45%_60%_at_50%_45%,rgb(220_38_69/0.07),transparent_70%)]" />
       {width > 0 && (
-        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${width} ${HEIGHT}`}>
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${width} ${height}`}>
           <ellipse cx={cx} cy={CY} rx={rx} ry={ry} fill="none" stroke="var(--color-line)" strokeDasharray="2 6" />
           {agents.map((a, i) => {
             const working = team.live[a.id]?.state === 'working'
@@ -165,15 +169,15 @@ export function TeamOrbit({
 
       {width > 0 && (
         <>
-          <div className="pointer-events-none absolute grid justify-items-center gap-1" style={{ left: cx, top: CY, transform: 'translate(-50%, -28px)' }}>
+          <div className="pointer-events-none absolute grid justify-items-center gap-1" style={{ left: cx, top: CY, transform: 'translate(-50%, -40px)' }}>
             <motion.span
               initial={{ opacity: 0, scale: 0.6 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-              className="relative flex h-14 w-14 items-center justify-center rounded-[16px] bg-crimson text-[19px] font-semibold text-white shadow-[0_0_0_1px_var(--color-crimson-line),0_0_40px_-6px_rgb(220_38_69/0.55)]"
+              className="relative flex rounded-[22px] shadow-[0_0_0_1px_var(--color-crimson-line),0_0_48px_-6px_rgb(220_38_69/0.55)]"
               aria-hidden="true"
             >
-              C
+              <AgentFace look={CLOTH_LOOK} size={80} mood={working ? 'working' : 'idle'} />
               <Ring n={rings.cloth} tone="ok" />
             </motion.span>
             <span className="rounded-[6px] bg-bg/80 px-1.5 text-ui font-semibold">Cloth</span>
@@ -185,7 +189,7 @@ export function TeamOrbit({
             const act = activity[a.id]
             const dim = (focus && focus !== a.id) || !match(a)
             return (
-              <div key={a.id} className="absolute" style={{ left: pos[i].x, top: pos[i].y, transform: 'translate(-50%, -20px)' }}>
+              <div key={a.id} className="absolute" style={{ left: pos[i].x, top: pos[i].y, transform: 'translate(-50%, -28px)' }}>
               <motion.button
                 type="button"
                 data-focus-key={`orbit-${a.id}`}
@@ -199,8 +203,8 @@ export function TeamOrbit({
                 transition={{ opacity: { duration: 0.16 }, default: { delay: 0.3 + i * 0.05 } }}
                 className="group grid max-w-[150px] justify-items-center gap-1 rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
               >
-                <span className={clsx('relative rounded-[10px] transition-transform duration-200 group-hover:scale-[1.08]', selected === a.id && 'scale-[1.08] ring-2 ring-crimson-line')}>
-                  <Tile name={a.name} builtin={a.builtin} size="lg" className="shadow-[inset_0_0_0_1px_var(--color-line-strong)]" />
+                <span className={clsx('relative rounded-[16px] transition-transform duration-200 group-hover:scale-[1.08]', selected === a.id && 'scale-[1.08] ring-2 ring-crimson-line')}>
+                  <Tile agent={a} size="xl" mood={l?.state === 'working' ? 'working' : l?.state === 'failed' ? 'failed' : 'idle'} />
                   <Ring n={rings[a.id]} tone="crimson" />
                 </span>
                 <span className="max-w-full truncate rounded-[6px] bg-bg/80 px-1.5 text-caption font-semibold">{a.name}</span>
@@ -237,7 +241,7 @@ function Ring({ n, tone }: { n?: number; tone: 'crimson' | 'ok' }) {
       initial={{ opacity: 0.9, scale: 0.9 }}
       animate={{ opacity: 0, scale: 1.4 }}
       transition={{ duration: 0.6, ease: 'easeOut' }}
-      className={clsx('pointer-events-none absolute -inset-1 rounded-[14px] border-[1.5px]', tone === 'ok' ? 'border-ok' : 'border-crimson-hi')}
+      className={clsx('pointer-events-none absolute -inset-1 rounded-[18px] border-[1.5px]', tone === 'ok' ? 'border-ok' : 'border-crimson-hi')}
     />
   )
 }

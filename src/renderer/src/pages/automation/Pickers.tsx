@@ -85,7 +85,6 @@ const EVERY = [5, 15, 30, 60, 180, 720, 1440]
 export const everyLabel = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? 'hour' : m < 1440 ? `${m / 60} hours` : 'day')
 
 export function watchSentence(w: AutomationWatch, server?: string): string {
-  if (w.kind === 'files') return 'Runs when a file in its folder changes'
   const every = `checking every ${everyLabel(w.everyMinutes)}`
   if (w.kind === 'url') return `Runs when the page at ${w.url || '…'} changes, ${every}`
   return `Runs when ${server ?? 'the server'}’s ${w.tool || 'tool'} answers differently, ${every}`
@@ -93,19 +92,16 @@ export function watchSentence(w: AutomationWatch, server?: string): string {
 
 /** A fresh watch of this kind (an automation watches at most one thing). */
 export function newWatch(kind: AutomationWatch['kind'], configs: McpClientConfig[], every = 15): AutomationWatch {
-  return kind === 'files' ? { kind: 'files' } : kind === 'url' ? { kind: 'url', url: '', everyMinutes: every } : { kind: 'mcp', serverId: configs[0]?.id ?? '', tool: '', args: {}, everyMinutes: every }
+  return kind === 'url' ? { kind: 'url', url: '', everyMinutes: every } : { kind: 'mcp', serverId: configs[0]?.id ?? '', tool: '', args: {}, everyMinutes: every }
 }
 
-/** How a watch is set up: files in its folder, a web page, or an MCP tool's answer (the kind is picked by the "Also when" chips). */
+/** How a watch is set up: a web page, or an MCP tool's answer (the kind is picked by the "Also when" chips). */
 export function WatchPicker({ value, onChange, folder, configs, status }: { value: AutomationWatch; onChange(w: AutomationWatch): void; folder: string | null; configs: McpClientConfig[]; status: McpClientStatus[] }) {
   const [argsText, setArgsText] = useState(() => (value.kind === 'mcp' && Object.keys(value.args).length ? JSON.stringify(value.args, null, 2) : ''))
   const [argsError, setArgsError] = useState<string | null>(null)
   const server = value.kind === 'mcp' ? status.find((s) => s.id === value.serverId) : undefined
   return (
     <div className="grid gap-3 rounded-[12px] border border-line bg-panel p-3.5">
-      {value.kind === 'files' && (
-        <p className={clsx('text-ui', folder ? 'text-muted' : 'text-warn')}>{folder ? `Runs a few seconds after files in ${folder.split(/[\\/]/).filter(Boolean).pop()} change. It’s told which files.` : 'Choose its folder under “What it can use” first.'}</p>
-      )}
       {value.kind === 'url' && (
         <label className="grid gap-1 text-ui text-muted">
           Page address
@@ -165,7 +161,7 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
           </label>
         </div>
       )}
-      {value.kind !== 'files' && (
+      {(
         <label className="flex flex-wrap items-center gap-2 text-ui text-muted">
           Check every
           <Select aria-label="How often to check" value={String(value.everyMinutes)} onChange={(e) => onChange({ ...value, everyMinutes: Number(e.target.value) })} className="w-32">

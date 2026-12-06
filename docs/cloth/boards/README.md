@@ -10,6 +10,66 @@ A kanban of tickets that Cloth's agents move through stages:
 Tickets come from one connected tracker (**Plane** or **Jira**), or from a **Cloth board** kept offline on this
 computer.
 
+## The page
+
+- **Setup.** With no provider connected, the page is a four-step checklist (`pages/boards/Setup.tsx`), with a
+  preview of the board's agent beside it (click its face for another look): GitHub (the
+  `gh` CLI, signed in, or skipped), where tickets come from, the code folder, and **Cloth Agent**: the board's own
+  agent, which you name and give a look. Cloth Agent is a saved agent with memory on, write access, the shell,
+  web and knowledge; setup makes it the board's planner and implementer, and turns on pull requests when GitHub
+  is signed in and the folder is a git repository. "Use Cloth's built-in agents instead" skips it. Setup stays
+  open (`cloth.boards.setup` in local storage) until it's finished.
+- **Empty board.** One action in the middle: Add a ticket.
+- **Gathered** (the default layout): tickets as cards gathered in the centre, spreading as more arrive.
+  **Columns** is the stage-by-stage alternative. The choice is kept in `cloth.boards.layout`.
+- **Holographic cards** (`pages/boards/HoloCard.tsx`, `.holo-*` in `styles.css`): on the gathered board each card
+  is full-art (`.holo-full`, `.foil-*`): the working agent's face (else the implementer's) fills a metallic card in
+  the state's colour, with the title and merge-confidence score on glass at the top and the state, agent, checks and
+  key at the bottom; a rainbow sheen and sparkles follow the pointer, with a slight tilt. Columns use the compact
+  card. The state (`cardState` in `shared/boards.ts`) is **To
+  do**, **Building**, **In review**, **Failing** or **Done**, from the agents' progress, else a linked PR. Cards
+  show the PR's checks, review and merge confidence, and the working agent's face. Past 300 cards (`LIVE_LIMIT`)
+  or with reduced motion, cards stay flat and still.
+- **Ticket panel** (440 px), in tabs (arrow keys move between them):
+  - **Overview:** the note, the goal, merge confidence (with "See what cost points"), and the agents' steps. A
+    manual ticket shows its own controls here.
+  - **Details** (`pages/boards/Details.tsx`): acceptance criteria, earlier specs, likely files and links, each
+    marked *From the ticket*, *Inferred from …* or *Edited by you*. Edit any list; reset goes back to the ticket's or
+    the inferred one. Then the requirements.
+  - **Pull request** (when there is one or a linked PR): the merge-confidence ledger (`MergeLedger`: each signal,
+    what it found and the points it cost; scores made before signals were saved show the score only), then checks
+    and review. It opens first when the ticket needs you and has a PR.
+  - **Activity** (local tickets with comments): the comments.
+  - The actions sit in the panel's footer.
+
+## Ticket details (`details.ts`)
+
+`ticketDetails` fills the gaps in what the tracker says:
+
+| Detail | From the ticket | Inferred from |
+|---|---|---|
+| Goal | the description (`goalOf`) | the title |
+| Acceptance criteria | an "Acceptance criteria" section or a checklist | the requirements agent's requirements |
+| Links | URLs in the description | |
+| Earlier specs | | `docs/specs/<slug>` whose name or title shares keywords with the ticket |
+| Likely files | | file names in the code folder that share keywords (tests and docs last) |
+
+Your edits (`boards.details` in `kv`) win over both. The requirements agent gets the details (`detailsBrief`),
+marked by where they came from.
+
+## Pull requests
+
+- **Agents' PRs.** `checkPrs` reads each PR's checks and review decision (`reviewOf`). On each new head commit the PR
+  is scored with `mergeConfidence` in the background (`scorePr`), shown on the card and in the panel.
+- **Linked PRs.** For tickets agents aren't working on, `linkPrs` lists the repository's open PRs (`gh pr list`)
+  and links one whose title or branch names the ticket's key, with its checks and review.
+- **Fixing failed checks** is off by default (`checkFixes` 0). Set it in Project settings to have an agent fix the
+  PR's failing checks in its worktree and push, up to that many times. It never merges.
+- **Answering PR comments** is on (`feedbackRounds` 3). New comments, reviews and inline review comments on a
+  ticket's PR go to the implementer, which decides for each one: change the code (Cloth commits and pushes to the
+  same PR), answer a question, explain why no change is needed, or hand it to you. The answers go on the ticket, and
+  on the PR as one reply when **Reply on the pull request** is on (`prReplies`, off by default). **Answer comments** in the ticket panel reads every comment again.
+
 ## Code map
 
 | File | Role |
@@ -19,7 +79,9 @@ computer.
 | `src/main/boards/local.ts` | The Cloth board: a tracker kept in `kv`, whose states are the stages themselves |
 | `src/main/boards/copy.ts` | Building without git: copy the folder, snapshot hashes, work out changes, apply back safely |
 | `src/shared/boards.ts` | Types (`TrackerKind`, `GitMode`, `STAGES`, `BoardProjectSettings`, `TicketPipeline`), labels, `goalOf` |
-| `src/renderer/src/pages/Boards.tsx` | The board UI: columns, ticket cards and detail, connect, project settings, "Open in chat" |
+| `src/main/boards/details.ts` | Ticket details: what the tracker says, the gaps inferred (criteria, specs, files) |
+| `src/renderer/src/pages/Boards.tsx` | The board UI: gathered or column layout, the ticket panel, connect, project settings, "Open in chat" |
+| `src/renderer/src/pages/boards/` | `HoloCard` (the cards), `Details` (ticket details, linked PR, merge confidence), `Setup` (board setup and Cloth Agent) |
 | `src/renderer/src/lib/tickets.ts` | Ticket progress, shared with Spec → Ship |
 
 ## Storage (`kv`)
@@ -31,6 +93,7 @@ computer.
 | `boards.settings` | `BoardProjectSettings` per project |
 | `boards.pipelines` | `TicketPipeline` per ticket handed to agents |
 | `boards.links` | Chat project ↔ board project |
+| `boards.details` | Your edits to tickets' details |
 
 **The tracker stays the source of truth for tickets.** Cloth keeps only the pipeline state.
 
@@ -44,7 +107,9 @@ computer.
 | `trackerUpdates` | off | Let Cloth write to Plane or Jira (create tickets, move states, write requirements, comment). Off = the tracker is only read |
 | `approveRequirements` | off | Stop after the review approves, so you check them before any code |
 | `reviewRounds` | 2 (1–5) | Send-backs before the ticket waits for you |
-| `checkFixes` | 2 (0–5) | Fixes an agent pushes for failing PR checks before handing over |
+| `checkFixes` | 0 (0–5) | Fixes an agent pushes for failing PR checks before handing over |
+| `feedbackRounds` | 3 (0–5) | Rounds of answering new PR comments and reviews before handing over; 0 turns it off |
+| `prReplies` | off | Post the agent's answers to PR comments as a reply on the PR from your GitHub account |
 | `autoMerge` | off | Experimental: merge once checks pass and the code review approves (needs `pr`) |
 | `agents` | none | Saved agents to use as planner, reviewer and implementer (default: the default model with built-in roles) |
 | `commands` | `npm test`, `npm run`, `npx tsc`, `npx vitest`, `pnpm test`, `pnpm run`, `yarn test` | Command prefixes the implementer may run, unattended. Package install and view commands are always allowed. Bare `node` is deliberately excluded (`node -e` runs anything) |
@@ -104,6 +169,17 @@ The **reviewer**, also read-only, judges the requirements against the goal and t
 ### 4. PR open
 
 `checkPrs` reads each PR's checks (`gh pr view --json statusCheckRollup`).
+- **Comments and reviews** (`respond`, `main/boards/feedback.ts`): each poll reads the PR's comments and reviews
+  (`gh pr view --json comments,reviews`) and, after a new review, its inline comments (`gh api …/pulls/N/comments`).
+  - Only people who can write to the repository count (`OWNER`, `MEMBER`, `COLLABORATOR`): anyone else's comment
+    could steer an agent that has write access and a shell. Cloth's own replies carry `<!-- cloth:pr-reply -->` and
+    are skipped.
+  - `pr.feedbackAt` is how far it has read. New PRs start when they open; PRs opened before this start at the first
+    poll, so old threads aren't answered (use **Answer comments** for those).
+  - The implementer gets the ticket, the new comments with ids, and the earlier ones for context, and ends with a
+    reply per comment (`changed`, `no change`, `answered`, `needs you`). Changes are committed and pushed; the
+    answers are noted on the ticket, and posted on the PR as one reply when `prReplies` is on. A `needs you` answer, or none at all, leaves the ticket waiting for you.
+  - Up to `feedbackRounds` rounds a PR (`pr.responses`); then new comments only make the ticket wait for you.
 - **Failing checks:** `fix` downloads the failed jobs' logs (`checkLogs`, `cleanLog`), gives them to an
   implementer in the worktree to fix and push, up to `checkFixes` times; then it hands over to you.
 - `tryAutoMerge` merges when checks pass and the review approves (experimental).
@@ -116,6 +192,7 @@ The **reviewer**, also read-only, judges the requirements against the goal and t
 | `pause` / `resume` | Pause or resume a ticket |
 | `stopAgents` | Abort its run |
 | `fixChecks` | Run a fix now |
+| `answerFeedback` | Read every comment and review on the PR again and answer them |
 | `setGoal` | Change the goal (restarts from Requirements) |
 | `applyChanges` | `none` mode: copy the worktree's or copy's changes into the code folder; `commit` mode: merge the branch |
 | `finish` | Mark done; `close` comments on the ticket and removes the worktree |
@@ -144,4 +221,4 @@ rename and delete projects.
 
 ## Tests
 
-`boards` and `tickets` (both `tests/<name>.test.ts`), with stub trackers and git.
+`boards`, `board-details` and `tickets` (all `tests/<name>.test.ts`), with stub trackers and git.

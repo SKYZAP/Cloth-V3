@@ -16,7 +16,7 @@ Both are picked from the mode switch in the composer bar (Chat / Spec → Ship /
 | `src/main/agent/worktrees.ts` | Worker worktrees: create, finish (commit and merge), park, copy working changes for verifiers, clean-up, final commits |
 | `src/main/agent/checks.ts` | Verifier report format; see [agents-and-subagents](../agents-and-subagents/README.md) |
 | `src/main/agent/openspec.ts` | Bundled CLI discovery (`sidecars/openspec`), `runOpenSpec`, `openspecSection`, `pausesBeforeApply` |
-| `src/renderer/src/pages/chat/Workflow.tsx`, `SpecTab.tsx`, `OpenSpec.tsx` | Stage bar and cards, the Spec side panel tab, the OpenSpec reader |
+| `src/renderer/src/pages/chat/Workflow.tsx`, `SpecTab.tsx`, `OpenSpec.tsx` | Stage bar and cards, the side panel's Documents tab (Spec → Ship view), the OpenSpec reader |
 | `src/renderer/src/lib/stageGate.ts`, `stages.ts`, `tickets.ts` | Gate card logic, stage records, ticket progress (shared with Boards) |
 
 ## Spec → Ship
@@ -197,10 +197,29 @@ and the tool result says so.
 - **Stage bar** (`WorkBar.tsx`): Grill, Build, Review. A toggle for auto-continue, and Stop (`stopWorkflow`).
 - **Cards:** question rounds (answer, accept recommendations), stage gates (Approve / Revise / Fix), and review
   findings with their proof.
-- **Spec tab** in the side panel (`SpecTab.tsx`): the feature's documents (spec, as built, tickets, mockup, log), read live
+- **Documents tab** in the side panel (`SpecTab.tsx`), Spec → Ship view: the feature's documents (spec, as built, tickets, mockup, log), read live
   from the folder.
 - **Boards:** a Spec → Ship chat's tickets show as cards with progress (`lib/tickets.ts › ticketProgress`); see
   [boards](../boards/README.md).
+
+### Squads (experimental)
+
+A chat can run Spec → Ship with a **squad** (`SpecWorkflow.squadId`; Agents page › Squads › **Talk to squad**).
+Each stage keeps its own instructions; the squad adds who is speaking and who leads (`squadSection` in
+`shared/squads.ts`, sent with the workflow section, so it changes with the stage):
+
+| Stage | Led by | Runs on the model of |
+|---|---|---|
+| Grill | product manager and business analyst ask (each question names who asks); UX writes the mockup; the tech lead writes the spec | tech lead, else product manager |
+| Build | developer; UX checks the UI against the mockup | developer |
+| Review | QA; security reviewer as one of the checks | QA |
+| Done | product manager; release adds the changelog, migrations and rollback | product manager, else release |
+
+The chat opens with the squad room (who is on the current stage, who's next); see
+[agents-and-subagents](../agents-and-subagents/README.md#squads-experimental).
+
+A role with no model of its own leaves the chat's model as it is. The leading roles' own instructions (editable on
+each agent's page) are added under "Who leads now".
 
 ## OpenSpec mode
 

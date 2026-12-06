@@ -1,7 +1,6 @@
 import { runInNewContext } from 'node:vm'
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync, watch as fsWatch, type FSWatcher } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { basename, sep } from 'node:path'
 import { join } from 'node:path'
 import { Cron } from 'croner'
 import type { Automation, AutomationCommands, AutomationDraft, AutomationInput, AutomationWatch, WorkflowOverview, WorkflowRunSummary, ModelRef, RagMode, Workflow, WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowRunReport } from '@shared/types'
@@ -171,9 +170,7 @@ export class WorkflowService {
 
     let watch: AutomationWatch | null = null
     const w = raw.watch && typeof raw.watch === 'object' ? (raw.watch as { kind?: unknown; url?: unknown; everyMinutes?: unknown }) : null
-    // Watching files needs a folder to watch.
-    if (w?.kind === 'files' && workspace) watch = { kind: 'files' }
-    else if (w?.kind === 'url' && typeof w.url === 'string' && /^https?:\/\/\S+$/i.test(w.url.trim())) {
+    if (w?.kind === 'url' && typeof w.url === 'string' && /^https?:\/\/\S+$/i.test(w.url.trim())) {
       watch = { kind: 'url', url: w.url.trim(), everyMinutes: Math.min(24 * 60, Math.max(1, Math.round(Number(w.everyMinutes) || 60))) }
     }
 
@@ -205,7 +202,6 @@ export class WorkflowService {
     if (!automation.prompt.trim()) throw new Error('Say what the automation should do')
     // An empty folder in a container: the automation gets a folder of its own, made now and kept between runs.
     const workspace = automation.commands?.mode === 'container' && automation.commands.empty ? this.emptyFolder(id) : input.workspace === undefined ? cur.workspace : input.workspace
-    if (automation.watch?.kind === 'files' && !workspace) throw new Error('Choose the folder to watch')
     if (automation.watch?.kind === 'url' && !/^https?:\/\/\S+$/i.test(automation.watch.url)) throw new Error('Give the address of the page to watch, starting with https://')
     if (automation.watch?.kind === 'mcp' && (!automation.watch.serverId || !automation.watch.tool)) throw new Error('Pick the server and tool to check')
     if (automation.commands && !workspace) throw new Error('Choose a folder for its commands to run in')
@@ -357,7 +353,35 @@ export class WorkflowService {
   // ─── Scheduling ───────────────────────────────────────────────────────────
 
   startScheduler(): void {
+    this.retireFileWatches()
     for (const wf of this.list()) this.schedule(wf.id)
+  }
+
+  /**
+   * Automations can no longer run when files in their folder change. One saved that way now runs on its schedule
+   * or by hand; its name is kept for the one-time notice on the Automations page (retiredWatches).
+   */
+  retireFileWatches(): string[] {
+    const rows = this.ctx.db.prepare('SELECT id, name, graph FROM workflows').all() as unknown as { id: string; name: string; graph: string }[]
+    const names: string[] = []
+    for (const r of rows) {
+      const g = json<{ automation?: { watch?: { kind?: string } | null } | null }>(r.graph, {})
+      if (g.automation?.watch?.kind !== 'files') continue
+      const wf = this.get(r.id)
+      if (wf.automation) this.save(r.id, { automation: { ...wf.automation, watch: null } })
+      names.push(r.name)
+    }
+    if (names.length) this.ctx.kv.set(RETIRED_KEY, [...new Set([...this.retiredWatches(), ...names])])
+    return names
+  }
+
+  /** Automations that ran on file changes until that was retired, until the notice is dismissed. */
+  retiredWatches(): string[] {
+    return this.ctx.kv.get<string[]>(RETIRED_KEY, [])
+  }
+
+  dismissRetiredWatches(): void {
+    this.ctx.kv.set(RETIRED_KEY, [])
   }
 
   stopScheduler(): void {
@@ -408,39 +432,6 @@ export class WorkflowService {
       const at = this.active.get(id)
       return at === Infinity || (at !== undefined && Date.now() - at < this.watchTiming.quietMs)
     }
-    if (w.kind === 'files') {
-      const root = wf.workspace
-      if (!root || !existsSync(root)) return this.ctx.log('automation', `${wf.name}: the folder to watch is missing`)
-      const pending = new Set<string>()
-      let timer: NodeJS.Timeout | undefined
-      const fire = () => {
-        if (busy() || !pending.size) return pending.clear()
-        const changed = [...pending].sort()
-        pending.clear()
-        void this.run(id, { changed }, 'change').catch((err) => this.ctx.log('automation', `${wf.name}: run on change failed`, errorMessage(err)))
-      }
-      let watcher: FSWatcher
-      try {
-        watcher = fsWatch(root, { recursive: true }, (_event, file) => {
-          if (!file) return
-          const rel = String(file).split(sep).join('/')
-          // macOS also reports the watched folder itself (by its name), e.g. just after it was made.
-          if (rel === basename(root) && !existsSync(join(root, rel))) return
-          if (IGNORED.test(rel) || busy()) return
-          pending.add(rel)
-          clearTimeout(timer)
-          timer = setTimeout(fire, this.watchTiming.debounceMs)
-        })
-      } catch (err) {
-        return this.ctx.log('automation', `${wf.name}: can't watch ${root}`, errorMessage(err))
-      }
-      watcher.on('error', (err) => this.ctx.log('automation', `${wf.name}: watching stopped`, errorMessage(err)))
-      this.watchers.set(id, () => {
-        clearTimeout(timer)
-        watcher.close()
-      })
-      return
-    }
     // A cheap check on an interval: run only when its answer differs from last time.
     let stopped = false
     const tick = this.checkTick(wf, w, () => stopped || busy())
@@ -455,7 +446,7 @@ export class WorkflowService {
   }
 
   /** One look at a check-based watch: remembers the answer and runs the automation when it changed. */
-  private checkTick(wf: Workflow, w: Exclude<AutomationWatch, { kind: 'files' }>, skip: () => boolean): () => Promise<void> {
+  private checkTick(wf: Workflow, w: AutomationWatch, skip: () => boolean): () => Promise<void> {
     const id = wf.id
     const key = `automation.watch.${id}.${createHash('sha1').update(JSON.stringify(w)).digest('hex').slice(0, 12)}`
     const what = w.kind === 'url' ? `the page at ${w.url}` : `the answer from ${w.tool}`
@@ -486,13 +477,13 @@ export class WorkflowService {
       // Paused: still look once when asked.
       const wf = this.get(id)
       const w = wf.automation?.watch
-      if (w && w.kind !== 'files') await this.checkTick(wf, w, () => false)()
+      if (w) await this.checkTick(wf, w, () => false)()
     }
     return this.watchState(id)
   }
 
   /** What a check-based watch looks at, as text. */
-  private async probe(w: Exclude<AutomationWatch, { kind: 'files' }>): Promise<string> {
+  private async probe(w: AutomationWatch): Promise<string> {
     if (w.kind === 'mcp') {
       const mcp = this.deps.runtime.mcpClients
       if (!mcp) throw new Error('MCP servers are not available here')
@@ -515,7 +506,7 @@ export class WorkflowService {
   /** When a check-based watch last looked, and what went wrong if it failed. */
   watchState(id: string): { checkedAt: number | null; error: string | null } {
     const w = this.get(id).automation?.watch
-    if (!w || w.kind === 'files') return { checkedAt: null, error: null }
+    if (!w) return { checkedAt: null, error: null }
     const key = `automation.watch.${id}.${createHash('sha1').update(JSON.stringify(w)).digest('hex').slice(0, 12)}`
     const v = this.ctx.kv.get<{ checkedAt?: number; error?: string | null }>(key, {})
     return { checkedAt: v.checkedAt ?? null, error: v.error ?? null }
@@ -937,11 +928,11 @@ export function automationGraph(a: Automation): { nodes: WorkflowNode[]; edges: 
 
 const DRAFT_AUTOMATION_SYSTEM = `You set up an automation: a prompt an AI agent runs on a schedule, when something changes, or by hand.
 From the user's description, reply with ONLY a JSON object, no prose:
-{"name": string, "prompt": string, "tools": string[], "servers": [{"id": string, "tools": string[] | null}], "collectionIds": string[], "skills": string[], "watch": null | {"kind": "files"} | {"kind": "url", "url": string, "everyMinutes": 60}, "cron": string | null, "workspace": string | null}
+{"name": string, "prompt": string, "tools": string[], "servers": [{"id": string, "tools": string[] | null}], "collectionIds": string[], "skills": string[], "watch": null | {"kind": "url", "url": string, "everyMinutes": 60}, "cron": string | null, "workspace": string | null}
 - name: 2 to 5 words, sentence case (e.g. "Morning news brief").
 - prompt: the task rewritten as a clear, complete instruction to the agent.
 - tools, servers, collectionIds, skills: pick only from the Available list, exactly as written, and only what the task needs. Use [] when none fit.
-- watch: null unless the description clearly asks to react to changes: files in a folder changing -> {"kind": "files"}; a web page changing -> {"kind": "url", "url": "...", "everyMinutes": 60}.
+- watch: null unless the description clearly asks to react to a web page changing: {"kind": "url", "url": "...", "everyMinutes": 60}.
 - cron: a 5-field cron expression in local time (e.g. "30 8 * * 1-5" for 8:30 on weekdays); null when it should run only on changes or by hand.
 - workspace: a folder path only if the description names one; else null.`
 
@@ -973,7 +964,7 @@ function cleanAutomation(a: Automation | null | undefined): Automation | null {
 function cleanWatch(w: AutomationWatch | null | undefined): AutomationWatch | null {
   if (!w) return null
   const every = (n: unknown) => Math.min(24 * 60, Math.max(1, Math.round(Number(n) || 15)))
-  if (w.kind === 'files') return { kind: 'files' }
+  // Watching a folder for file changes was retired (retireFileWatches): such a watch reads as none.
   if (w.kind === 'url') return { kind: 'url', url: String(w.url ?? '').trim(), everyMinutes: every(w.everyMinutes) }
   if (w.kind === 'mcp') return { kind: 'mcp', serverId: String(w.serverId ?? ''), tool: String(w.tool ?? ''), args: w.args && typeof w.args === 'object' ? w.args : {}, everyMinutes: every(w.everyMinutes) }
   return null
@@ -990,9 +981,7 @@ function cleanCommands(c: AutomationCommands | null | undefined): AutomationComm
 function changeNote(input: unknown): string {
   const i = input as { changed?: unknown; now?: unknown } | null
   if (!i?.changed) return ''
-  if (Array.isArray(i.changed)) return `\n\nThis run started because these files changed in its folder: ${i.changed.slice(0, 50).join(', ')}.`
   return `\n\nThis run started because ${String(i.changed)} changed. What it says now:\n\n${String(i.now ?? '').slice(0, 4000)}`
 }
 
-/** Paths a folder watch ignores: version control, dependencies, build output and editor scratch files. */
-const IGNORED = /(^|\/)(\.git|node_modules|\.cache|dist|out|build|\.next|\.venv|__pycache__)(\/|$)|~$|\.(swp|tmp|crdownload)$/
+const RETIRED_KEY = 'automation.retiredFileWatches'

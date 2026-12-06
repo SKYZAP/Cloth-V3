@@ -15,7 +15,6 @@ describe('schedule sentence', () => {
   })
   it('mentions changes it watches', () => {
     expect(scheduleSentence('0 * * * *', { kind: 'url', url: 'https://x.test', everyMinutes: 15 })).toBe('Every hour · and on changes')
-    expect(scheduleSentence(null, { kind: 'files' })).toBe('When files in its folder change')
     expect(scheduleSentence(null, { kind: 'mcp', serverId: 's', tool: 't', args: {}, everyMinutes: 5 })).toBe('When an MCP check changes')
   })
   it('describes a custom cron and keeps a broken one as written', () => {

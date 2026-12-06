@@ -102,7 +102,7 @@ export function AutomationDetail({
   }, [workflow.id])
   const savedWatch = workflow.automation?.watch
   useEffect(() => {
-    if (savedWatch && savedWatch.kind !== 'files') void api.workflows.watchState(workflow.id).then(setChecked, () => undefined)
+    if (savedWatch) void api.workflows.watchState(workflow.id).then(setChecked, () => undefined)
     else setChecked(null)
   }, [workflow.id, savedWatch?.kind]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -128,9 +128,7 @@ export function AutomationDetail({
     ? 'Say what it should do first.'
     : !upcoming.ok
       ? 'The custom schedule isn’t a valid cron expression.'
-      : watch?.kind === 'files' && !workspace && !emptyBox
-        ? 'Choose the folder to watch.'
-        : watch?.kind === 'url' && !/^https?:\/\/\S+$/i.test(watch.url)
+      : watch?.kind === 'url' && !/^https?:\/\/\S+$/i.test(watch.url)
           ? 'Give the address of the page to watch, starting with https://.'
           : watch?.kind === 'mcp' && (!watch.serverId || !watch.tool)
             ? 'Pick the server and tool to check.'
@@ -247,7 +245,6 @@ export function AutomationDetail({
     if (next === 'none') {
       setWorkspace(null)
       if (commands) setCommands(null)
-      if (watch?.kind === 'files') setWatch(null)
       return
     }
     setWorkspace(null)
@@ -329,7 +326,6 @@ export function AutomationDetail({
             <span className="mr-0.5">Also when</span>
             {(
               [
-                ['files', FolderOpen, 'files in its folder change'],
                 ['url', Eye, 'a web page changes'],
                 ['mcp', Wrench, 'an MCP check changes']
               ] as const
@@ -340,7 +336,7 @@ export function AutomationDetail({
                   key={kind}
                   type="button"
                   aria-pressed={pressed}
-                  onClick={() => setWatch(pressed ? null : newWatch(kind, configs, watch && watch.kind !== 'files' ? watch.everyMinutes : 15))}
+                  onClick={() => setWatch(pressed ? null : newWatch(kind, configs, watch ? watch.everyMinutes : 15))}
                   className={clsx('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-ui transition-colors motion-reduce:transition-none', FOCUS, pressed ? 'border-crimson-line bg-elev-2 text-fg' : 'border-line-strong text-muted hover:text-fg')}
                 >
                   <Icon size={13} aria-hidden="true" />
@@ -352,7 +348,7 @@ export function AutomationDetail({
           {watch && (
             <div className="mt-2 grid gap-2">
               <WatchPicker key={watch.kind} value={watch} onChange={setWatch} folder={workspace} configs={configs} status={status} />
-              {watch.kind !== 'files' && savedWatch && savedWatch.kind === watch.kind && (
+              {savedWatch && savedWatch.kind === watch.kind && (
                 <div className="flex flex-wrap items-center gap-2 text-caption">
                   <span className={checked?.error ? 'text-danger-hi' : 'text-dim'}>{checked?.error ? `Last check failed: ${checked.error}` : checked?.checkedAt ? `Last checked ${timeAgo(checked.checkedAt)}.` : 'Not checked yet.'}</span>
                   <Button size="sm" variant="ghost" className={FOCUS} icon={<RefreshCw size={12} aria-hidden="true" />} onClick={async () => setChecked((await attempt(() => api.workflows.checkNow(workflow.id))) ?? checked)}>

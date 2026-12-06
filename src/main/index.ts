@@ -216,6 +216,7 @@ else {
     splash?.step('Starting the MCP server and the remote link…')
     services.remote.attach({ dispatch, keepAwake, version: app.getVersion() })
     services.workflows.startScheduler()
+    void services.worktrees.sweep()
     services.boards.start()
     void services.updates.checkIfDue()
     await services.mcp.restart()

@@ -514,3 +514,185 @@ html.mobile .prose-cloth pre {
   height: auto;
   margin-inline: auto;
 }
+
+/* Agent faces (components/AgentFace): two dot eyes on the agent's pattern. */
+.agent-eyes {
+  transition: translate 0.18s ease-out;
+}
+.agent-eye {
+  display: block;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.35);
+  transition: scale 0.07s ease-in;
+}
+.agent-eyes[data-blink] .agent-eye {
+  scale: 1 0.12;
+}
+.agent-eyes[data-mood='working'] {
+  animation: agent-glance 2.4s ease-in-out infinite;
+}
+.agent-eyes[data-mood='failed'] .agent-eye {
+  scale: 1 0.45;
+}
+@keyframes agent-glance {
+  0%, 100% { translate: -12% 0; }
+  50% { translate: 12% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-eyes, .agent-eye { transition: none; }
+  .agent-eyes[data-mood='working'] { animation: none; }
+}
+
+/* ---- Boards: holographic ticket cards (pages/boards/HoloCard.tsx) ---- */
+.holo-card {
+  --holo: var(--color-dim);
+  --mx: 50%;
+  --my: 24%;
+  --tx: 0;
+  --ty: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: block;
+  border-radius: 14px;
+  border: 1px solid color-mix(in oklab, var(--holo) 34%, var(--color-line));
+  background: linear-gradient(160deg, color-mix(in oklab, var(--holo) 10%, var(--color-panel)), var(--color-card) 72%);
+  padding: 12px 13px 11px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 10px 26px -16px color-mix(in oklab, var(--holo) 70%, transparent);
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms ease, box-shadow 240ms ease;
+  cursor: default;
+}
+.holo-card[data-state='building'] { --holo: var(--color-agent); }
+.holo-card[data-state='review'] { --holo: var(--color-warn); }
+.holo-card[data-state='failing'] { --holo: var(--color-danger); }
+.holo-card[data-state='done'] { --holo: var(--color-ok); }
+.holo-foil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at var(--mx) var(--my), color-mix(in oklab, var(--holo) 30%, transparent), transparent 55%),
+    linear-gradient(115deg, transparent 22%, rgb(255 120 180 / 0.1) 38%, rgb(110 215 255 / 0.11) 48%, rgb(190 255 150 / 0.08) 58%, transparent 74%);
+  background-size: 100% 100%, 240% 100%;
+  background-position: 0 0, calc(100% - var(--mx)) 0;
+  mix-blend-mode: screen;
+  opacity: 0.5;
+  transition: opacity 200ms ease;
+}
+.holo-card:hover .holo-foil,
+.holo-card:focus-visible .holo-foil,
+.holo-active .holo-foil { opacity: 1; }
+.holo-card:hover:not([data-still]) {
+  transform: perspective(900px) rotateY(calc(var(--tx) * 5deg)) rotateX(calc(var(--ty) * -5deg)) translateY(-2px);
+  border-color: color-mix(in oklab, var(--holo) 60%, var(--color-line));
+}
+.holo-card:focus-visible { outline: 2px solid var(--color-crimson-line); outline-offset: 2px; }
+.holo-active {
+  border-color: color-mix(in oklab, var(--holo) 75%, white 8%);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--holo) 55%, transparent), 0 14px 34px -14px color-mix(in oklab, var(--holo) 80%, transparent);
+}
+.holo-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: color-mix(in oklab, var(--holo) 78%, white);
+}
+.holo-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--holo); box-shadow: 0 0 8px var(--holo); }
+.holo-card[data-state='building']:not([data-still]) .holo-dot { animation: holo-pulse 1.6s ease-in-out infinite; }
+@keyframes holo-pulse { 50% { opacity: 0.35; } }
+.holo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid rgb(255 255 255 / 0.07);
+  background: rgb(255 255 255 / 0.04);
+  font-size: 11.5px;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.holo-ring {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: conic-gradient(currentColor var(--pct), rgb(255 255 255 / 0.14) 0);
+  mask: radial-gradient(circle, transparent 3px, #000 3.5px);
+}
+.holo-card[data-still] .holo-foil { background-position: 0 0, 50% 0; }
+/* Big boards: cards off screen skip layout and paint until scrolled to. */
+.holo-card[data-still] { content-visibility: auto; contain-intrinsic-size: auto 132px; }
+/* Full-art foil (the gathered board): the whole card is foil in the state's colour, the agent is the art,
+   and text sits on dark glass. Sized like a trading card. */
+.holo-full {
+  width: 226px;
+  aspect-ratio: 63 / 88;
+  padding: 6px;
+  border: 0;
+  border-radius: 15px;
+  background: linear-gradient(140deg, var(--holo), color-mix(in oklab, var(--holo) 35%, #0c0c10) 35%, var(--holo) 55%, color-mix(in oklab, var(--holo) 35%, #0c0c10) 80%, var(--holo));
+  box-shadow: 0 22px 44px -24px var(--holo);
+}
+.holo-full .holo-foil { display: none; }
+.foil-in {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: radial-gradient(90% 70% at 50% 40%, color-mix(in oklab, var(--holo) 70%, #0c0c10), color-mix(in oklab, var(--holo) 25%, #0c0c10) 58%, #0c0c10);
+}
+.foil-in::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 18%, rgb(255 90 170 / 0.45) 30%, rgb(255 220 100 / 0.4) 40%, rgb(100 255 210 / 0.4) 50%, rgb(100 170 255 / 0.45) 60%, rgb(200 120 255 / 0.4) 70%, transparent 82%);
+  background-size: 260% 260%;
+  background-position: calc(100% - var(--mx)) calc(100% - var(--my));
+  mix-blend-mode: color-dodge;
+  opacity: 0.4;
+  transition: opacity 300ms ease;
+}
+.foil-in::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle, #fff 0 0.8px, transparent 1.4px) 0 0 / 13px 13px, radial-gradient(circle, #fff 0 0.6px, transparent 1.2px) 6px 7px / 17px 17px;
+  mix-blend-mode: overlay;
+  opacity: 0.4;
+}
+.holo-full:hover .foil-in::before,
+.holo-full:focus-visible .foil-in::before,
+.holo-full.holo-active .foil-in::before { opacity: 0.75; }
+.holo-full:hover:not([data-still]) { transform: perspective(900px) rotateY(calc(var(--tx) * 9deg)) rotateX(calc(var(--ty) * -6deg)) translateY(-4px); }
+.holo-full.holo-active { box-shadow: 0 0 0 2px color-mix(in oklab, var(--holo) 80%, white 10%), 0 22px 44px -18px var(--holo); }
+.foil-glass {
+  position: relative;
+  z-index: 3;
+  margin: 6px;
+  border-radius: 8px;
+  background: rgb(8 8 12 / 0.66);
+  backdrop-filter: blur(6px);
+}
+.holo-full[data-state='todo'] .foil-art { opacity: 0.4; filter: grayscale(0.6); }
+.holo-full[data-still] { contain-intrinsic-size: auto 316px; }
+html.mobile .holo-full { width: 100%; aspect-ratio: auto; min-height: 280px; }
+@media (prefers-reduced-motion: reduce) {
+  .holo-card { transition: none; }
+  .holo-card:hover { transform: none !important; }
+  .holo-foil { background-position: 0 0, 50% 0; }
+  .holo-dot { animation: none !important; }
+  .foil-in::before { transition: none; background-position: 50% 50%; }
+}

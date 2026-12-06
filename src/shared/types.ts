@@ -1,4 +1,5 @@
 // Domain types shared by the main process and the renderer.
+import type { AgentLook } from './agent-look'
 
 // ─── Providers ────────────────────────────────────────────────────────────────
 
@@ -379,6 +380,8 @@ export interface ChatSession {
   projectId: string | null
   /** Work in a Linux container on a private copy of the workspace (null = directly on this PC). */
   container: ContainerSettings | null
+  /** Working in its own git worktree on a branch of its own (null = in the folder itself). `workspace` is then the worktree. */
+  worktree?: ChatWorktree | null
   /** External MCP servers whose tools this chat may use; null = every switched-on server (see shared/mcp-select). */
   mcpServers: string[] | null
   /** Tools switched off for this chat, by name (built-in, custom and mcp__server__tool). */
@@ -456,7 +459,7 @@ export const DEFAULT_AGENT_SETUP: AgentSetup = {
 }
 
 /** The built-in agents, editable but not deletable. (Scout and worker are access modes of a plain `task` job, not agents.) */
-export type AgentBuiltin = 'designer' | 'researcher' | 'reviewer'
+export type AgentBuiltin = 'designer' | 'researcher' | 'reviewer' | 'merger'
 
 /** The skills the built-in Designer always applies. */
 export const DESIGNER_SKILLS = ['ui-ux-pro-max', 'frontend-design', 'web-design-guidelines']
@@ -475,6 +478,10 @@ export interface Agent extends AgentSetup {
   thinking: ThinkingLevel | null
   /** The tier (an AgentTier id) whose model and effort it uses when it has none of its own; null = none. */
   tier: string | null
+  /** How it's drawn: a pattern in its own colour, with eyes (shared/agent-look). null = one from its id. */
+  look: AgentLook | null
+  /** Keeps notes across chats (the `remember` tool) and starts every job with them. */
+  memory: boolean
   builtin: AgentBuiltin | null
   createdAt: number
   updatedAt: number
@@ -699,6 +706,8 @@ export interface SpecWorkflow {
   autoContinue?: boolean
   /** The commit the Build stage started from (git folders only): the review diffs against it. */
   base?: string
+  /** Talking to a squad (shared/squads): each stage is led by its roles, on their model. */
+  squadId?: string | null
 }
 
 /**
@@ -752,6 +761,59 @@ export interface PlanProposal {
   title: string
   steps: string[]
   notes?: string
+  /** A Mermaid stateDiagram-v2 of the states the change adds or touches, when it has any. */
+  diagram?: string
+  /** Its file in the plans folder (~/.cloth/plans), once saved. */
+  file?: string
+}
+
+/** A chat's own git worktree: a separate checkout of the folder's repository on a new branch. */
+export interface ChatWorktree {
+  /** The repository's top folder (the original checkout). */
+  root: string
+  /** The worktree's top folder. */
+  dir: string
+  /** The chat's branch, and the branch it started from and merges back into. */
+  branch: string
+  base: string
+  /** The chat's folder before it moved into the worktree, where it goes back to. */
+  origin: string
+  /** The pull request opened from the branch, if any. */
+  prUrl?: string
+}
+
+/** Where a worktree chat's branch stands. */
+export interface WorktreeStatus {
+  branch: string
+  base: string
+  /** Commits on the branch that its base doesn't have. */
+  ahead: number
+  /** Files changed and not committed yet. */
+  uncommitted: number
+  /** Commits on the base since the branch started. */
+  behind: number
+  prUrl: string | null
+}
+
+/** What finishing a worktree chat did. */
+export interface WorktreeFinish {
+  action: 'merge' | 'pr' | 'keep' | 'discard'
+  ok: boolean
+  /** In words, for the chat: merged, the PR's address, the branch kept, or why it didn't merge. */
+  message: string
+  prUrl?: string
+  /** The branch the work is kept on, when it is. */
+  branch?: string
+}
+
+/** A plan saved in the plans folder. */
+export interface PlanFile {
+  file: string
+  title: string
+  /** The chat that presented it. */
+  chatId: string | null
+  createdAt: number
+  steps: number
 }
 
 /** One file changed by a write/edit tool call; undoable from its checkpoint. */
@@ -830,6 +892,8 @@ export interface ToolTrace {
   questions?: QuestionRound
   /** For `finish_stage` calls: a Spec → Ship stage waiting for the user's OK. */
   stageGate?: StageGate
+  /** For `merge_confidence` calls: the score and every signal behind it. */
+  merge?: import('./merge').MergeConfidence
 }
 
 export interface ComputerTrace {
@@ -1126,9 +1190,8 @@ export interface Automation {
   commands: AutomationCommands | null
 }
 
-/** What an automation watches: files in its folder, or a cheap check (a web page, an MCP tool's answer) every few minutes. */
+/** What an automation watches: a cheap check (a web page, an MCP tool's answer) every few minutes. (Watching a folder's files was retired.) */
 export type AutomationWatch =
-  | { kind: 'files' }
   | { kind: 'url'; url: string; everyMinutes: number }
   | { kind: 'mcp'; serverId: string; tool: string; args: Record<string, unknown>; everyMinutes: number }
 

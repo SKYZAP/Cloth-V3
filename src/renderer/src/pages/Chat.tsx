@@ -67,12 +67,13 @@ import { ComposerBar } from './chat/ComposerBar'
 import { OpenSpecBar, OpenSpecStepCard } from './chat/OpenSpec'
 import { PlanApprovalLine, PlanCard } from './chat/PlanCard'
 import { RoundCard, StageDivider, StageGateCard } from './chat/Workflow'
+import { SquadRoom, squadHint, useSquadRoom } from './chat/SquadRoom'
 import { openSpecDocs } from './chat/setupNav'
 import { docsVersion, ticketProgress } from '@/lib/tickets'
 import { cyclesPermission, nextModePatch, planStatus } from '@/lib/permissions'
 import { drain, enqueue, promote, requeue, setNudges, unqueue, useQueue, type QueuedMessage } from '@/lib/queue'
 import { agentSlug, invokedSkills, mentionAt, mentionedAgents, SkillText, SkillToken, slashAt, unknownSkills } from './chat/slash'
-import { initials } from './Agents'
+import { AgentFace } from '@/components/AgentFace'
 
 const SPRING_PRESS = { type: 'spring', stiffness: 700, damping: 14 } as const
 /** A citation in a reply: [n], not a Markdown link [n](…). The same pattern Markdown turns into chips. */
@@ -1222,6 +1223,7 @@ function ChatView({
   const specDocs = useMemo(() => (session.workflow ? { sessionId: session.id, slug: session.workflow.slug, version: docsAt, active: tix.active, finished: tix.finished } : undefined), [session.id, session.workflow, docsAt, tix])
   const openspecRun = session.openspec && session.openspec.step !== 'done' ? session.openspec : null
   const showBar = !!workBar || flowBar || !!openspecRun
+  const squadRoom = useSquadRoom(session.workflow?.squadId)
   const awaiting = useMemo(() => new Set([...approvals, ...questions].map((a) => a.toolCallId).filter((x): x is string => !!x)), [approvals, questions])
 
   const regenerate = async (assistantId: string) => {
@@ -1407,6 +1409,7 @@ function ChatView({
       >
         {/* A chat log: screen readers announce new turns, and wait while a reply is still streaming. */}
         <div role="log" aria-label="Conversation" aria-live="polite" aria-busy={running} className={clsx('mx-auto w-[min(var(--chat-col),calc(100%-64px))] pt-[84px] mobile:w-[calc(100%-28px)] mobile:pt-[64px]', showBar ? 'pb-[300px] mobile:pb-[240px]' : 'pb-[250px] mobile:pb-[190px]')}>
+          {squadRoom && session.workflow && <SquadRoom room={squadRoom} flow={session.workflow} />}
           {!messages.length && <Welcome onPick={(t) => void send(t)} session={session} project={project} agent={agent} hasKnowledge={collections.length > 0 && session.knowledgeEnabled} />}
           {archived.length > 0 && (
             <div className="mb-6">
@@ -1608,7 +1611,7 @@ function ChatView({
               }
             }}
             rows={1}
-            placeholder={!session.model ? 'Pick a model below to start' : specArmed ? 'Describe what you want to build. Spec → Ship starts when you send it.' : (hint ?? 'Ask anything — / for a skill, @ for an agent')}
+            placeholder={!session.model ? 'Pick a model below to start' : specArmed ? 'Describe what you want to build. Spec → Ship starts when you send it.' : (hint ?? squadHint(squadRoom, session.workflow) ?? 'Ask anything — / for a skill, @ for an agent')}
             className={clsx(
               'relative block max-h-[220px] w-full resize-none bg-transparent px-[18px] pb-1.5 pt-4 text-body leading-relaxed text-fg outline-none [scrollbar-gutter:stable] placeholder:text-dim focus-visible:outline-none',
               (inline.length > 0 || tagged.length > 0) && 'text-transparent caret-fg'
@@ -1800,9 +1803,7 @@ function AgentMenu({ agents, total, index, query, onPick, onHover }: { agents: {
                 className="relative grid w-full grid-cols-[auto_auto_1fr] items-center gap-3 rounded-[10px] px-2.5 py-2 text-left"
               >
                 {i === index && <motion.span layoutId="mention-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
-                <span aria-hidden="true" className="relative flex h-6 w-6 items-center justify-center rounded-[7px] bg-agent-soft text-micro font-semibold tracking-tight text-agent">
-                  {initials(a.name)}
-                </span>
+                <AgentFace agent={a} size={24} className="relative" />
                 <span className="relative text-ui text-agent">{a.name}</span>
                 <span className="relative truncate text-caption text-dim">{a.purpose || 'No purpose given'}</span>
               </button>

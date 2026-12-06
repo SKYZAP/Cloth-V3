@@ -112,28 +112,18 @@ describe('automation commands', () => {
 })
 
 describe('automation triggers', () => {
-  it('runs when a file in its folder changes, and says which', async () => {
+  it('retires file-change watches: such an automation runs on its schedule or by hand, and is listed once', () => {
     const { services } = setup()
-    const folder = mkdtempSync(join(tmpdir(), 'cloth-watch-'))
-    services.workflows.watchTiming = { debounceMs: 150, quietMs: 300 }
-    let asked = ''
-    faux!.setResponses([
-      (ctx) => {
-        asked = lastUser(ctx)
-        return fauxAssistantMessage('Noted.')
-      }
-    ])
-    const wf = services.workflows.createAutomation({ name: 'Watch', automation: { ...base, watch: { kind: 'files' } }, workspace: folder, cronEnabled: true })
-    await wait(200)
-    writeFileSync(join(folder, 'notes.md'), 'hello')
-    for (let i = 0; i < 40 && !asked; i++) await wait(100)
-    expect(asked).toContain('these files changed in its folder')
-    expect(asked).toContain('notes.md')
-    const runs = services.workflows.runs(wf.id)
-    expect(runs[0]).toMatchObject({ trigger: 'change', input: { changed: ['notes.md'] } })
-    expect(() => services.workflows.saveAutomation(wf.id, { automation: { ...base, watch: { kind: 'files' } }, workspace: null })).toThrow(/folder to watch/)
-    services.workflows.stopScheduler()
-  }, 20_000)
+    const wf = services.workflows.createAutomation({ name: 'Watch', automation: { ...base, watch: { kind: 'url', url: 'https://example.test/', everyMinutes: 60 } } })
+    // Saved by an older Cloth: watching its folder's files.
+    services.ctx.db.prepare('UPDATE workflows SET graph = ? WHERE id = ?').run(JSON.stringify({ nodes: [], edges: [], workspace: null, automation: { ...base, watch: { kind: 'files' } } }), wf.id)
+    expect(services.workflows.retireFileWatches()).toEqual(['Watch'])
+    expect(services.workflows.get(wf.id).automation?.watch).toBeNull()
+    expect(services.workflows.retireFileWatches()).toEqual([])
+    expect(services.workflows.retiredWatches()).toEqual(['Watch'])
+    services.workflows.dismissRetiredWatches()
+    expect(services.workflows.retiredWatches()).toEqual([])
+  })
 
   it('checks a page and runs only when what it says changes', async () => {
     const { services } = setup()
@@ -166,35 +156,6 @@ describe('automation triggers', () => {
 })
 
 describe('on and paused', () => {
-  it('a paused watch-only automation ignores changes until it is turned on', async () => {
-    const { services } = setup()
-    const folder = mkdtempSync(join(tmpdir(), 'cloth-watch-'))
-    services.workflows.watchTiming = { debounceMs: 150, quietMs: 300 }
-    let asked = ''
-    faux!.setResponses([
-      (ctx) => {
-        asked = lastUser(ctx)
-        return fauxAssistantMessage('Noted.')
-      }
-    ])
-    const wf = services.workflows.createAutomation({ name: 'Paused watch', automation: { ...base, watch: { kind: 'files' } }, workspace: folder, cronEnabled: false })
-    expect(wf).toMatchObject({ cron: null, cronEnabled: false })
-    await wait(200)
-    writeFileSync(join(folder, 'a.md'), 'one')
-    await wait(800)
-    expect(services.workflows.runs(wf.id)).toHaveLength(0)
-    expect(asked).toBe('')
-
-    const on = services.workflows.saveAutomation(wf.id, { cronEnabled: true })
-    expect(on).toMatchObject({ cron: null, cronEnabled: true })
-    await wait(200)
-    writeFileSync(join(folder, 'b.md'), 'two')
-    for (let i = 0; i < 40 && !asked; i++) await wait(100)
-    expect(asked).toContain('b.md')
-    expect(services.workflows.runs(wf.id)[0]).toMatchObject({ trigger: 'change' })
-    services.workflows.stopScheduler()
-  }, 20_000)
-
   it('stays paused with no schedule and no watch', () => {
     const { services } = setup()
     const wf = services.workflows.createAutomation({ name: 'Nothing', automation: base, cronEnabled: true })

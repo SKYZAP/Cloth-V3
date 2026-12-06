@@ -60,7 +60,7 @@ export function CompareTable({ agents, activity, selected, onOpen }: { agents: A
                   aria-expanded={selected === a.id}
                   className="mx-auto grid max-w-[130px] justify-items-center gap-1.5 rounded-[8px] p-1 text-caption font-semibold outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line"
                 >
-                  <Tile name={a.name} builtin={a.builtin} layoutId={`agent-tile-${a.id}`} />
+                  <Tile agent={a} layoutId={`agent-tile-${a.id}`} />
                   <span className="max-w-full truncate">{a.name}</span>
                 </button>
               </th>

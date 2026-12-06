@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react'
 import clsx from 'clsx'
+import { MergeLedger } from './MergeLedger'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowCounterClockwise,
@@ -178,6 +179,12 @@ export function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, comp
       {trace.swatch && trace.status === 'ok' && (
         <div className="pb-3.5 pl-12 pr-3">
           <SwatchCard swatch={trace.swatch} />
+        </div>
+      )}
+
+      {trace.merge && trace.status === 'ok' && trace.merge.summary.files > 0 && !open && (
+        <div className="pb-3.5 pl-12 pr-3">
+          <MergeLedger {...trace.merge} className="max-w-[720px]" />
         </div>
       )}
 
@@ -506,6 +513,8 @@ const LIVE: Record<string, string> = {
   shell_stop: 'Stopping a command',
   terminal_read: 'Reading the terminal',
   git_diff: 'Reading the changes',
+  merge_confidence: 'Scoring the change',
+  remember: 'Remembering',
   web_search: 'Searching the web for',
   web_fetch: 'Fetching',
   rag_search: 'Searching knowledge for',
@@ -539,7 +548,7 @@ const LIVE: Record<string, string> = {
 }
 
 /** Steps whose target says nothing a person needs while it runs. */
-const NO_TARGET = new Set(['todo_write', 'present_plan', 'skill_list', 'rag_collections', 'session_list', 'shell_output', 'shell_stop', 'terminal_read', 'git_diff'])
+const NO_TARGET = new Set(['todo_write', 'present_plan', 'skill_list', 'rag_collections', 'session_list', 'shell_output', 'shell_stop', 'terminal_read', 'git_diff', 'merge_confidence'])
 
 const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1)
 

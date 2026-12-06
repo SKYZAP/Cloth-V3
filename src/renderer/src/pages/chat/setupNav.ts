@@ -14,9 +14,11 @@ interface SetupNav {
   run: { id: string; seq: number } | null
   /** The file (relative to the chat's folder) the Files tab should show next; cleared once it has. */
   file: { path: string; seq: number } | null
+  /** The plan (its file in ~/.cloth/plans) the Documents tab should show next. */
+  plan: { file: string; seq: number } | null
 }
 
-export const useSetupNav = create<SetupNav>(() => ({ seq: 0, tab: 'setup', pending: null, run: null, file: null }))
+export const useSetupNav = create<SetupNav>(() => ({ seq: 0, tab: 'setup', pending: null, run: null, file: null, plan: null }))
 
 /** Open the chat's side panel on Setup at a section, with its Filter box focused. */
 export function openSetupSection(section: SetupSection): void {
@@ -40,9 +42,15 @@ export function takeAgentRun(seq: number): void {
   if (useSetupNav.getState().run?.seq === seq) useSetupNav.setState({ run: null })
 }
 
-/** Open the chat's side panel on the Spec tab (the Spec → Ship documents). */
+/** Open the chat's side panel on the Documents tab (plans, and the Spec → Ship and OpenSpec documents). */
 export function openSpecDocs(): void {
   useSetupNav.setState({ seq: useSetupNav.getState().seq + 1, tab: 'spec' })
+}
+
+/** Open the chat's side panel on Documents, reading one plan (its file in ~/.cloth/plans). */
+export function openPlan(file: string): void {
+  const seq = useSetupNav.getState().seq + 1
+  useSetupNav.setState({ seq, tab: 'spec', plan: { file, seq } })
 }
 
 /** Open the chat's side panel on Files, showing one file (a path relative to the chat's folder). */

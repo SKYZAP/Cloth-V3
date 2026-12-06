@@ -2,7 +2,7 @@
 
 An automation is a prompt that an agent runs unattended:
 - on a **schedule** (cron);
-- when **something changes** (files in a folder, a web page, an MCP tool's answer);
+- when **something changes** (a web page, an MCP tool's answer);
 - or **by hand**.
 
 It runs with a fixed set of tools, knowledge, skills and MCP servers, and decides itself how to report: a chat, a
@@ -34,7 +34,7 @@ timestamps), `workflow_runs`, `workflow_versions` (saved versions).
 | `tools` | Built-in and custom tools **by name**: the exact list (`onlyTools`) |
 | `servers` | MCP servers `{id, tools: string[] \| null}` |
 | `collectionIds`, `skills` | Knowledge and skills it may use |
-| `watch` | `null`, `{kind: 'files'}`, `{kind: 'url', url, everyMinutes}`, or `{kind: 'mcp', serverId, tool, args, everyMinutes}` |
+| `watch` | `null`, `{kind: 'url', url, everyMinutes}`, or `{kind: 'mcp', serverId, tool, args, everyMinutes}` |
 | `commands` | `null` (no commands), `{mode: 'allowlist', allow: [...]}`, or `{mode: 'container', image, network, empty?}` |
 
 Plus, on the workflow: `cron` + `cronEnabled`, and `workspace` (the folder it works in).
@@ -67,12 +67,11 @@ Every save stores a version (`workflow_versions`).
 
 They're active while `cronEnabled` is on.
 
-**Files** (`fs.watch(workspace, {recursive: true})`):
-- ignores `.git`, `node_modules`, caches, build output, swap and temp files (`IGNORED`);
-- collects changed paths and runs 4 s after the last change (`debounceMs`) with input `{changed: [...]}`,
-  trigger `change`;
-- the automation's **own writes don't re-trigger it**: changes during a run and for 5 s after (`quietMs`) are
-  ignored.
+**Files changing in a folder** is no longer a trigger (it ran on every save, editor swap file and build). At
+startup `retireFileWatches()` turns any automation saved with `{kind: 'files'}` into one that runs on its schedule
+or by hand, and keeps its name in `kv` (`automation.retiredFileWatches`). The Automations page shows those names
+once (`retiredWatches()`), until **Got it** (`dismissRetiredWatches()`). A drafted automation never gets a files
+watch, and an older one read before startup's pass reads with no watch.
 
 **URL / MCP check:** every `everyMinutes` it fetches the page or calls the tool (`probe`).
 - It compares the answer with the last one, which is kept in `kv` (`automation.watch.<id>.<hash>`), and runs only
@@ -121,7 +120,16 @@ You can **reply** in the report chat, which carries on as a normal chat with the
 
 ## The page
 
-- **Overview** (`overview()`): every automation with next run, last run, status and trigger type.
+Each automation is a flow lane (`pages/automation/FlowLane.tsx`), read left to right, the ones that are on first:
+- Its name (opens it) and a status line: running, the last failure, the next run, or the last run.
+- **When** (the schedule or watch in words, or "When you run it") → **Uses** (commands, tools, servers, knowledge,
+  skills; left out when there's nothing) → **Agent** (its face and name, or Cloth Agent) → **Reports to** (a chat,
+  a notification or knowledge, from its reporting tools; else its run history). After a failed run the last box
+  says which step failed.
+- **Run now**, and a switch that turns the schedule or watch on and off (`saveAutomation` with `cronEnabled`).
+- **New automation** is the last row. On narrow widths the steps wrap under the name.
+- The one-time notice about retired file watches, when there is one.
+- An automation, or a new one (`Compose`), opens in the inspector.
 - **History** (`runs(id)`): runs with input, status, files written and the report chat.
 - **Detail:** prompt, access (tools, servers, knowledge, skills, commands), schedule and watch, versions.
 - **Export:** package an automation as a standalone Windows app; see [app-export](../app-export/README.md).

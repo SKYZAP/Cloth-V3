@@ -66,7 +66,7 @@ const TABS: { id: PanelTab; label: string; icon: typeof TerminalWindow }[] = [
   { id: 'terminal', label: 'Terminal', icon: TerminalWindow },
   { id: 'git', label: 'Git', icon: GitBranch },
   { id: 'agents', label: 'Agents', icon: Robot },
-  { id: 'spec', label: 'Spec', icon: ListChecks },
+  { id: 'spec', label: 'Documents', icon: ListChecks },
   { id: 'swatches', label: 'Swatches', icon: Swatches }
 ]
 

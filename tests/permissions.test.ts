@@ -315,7 +315,10 @@ describe('Plan mode', () => {
     expect(system(seen[0])).not.toMatch(/"name":\s*"write"/)
     const plan = first.traces.find((t) => t.id === 'p')!
     expect(plan.status).toBe('ok')
-    expect(plan.plan).toEqual({ title: 'Add a notes file', steps: ['Create notes.md', 'Write the summary'], notes: 'No tests needed' })
+    expect(plan.plan).toMatchObject({ title: 'Add a notes file', steps: ['Create notes.md', 'Write the summary'], notes: 'No tests needed' })
+    // Kept as Markdown in the config folder's plans/, next to settings.
+    expect(plan.plan!.file).toMatch(/-add-a-notes-file\.md$/)
+    expect(readFileSync(join(env.services.ctx.configDir, 'plans', plan.plan!.file!), 'utf8')).toContain('1. Create notes.md')
 
     const approved = await env.services.chat.approvePlan(env.session.id, 'auto')
     expect(approved).toMatchObject({ permissions: 'auto', fileAccess: 'write' })

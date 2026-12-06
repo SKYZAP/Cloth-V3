@@ -1,3 +1,4 @@
+import type { AgentLook } from './agent-look'
 import type { DesignDraft, DesignInput, DesignSystem } from './design'
 import type {
   CertificateInfo,
@@ -284,7 +285,7 @@ export interface ClothApi {
      */
     approvePlan(sessionId: string, mode: 'auto' | 'manual'): Promise<ChatSession>
     /** Start Spec → Ship (grill, spec, tickets, build, review); `idea` is sent as the first message. */
-    startWorkflow(sessionId: string, idea?: string): Promise<ChatSession>
+    startWorkflow(sessionId: string, idea?: string, squadId?: string | null): Promise<ChatSession>
     /** Approve the current Spec → Ship stage: the chat moves on and starts the next one. */
     advanceWorkflow(sessionId: string): Promise<ChatSession>
     /** Whether a finished Build goes straight on to the Review without waiting for an OK. */
@@ -299,13 +300,17 @@ export interface ClothApi {
     create(input?: AgentInput & { template?: string }): Promise<Agent>
     update(id: string, patch: AgentInput): Promise<Agent>
     duplicate(id: string): Promise<Agent>
+    /** The agent's memory notes (Markdown, one note a line). */
+    memory(id: string): Promise<string>
+    /** Replace the agent's memory; '' forgets everything. */
+    setMemory(id: string, text: string): Promise<string>
     remove(id: string): Promise<void>
     /** Its tools and skills with what each adds to a request (as if it had full access to a folder). */
     setup(id: string): Promise<ChatSetup>
     /** A name and purpose from a description, to check before generating. */
     draft(description: string, model?: ModelRef | null, thinking?: ThinkingLevel): Promise<{ name: string; purpose: string }>
     /** Write the instructions and save the agent. */
-    generate(input: { description: string; name: string; purpose: string; model?: ModelRef | null; thinking?: ThinkingLevel }): Promise<Agent>
+    generate(input: { description: string; name: string; purpose: string; model?: ModelRef | null; thinking?: ThinkingLevel; look?: AgentLook | null }): Promise<Agent>
     /** The instructions with a change applied (not saved). */
     rewrite(instructions: string, request: string, model?: ModelRef | null, thinking?: ThinkingLevel): Promise<string>
   }
@@ -368,6 +373,13 @@ export interface ClothApi {
     stopAgents(ticketId: string): Promise<import('./boards').BoardOverview>
     /** Have an agent read the PR's failing checks, fix the code and push to the same PR. */
     fixChecks(ticketId: string): Promise<import('./boards').BoardOverview>
+    /** An agent reads every comment and review on the ticket's PR again and answers them, changing the code where needed. */
+    answerFeedback(ticketId: string): Promise<import('./boards').BoardOverview>
+    /** A ticket's details: the tracker's, with gaps inferred from the code folder, and your edits. */
+    details(ticketId: string): Promise<import('./boards').TicketDetails>
+    editDetails(ticketId: string, edit: import('./boards').TicketDetailsEdit): Promise<import('./boards').TicketDetails>
+    /** Whether gh is installed and signed in to GitHub, for board setup. */
+    github(): Promise<{ installed: boolean; user: string | null }>
     /** Chat projects linked to a board on the connected tracker, by chat project id. */
     links(): Promise<Record<string, import('./boards').BoardLink>>
     /** Link a chat project to the tracker project with its name, creating one in Plane when there is none, and show that board. */
@@ -428,6 +440,26 @@ export interface ClothApi {
     /** A new runner for a Hugging Face model; its files download in the background (progress: kind 'model'). */
     addHubModel(input: { repo: string; quant: string; projector?: string | null; name?: string; params?: number | null }): Promise<import('./types').Runner>
   }
+  /** A chat working in its own git worktree, on a branch of its own. */
+  /** Squads (experimental): saved agents, one per role, that run Spec → Ship together. */
+  squads: {
+    list(): Promise<import('./squads').Squad[]>
+    create(input: { name: string; extra?: import('./squads').SquadRole[] }): Promise<import('./squads').Squad>
+    rename(id: string, name: string): Promise<import('./squads').Squad>
+    addRole(id: string, role: import('./squads').SquadRole): Promise<import('./squads').Squad>
+    removeRole(id: string, role: import('./squads').SquadRole, deleteAgent?: boolean): Promise<import('./squads').Squad>
+    remove(id: string, deleteAgents?: boolean): Promise<void>
+    /** Pitch a feature: a new chat in `workspace` running Spec → Ship with the squad. */
+    talk(id: string, workspace: string, idea: string): Promise<ChatSession>
+    /** A chat for a ceremony (estimate, stand-up, retro), with the squad in its instructions; send `message` from its box. */
+    ritual(id: string, ritual: import('./squads').SquadRitual, workspace: string | null): Promise<{ chat: ChatSession; message: string }>
+  }
+  worktrees: {
+    start(sessionId: string): Promise<import('./types').WorktreeStatus>
+    status(sessionId: string): Promise<import('./types').WorktreeStatus>
+    /** Merge back, open (or update) a pull request, keep the branch, or discard it. */
+    finish(sessionId: string, action: import('./types').WorktreeFinish['action'], message?: string): Promise<import('./types').WorktreeFinish>
+  }
   containers: {
     status(force?: boolean): Promise<ContainerStatus>
     /** What a container chat changed in its copy, against the real folder. */
@@ -468,11 +500,22 @@ export interface ClothApi {
     /** Its chats are kept (taken out of the project) unless deleteChats. */
     remove(id: string, opts?: { deleteChats?: boolean }): Promise<void>
   }
+  /** Plans from Plan mode, saved as Markdown in the plans folder (~/.cloth/plans). */
+  plans: {
+    list(): Promise<import('./types').PlanFile[]>
+    /** A plan's Markdown, without its front matter. */
+    read(file: string): Promise<string>
+    /** Show the plans folder (or one plan) in the file manager. */
+    reveal(file?: string): Promise<void>
+  }
   workflows: {
     list(): Promise<Workflow[]>
     get(id: string): Promise<Workflow>
     /** Run history and upcoming schedule for every automation, for the overview. */
     overview(): Promise<import('./types').WorkflowOverview>
+    /** Automations that ran when files changed, until that trigger was retired (for a one-time notice). */
+    retiredWatches(): Promise<string[]>
+    dismissRetiredWatches(): Promise<void>
     remove(id: string): Promise<void>
     run(id: string, input?: unknown): Promise<WorkflowRun>
     cancel(runId: string): Promise<void>

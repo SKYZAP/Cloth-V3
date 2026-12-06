@@ -143,7 +143,7 @@ describe('agent files', () => {
     expect(docs).toMatchObject({ id: 'agt_file_docs-bot', purpose: 'Keeps the docs current.', instructions: 'Write plainly.', webEnabled: true, fileAccess: 'read' })
 
     services.agents.remove(a.id)
-    expect(readdirSync(dir).sort()).toEqual(['code-reviewer.md', 'designer.md', 'docs-bot.md', 'researcher.md'])
+    expect(readdirSync(dir).sort()).toEqual(['code-reviewer.md', 'designer.md', 'docs-bot.md', 'merge-confidence.md', 'researcher.md'])
   })
 
   it('brings back a built-in whose file was deleted, and lists a broken file as a problem', () => {

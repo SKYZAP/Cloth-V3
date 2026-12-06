@@ -2,10 +2,11 @@
 
 Where a chat's agent works:
 - **directly in a folder** on this computer;
+- **in a git worktree** of that folder's repository, on a branch of its own;
 - **in a Linux container** on a private copy of that folder;
 - **with no folder at all**.
 
-For Spec → Ship workers, also in a git worktree.
+Spec → Ship workers also get worktrees of their own.
 
 ## Choosing where
 
@@ -13,6 +14,7 @@ For Spec → Ship workers, also in a git worktree.
 |---|---|---|---|
 | `workspace: null`, `container: null` | Nowhere (no folder tools) | none | none |
 | `workspace: <path>` | The folder itself | bash (macOS and Linux), PowerShell plus Git Bash (Windows) | Immediately; undo per change (checkpoints) |
+| `worktree: {branch, base, origin, dir}` | A worktree of the folder's repository on `cloth/chat/<title>-<id>` | as a folder chat | Only when you **merge it back** or open a pull request |
 | `container: {image, network}` | A copy of the folder (or an empty one) mounted at `/workspace` | bash in the container | Only through **Apply** in the review sheet |
 | Spec → Ship worker | A git worktree on its own branch | as the chat | Merged when the worker finishes; see [spec-to-ship](../spec-to-ship/README.md) |
 
@@ -24,11 +26,34 @@ How a chat gets its folder:
 The **container** switch (Settings or the composer's folder menu) holds an image (default `node:22`) and whether
 the network is on.
 
+## Worktree chats
+
+The folder menu's **Runs in** switch has **Git worktree** when the chat's folder is a git repository (and the chat
+isn't in a container). Choosing it:
+- creates a worktree under `<dataDir>/worktrees` on a new branch from the folder's current branch;
+- points the chat's folder at the worktree and keeps the original in `worktree.origin`;
+- tells the agent its branch and base, and not to switch branches or merge.
+
+The composer's folder chip then shows the branch. The folder menu shows how far the branch is ahead of and behind its
+base, the uncommitted files, and four ways to end it:
+
+| Action | What happens | The chat afterwards |
+|---|---|---|
+| **Merge back** | Commits what's left, merges the branch into the base, removes the worktree | Back in the folder |
+| **Open a pull request** | Commits, pushes the branch to `origin`, runs `gh pr create` | Stays in the worktree; later work goes to the same PR |
+| **Keep the branch** | Commits what's left and removes the worktree; the branch stays | Back in the folder |
+| **Discard** (asks first) | Removes the worktree and deletes the branch | Back in the folder |
+
+It can't start while the chat runs, and it refuses folders that aren't git repositories. At start-up Cloth sweeps
+leftover worktrees and moves chats whose worktree folder is gone back to their folder.
+
 ## Code map
 
 | File | Role |
 |---|---|
 | `src/main/agent/containers.ts` | `ContainerService`: engine status, the copy, running the container, exec, changes / apply / discard / reset, idle stop, the `dockerCli` wrapper |
+| `src/main/agent/chat-worktree.ts` | `ChatWorktrees`: start, status, finish (merge, PR, keep, discard), the start-up sweep |
+| `src/renderer/src/pages/chat/Worktree.tsx` | The worktree box in the folder menu |
 | `src/main/agent/runtime-cli.ts` | Which container program to run: Docker Desktop's `docker`, or Rancher Desktop's `docker` or `nerdctl` |
 | `src/main/agent/ports.ts` | `PortService`: opens servers listening inside a container on this computer |
 | `src/main/agent/workspace.ts` | Folder tools, path confinement, checkpoints; see [agent-runtime](../agent-runtime/README.md) |
@@ -156,5 +181,5 @@ agent may run arbitrary commands without an allowlist; see [automations](../auto
 
 ## Tests
 
-`containers` (stubbed `DockerRun`), `containers.live` (real Docker; skipped without it) and `ports` (all
+`chat-worktree` (real git in temporary repositories), `containers` (stubbed `DockerRun`), `containers.live` (real Docker; skipped without it) and `ports` (all
 `tests/<name>.test.ts`).

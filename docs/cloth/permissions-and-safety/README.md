@@ -54,7 +54,15 @@ earlier about approvals".
 
 1. In Plan mode the agent has read-only tools plus `present_plan`. Writes and commands throw `PLAN_REFUSAL`.
    Computer use is off.
-2. `present_plan({title, steps, notes})` shows a `PlanCard`.
+2. `present_plan({title, steps, notes, diagram})` saves the plan and shows a `PlanCard`:
+   - `diagram` (optional) is a Mermaid `stateDiagram-v2` of the states the change adds or changes, following the
+     statechart rules: states in the user's words, arrows labelled with events, conditions in `[brackets]`, 20
+     arrows at most. The fence is stripped if the model sends one.
+   - The plan is written as Markdown to `<config>/plans/<date>-<title>.md` (`plans.ts`, `~/.cloth/plans` next to
+     settings): front matter (`title`, `created`, `chat`), then Steps, States (the diagram) and Notes. Presenting
+     a revised plan with the same title in the same chat replaces its file. `plan.file` names it.
+   - The `PlanCard` is a box with the title and the step count; it opens the plan in the side panel's
+     **Documents › Plans** (`openPlan(file)`). A plan from before plans were saved shows its steps in place.
 3. **Approve in Auto** or **Approve in Manual** calls `chat.approvePlan(id, mode)`:
    - sets the mode;
    - starts a run with a hidden `<plan-approval mode="…">` block ("Plan approved. Carry it out… keep the todo list

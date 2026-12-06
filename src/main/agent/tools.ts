@@ -1,3 +1,4 @@
+import { savePlan } from './plans'
 import type { AutoApprove, FileAccess, FileChange, Permissions, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem, ReviewFinding } from '@shared/types'
 import type { SettingsService } from '../core/settings'
 import type { LspManager } from './lsp'
@@ -20,6 +21,7 @@ import { docsOnly, openTickets } from './workflow'
 import { git, repoRoot } from '../panel/git'
 import type { HubAdmin } from './admin'
 import { pausesBeforeApply, runOpenSpec } from './openspec'
+import { memoryForPrompt, memoryLine } from '@shared/memory'
 import { OPENSPEC_STEP_LABEL, type OpenSpecRun, type OpenSpecStepReport } from '@shared/types'
 
 export interface ToolDetails {
@@ -42,6 +44,8 @@ export interface ToolDeps {
   lsp?: LspManager
   /** The global coding rules folder (rules.ts). */
   rulesDir?: string
+  /** Where present_plan saves plans (plans.ts). */
+  plansDir?: string
   /** Where Cloth installs formatters and linters (formatter-install.ts). */
   formattersDir?: string
   /** For the formatting and linting settings. */
@@ -52,6 +56,8 @@ export interface ToolDeps {
   terminals?: ChatTerminals
   /** Cloth itself: other chats, and setting up agents, automations, MCP servers and providers (admin.ts). */
   hub?: HubAdmin
+  /** Saved agents: the memory of the one this is (`remember`). */
+  agents?: { find(id: string | null | undefined): { memory: boolean } | null; readMemory(id: string): string; writeMemory(id: string, text: string): string }
 }
 
 export interface ToolScope {
@@ -233,15 +239,33 @@ export const BUILTINS: BuiltinSpec[] = [
     parameters: Type.Object({
       title: Type.String({ description: 'What the plan does, in a few words' }),
       steps: Type.Array(Type.String(), { description: 'The concrete steps, in order: files to change and how, commands to run, checks to do' }),
-      notes: Type.Optional(Type.String({ description: 'Risks, open questions or assumptions the user should know before approving' }))
+      notes: Type.Optional(Type.String({ description: 'Risks, open questions or assumptions the user should know before approving' })),
+      diagram: Type.Optional(
+        Type.String({
+          description:
+            'Only when the change adds or changes states (a status field, a workflow, a lifecycle, a UI flow, a protocol): a Mermaid stateDiagram-v2 of them as they will be after the change, without the ```mermaid fence. Name states in plain words the user uses, label each arrow with the event or action that moves it, put conditions in [brackets], keep it to 20 arrows or fewer, and mark the start with [*].'
+        })
+      )
     }),
     description: () =>
       'Present your plan to the user for approval, then stop. Call it once you have explored enough to know what to change: a short title and concrete, ordered steps (and notes for risks or open questions). The user approves it — the chat then leaves Plan mode and you carry it out — or asks for changes, and you revise and present it again.',
     when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && inPlanMode(ctx.scope),
-    async run(p) {
+    async run(p, ctx) {
       const steps = (p.steps ?? []).map((x) => String(x).trim()).filter(Boolean)
       if (!steps.length) throw new Error('A plan needs at least one step')
-      const plan: PlanProposal = { title: String(p.title ?? '').trim() || 'Plan', steps, ...(p.notes?.trim() ? { notes: p.notes.trim() } : {}) }
+      const diagram = String(p.diagram ?? '')
+        .trim()
+        .replace(/^```(?:mermaid)?\s*\n?|\n?```\s*$/g, '')
+        .trim()
+      const plan: PlanProposal = { title: String(p.title ?? '').trim() || 'Plan', steps, ...(p.notes?.trim() ? { notes: p.notes.trim() } : {}), ...(diagram ? { diagram } : {}) }
+      // Kept as a Markdown file beside settings; a plan that can't be saved is still shown.
+      if (ctx.deps.plansDir) {
+        try {
+          plan.file = savePlan(ctx.deps.plansDir, plan, { chatId: ctx.scope.sessionId ?? null })
+        } catch {
+          /* the folder isn't writable: the plan still shows in the chat */
+        }
+      }
       return {
         text: `Plan presented to the user (${steps.length} step${steps.length === 1 ? '' : 's'}). Stop here: the user will approve it or ask for changes.`,
         details: { plan: plan as unknown as ToolDetails[string] },
@@ -728,6 +752,32 @@ export const BUILTINS: BuiltinSpec[] = [
     }
   }),
   spec({
+    name: 'remember',
+    label: 'Remember',
+    group: 'tools',
+    availability: 'Saved agents with memory on',
+    parameters: Type.Object({
+      note: Type.Optional(Type.String({ description: 'A fact to keep for later jobs: a preference, a decision, how the project works, a mistake not to repeat. One or two sentences.' })),
+      forget: Type.Optional(Type.String({ description: 'Text of notes to remove (every note containing it)' }))
+    }),
+    description: () =>
+      'Keep a note in your memory, which you start every later job with (in any chat or board). Save what will matter again: the user\'s preferences, decisions and why, how the project is built and checked, mistakes to avoid. Not what the code or git already records, and never secrets. Use forget to remove notes that turned out wrong.',
+    when: (ctx) => !!ctx.scope.agentId && !!ctx.deps.agents?.find(ctx.scope.agentId)?.memory,
+    async run(p, ctx) {
+      const id = ctx.scope.agentId!
+      const mem = ctx.deps.agents!
+      let notes = mem.readMemory(id).split('\n').filter((l) => l.trim())
+      const before = notes.length
+      if (p.forget?.trim()) notes = notes.filter((l) => !memoryForPrompt(l).toLowerCase().includes(p.forget!.trim().toLowerCase()))
+      const removed = before - notes.length
+      const note = p.note?.replace(/\s+/g, ' ').trim()
+      if (note) notes.push(memoryLine(note, new Date(), ctx.scope.sessionId))
+      if (!note && !removed) return { text: p.forget ? 'No note contains that.' : 'Nothing to remember: give a note.' }
+      mem.writeMemory(id, notes.join('\n'))
+      return { text: [note ? 'Remembered.' : '', removed ? `Forgot ${removed} note${removed === 1 ? '' : 's'}.` : ''].filter(Boolean).join(' ') }
+    }
+  }),
+  spec({
     name: 'grep',
     label: 'Search files',
     group: 'workspace',
@@ -805,6 +855,8 @@ const WHERE: Record<string, ToolWhere> = {
   ast_grep: W(true, true, true, false),
   ast_edit: W(true, true, true, false),
   git_diff: W(true, true, true, false),
+  remember: W(true, true, true, false),
+  merge_confidence: W(true, true, true, false),
   write: W(true, true, true, false),
   edit: W(true, true, true, false),
   lsp: W(true, true, false, false),

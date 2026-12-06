@@ -1,7 +1,7 @@
 # Chat side panel
 
 The panel to the right of a chat. Up to three tabs can be stacked in it: **Setup, Files, Terminal, Git, Agents,
-Spec, Swatches**.
+Documents, Swatches**.
 
 ## Code map
 
@@ -16,6 +16,12 @@ Spec, Swatches**.
 | `pages/chat/Terminals.tsx`, `src/shared/terminal-tabs.ts` | Terminal tab (xterm.js) |
 | `pages/chat/GitPanel.tsx` | Git tab |
 | `pages/chat/AgentsPanel.tsx`, `SpecTab.tsx`, `SwatchesPanel.tsx` | The other tabs; see their own specs |
+| `pages/chat/PlansPanel.tsx`, `src/main/agent/plans.ts` | Documents › Plans: the plans Plan mode saved in `~/.cloth/plans` |
+
+**Documents** (tab id `spec`, kept so saved layouts still work) has three views: **Plans**, **Spec → Ship** and
+**OpenSpec**. It follows the mode the chat is running, and switches to Plans when a plan is opened from the chat.
+- **Plans** (`api.plans.list/read/reveal`) lists this chat's plans first, then the others. Picking one opens it in
+  a window; a plan opened from its box in the chat reads in the panel, with **Open larger** and **Show in folder**.
 
 ## Layout
 

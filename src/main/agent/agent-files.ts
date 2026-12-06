@@ -26,7 +26,7 @@ export interface AgentFile {
 }
 
 /** Front-matter keys besides name, description, id and builtin. */
-const CONFIG_KEYS = ['model', 'thinking', 'tier', ...Object.keys(DEFAULT_AGENT_SETUP)] as (keyof AgentConfig)[]
+const CONFIG_KEYS = ['model', 'thinking', 'tier', 'look', 'memory', ...Object.keys(DEFAULT_AGENT_SETUP)] as (keyof AgentConfig)[]
 
 export function parseAgentFile(text: string, file: string): Omit<AgentFile, 'createdAt' | 'updatedAt'> | null {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text.replace(/^﻿/, ''))
@@ -51,7 +51,7 @@ export function parseAgentFile(text: string, file: string): Omit<AgentFile, 'cre
 export function agentFileText(a: Pick<AgentFile, 'id' | 'name' | 'builtin' | 'config'>): string {
   const fm: Record<string, unknown> = { name: a.name, description: a.config.purpose ?? '', id: a.id }
   if (a.builtin) fm.builtin = a.builtin
-  const defaults = { model: null, thinking: null, tier: null, ...DEFAULT_AGENT_SETUP } as Record<string, unknown>
+  const defaults = { model: null, thinking: null, tier: null, look: null, memory: false, ...DEFAULT_AGENT_SETUP } as Record<string, unknown>
   for (const k of CONFIG_KEYS) {
     const v = a.config[k]
     if (v !== undefined && JSON.stringify(v) !== JSON.stringify(defaults[k])) fm[k] = v

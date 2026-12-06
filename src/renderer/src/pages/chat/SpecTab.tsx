@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
+import { useSetupNav } from './setupNav'
+import { PlansPanel } from './PlansPanel'
 import type { ChatSession, UiMessage } from '@shared/types'
 import { Segmented } from '@/components/ui'
 import { docsVersion, ticketProgress } from '@/lib/tickets'
 import { SpecPanel } from './Workflow'
 import { OpenSpecPanel } from './OpenSpec'
 
-export type SpecMode = 'ship' | 'openspec'
+export type SpecMode = 'plans' | 'ship' | 'openspec'
 const KEY = 'cloth.chat.specMode'
 
 /** The mode the chat is running, if it's running one of them. */
@@ -17,15 +19,16 @@ function runningMode(session: Pick<ChatSession, 'workflow' | 'openspec'>): SpecM
 
 function savedMode(): SpecMode {
   try {
-    return localStorage.getItem(KEY) === 'openspec' ? 'openspec' : 'ship'
+    const v = localStorage.getItem(KEY)
+    return v === 'openspec' || v === 'ship' ? v : 'plans'
   } catch {
-    return 'ship'
+    return 'plans'
   }
 }
 
 /**
- * The side panel's Spec tab: Spec → Ship's documents or the folder's OpenSpec changes, with a toggle between them.
- * It follows the mode the chat is running; otherwise it shows the one picked last.
+ * The side panel's Documents tab: the plans Plan mode saved, Spec → Ship's documents, or the folder's OpenSpec changes.
+ * It follows the mode the chat is running (and a plan opened from the chat); otherwise it shows the one picked last.
  */
 export function SpecTab({ session, messages, visible }: { session: ChatSession; messages: UiMessage[]; visible: boolean }) {
   const running = runningMode(session)
@@ -34,6 +37,12 @@ export function SpecTab({ session, messages, visible }: { session: ChatSession; 
   useEffect(() => {
     if (running) setMode(running)
   }, [running, session.id])
+  // A plan opened from its box in the chat.
+  const planReq = useSetupNav((n) => n.plan)
+  useEffect(() => {
+    if (planReq) setMode('plans')
+  }, [planReq?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
+  const plansVersion = messages.filter((m) => m.blocks?.some((b) => b.type === 'tool' && b.trace.name === 'present_plan')).length
   const pick = (m: SpecMode) => {
     setMode(m)
     try {
@@ -49,6 +58,7 @@ export function SpecTab({ session, messages, visible }: { session: ChatSession; 
           value={mode}
           onChange={pick}
           items={[
+            { value: 'plans', label: 'Plans', title: 'The plans Plan mode presented, kept in ~/.cloth/plans' },
             { value: 'ship', label: 'Spec → Ship', title: 'Questions, spec, tickets, build and review' },
             { value: 'openspec', label: 'OpenSpec', title: 'The folder’s OpenSpec changes and specs' }
           ]}
@@ -62,7 +72,9 @@ export function SpecTab({ session, messages, visible }: { session: ChatSession; 
       </div>
       <div className="relative min-h-0 flex-1">
         <div className="absolute inset-0">
-          {mode === 'ship' ? (
+          {mode === 'plans' ? (
+            <PlansPanel sessionId={session.id} focus={planReq?.file ?? null} version={plansVersion} />
+          ) : mode === 'ship' ? (
             <SpecPanel sessionId={session.id} workflow={session.workflow} version={docsVersion(messages)} {...ticketProgress(messages)} />
           ) : (
             <OpenSpecPanel sessionId={session.id} visible={visible} />

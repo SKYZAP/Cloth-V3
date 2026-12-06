@@ -176,7 +176,7 @@ describe('boards', () => {
     fakePlane()
     const { services } = makeServices()
     await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
-    expect(services.boards.overview().settings).toMatchObject({ git: 'none', trackerUpdates: false, approveRequirements: false, reviewRounds: 2, checkFixes: 2, autoMerge: false })
+    expect(services.boards.overview().settings).toMatchObject({ git: 'none', trackerUpdates: false, approveRequirements: false, reviewRounds: 2, checkFixes: 0, autoMerge: false })
     // Auto-merge needs pull requests; numbers are clamped.
     expect(services.boards.saveSettings('p-1', { autoMerge: true, reviewRounds: 9, checkFixes: -1 }).settings).toMatchObject({ autoMerge: false, reviewRounds: 5, checkFixes: 0 })
     expect(services.boards.saveSettings('p-1', { git: 'pr', autoMerge: true }).settings).toMatchObject({ git: 'pr', autoMerge: true })

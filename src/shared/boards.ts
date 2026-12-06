@@ -110,6 +110,10 @@ export interface BoardProjectSettings {
   reviewRounds: number
   /** Fixes an agent pushes on its own for a PR's failing checks before it hands the PR to you (0–5). */
   checkFixes: number
+  /** Times an agent answers new PR comments and reviews on its own (changing the code when they need it) before the PR waits for you (0–5). */
+  feedbackRounds: number
+  /** Post the agent's answers to PR comments as a reply on the PR (off: they go on the ticket only). */
+  prReplies: boolean
   /** Experimental: merge a PR on its own once checks pass and the code review approves. Needs `git: 'pr'`. */
   autoMerge: boolean
   agents: BoardAgents
@@ -169,9 +173,19 @@ export interface TicketPipeline {
     fixes?: number
     /** The commit the last fix started from, so the same failure isn't fixed twice. */
     fixedSha?: string
+    /** What reviewers on GitHub said. */
+    review?: PrReview
+    /** The merge confidence score of the PR's latest commit. */
+    confidence?: PrConfidence
+    /** Comments and reviews written up to here (ms) have been read and answered. */
+    feedbackAt?: number
+    /** How many times an agent has answered PR comments and reviews on its own. */
+    responses?: number
   }
   /** An agent is fixing (or is queued to fix) the PR's failing checks. */
   fixing?: boolean
+  /** An agent is reading (or is queued to read) new PR comments and reviews, and changing the code where they need it. */
+  responding?: boolean
   /** What the planner found out (each with its source) and what it had to assume. */
   research?: { notes: string[]; assumptions: string[] }
   /** The change as a conventional commit: `feat`, `fix`, `test` … and an imperative summary. */
@@ -202,6 +216,80 @@ export interface BoardTicket {
   pipeline: TicketPipeline | null
   /** A Cloth board's comments (reviews, hand-offs), oldest first. Other trackers keep theirs. */
   comments?: TicketComment[]
+  /** An open pull request that names this ticket's key (found with gh), for a ticket agents aren't working on. */
+  linkedPr?: LinkedPr | null
+}
+
+/** A pull request's review on GitHub: approved, changes requested, waiting for a review, or none asked for. */
+export type PrReview = 'approved' | 'changes' | 'pending' | 'none'
+
+export interface PrConfidence {
+  score: number
+  verdict: 'high' | 'medium' | 'low'
+  /** The commit it was scored at. */
+  sha: string
+  /** Every signal measured, with the points it cost (older scores have none). */
+  signals?: import('./merge').MergeSignal[]
+  /** Size of the change: files, lines added and removed. */
+  summary?: import('./merge').MergeConfidence['summary']
+}
+
+/** An open pull request whose title or branch names a ticket's key. */
+export interface LinkedPr {
+  number: number
+  url: string
+  title: string
+  branch: string
+  checks: 'pending' | 'pass' | 'fail' | 'none'
+  failing?: string[]
+  review: PrReview
+  draft: boolean
+}
+
+/** Where a ticket detail came from: the tracker, Cloth's inference (from docs, code and specs), or you. */
+export type DetailSource = 'tracker' | 'inferred' | 'you'
+
+export interface Detail<T> {
+  value: T
+  source: DetailSource
+  /** For inferred details: what it was inferred from ("the requirements agent", "file names", "earlier specs"). */
+  from?: string
+}
+
+/** A ticket's details: what the tracker says, with the gaps filled in, each marked with where it came from. */
+export interface TicketDetails {
+  goal: Detail<string>
+  /** Acceptance criteria. */
+  acceptance: Detail<string[]>
+  /** Links in the ticket (docs, designs, issues). */
+  links: Detail<string[]>
+  /** Earlier specs in the code folder (docs/specs/<slug>) about the same thing. */
+  specs: Detail<string[]>
+  /** Files the ticket probably touches. */
+  files: Detail<string[]>
+}
+
+/** Your corrections: each replaces that detail (an empty list clears it). */
+export type TicketDetailsEdit = Partial<{ goal: string; acceptance: string[]; specs: string[]; files: string[] }>
+
+/** A card's colour on the board. */
+export type CardState = 'todo' | 'building' | 'review' | 'failing' | 'done'
+
+export const CARD_STATE_LABELS: Record<CardState, string> = { todo: 'To do', building: 'Building', review: 'In review', failing: 'Failing', done: 'Done' }
+
+/** Which colour a ticket's card takes: from its agents' progress, else from a linked pull request, else to do. */
+export function cardState(t: Pick<BoardTicket, 'stage' | 'pipeline' | 'linkedPr'>): CardState {
+  const p = t.pipeline
+  if (p) {
+    if (p.status === 'error' || p.pr?.checks === 'fail') return 'failing'
+    if (p.status === 'done') return 'done'
+    if (p.stage === 'pr') return p.pr ? (p.pr.checks === 'pass' && p.pr.review === 'approved' ? 'done' : 'review') : 'done'
+    if (p.status === 'needsYou' && p.stage === 'rev') return 'review'
+    return p.status === 'queued' && p.stage === 'new' ? 'todo' : 'building'
+  }
+  const pr = t.linkedPr
+  if (pr) return pr.checks === 'fail' ? 'failing' : pr.checks === 'pass' && pr.review === 'approved' ? 'done' : 'review'
+  return t.stage === 'new' ? 'todo' : t.stage === 'pr' ? 'review' : 'building'
 }
 
 /** A chat project linked to a tracker project: its board. */

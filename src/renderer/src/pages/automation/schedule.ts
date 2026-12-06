@@ -75,7 +75,6 @@ export function nextRuns(cron: string | null, count = 3, from?: Date): { ok: boo
 export const clock = (hhmm: string) => hhmm.replace(/^0(\d)/, '$1')
 
 const WATCH_WHEN: Record<AutomationWatch['kind'], string> = {
-  files: 'files in its folder change',
   url: 'a web page changes',
   mcp: 'an MCP check changes'
 }

@@ -60,7 +60,8 @@ describe('drafting an automation', () => {
         servers: [],
         collectionIds: [notes.id],
         skills: ['brief'],
-        watch: { kind: 'files' },
+        // Watching files was retired: a model that still asks for it gets no watch.
+        watch: null,
         commands: null
       },
       cron: '30 8 * * 1-5',

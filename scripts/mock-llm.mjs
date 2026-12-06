@@ -52,6 +52,20 @@ function plan(body) {
     if (/valid and complete/.test(textOf(toolMsg.content))) return { text: 'The workflow is assembled.' }
     return { tools: [{ name: 'finish', args: { name: 'Docs digest with web fallback', description: 'Searches local docs, falls back to the web, summarizes' } }] }
   }
+  // Plan mode: present a plan with a state diagram.
+  if (!toolMsg && tools.includes('present_plan')) {
+    return {
+      tool: {
+        name: 'present_plan',
+        args: {
+          title: 'Track orders from placed to delivered',
+          steps: ['Add a status column to orders (placed, paid, shipped, delivered, cancelled)', 'Move an order on payment, dispatch and delivery events', 'Show the status on the order page', 'Test every move, and the ones that are refused'],
+          notes: 'Orders saved before this start as **placed**.',
+          diagram: 'stateDiagram-v2\n  [*] --> Placed\n  Placed --> Paid: payment received\n  Placed --> Cancelled: customer cancels\n  Paid --> Shipped: dispatched\n  Paid --> Cancelled: refund [before dispatch]\n  Shipped --> Delivered: courier confirms\n  Delivered --> [*]\n  Cancelled --> [*]'
+        }
+      }
+    }
+  }
   if (!toolMsg && tools.includes('web_search') && /\bweb\b|latest|online/i.test(question)) {
     return { tool: { name: 'web_search', args: { query: question.replace(/search the web (for)?/i, '').slice(0, 100) } } }
   }

@@ -61,7 +61,7 @@ export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto mt-[8vh] max-w-[640px] px-6 pb-12 mobile:mt-4 mobile:px-4">
+      <div className="mx-auto mt-6 max-w-[640px] px-6 pb-12 mobile:mt-4 mobile:px-4">
         <SplitBack />
         <h2 className="mb-1 text-title font-semibold">New automation</h2>
         <div className="rounded-[16px] border border-line-strong bg-panel p-3 focus-within:border-crimson-line">
