@@ -226,12 +226,17 @@ ${files['components.css'] ?? ''}` }
     }
   })
 
-  // An automation that reports in a chat gets one you can reply to: its run, then what it reported.
+  // An automation that reports in a chat gets one you can reply to: its run, then what it reported. Later runs add to the same chat.
   // Every such chat is filed under the Automation project; the automation's folder stays its workspace.
+  // A container automation runs in its earlier chat's copy and container, so its changes and that chat stay one.
+  workflows.reportChat = (wf) => chat.automationChat(wf.id, projects.automationProject().id, true)?.id ?? null
   workflows.deliver = async (wf, report) => {
     const a = wf.automation
     const container = a?.commands?.mode === 'container' ? { image: a.commands.image, network: a.commands.network } : null
     const projectId = projects.automationProject().id
+    // One chat per automation: later runs add to it. A container run already worked in its chat's copy (report.id).
+    const reuse = container ? chat.automationChatById(report.id) : chat.automationChat(wf.id, projectId, false)
+    if (reuse) return chat.appendTranscript(reuse.id, report.messages, container).id
     return chat.fromTranscript({ id: report.id, title: report.title, workspace: wf.workspace, agentId: a?.agentId ?? null, messages: report.messages, container, projectId, origin: { kind: 'automation', workflowId: wf.id } }).id
   }
 

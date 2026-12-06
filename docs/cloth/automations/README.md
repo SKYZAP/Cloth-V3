@@ -82,6 +82,9 @@ watch, and an older one read before startup's pass reads with no watch.
 
 **Run now** on the page (`startRun`, trigger `manual`).
 
+An automation runs once at a time: starting it while a run is in progress (Run now, its schedule, a watch) joins
+that run instead of starting a second one (`inFlight`).
+
 ## A run
 
 `run(id, input, trigger)` → `begin`:
@@ -112,7 +115,7 @@ watch, and an older one read before startup's pass reads with no watch.
 
 | Tool | Effect |
 |---|---|
-| `report_in_chat(title, text)` | One chat per run; later calls add to it. `workflows.deliver` turns the run's transcript + report into a real chat (`chat.fromTranscript`) filed under the **Automation** project, with `origin: {kind: 'automation', workflowId}`. Container automations get their chat id up front so the chat can review the container's changes |
+| `report_in_chat(title, text)` | One chat per automation: later calls in a run, and later runs, add to it. `workflows.deliver` turns the run's transcript + report into a real chat (`chat.fromTranscript`) filed under the **Automation** project, with `origin: {kind: 'automation', workflowId}`; the next run appends to that chat (`chat.automationChat`, `appendTranscript`) while it's still in that project, not archived and not busy, else it opens a new one. Container automations get their chat id up front, the earlier chat's when there is one (`workflows.reportChat`): the run works in that chat's copy and container, so its changes join the ones the chat already reviews, and a changed image or network recreates the container |
 | `notify(title, text)` | A desktop notification (`notifyAutomation`). A failed run notifies too |
 | `save_to_knowledge(collection, title, text)` | A note in one of the automation's collections. It replaces an earlier note of the same title (`ingestText(…, {replace: true})`), so a refreshing automation keeps one note per title |
 

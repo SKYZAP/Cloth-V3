@@ -377,15 +377,14 @@ function ModelCard({
         )}
       </div>
       {(price || actions) && (
-        <div className="mt-auto flex min-h-8 items-center gap-2 border-t border-line/60 pt-2.5">
+        <div className="mt-auto flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 pt-2.5">
           {price && (
-            <span className="flex min-w-0 items-center gap-2 text-caption text-dim">
-              <span className="shrink-0">Price per 1M</span>
+            <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-caption text-dim">
+              <span>Price per 1M</span>
               {price}
             </span>
           )}
-          <span className="flex-1" />
-          {actions && <span className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 mobile:opacity-100 [@media(hover:none)]:opacity-100">{actions}</span>}
+          {actions && <span className="ml-auto flex flex-wrap items-center justify-end gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 mobile:opacity-100 [@media(hover:none)]:opacity-100">{actions}</span>}
         </div>
       )}
     </li>

@@ -1873,6 +1873,28 @@ export class ChatService {
     return chat
   }
 
+  /**
+   * The chat an automation reports in, when it has one to reuse: still in the Automation project, not archived, not
+   * busy, and working the same way (in a container or not). Each run of the automation adds to it instead of opening
+   * another chat; a container run works in that chat's copy and container.
+   */
+  automationChat(workflowId: string, projectId: string, container: boolean): ChatSession | null {
+    return this.list().find((c) => c.origin?.kind === 'automation' && c.origin.workflowId === workflowId && c.projectId === projectId && !c.archivedAt && !!c.container === container && !this.isRunning(c.id)) ?? null
+  }
+
+  /** An automation's chat by id, busy or not; null when it is gone or archived. */
+  automationChatById(id: string): ChatSession | null {
+    return this.list().find((c) => c.id === id && c.origin?.kind === 'automation' && !c.archivedAt) ?? null
+  }
+
+  /** Adds a run's transcript to the end of an existing chat (and updates its container settings, when given). */
+  appendTranscript(id: string, messages: AgentMessage[], container?: ContainerSettings | null): ChatSession {
+    this.saveMessages(id, [...this.rawMessages(id), ...messages])
+    const chat = this.update(id, container ? { container } : {})
+    this.ctx.emit('chat', { sessionId: id, type: 'end' } satisfies ChatEvent)
+    return chat
+  }
+
   /** An agent's tools and skills with their cost, as if it worked in a folder with full access. */
   async agentSetup(agentId: string): Promise<ChatSetup> {
     const agent = this.agents?.get(agentId)

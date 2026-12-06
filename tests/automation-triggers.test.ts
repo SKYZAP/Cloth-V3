@@ -111,6 +111,66 @@ describe('automation commands', () => {
   })
 })
 
+describe('automation report chats', () => {
+  it('run_whenAnAutomationReportsTwice_shouldAddTheSecondRunToTheSameChat', async () => {
+    const { services } = setup()
+    const report = (n: number) => [
+      () => fauxAssistantMessage([fauxToolCall('report_in_chat', { title: 'Docs digest', markdown: `Report ${n}` }, { id: `r${n}` })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage(`Done ${n}.`)
+    ]
+    faux!.setResponses([...report(1), ...report(2)])
+    const wf = services.workflows.createAutomation({ name: 'Digest', automation: { ...base, tools: ['report_in_chat'] } })
+    const first = await services.workflows.run(wf.id, null)
+    const second = await services.workflows.run(wf.id, null)
+    const chats = services.chat.list().filter((c) => c.origin?.kind === 'automation' && c.origin.workflowId === wf.id)
+    expect(chats).toHaveLength(1)
+    expect(first.reports?.[0]).toMatchObject({ kind: 'chat', chatId: chats[0].id })
+    expect(second.reports?.[0]).toMatchObject({ kind: 'chat', chatId: chats[0].id })
+    const text = JSON.stringify(services.chat.messages(chats[0].id))
+    expect(text).toContain('Report 1')
+    expect(text).toContain('Report 2')
+    services.workflows.stopScheduler()
+  })
+
+  it('run_whenAContainerAutomationRunsTwice_shouldReuseItsChatAndContainer', async () => {
+    const calls: string[][] = []
+    const docker = async (args: string[]) => {
+      calls.push(args)
+      return { code: 0, stdout: args[0] === 'version' ? '27.0.0' : '', stderr: '' }
+    }
+    const made = makeServices({ docker })
+    const provider = made.services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
+    made.services.settings.update({ defaultModel: { providerId: provider.id, modelId: 'faux-1' } })
+    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
+    faux.setResponses([() => fauxAssistantMessage('Done 1.'), () => fauxAssistantMessage('Done 2.')])
+    const { services } = made
+    const folder = mkdtempSync(join(tmpdir(), 'cloth-auto-'))
+    writeFileSync(join(folder, 'a.txt'), 'a')
+    const wf = services.workflows.createAutomation({ name: 'Box', automation: { ...base, commands: { mode: 'container', image: 'node:22', network: false } }, workspace: folder })
+    const first = await services.workflows.run(wf.id, null)
+    const second = await services.workflows.run(wf.id, null)
+    const chats = services.chat.list().filter((c) => c.origin?.kind === 'automation' && c.origin.workflowId === wf.id)
+    expect(chats).toHaveLength(1)
+    expect(chats[0].container).toMatchObject({ image: 'node:22' })
+    expect(first.reports?.[0]).toMatchObject({ kind: 'chat', chatId: chats[0].id })
+    expect(second.reports?.[0]).toMatchObject({ kind: 'chat', chatId: chats[0].id })
+    expect(existsSync(services.containers.copyDir(chats[0].id))).toBe(true)
+    services.workflows.stopScheduler()
+  })
+
+  it('startRun_whenTheAutomationIsAlreadyRunning_shouldJoinThatRun', async () => {
+    const { services } = setup()
+    faux!.setResponses([async () => { await wait(150); return fauxAssistantMessage('Done.') }])
+    const wf = services.workflows.createAutomation({ name: 'Slow', automation: base })
+    const a = services.workflows.startRun(wf.id, null)
+    const b = services.workflows.startRun(wf.id, null, 'cron')
+    expect(b.id).toBe(a.id)
+    for (let i = 0; i < 40 && services.workflows.runs(wf.id)[0]?.status === 'running'; i++) await wait(50)
+    expect(services.workflows.runs(wf.id)).toHaveLength(1)
+    services.workflows.stopScheduler()
+  })
+})
+
 describe('automation triggers', () => {
   it('retires file-change watches: such an automation runs on its schedule or by hand, and is listed once', () => {
     const { services } = setup()

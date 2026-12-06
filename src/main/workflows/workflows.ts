@@ -53,6 +53,8 @@ export function validateCron(expr: string): { ok: boolean; next: number | null; 
 export class WorkflowService {
   private jobs = new Map<string, Cron>()
   private running = new Map<string, AbortController>()
+  /** The run in progress per automation: starting it again joins that run instead of starting a second one. */
+  private inFlight = new Map<string, { run: WorkflowRun; done: Promise<WorkflowRun> }>()
 
   constructor(
     private ctx: Ctx,
@@ -99,6 +101,8 @@ export class WorkflowService {
 
   /** Makes the chat an automation's run reported in (its transcript and reports); set up by the app. Returns the chat's id. */
   deliver: ((wf: Workflow, chat: { id: string; title: string; messages: AgentMessage[] }) => Promise<string>) | null = null
+  /** The chat a container automation's run works in and reports to, when it already has one; set up by the app. */
+  reportChat: ((wf: Workflow) => string | null) | null = null
 
   createAutomation(input: AutomationInput & { name: string; automation: Automation }): Workflow {
     const wf = this.create({ name: input.name })
@@ -531,6 +535,8 @@ export class WorkflowService {
 
   private begin(id: string, input: unknown, trigger: WorkflowRun['trigger'], opts: RunOptions): { run: WorkflowRun; done: Promise<WorkflowRun> } {
     const wf = this.get(id)
+    const busy = wf.automation ? this.inFlight.get(id) : undefined
+    if (busy) return { run: { ...busy.run }, done: busy.done }
     const effectiveInput = input === undefined || input === null || input === '' ? this.defaultInput(wf) : input
     const workspace = (opts.workspace === undefined ? wf.workspace : opts.workspace) || null
     if (workspace && !existsSync(workspace)) throw new Error(`The workspace folder does not exist: ${workspace}`)
@@ -554,7 +560,8 @@ export class WorkflowService {
     this.persist(run)
     let transcript: AgentMessage[] = []
     // A container run's copy belongs to the chat its result goes to, made with this id.
-    const report: RunReport = { chatId: wf.automation?.commands?.mode === 'container' ? newId('ses_') : null, chat: [], notes: [], saved: [] }
+    // It reuses the automation's earlier chat (its copy and container) when it has one.
+    const report: RunReport = { chatId: wf.automation?.commands?.mode === 'container' ? (this.reportChat?.(wf) ?? newId('ses_')) : null, chat: [], notes: [], saved: [] }
     this.active.set(id, Infinity)
     const done = this.deps.providers.usage.run({ source: 'workflow', ref: id }, () =>
       executeGraph(
@@ -600,6 +607,8 @@ export class WorkflowService {
         if (wf.automation) await this.afterAutomation(wf, r, transcript, report)
         return r
       })
+      .finally(() => this.inFlight.delete(id))
+    if (wf.automation) this.inFlight.set(id, { run, done })
     return { run: { ...run }, done }
   }
 

@@ -213,8 +213,9 @@ describe('the Automation project', () => {
     expect(project).toMatchObject({ name: 'Automation', folder: null })
     expect(chat.workspace).toBe(dataDir)
     expect(chat.origin).toEqual({ kind: 'automation', workflowId: wf.id })
-    // The next run's chat goes to the same project; no second one is made.
+    // The next run adds to the same chat, in the same project; no second project is made.
     const next = await reportedChat(services, events, wf.id)
+    expect(next.id).toBe(chat.id)
     expect(next.projectId).toBe(project.id)
     expect(services.projects.list().filter((p) => p.name === 'Automation')).toHaveLength(1)
     services.workflows.stopScheduler()
