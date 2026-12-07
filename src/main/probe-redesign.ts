@@ -181,6 +181,63 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     writeFileSync(join(outDir, 'squad-room.png'), await shot(win))
     note('squad room captured')
   }
+  if (pages.includes('Jobs')) {
+    // A chat that started two background jobs: one reported back, one still has its own chat open.
+    const { mkdirSync } = await import('node:fs')
+    const { jobReportMessage } = await import('./agent/chat')
+    const jws = join(outDir, 'jobs-ws')
+    mkdirSync(jws, { recursive: true })
+    const t0 = Date.now() - 600_000
+    const usage = { input: 900, output: 120, cacheRead: 0, cacheWrite: 0, totalTokens: 1020, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.004 } }
+    const reply = (text: string, at: number) => ({ role: 'assistant', content: [{ type: 'text', text }], api: 'openai-completions', provider: 'mock', model: 'mock-chat', usage, stopReason: 'stop', timestamp: at })
+    const parent = s.chat.fromTranscript({ title: 'Flaky checkout tests', workspace: jws, agentId: null, messages: [] })
+    const jobs = [
+      { title: 'Map where ports are set', brief: 'Find every place the test server port is set (config, env, test setup). Report file paths with line numbers.', branch: null, report: 'Result: done\nThe port comes from three places: config/test.json:4 (4242), tests/setup.ts:12 (process.env.PORT ?? 4242) and scripts/e2e.sh:7 (hard-coded 4242). Two suites start servers at once on 4242, which is the flake.\nVerification: grep for 4242 and PORT across the repo.\nOpen questions: none.' },
+      { title: 'Give each suite its own port', brief: 'Make each test suite pick a free port instead of 4242. Run the checkout tests 5 times to confirm.', branch: 'cloth/job/give-each-suite-its-own-port-a1b2c3', report: '' }
+    ]
+    const ids = jobs.map((j, i) => {
+      const c = s.chat.fromTranscript({
+        title: j.title,
+        workspace: jws,
+        agentId: null,
+        origin: { kind: 'job', parentId: parent.id, toolCallId: `call_job${i}`, job: j.title, access: i ? 'operator' : 'reader' },
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: `<job-brief from="${parent.id}">An agent in another chat started this job.</job-brief>` }, { type: 'text', text: j.brief }], timestamp: t0 + 60_000 },
+          ...(j.report ? [reply(j.report, t0 + 200_000)] : [])
+        ] as never
+      })
+      return c.id
+    })
+    const call = (i: number) => ({ type: 'toolCall', id: `call_job${i}`, name: 'task', arguments: { description: jobs[i].title, prompt: jobs[i].brief, background: true, ...(i ? { access: 'operator', worktree: true } : {}) } })
+    const result = (i: number) => ({
+      role: 'toolResult',
+      toolCallId: `call_job${i}`,
+      toolName: 'task',
+      content: [{ type: 'text', text: 'Started in the background as its own chat.' }],
+      details: { subagent: { role: i ? 'worker' : 'scout', access: i ? 'operator' : 'reader', description: jobs[i].title, model: 'mock-chat', blocks: [], running: false, chatId: ids[i], ...(jobs[i].branch ? { branch: jobs[i].branch } : {}) } },
+      isError: false,
+      timestamp: t0 + 30_000
+    })
+    s.chat.appendTranscript(parent.id, [
+      { role: 'user', content: [{ type: 'text', text: 'The checkout tests fail about one run in five. Find out why and fix it.' }], timestamp: t0 },
+      { role: 'assistant', content: [{ type: 'text', text: 'I’ll map where the port is set while a second job makes each suite use its own port.' }, call(0), call(1)], api: 'openai-completions', provider: 'mock', model: 'mock-chat', usage, stopReason: 'toolUse', timestamp: t0 + 20_000 },
+      result(0),
+      result(1),
+      reply('Both jobs are running in the background; I’ll pick up their reports when they finish.', t0 + 40_000),
+      jobReportMessage([{ chatId: ids[0], title: jobs[0].title, status: 'done', text: jobs[0].report }], t0 + 210_000),
+      reply('The flake is two suites starting servers on port 4242 at once (config/test.json:4, tests/setup.ts:12, scripts/e2e.sh:7). The second job is still giving each suite its own port; I’ll check its run of the checkout tests when it reports.', t0 + 220_000)
+    ] as never)
+    await js(`localStorage.setItem('cloth.chat', ${JSON.stringify(parent.id)})`)
+    win.webContents.reload()
+    await wait(2500)
+    await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Chat')?.click()`)
+    await wait(1500)
+    writeFileSync(join(outDir, 'jobs-parent.png'), await shot(win))
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Open its chat')?.click()`)
+    await wait(1500)
+    writeFileSync(join(outDir, 'jobs-child.png'), await shot(win))
+    note('background jobs captured')
+  }
   if (pages.includes('Models')) {
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Models')?.click()`)
     await wait(800)

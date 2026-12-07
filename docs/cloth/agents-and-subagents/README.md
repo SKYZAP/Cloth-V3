@@ -9,6 +9,7 @@ subagent run is shown in a chat.
 |---|---|
 | **Saved agent** | A named setup: purpose, instructions, model and effort (or a tier), and the same capability switches a chat has. A chat can *be* an agent (`chat.useAgent`), and any agent can take work from another |
 | **Subagent** | A run started by the `task` tool, with a fresh context and a scoped toolset (`depth: 1`). It can't ask the user anything, can't delegate further, and returns one report |
+| **Background job** | A `task` run with `background: true`: a chat of its own (the user can open it and reply) whose report comes back to the chat that started it as a message, waking it |
 | **Access** | `reader` (read and search), `writer` (+ edit files), `operator` (+ run commands). `shared/access.ts` |
 | **Role** | Derived: `scout` (reader), `worker` (writer or operator), `verifier` (a `kind: "check"` job) |
 | **Tier** | A named model and effort for delegated jobs (Low, Medium, High, Max by default). The delegating agent picks one per job when **auto tiers** is on |
@@ -119,13 +120,18 @@ The description adapts to what's allowed.
 | `model` | Optional: the model the job runs on, as `provider/model` (or a model id only one switched-on provider has). The description lists the user's starred models. An unknown or ambiguous name is ignored with a note in the result. It wins over the tier, the agent's own model and the review model |
 | `step` | Which todo item this job is for (chat, top level) |
 | `continueFrom` | Spec → Ship Build: a parked branch to carry on from |
+| `background` | Run as a [background job](#background-jobs): a chat of its own that reports back. Offered in a top-level chat that isn't in a container, Spec → Ship or OpenSpec |
+| `worktree` | A job that changes files works in a git worktree of its own (see step 5). Offered when jobs may change files and the chat has a folder and no container; not in Spec → Ship's Build and Review, which always use one |
 
 ### What happens when it runs
 
 1. **Who and how much.**
    - A named agent uses its own access level; otherwise the job's `access`. (Old `role` values map over.)
-   - Access is **capped twice**: by Settings › Subagents `maxAccess`, and by what the chat itself may do. Plan mode
-     makes every job a reader.
+   - The most a job may be is the lower of Settings › Subagents `maxAccess` and what the chat itself may do (Plan
+     mode makes it a reader).
+   - An explicit `access` above that is **refused** with the reason ("at most a Writer (Settings → Subagents limits
+     what delegated jobs may do) … Ask for "writer" or less"), so the agent plans around it instead of being quietly
+     capped. A named agent above it runs at the limit, with a note in the result.
    - `kind: "check"` becomes a **verifier** only if the chat can run commands and has a folder.
 2. **Scope.** `depth: 1`, `subagents: false`.
    - Scouts are read-only. Verifiers read and have a shell. Workers can write, and run commands only when they're
@@ -143,10 +149,16 @@ The description adapts to what's allowed.
    own misses. Unusable models (provider gone or disabled) fall through.
 4. **Concurrency.** `subagentSlot` limits subagents across **all chats** to `maxParallel` (default 4). Extra jobs
    wait, shown as "Queued…", and can be cancelled while waiting.
-5. **Workspace.** In a Spec → Ship Build or Review stage, a worker or verifier gets its **own git worktree**:
-   - Workers are on a branch that Cloth commits and merges back when they finish.
+5. **Workspace.** In a Spec → Ship Build or Review stage, or with `worktree: true` in any chat, a worker or
+   verifier gets its **own git worktree** (`createWorkerTree`):
+   - Workers are on a branch that Cloth commits and merges back when they finish. A merge that conflicts, or a chat
+     folder now on another branch, keeps the work on its branch and says so.
    - Verifiers get a throwaway copy with the uncommitted changes copied in, deleted afterwards.
-   - When the workflow goes on by itself, these trees auto-approve (risky actions still ask in Manual).
+   - When the workflow goes on by itself, these trees auto-approve (risky actions still ask in Manual). Outside a
+     workflow the chat's own approvals apply.
+   - Outside Spec → Ship the tree starts from the last commit and nothing is committed first (`commitDocs: false`),
+     so the person's uncommitted files stay as they are and aren't in the copy. A folder that isn't in a git
+     repository on a branch refuses `worktree` with an error, rather than sharing the folder.
 
    See [spec-to-ship](../spec-to-ship/README.md).
 6. **System prompt.**
@@ -177,6 +189,43 @@ The description adapts to what's allowed.
   - A finding without a command and its output is **dropped as unproven**.
   - A report not in this shape is a `gap`, never a pass.
   - `checkNote` tells the parent how many findings were proven.
+
+## Background jobs
+
+`task` with `background: true` returns at once. The job runs as a **chat of its own**, and its report comes back to
+the chat that started it, which carries on. Built on `JobLauncher` (`AgentRuntime.attachJobs`), set by the
+`ChatService`.
+
+- **Starting** (`startJob`):
+  - A new chat in the same project and folder, with `origin: {kind: 'job', parentId, toolCallId, job, access}`.
+  - It takes the parent's setup (knowledge, skills, web, custom tools, MCP servers, tools switched off), the job's
+    model and effort, and `JOB_INSTRUCTIONS(role)` plus the tier's rules as its system prompt. A named agent's setup
+    applies (`useAgent`).
+  - Never more than the parent: Auto stays Auto, anything else becomes Manual. `scope()` caps the job's chat to
+    `access` (a Reader can't write, a Writer runs no commands), whatever its mode. No subagents of its own, no
+    computer use.
+  - With `worktree: true` the chat works in a worktree of its own (like a chat's own worktree, `chat-worktree.ts`):
+    the user merges it back, opens a pull request, keeps the branch or discards it from that chat.
+  - Its first message is the brief, marked `<job-brief from="…">` (`UiMessage.jobFrom`).
+  - At most `maxParallel` of one chat's jobs run at once; past that, `task` refuses and says to wait.
+- **Reporting back** (`jobEnded`, when a run in the job's chat ends):
+  - Its last reply (or the failure, or that the user stopped it) is kept for the parent under
+    `jobReports:<parentId>`, so it survives a restart.
+  - The parent's agent reads it at its next step if it's working (`deliver()`, with nudges). Otherwise, after
+    `wakeDelayMs` (1.5 s, so jobs ending together come as one message), a run starts in the parent with
+    `jobReportMessage()`.
+  - That message lists the jobs in `<job-reports jobs="…">` (`UiMessage.jobReports`) and carries their reports, cut
+    to 24,000 characters in all (the whole report stays in the job's chat).
+  - Reports that arrive after a run's last step wake the chat again when the run ends. If the user stopped the run,
+    they wait for the next message instead.
+  - Every run in the job's chat reports back, so replying there carries the job on.
+- **Stopping** the parent stops its running jobs, and those don't report back (`stoppedWithParent`). Stopping a job
+  itself reports "stopped".
+- **In the UI:**
+  - The call shows as `BackgroundJobLine`: who, the job, its branch, whether it still runs, and **Open its chat**.
+  - The returned reports show as `JobReportsLine` pills.
+  - The brief carries `JobBriefNote`, naming the chat that started the job.
+  - In the chat list, jobs sit indented under the chat that started them (while it's listed).
 
 ## Verifiers (`checks.ts`)
 
@@ -238,7 +287,7 @@ agent, prompts it and returns `{text, turn, messages}`. It's used by:
 
 ## Tests
 
-`agents`, `subagents`, `tiers`, `checks`, `reviewer`, `merge-confidence`, `handover`, `worktrees` and `agentCost` (all
+`agents`, `subagents`, `background-jobs`, `tiers`, `checks`, `reviewer`, `merge-confidence`, `handover`, `worktrees` and `agentCost` (all
 `tests/<name>.test.ts`).
 
 ## Merge confidence

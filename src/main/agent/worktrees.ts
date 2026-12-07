@@ -153,13 +153,14 @@ export async function commitWorkflowFinish(workspace: string, slug: string | nul
  * Start a worker's checkout: a new branch from the chat's branch, in its own folder under `dir`. null when the
  * chat's folder isn't in a git repository or isn't on a branch (the worker then shares the chat's folder).
  */
-export async function createWorkerTree(workspace: string, dir: string, opts: { slug: string | null; label: string; id: string; from?: string }): Promise<WorkerTree | null> {
+export async function createWorkerTree(workspace: string, dir: string, opts: { slug: string | null; label: string; id: string; from?: string; commitDocs?: boolean }): Promise<WorkerTree | null> {
   const root = await repoRoot(workspace)
   if (!root) return null
   const base = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim()
   if (!base || base === 'HEAD') return null
   await sweepLeftovers()
-  await serial(root, () => commitWorkflowDocs(root, workspace, opts.slug))
+  // Spec → Ship's documents go in first so the worker sees them; a plain job leaves the person's uncommitted files alone.
+  if (opts.commitDocs !== false) await serial(root, () => commitWorkflowDocs(root, workspace, opts.slug))
   const branch = `cloth/${slugPart(opts.slug ?? 'build')}/${slugPart(opts.label)}-${opts.id.slice(-6)}`
   const tree = join(dir, `${slugPart(opts.label)}-${opts.id.slice(-6)}`)
   await mkdir(dir, { recursive: true })

@@ -81,13 +81,23 @@ describe('subagent access levels', () => {
     expect(reader.tools).not.toContain('write')
   })
 
-  it('Settings → Subagents caps what a job may do', async () => {
+  it('task_whenAskedForMoreAccessThanSettingsAllow_shouldRefuseWithTheReason', async () => {
     const env = setup({ fileAccess: 'write' })
     env.services.settings.update({ subagents: { ...env.services.settings.get().subagents, maxAccess: 'writer' } })
     expect(env.services.settings.get().subagents.allowWorkers).toBe(true)
-    const capped = await childToolsFor(env, { access: 'operator' })
-    expect(capped.run).toMatchObject({ access: 'writer' })
-    expect(capped.tools.some((t) => shellTools.includes(t))).toBe(false)
+    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
+    faux.setResponses([fauxAssistantMessage([fauxToolCall('task', { description: 'Job', prompt: 'Do it.', access: 'operator' }, { id: 't' })], { stopReason: 'toolUse' }), fauxAssistantMessage('ok')])
+    const traces = await send(env, 'go')
+    faux.unregister()
+    faux = null
+    const t = traces.find((x) => x.id === 't')!
+    expect(t.status).toBe('error')
+    expect(t.result).toMatch(/at most a Writer \(Settings → Subagents/)
+    expect(t.result).toContain('Ask for "writer" or less')
+    // Within the limit it runs as asked.
+    const writer = await childToolsFor(env, { access: 'writer' })
+    expect(writer.run).toMatchObject({ access: 'writer' })
+    expect(writer.tools.some((t) => shellTools.includes(t))).toBe(false)
   })
 })
 

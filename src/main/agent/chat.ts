@@ -6,7 +6,7 @@ import { git, repoRoot } from '../panel/git'
 import { streamSimple } from '@earendil-works/pi-ai/compat'
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core'
 import { getCurrentSystemMessage, type AssistantMessage, type ImageContent, type SystemMessage, type TextContent, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
-import type { ChatOrigin, ComputerTrace, ContainerSettings,GeneratedImage, ImageSize, Permissions, PlanProposal, QuestionRound, ReviewFinding, SharedSkills, SkillMode, SpecWorkflow, StageGate, WorkflowStage } from '@shared/types'
+import type { ChatOrigin, ChatWorktree, ComputerTrace, ContainerSettings, GeneratedImage, JobReport, ImageSize, Permissions, PlanProposal, QuestionRound, ReviewFinding, SharedSkills, SkillMode, SpecWorkflow, StageGate, WorkflowStage } from '@shared/types'
 import { FINDINGS_HEAD, findingsLogLines, handoverText, nextFeatureNote, nextStage, specIndexLine, STAGE_NAME, STAGE_OPEN, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
 import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowFinish, copyWorkingChanges, createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, WORKTREES_DIR, type MergeResult, type WorkerTree } from './worktrees'
 import { checkNote, parseCheckReport, VERIFIER_INSTRUCTIONS } from './checks'
@@ -62,7 +62,41 @@ interface HeldNudge {
   input: NudgeInput
   message: UserMessage
 }
-import { accessOf, capAccess, maxDelegatedAccess, type AgentAccess } from '@shared/access'
+import { accessLabel, accessOf, capAccess, maxDelegatedAccess, type AgentAccess } from '@shared/access'
+
+/** What a background job starts from: a chat of its own, set up by the chat service. */
+export interface JobStart {
+  parentId: string
+  toolCallId: string
+  job: string
+  prompt: string
+  systemPrompt: string
+  model: ModelRef
+  thinking: ThinkingLevel | undefined
+  access: AgentAccess
+  agentId: string | null
+  worktree: boolean
+}
+
+/** Starts background jobs as chats (the chat service), for the `task` tool. */
+export interface JobLauncher {
+  start(input: JobStart): Promise<{ chatId: string; title: string; branch: string | null }>
+  /** Background jobs a chat started that are still running. */
+  running(parentId: string): number
+}
+
+/** What a background job is told: it has a chat of its own, and its report goes back to the agent that started it. */
+const JOB_INSTRUCTIONS = (role: SubagentRun['role']) =>
+  [
+    'You are a background job: an agent in another chat started you with the brief below, and this chat is yours. Work on your own and finish without waiting for anyone; the user can open this chat and reply later.',
+    role === 'scout'
+      ? 'You only read and search: do not try to change anything.'
+      : role === 'verifier'
+        ? VERIFIER_INSTRUCTIONS
+        : 'Make the changes the job asks for, keeping them minimal.',
+    `When done, reply with a report: it is sent back to the agent that started you. Start it with a line \`Result: done\`, \`Result: partly done\` or \`Result: blocked\`, then: ${role === 'scout' ? 'what you found (file paths with line numbers, names, facts)' : 'the files you changed, one line each with what changed'}; the verification you ran and its outcome; open questions or risks ("none" if none). Keep it under ~300 words, no preamble.`
+  ].join('\n')
+
 import { UNSLOP } from './unslop'
 
 const SUBAGENT_INSTRUCTIONS = (role: SubagentRun['role']) =>
@@ -153,8 +187,46 @@ const PLAN_OPEN = '<plan-approval mode="'
 const PLAN_CLOSE = '</plan-approval>'
 /** What the user sees for the message that approves a plan. */
 export const PLAN_APPROVED_TEXT = 'Approved the plan'
+/** A background job's brief starts with this block (naming the chat that started it). */
+const JOB_BRIEF_OPEN = '<job-brief from="'
+const JOB_BRIEF_CLOSE = '</job-brief>'
+/** The message that brings background jobs' reports back: which jobs (as JSON), then the reports. */
+const JOBS_OPEN = '<job-reports jobs="'
+const JOBS_CLOSE = '</job-reports>'
+/** The most of the reports one message carries; a longer one is cut, and stays whole in its job's chat. */
+const JOB_REPORTS_CHARS = 24_000
+
+/** A finished job's report on its way back, with its text for the model. */
+export type PendingJobReport = JobReport & { text: string }
+
+/** The message that hands finished background jobs' reports to the agent that started them. */
+export function jobReportMessage(reports: PendingJobReport[], now = Date.now()): UserMessage {
+  const each = Math.floor(JOB_REPORTS_CHARS / Math.max(1, reports.length))
+  const said = { done: 'finished', failed: 'failed', stopped: 'was stopped' } as const
+  const body = reports
+    .map((r) => {
+      const text = r.text.length > each ? `${r.text.slice(0, each)}\n… (cut short here: the whole report is in the job's chat)` : r.text
+      const where = r.branch ? ` Its changes are on branch ${r.branch}, in a worktree of its own: the user merges them (or opens a pull request) from its chat.` : ''
+      return `Background job "${r.title}" ${said[r.status]}.${where}\n\n${text}`
+    })
+    .join('\n\n---\n\n')
+  const meta = JSON.stringify(reports.map(({ chatId, title, status, branch }) => ({ chatId, title, status, ...(branch ? { branch } : {}) }))).replace(/"/g, '&quot;')
+  const text = `${JOBS_OPEN}${meta}">\n${reports.length === 1 ? 'A background job you started has ended' : `${reports.length} background jobs you started have ended`}. Carry on with what this unblocks; when nothing is left, tell the user briefly where things stand.\n\n${body}\n${JOBS_CLOSE}`
+  return { role: 'user', content: [{ type: 'text', text }], timestamp: now }
+}
+
+/** Which jobs a report message brought back (empty when its list can't be read). */
+function parseJobReports(text: string): JobReport[] {
+  try {
+    const list = JSON.parse(text.slice(JOBS_OPEN.length, text.indexOf('"', JOBS_OPEN.length)).replace(/&quot;/g, '"')) as JobReport[]
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
 /** Blocks the user message carries for the model only (never shown as the user's text). */
-const hidden = (text: string) => text.startsWith(SKILL_OPEN) || text.startsWith(AGENT_OPEN) || text.startsWith(FILE_OPEN) || text.startsWith(PLAN_OPEN) || text.startsWith(STAGE_OPEN)
+const hidden = (text: string) => text.startsWith(SKILL_OPEN) || text.startsWith(AGENT_OPEN) || text.startsWith(FILE_OPEN) || text.startsWith(PLAN_OPEN) || text.startsWith(STAGE_OPEN) || text.startsWith(JOB_BRIEF_OPEN) || text.startsWith(JOBS_OPEN)
 
 /** The system prompt section that says which permission mode the chat is in now. */
 export const PERMISSIONS_SECTION = 'permissions'
@@ -434,6 +506,12 @@ export class AgentRuntime {
   attachHub(hub: HubAdmin): void {
     this.ws.hub = hub
   }
+
+  /** Background jobs as chats of their own, for `task` (set by the chat service). */
+  attachJobs(jobs: JobLauncher): void {
+    this.jobs = jobs
+  }
+  private jobs: JobLauncher | null = null
 
   /** The chats' terminals, for terminal_read (set once the side panel's terminals exist). */
   attachTerminals(terminals: ChatTerminals): void {
@@ -1008,6 +1086,12 @@ export class AgentRuntime {
   private taskTool(parent: Omit<AgentRunOptions, 'prompt'>): AgentTool<any, ToolDetails> {
     const tiers = parent.scope.autoTiers ? this.tiers() : []
     const steps = !!parent.scope.sessionId && !parent.scope.depth
+    const flowNow = parent.scope.workflow?.()
+    // Spec → Ship and OpenSpec wait on every job's report, and a container chat's jobs share its copy: there jobs run in the turn.
+    const guided = (!!flowNow && flowNow.stage !== 'done') || (!!parent.scope.openspec?.() && parent.scope.openspec()!.step !== 'done')
+    const background = !!this.jobs && steps && !parent.scope.container && !guided
+    // A job that changes files can work in a git copy of its own (Spec → Ship's build and review stages always do).
+    const isolation = maxDelegatedAccess(this.subagentSettings()) !== 'reader' && !!parent.scope.workspace && !parent.scope.container && flowNow?.stage !== 'build' && flowNow?.stage !== 'review'
     return {
       name: 'task',
       label: 'Subagent',
@@ -1035,18 +1119,47 @@ export class AgentRuntime {
         ...(steps ? { step: Type.Optional(Type.Integer({ description: 'Which step of your todo list this work is for.' })) } : {}),
         ...(parent.scope.workflow?.()?.stage === 'build'
           ? { continueFrom: Type.Optional(Type.String({ description: 'Spec → Ship Build only: a branch an earlier worker left unfinished work on (named in its error). The new worker starts from that work instead of from scratch.' })) }
+          : {}),
+        ...(background
+          ? {
+              background: Type.Optional(
+                Type.Boolean({
+                  description:
+                    'true: the job runs in the background as a chat of its own (the user can open it and reply) while you carry on. Its report arrives here as a message when it ends, so don’t wait for it or check on it: do other work, and end your turn when nothing else is left. Use it for long jobs, or several at once whose results you don’t need before your next step. Default false: you wait for the report.'
+                })
+              )
+            }
+          : {}),
+        ...(isolation
+          ? {
+              worktree: Type.Optional(
+                Type.Boolean({
+                  description:
+                    'true: a job that changes files works in a git copy of its own on a new branch, so jobs running at the same time don’t edit the same checkout. It starts from the last commit: uncommitted changes aren’t in it. A job you wait for is merged back when it ends (kept on its branch if that conflicts); a background job stays on its branch for the user to merge from its chat. Needs a folder in a git repository.'
+                })
+              )
+            }
           : {})
       }),
       execute: async (id, params, signal, onUpdate) => {
         // `role` is what older turns sent (scout, worker, verifier); it maps onto access and kind.
-        const p = params as { description: string; prompt: string; access?: AgentAccess; kind?: 'build' | 'check'; role?: SubagentRun['role']; agent?: string; tier?: string; model?: string; step?: number; continueFrom?: string }
+        const p = params as { description: string; prompt: string; access?: AgentAccess; kind?: 'build' | 'check'; role?: SubagentRun['role']; agent?: string; tier?: string; model?: string; step?: number; continueFrom?: string; background?: boolean; worktree?: boolean }
         const cfg = this.subagentSettings()
         const named = p.agent ? this.ws.agents?.byName(p.agent) : null
         if (p.agent && !named) throw new Error(`There is no agent called "${p.agent}". Run a plain job with an access level instead.`)
         // What was asked (a saved agent's own level, else the job's), capped by Settings → Subagents and by what the chat itself may do.
         const asked: AgentAccess = named ? accessOf(named) : (p.access ?? (p.role === 'worker' ? 'operator' : 'reader'))
         const chatAccess: AgentAccess = parent.scope.fileAccess !== 'write' ? 'reader' : parent.scope.shell ? 'operator' : 'writer'
-        const access = capAccess(capAccess(asked, maxDelegatedAccess(cfg)), chatAccess)
+        const limit = capAccess(maxDelegatedAccess(cfg), chatAccess)
+        const access = capAccess(asked, limit)
+        const why = limit === chatAccess && chatAccess !== maxDelegatedAccess(cfg) ? (chatAccess === 'reader' ? 'this chat can only read right now' : 'this chat can’t run commands') : 'Settings → Subagents limits what delegated jobs may do'
+        // Asking for more than may be given is refused with the reason, so the agent can plan around it instead of being quietly capped.
+        if (!named && p.access && access !== p.access) {
+          throw new Error(`A job from this chat can be at most a ${accessLabel(limit)} (${why}), so access "${p.access}" isn’t allowed. Ask for "${limit}"${limit === 'reader' ? '' : ' or less'}, or tell the user what you’d need.`)
+        }
+        const capped = named && access !== asked ? `Ran as a ${accessLabel(access)} rather than the agent’s own ${accessLabel(asked)}: ${why}.` : ''
+        if (p.background && !background) throw new Error('Background jobs aren’t available here: run it without background, and wait for its report.')
+        if (p.worktree && !isolation) throw new Error('A worktree of its own isn’t available here: run it without worktree.')
         // A check runs things, so it needs a chat that may run commands; without that it is a reader.
         const verify = !named && (p.kind === 'check' || p.role === 'verifier') && !!parent.scope.shell && !!parent.scope.workspace
         const role: SubagentRun['role'] = verify ? 'verifier' : access === 'reader' ? 'scout' : 'worker'
@@ -1095,6 +1208,30 @@ export class AgentRuntime {
           ...(tier ? { tier: tier.id, tierName: tier.name } : {}),
           ...step
         }
+        // In the background: a chat of its own runs the job and reports back here when it ends; this call returns now.
+        if (p.background && this.jobs && parent.scope.sessionId) {
+          const most = Math.max(1, cfg.maxParallel)
+          const busy = this.jobs.running(parent.scope.sessionId)
+          if (busy >= most) throw new Error(`${busy} background job${busy === 1 ? ' is' : 's are'} still running from this chat (at most ${most} at once). Wait for one to report, or run this job without background.`)
+          const started = await this.jobs.start({
+            parentId: parent.scope.sessionId,
+            toolCallId: id,
+            job: base.description,
+            prompt: p.prompt,
+            systemPrompt: [JOB_INSTRUCTIONS(role), tier?.instructions?.trim() ? `Rules for this job (${tier.name} tier):\n${tier.instructions.trim()}` : '', named ? '' : cfg.instructions.trim()].filter(Boolean).join('\n\n'),
+            model,
+            thinking,
+            access: role === 'verifier' ? 'operator' : access,
+            agentId: named?.id ?? null,
+            worktree: !!p.worktree && role !== 'scout'
+          })
+          const where = started.branch ? ` It works on branch ${started.branch} in a worktree of its own; the user merges it (or opens a pull request) from its chat.` : ''
+          const notes = [note, capped].filter(Boolean).join(' ')
+          return {
+            content: [{ type: 'text', text: `Started in the background as its own chat ("${started.title}").${where} Its report arrives here as a message when it ends: don’t wait for it or check on it. Carry on with other work, and end your turn when nothing else is left.${notes ? ` (${notes})` : ''}` }],
+            details: { subagent: { ...base, blocks: [], running: false, chatId: started.chatId, ...(started.branch ? { branch: started.branch } : {}) } } as unknown as ToolDetails
+          }
+        }
         // Show the job as an agent run straight away: until its first update it would be a plain tool card.
         onUpdate?.({ content: [{ type: 'text', text: 'Starting…' }], details: { subagent: { ...base, blocks: [], running: true } } as unknown as ToolDetails })
         const release = await this.subagentSlot(signal, () =>
@@ -1110,18 +1247,32 @@ export class AgentRuntime {
         const flow = parent.scope.workflow?.()
         let tree: WorkerTree | null = null
         let treeNote = ''
-        if ((flow?.stage === 'build' || flow?.stage === 'review') && (role === 'worker' || role === 'verifier') && scope.workspace && !scope.container) {
+        const inFlow = flow?.stage === 'build' || flow?.stage === 'review'
+        // Asked for in any chat: its own checkout, merged back when it ends, as in Spec → Ship.
+        const ownTree = !inFlow && !!p.worktree && role !== 'scout'
+        if ((inFlow || ownTree) && (role === 'worker' || role === 'verifier') && scope.workspace && !scope.container) {
           const label = role === 'verifier' ? `check ${p.description || ''}`.trim() : p.description || 'ticket'
-          tree = await createWorkerTree(scope.workspace, WORKTREES_DIR, { slug: flow.slug, label, id, from: role === 'worker' ? p.continueFrom?.trim() || undefined : undefined }).catch((err) => {
+          try {
+            tree = await createWorkerTree(scope.workspace, WORKTREES_DIR, { slug: inFlow ? flow!.slug : 'job', label, id, from: inFlow && role === 'worker' ? p.continueFrom?.trim() || undefined : undefined, commitDocs: inFlow })
+          } catch (err) {
+            if (ownTree) {
+              release()
+              if (named) this.ws.agents?.jobEnded(named.id, job, false)
+              throw new Error(`Couldn't make a git copy for the job: ${errorMessage(err)}. Run it without worktree.`)
+            }
             treeNote = `Couldn't make a separate git copy (${errorMessage(err)}), so it worked in the chat's folder${role === 'verifier' ? ', changing nothing' : ''}.`
-            return null
-          })
+          }
+          if (!tree && ownTree) {
+            release()
+            if (named) this.ws.agents?.jobEnded(named.id, job, false)
+            throw new Error('The chat’s folder isn’t in a git repository on a branch, so the job can’t have a worktree. Run it without worktree.')
+          }
           if (tree?.missingFrom) treeNote = `There is no branch ${tree.missingFrom} to carry on from (an earlier worker that changed nothing leaves none), so it started from ${tree.base} in its own copy.`
           if (tree && role === 'verifier') await copyWorkingChanges(tree).catch((err) => (treeNote = `Its copy may miss uncommitted changes (${errorMessage(err)}).`))
           if (tree) {
             scope = { ...scope, workspace: tree.workspace, ...(role === 'verifier' ? { fileAccess: 'write' as const } : {}) }
             // Going on by itself, work in its own copy doesn't stop for approvals (risky actions still ask in Manual).
-            if (flow.autoContinue !== false) scope = { ...scope, autoApprove: () => 'all' }
+            if (inFlow && flow!.autoContinue !== false) scope = { ...scope, autoApprove: () => 'all' }
           }
         }
         // Live progress for the chat, at most four updates a second.
@@ -1196,7 +1347,7 @@ export class AgentRuntime {
         const outcome = role === 'verifier' ? undefined : parseOutcome(result.text)
         // A check counts only with its verdict and proof: a report without them is a gap, never a pass.
         const check = role === 'verifier' ? parseCheckReport(result.text) : null
-        const notes = [note, treeNote, merged, check ? checkNote(check) : ''].filter(Boolean)
+        const notes = [note, capped, treeNote, merged, check ? checkNote(check) : ''].filter(Boolean)
         const keep = tree ? [] : changes
         const verdict = check ? { verdict: check.verdict, proven: check.findings.length } : {}
         return {
@@ -1283,7 +1434,162 @@ export class ChatService {
     private projects?: ProjectService,
     private containers?: ContainerService,
     private agents?: AgentService
-  ) {}
+  ) {
+    runtime.attachJobs({ start: (input) => this.startJob(input), running: (parentId) => this.runningJobs(parentId) })
+  }
+
+  // ─── Background jobs ──────────────────────────────────────────────────────
+  //
+  // A job an agent starts with `task` (background) runs as a chat of its own, filed with the chat that started it. When
+  // a run there ends, its report goes back: read by that chat's agent at its next step when it is working, else in a
+  // run started for it. Reports that arrive close together go in one message.
+
+  /** Background jobs started by this chat that are still running. */
+  runningJobs(parentId: string): number {
+    return this.jobsOf(parentId).filter((c) => this.isRunning(c.id)).length
+  }
+
+  private jobsOf(parentId: string): ChatSession[] {
+    return this.list().filter((c) => c.origin?.kind === 'job' && c.origin.parentId === parentId)
+  }
+
+  /** Start a background job: a chat of its own (in a worktree of its own when asked), running the brief. */
+  async startJob(i: JobStart): Promise<{ chatId: string; title: string; branch: string | null }> {
+    const parent = this.get(i.parentId)
+    let workspace = parent.workspace
+    let worktree: ChatWorktree | null = null
+    if (i.worktree) {
+      if (!parent.workspace) throw new Error('This chat has no folder, so the job can’t have a worktree. Run it without worktree.')
+      const t = await createWorkerTree(parent.workspace, join(this.ctx.dataDir, 'worktrees'), { slug: 'job', label: i.job, id: newId('j'), commitDocs: false })
+      if (!t) throw new Error('The chat’s folder isn’t in a git repository on a branch, so the job can’t have a worktree. Run it without worktree.')
+      worktree = { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: parent.workspace }
+      workspace = t.workspace
+    }
+    // Never more than the chat that started it: its mode (a chat that is planning gives a Reader, below), and `access`.
+    const permissions: Permissions = parent.permissions === 'auto' ? 'auto' : 'manual'
+    const child = this.create({
+      workspace,
+      worktree,
+      projectId: parent.projectId,
+      model: i.model,
+      ...(i.thinking ? { thinking: i.thinking } : {}),
+      permissions,
+      subagents: false,
+      computerUse: false,
+      systemPrompt: i.systemPrompt,
+      collectionIds: parent.collectionIds,
+      knowledgeEnabled: parent.knowledgeEnabled,
+      skillsEnabled: parent.skillsEnabled,
+      webEnabled: parent.webEnabled,
+      customTools: parent.customTools,
+      codeIntel: parent.codeIntel,
+      imagesEnabled: parent.imagesEnabled,
+      mcpServers: parent.mcpServers,
+      disabledTools: parent.disabledTools,
+      skillsOff: parent.skillsOff,
+      skillsAlways: parent.skillsAlways,
+      origin: { kind: 'job', parentId: parent.id, toolCallId: i.toolCallId, job: i.job, access: i.access }
+    })
+    if (i.agentId && this.agents?.find(i.agentId)) {
+      this.useAgent(child.id, i.agentId)
+      // The agent's own setup, but the job's model, mode and nothing below it.
+      this.update(child.id, { model: i.model, ...(i.thinking ? { thinking: i.thinking } : {}), permissions, subagents: false, computerUse: false })
+    }
+    const title = i.job.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Background job'
+    this.update(child.id, { title, titleSource: 'user' })
+    const brief: UserMessage = {
+      role: 'user',
+      content: [
+        { type: 'text', text: `${JOB_BRIEF_OPEN}${parent.id}">An agent in another chat started this job.${JOB_BRIEF_CLOSE}` },
+        { type: 'text', text: i.prompt }
+      ],
+      timestamp: Date.now()
+    }
+    this.ctx.emit('chat', { sessionId: child.id, type: 'setup' } satisfies ChatEvent)
+    // Getting ready happens in the background too; a job that can't start reports that it failed.
+    void this.run(child.id, brief, '').catch((err) => this.jobEnded(child.id, errorMessage(err), false))
+    return { chatId: child.id, title, branch: worktree?.branch ?? null }
+  }
+
+  /** Jobs stopped because the chat that started them was stopped: they don't report back. */
+  private stoppedWithParent = new Set<string>()
+  /** Waits before a chat is woken by reports, so jobs finishing together arrive in one message. */
+  private wakeTimers = new Map<string, NodeJS.Timeout>()
+  /** How long reports gather before they wake the chat that started the jobs. */
+  wakeDelayMs = 1500
+
+  private jobReports(parentId: string): PendingJobReport[] {
+    return this.ctx.kv.get<PendingJobReport[]>(`jobReports:${parentId}`, [])
+  }
+
+  private setJobReports(parentId: string, list: PendingJobReport[]): void {
+    if (list.length) this.ctx.kv.set(`jobReports:${parentId}`, list)
+    else this.ctx.kv.delete(`jobReports:${parentId}`)
+  }
+
+  private takeJobReports(parentId: string): PendingJobReport[] {
+    const list = this.jobReports(parentId)
+    if (list.length) this.setJobReports(parentId, [])
+    return list
+  }
+
+  /** A run of a job's chat ended: its report goes back to the chat that started it. */
+  private jobEnded(id: string, error: string | undefined, stopped: boolean): void {
+    let s: ChatSession
+    try {
+      s = this.get(id)
+    } catch {
+      return
+    }
+    const o = s.origin
+    if (o?.kind !== 'job') return
+    if (this.stoppedWithParent.delete(id)) return
+    let parent: ChatSession
+    try {
+      parent = this.get(o.parentId)
+    } catch {
+      return
+    }
+    if (parent.archivedAt) return
+    const status: PendingJobReport['status'] = error ? 'failed' : stopped ? 'stopped' : 'done'
+    const reply = this.lastReply(id)
+    const text = status === 'done' ? reply || '(it finished without a report)' : status === 'failed' ? `It failed: ${error}${reply ? `\n\nIts last reply:\n${reply}` : ''}` : `The user stopped it before it finished.${reply ? `\n\nIts last reply:\n${reply}` : ''}`
+    const report: PendingJobReport = { chatId: id, title: s.title, status, branch: s.worktree?.branch ?? null, text }
+    this.setJobReports(parent.id, [...this.jobReports(parent.id).filter((r) => r.chatId !== id), report])
+    this.wakeSoon(parent.id)
+  }
+
+  /** Wake the chat with the reports waiting for it, once they've had a moment to gather. */
+  private wakeSoon(parentId: string): void {
+    const t = this.wakeTimers.get(parentId)
+    if (t) clearTimeout(t)
+    this.wakeTimers.set(
+      parentId,
+      setTimeout(() => {
+        this.wakeTimers.delete(parentId)
+        void this.wake(parentId)
+      }, this.wakeDelayMs)
+    )
+  }
+
+  private async wake(parentId: string): Promise<void> {
+    // Working: its agent takes them at its next step (or they wake it once it ends).
+    if (this.busy(parentId)) return
+    const reports = this.takeJobReports(parentId)
+    if (!reports.length) return
+    let parent: ChatSession
+    try {
+      parent = this.get(parentId)
+    } catch {
+      return
+    }
+    if (parent.archivedAt) return
+    await this.run(parentId, jobReportMessage(reports), '').catch((err) => {
+      // It couldn't start (no model, say): the reports wait for the next message there.
+      this.setJobReports(parentId, [...reports, ...this.jobReports(parentId)])
+      this.ctx.log('chat', 'waking a chat with job reports failed', errorMessage(err))
+    })
+  }
 
   /**
    * Once: Auto became "never asks" and Manual took over what Auto did (asking only before risky
@@ -1767,8 +2073,16 @@ export class ChatService {
     this.approvals?.cancel(id)
     this.starting.get(id)?.abort()
     this.active.get(id)?.abort()
-    // Stopping a chat stops what it left running in the background too.
+    // Stopping a chat stops what it left running in the background too: its commands, and its background jobs (which then don't report back).
     void this.runtime.background?.stopSession(id)
+    const t = this.wakeTimers.get(id)
+    if (t) clearTimeout(t)
+    this.wakeTimers.delete(id)
+    for (const job of this.jobsOf(id)) {
+      if (!this.isRunning(job.id)) continue
+      this.stoppedWithParent.add(job.id)
+      this.abort(job.id)
+    }
   }
 
 
@@ -1927,6 +2241,10 @@ export class ChatService {
   private scope(id: string): ToolScope {
     const session = this.get(id)
     const caps = permissionCaps(session.permissions)
+    // A background job's chat never does more than the job was given (a Reader reads, a Writer doesn't run commands).
+    const job = session.origin?.kind === 'job' ? session.origin.access : null
+    if (job === 'reader') caps.fileAccess = 'read'
+    if (job && job !== 'operator') caps.shell = false
     return {
       collectionIds: session.collectionIds,
       knowledgeEnabled: session.knowledgeEnabled,
@@ -2312,6 +2630,13 @@ export class ChatService {
     const nudged = new Set<number>()
     agent.steeringMode = 'all'
     const deliver = () => {
+      // Background jobs that reported since: their reports are read along with any nudges.
+      const reports = this.takeJobReports(id)
+      if (reports.length) {
+        const m = jobReportMessage(reports, Date.now() + nudged.size)
+        nudged.add(m.timestamp)
+        agent.steer(m)
+      }
       const list = this.takeNudges(id)
       if (!list.length) return
       for (const n of list) {
@@ -2391,6 +2716,11 @@ export class ChatService {
         // Written too late for this run (or it was stopped): back to the queue, which sends them once it ends.
         this.returnNudges(id)
         emit({ sessionId: id, type: 'end', error })
+        const stopped = agent.state.messages.findLast((m) => m.role === 'assistant')?.stopReason === 'aborted'
+        // A background job's run ended: its report goes back to the chat that started it.
+        this.jobEnded(id, error, stopped)
+        // Jobs that reported after this run's last step wake it again (not when the person stopped it: they wait for their next message).
+        if (!stopped && this.jobReports(id).length) this.wakeSoon(id)
       }
       const finished = this.finished.get(id)
       this.finished.delete(id)
@@ -2594,8 +2924,12 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
       let summary: string | undefined
       let planApproval: UiMessage['planApproval']
       let workflowStage: UiMessage['workflowStage']
+      let jobReports: UiMessage['jobReports']
+      let jobFrom: string | undefined
       for (const c of typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content) {
         if (c.type === 'image') attachments.push({ kind: 'image', mimeType: c.mimeType, data: c.data })
+        else if (c.text.startsWith(JOBS_OPEN)) jobReports = parseJobReports(c.text)
+        else if (c.text.startsWith(JOB_BRIEF_OPEN)) jobFrom = c.text.slice(JOB_BRIEF_OPEN.length, c.text.indexOf('"', JOB_BRIEF_OPEN.length))
         else if (c.text.startsWith(STAGE_OPEN)) workflowStage = c.text.slice(STAGE_OPEN.length, c.text.indexOf('"', STAGE_OPEN.length)) as WorkflowStage
         else if (c.text.startsWith(PLAN_OPEN)) planApproval = c.text.startsWith(`${PLAN_OPEN}manual"`) ? 'manual' : 'auto'
         else if (c.text.startsWith(FILE_OPEN)) attachments.push(parseFileBlock(c.text)!)
@@ -2604,7 +2938,7 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
         else if (c.text.startsWith(AGENT_OPEN)) agents.push(c.text.slice(AGENT_OPEN.length, c.text.indexOf('"', AGENT_OPEN.length)).replace(/&quot;/g, '"'))
         else parts.push(c.text)
       }
-      out.push({ id: `m${m.timestamp}`, role: 'user', blocks: [{ type: 'text', text: parts.join('\n') }], createdAt: m.timestamp, ...(skills.length ? { skills } : {}), ...(agents.length ? { agents } : {}), ...(attachments.length ? { attachments } : {}), ...(summary !== undefined ? { summary } : {}), ...(planApproval ? { planApproval } : {}), ...(workflowStage ? { workflowStage } : {}) })
+      out.push({ id: `m${m.timestamp}`, role: 'user', blocks: [{ type: 'text', text: parts.join('\n') }], createdAt: m.timestamp, ...(skills.length ? { skills } : {}), ...(agents.length ? { agents } : {}), ...(attachments.length ? { attachments } : {}), ...(summary !== undefined ? { summary } : {}), ...(planApproval ? { planApproval } : {}), ...(workflowStage ? { workflowStage } : {}), ...(jobReports ? { jobReports } : {}), ...(jobFrom ? { jobFrom } : {}) })
       continue
     }
     if (m.role !== 'assistant') continue

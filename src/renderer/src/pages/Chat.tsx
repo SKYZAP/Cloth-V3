@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
@@ -9,6 +9,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowBendDownRight,
+  ArrowElbowDownRight,
   Books,
   Brain,
   CaretRight,
@@ -40,6 +41,7 @@ import { ReferenceCard, ToolTraceCard } from '@/components/ToolTrace'
 import { SwatchBlock } from '@/components/SwatchBlock'
 import { ActivityGroup, ChangedFiles } from '@/components/Activity'
 import { AgentRunLine } from '@/components/AgentRun'
+import { BackgroundJobLine, JobBriefNote, JobReportsLine } from '@/components/JobLine'
 import { groupTurn, planRun } from '@/lib/activity'
 import { RunCard } from '@/components/RunCard'
 import { Tooltip } from '@/components/Tooltip'
@@ -299,8 +301,17 @@ export function ChatPage() {
     return () => window.removeEventListener('keydown', onKey)
   })
   const known = new Set(projects.map((p) => p.id))
-  const live = shown.filter((s) => !s.archivedAt)
+  const listed = shown.filter((s) => !s.archivedAt)
   const archivedChats = shown.filter((s) => !!s.archivedAt)
+  // Background jobs sit under the chat that started them while it's listed; otherwise they're listed like any chat.
+  const listedIds = new Set(listed.map((s) => s.id))
+  const jobParent = (s: ChatSession) => (s.origin?.kind === 'job' && listedIds.has(s.origin.parentId) ? s.origin.parentId : null)
+  const jobsOf = new Map<string, ChatSession[]>()
+  for (const s of listed) {
+    const p = jobParent(s)
+    if (p) jobsOf.set(p, [...(jobsOf.get(p) ?? []), s])
+  }
+  const live = listed.filter((s) => !jobParent(s))
   const loose = ordered(live.filter((s) => !s.projectId || !known.has(s.projectId)))
   /** The group a chat shows in: its project, or LOOSE. */
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : LOOSE)
@@ -426,7 +437,14 @@ export function ChatPage() {
   const [archivedOpen, setArchivedOpen] = useState(() => readJson<boolean>(ARCHIVED_OPEN_KEY, false))
   useEffect(() => writeJson(ARCHIVED_OPEN_KEY, archivedOpen), [archivedOpen])
 
-  const row = (s: ChatSession, nested: boolean) => {
+  /** A chat's row, then its background jobs' rows indented under it. */
+  const rows = (s: ChatSession, nested: boolean) => (
+    <Fragment key={s.id}>
+      {row(s, nested)}
+      {(jobsOf.get(s.id) ?? []).map((j) => row(j, nested, true))}
+    </Fragment>
+  )
+  const row = (s: ChatSession, nested: boolean, job = false) => {
     const on = s.id === activeId
     const archived = !!s.archivedAt
     const project = archived && s.projectId ? projects.find((p) => p.id === s.projectId) : undefined
@@ -456,10 +474,10 @@ export function ChatPage() {
         aria-current={on && side ? 'true' : undefined}
         aria-haspopup="menu"
         title={s.title}
-        data-chat-row={archived ? undefined : s.id}
-        data-group={archived ? undefined : groupOf(s)}
+        data-chat-row={archived || job ? undefined : s.id}
+        data-group={archived || job ? undefined : groupOf(s)}
         onClick={() => !dragged.current && (setActiveId(s.id), setOpen(true))}
-        onPointerDown={(e) => startDrag(e, s)}
+        onPointerDown={(e) => !job && startDrag(e, s)}
         onContextMenu={(e) => (e.preventDefault(), openMenu({ x: e.clientX, y: e.clientY }, chatEntries(s), s.title))}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return
@@ -474,12 +492,13 @@ export function ChatPage() {
         }}
         className={clsx(
           'group relative mx-0.5 my-px flex h-8 cursor-default select-none items-center gap-2 rounded-[8px] pr-1 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-12',
-          nested ? 'pl-[30px]' : 'pl-3',
+          job ? (nested ? 'pl-[46px]' : 'pl-[30px]') : nested ? 'pl-[30px]' : 'pl-3',
           drag?.id === s.id && 'opacity-35',
           on && side ? 'bg-elev-2 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]' : 'text-muted hover:bg-elev hover:text-fg mobile:text-fg'
         )}
       >
         {drop && <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-crimson-hi shadow-[0_0_10px_var(--color-crimson)]', drop === 'before' ? '-top-px' : '-bottom-px')} />}
+        {job && <ArrowElbowDownRight size={12} aria-label="Background job" className="-ml-1 shrink-0 text-dim" />}
         {running.has(s.id) && <span className="animate-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-info" title="Working" />}
         <span className={clsx('min-w-0 flex-1 truncate text-ui mobile:text-body', on && side && 'font-medium', archived && !on && 'text-dim')}>
           {s.title}
@@ -560,7 +579,7 @@ export function ChatPage() {
               <AnimatePresence initial={false}>
                 {!isCollapsed && (
                   <motion.div key="chats" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 38 }} className="overflow-hidden">
-                    {chats.map((s) => row(s, true))}
+                    {chats.map((s) => rows(s, true))}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -581,13 +600,13 @@ export function ChatPage() {
             <AnimatePresence initial={false}>
               {!(!filter && collapsed.has(LOOSE)) && (
                 <motion.div key="chats" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 38 }} className="overflow-hidden">
-                  {loose.map((s) => row(s, true))}
+                  {loose.map((s) => rows(s, true))}
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
         ) : (
-          loose.map((s) => row(s, false))
+          loose.map((s) => rows(s, false))
         )}
         {archivedChats.length > 0 && (
           <div className="mt-1.5 border-t border-line pt-1.5">
@@ -1431,7 +1450,7 @@ function ChatView({
             return m.role === 'user' ? (
               <div key={m.id}>
                 {m.summary !== undefined && !m.workflowStage && <SummaryDivider summary={m.summary} />}
-                {m.workflowStage ? <StageDivider message={m} fresh={fresh} /> : m.planApproval ? <PlanApprovalLine message={m} fresh={fresh} /> : <UserBubble message={m} fresh={fresh} />}
+                {m.workflowStage ? <StageDivider message={m} fresh={fresh} /> : m.jobReports ? <JobReportsLine message={m} fresh={fresh} /> : m.planApproval ? <PlanApprovalLine message={m} fresh={fresh} /> : <UserBubble message={m} fresh={fresh} />}
               </div>
             ) : (
               <AssistantTurn key={m.id} message={m} invoked={live[i - 1]?.role === 'user' ? live[i - 1].skills : undefined} tagged={live[i - 1]?.role === 'user' ? live[i - 1].agents : undefined} fresh={fresh} streaming={running && i === live.length - 1} onRegenerate={() => turnActions.regenerate(m.id)} awaiting={awaiting} onUndo={running || m.archived ? undefined : turnActions.undo} plan={{ actionable: planStatus(live, i, running) === 'open', onApprove: turnActions.approvePlan, onRevise: turnActions.revisePlan }} workflow={{ actionable: !running && i === live.length - 1 && !!session.workflow && session.workflow.stage !== 'done', onAnswer: turnActions.answerRound, onApprove: turnActions.approveStage, onRevise: turnActions.reviseStage, onFix: turnActions.fixFindings, flow: session.workflow, onAutoContinue: turnActions.setAutoContinue, docs: specDocs }} />
@@ -2006,6 +2025,7 @@ function UserBubble({ message, fresh }: { message: UiMessage; fresh: boolean }) 
   const [copied, setCopied] = useState(false)
   return (
     <motion.div {...enterProps(fresh)} className="group relative mb-9 flex flex-col items-end gap-1.5">
+      {message.jobFrom && <JobBriefNote from={message.jobFrom} />}
       {message.attachments?.length ? <SentAttachments items={message.attachments} /> : null}
       {(text.trim() || leading.length > 0) && (
         // Written in Markdown like a reply (headings, lists, code, links), with the line breaks as typed.
@@ -2162,7 +2182,7 @@ function AssistantTurnView({
           if (block.type === 'tool' && block.trace.openspecStep) return <OpenSpecStepCard key={block.trace.id} trace={block.trace} fresh={fresh} />
           // A published swatch shows as itself (the tool row stays while it runs, or if it failed).
           if (block.type === 'tool' && block.trace.swatch && block.trace.status !== 'error') return <SwatchBlock key={block.trace.id} swatch={block.trace.swatch} />
-          if (block.type === 'tool' && block.trace.subagent) return <AgentRunLine key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting} onUndo={onUndo} />
+          if (block.type === 'tool' && block.trace.subagent) return block.trace.subagent.chatId ? <BackgroundJobLine key={block.trace.id} trace={block.trace} fresh={fresh} /> : <AgentRunLine key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting} onUndo={onUndo} />
           if (block.type === 'tool') return <ToolTraceCard key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting.has(block.trace.id)} onUndo={onUndo} superseded={block.trace.name === 'todo_write' && i !== lastTodoIdx} />
           return <Markdown key={i} text={block.text} references={refs} streaming={streaming && i === lastTextIdx && i === all.length - 1} className="mb-1" />
         })}

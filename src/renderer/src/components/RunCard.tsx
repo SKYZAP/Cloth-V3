@@ -8,6 +8,7 @@ import { activityStats, currentStep, type RunPlan, type RunStep } from '@/lib/ac
 import { blocksKey, startOf, useSince } from '@/lib/since'
 import { ThinkingRow, ToolRow } from './Activity'
 import { AgentRunLine } from './AgentRun'
+import { BackgroundJobLine } from './JobLine'
 import { describeTools, liveStep, ToolTraceCard } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
@@ -272,7 +273,7 @@ function StepBlocks({ blocks, indices, awaiting, onUndo }: { blocks: UiBlock[]; 
         if (b.trace.subagent)
           return (
             <div key={b.trace.id} className="my-1">
-              <AgentRunLine trace={b.trace} awaiting={awaiting} onUndo={onUndo} />
+              {b.trace.subagent?.chatId ? <BackgroundJobLine trace={b.trace} /> : <AgentRunLine trace={b.trace} awaiting={awaiting} onUndo={onUndo} />}
             </div>
           )
         return (

@@ -411,9 +411,21 @@ export interface ChatSession {
   updatedAt: number
 }
 
-export interface ChatOrigin {
-  kind: 'automation'
-  workflowId: string
+export type ChatOrigin =
+  | { kind: 'automation'; workflowId: string }
+  /**
+   * A background job another chat's agent started with `task` (background): its report goes back to that chat when
+   * a run here ends. `access` is the most the job may do, whatever this chat's mode.
+   */
+  | { kind: 'job'; parentId: string; toolCallId: string; job: string; access: import('./access').AgentAccess }
+
+/** A background job's report, waiting for (or delivered to) the chat that started it. */
+export interface JobReport {
+  chatId: string
+  title: string
+  status: 'done' | 'failed' | 'stopped'
+  /** Its own branch, when it worked in a worktree. */
+  branch?: string | null
 }
 
 export type SkillMode = 'off' | 'auto' | 'always'
@@ -956,6 +968,10 @@ export interface SubagentRun {
   verdict?: 'pass' | 'issues' | 'blocked' | 'gap'
   /** A verifier's findings that came with a command and its output. */
   proven?: number
+  /** Started in the background: it runs as this chat of its own and reports back when it ends. */
+  chatId?: string
+  /** It works on this branch in a worktree of its own. */
+  branch?: string
 }
 
 /** What a running subagent is doing: e.g. { tool: 'read', summary: 'src/auth/refresh.ts' }. */
@@ -1004,6 +1020,10 @@ export interface UiMessage {
   planApproval?: 'auto' | 'manual'
   /** Set on the user message that moved a Spec → Ship chat to a new stage: that stage. */
   workflowStage?: WorkflowStage
+  /** Set on the message that brought background jobs' reports back: which jobs (their text goes to the model only). */
+  jobReports?: JobReport[]
+  /** Set on a background job's brief: the chat whose agent started the job. */
+  jobFrom?: string
 }
 
 /** An attachment as the chat shows it: images carry their bytes, files only what was read from them. */
