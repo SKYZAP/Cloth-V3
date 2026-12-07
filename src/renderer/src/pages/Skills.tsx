@@ -269,7 +269,7 @@ function NewSkill({ open, mode: initialMode, onClose, onCreated }: { open: boole
             <Field label="Name (optional)">
               <Input value={name} disabled={generating} onChange={(e) => setName(e.target.value)} placeholder="drizzle-migrations" />
             </Field>
-            <Field label="Model" hint={model ? 'Writes the skill.' : 'Add a model on the Providers page first.'}>
+            <Field label="Model" hint={model ? 'Writes the skill.' : 'Add a model on the Models page first.'}>
               <ModelPicker value={model} onChange={setModel} />
             </Field>
           </div>

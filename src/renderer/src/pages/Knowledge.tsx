@@ -76,9 +76,13 @@ export function KnowledgePage() {
   const [log, setLog] = useState<IngestProgress[]>([])
   const [loadingExamples, setLoadingExamples] = useState(false)
   const refreshTimer = useRef<number | null>(null)
+  const loadedCols = useRef(new Set<string>())
+  const dirtyCols = useRef(new Set<string>())
 
   const loadDocs = async (ids: string[]) => {
+    if (!ids.length) return
     const lists = await Promise.all(ids.map((id) => api.rag.documents(id).then((d) => [id, d] as const, () => [id, [] as RagDocument[]] as const)))
+    for (const [id] of lists) loadedCols.current.add(id)
     setDocsBy((cur) => ({ ...cur, ...Object.fromEntries(lists) }))
   }
   useEffect(() => {
@@ -86,15 +90,21 @@ export function KnowledgePage() {
   }, [loadCollections])
   useEffect(() => {
     if (openId && !collections.some((c) => c.id === openId)) setOpenId(null)
-    void loadDocs(collections.map((c) => c.id))
+    const ids = new Set(collections.map((c) => c.id))
+    for (const id of loadedCols.current) if (!ids.has(id)) loadedCols.current.delete(id)
+    const missing = collections.map((c) => c.id).filter((id) => !loadedCols.current.has(id))
+    if (missing.length) void loadDocs(missing)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collections])
   useEvent('ingest', (p) => {
     setLog((l) => [p, ...l].slice(0, 200))
+    dirtyCols.current.add(p.collectionId)
     if (refreshTimer.current) return
     refreshTimer.current = window.setTimeout(() => {
       refreshTimer.current = null
-      void loadDocs([p.collectionId])
+      const ids = [...dirtyCols.current]
+      dirtyCols.current.clear()
+      void loadDocs(ids)
       void loadCollections()
     }, 600)
   })

@@ -94,6 +94,23 @@ describe('js-rendered pages', () => {
     expect((await loadUrl(url, { renderer, mode: 'never' })).rendered).toBe(false)
     server.close()
     expect(calls).toHaveLength(1)
+
+    // Static pages with real content skip the headless browser renderer in auto mode.
+    const staticServer = await import('node:http').then(({ createServer }) =>
+      createServer((_req, res) =>
+        res
+          .writeHead(200, { 'content-type': 'text/html' })
+          .end(`<html><body><main><h1>Docs</h1><p>${'Static documentation content. '.repeat(40)}</p><a href="/a">a</a><a href="/b">b</a><a href="/c">c</a></main></body></html>`)
+      )
+    )
+    await new Promise<void>((r) => staticServer.listen(0, '127.0.0.1', () => r()))
+    const staticUrl = `http://127.0.0.1:${(staticServer.address() as { port: number }).port}/`
+    const staticSticky = { render: false }
+    const staticPage = await loadUrl(staticUrl, { renderer, sticky: staticSticky })
+    staticServer.close()
+    expect(staticPage.rendered).toBe(false)
+    expect(staticSticky.render).toBe(false)
+    expect(calls).toHaveLength(1)
   })
 
   it('flags documents with no text as errors instead of silently indexing 0 chunks', async () => {

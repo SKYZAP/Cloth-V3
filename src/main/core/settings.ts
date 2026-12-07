@@ -31,6 +31,8 @@ export class SettingsService {
   private prefs: Partial<Settings> = {}
   /** mcp.json as last read, secrets filled in. */
   private clients: Settings['mcpClients'] = []
+  /** Bookkeeping keys cached in memory so get() avoids hitting SQLite on every call. */
+  private stateCache: Partial<Pick<Settings, StateKey>> | null = null
   private loaded = false
 
   constructor(private ctx: Ctx) {
@@ -58,9 +60,10 @@ export class SettingsService {
     if (mcp) {
       const open = opener(this.ctx.secrets)
       const secrets = this.ctx.kv.get<Record<string, string>>('mcp.secrets', {})
-      const read = fromMcpFile(mcp, this.ctx.kv.get<Record<string, string>>('mcp.ids', {}), (key) => (secrets[key] ? open(secrets[key], key) : ''))
+      const prevIds = this.ctx.kv.get<Record<string, string>>('mcp.ids', {})
+      const read = fromMcpFile(mcp, prevIds, (key) => (secrets[key] ? open(secrets[key], key) : ''))
       this.clients = read.clients
-      this.ctx.kv.set('mcp.ids', read.ids)
+      if (JSON.stringify(read.ids) !== JSON.stringify(prevIds)) this.ctx.kv.set('mcp.ids', read.ids)
     }
   }
 
@@ -83,6 +86,7 @@ export class SettingsService {
       delete (rest as Partial<Settings>)[k]
     }
     this.ctx.kv.set('settings.state', state)
+    this.stateCache = state as Partial<Pick<Settings, StateKey>>
     this.prefs = { ...this.prefs, ...rest }
     this.files.writeJson(SETTINGS_FILE, prefsToSave(this.prefs))
     if (mcpClients) {
@@ -96,7 +100,8 @@ export class SettingsService {
   }
 
   private state(): Partial<Pick<Settings, StateKey>> {
-    return this.ctx.kv.get<Partial<Pick<Settings, StateKey>>>('settings.state', {})
+    this.stateCache ??= this.ctx.kv.get<Partial<Pick<Settings, StateKey>>>('settings.state', {})
+    return this.stateCache
   }
 
   private writeMcp(clients: Settings['mcpClients']): void {
@@ -165,6 +170,7 @@ export class SettingsService {
       delete (rest as Partial<Settings>)[k]
     }
     this.ctx.kv.set('settings.state', state)
+    this.stateCache = state as Partial<Pick<Settings, StateKey>>
     // Keys someone added by hand that Cloth doesn't know ("$schema", notes) stay in the file.
     const extra = Object.fromEntries(Object.entries(this.prefs).filter(([k]) => !(k in DEFAULT_SETTINGS)))
     this.prefs = { ...extra, ...rest }

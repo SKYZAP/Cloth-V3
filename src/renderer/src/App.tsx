@@ -84,7 +84,9 @@ export function PageContent({ page }: { page: Page }) {
 function DesktopApp() {
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
-  const { loadProviders, loadCollections, loadSettings } = useApp()
+  const loadProviders = useApp((s) => s.loadProviders)
+  const loadCollections = useApp((s) => s.loadCollections)
+  const loadSettings = useApp((s) => s.loadSettings)
   const [mcp, setMcp] = useState<McpStatus | null>(null)
   // The page sidebar folds to a rail of icons (Ctrl+B, on any page); remembered on this device.
   const [folded, setFolded] = useState(() => {
@@ -169,7 +171,7 @@ function DesktopApp() {
           {folded ? (
             <div className="mt-2 flex justify-center border-t border-line pt-2">
               <Tooltip content={mcpLabel} side="right">
-                <button onClick={() => setPage('mcp')} className="flex h-7 w-10 items-center justify-center rounded-md hover:bg-elev">
+                <button onClick={() => setPage('mcp')} aria-label={mcpLabel} className="flex h-7 w-10 items-center justify-center rounded-md hover:bg-elev">
                   <span className={clsx('h-1.5 w-1.5 rounded-full', mcp?.running ? 'bg-ok' : 'bg-danger')} />
                 </button>
               </Tooltip>
@@ -259,10 +261,11 @@ export function Toasts() {
   const toasts = useApp((s) => s.toasts)
   const dismiss = useApp((s) => s.dismissToast)
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[80] flex w-96 flex-col gap-2 mobile:inset-x-3 mobile:bottom-[calc(var(--safe-bottom)+76px)] mobile:w-auto">
+    <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-[80] flex w-96 flex-col gap-2 mobile:inset-x-3 mobile:bottom-[calc(var(--safe-bottom)+76px)] mobile:w-auto">
       {toasts.map((t) => (
         <div
           key={t.id}
+          role={t.kind === 'error' ? 'alert' : 'status'}
           className={clsx(
             'pointer-events-auto flex items-start gap-2 rounded-lg border bg-elev px-3 py-2.5 text-ui shadow-xl shadow-black/50',
             t.kind === 'error' ? 'border-danger-line' : t.kind === 'ok' ? 'border-ok/30' : 'border-line-strong'

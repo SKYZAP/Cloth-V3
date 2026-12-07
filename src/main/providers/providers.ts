@@ -64,6 +64,10 @@ export class ProviderService {
   private noTemperature = new Set<string>()
   /** Providers that exist only while something serves them (runners on the Run page); never saved. */
   private transient = new Map<string, Provider>()
+  /** Hydrated persistent providers keyed by id (avoids repeated SQLite reads, JSON parses and keychain decrypts). */
+  private cache = new Map<string, Provider>()
+  /** Ordered snapshot of persistent providers (null = reload on next list()). */
+  private listCache: Provider[] | null = null
   /** Why an unknown provider id can't be used right now (e.g. its runner is stopped), or null. */
   missingHint: (id: string) => string | null = () => null
 
@@ -92,19 +96,40 @@ export class ProviderService {
   /** Header secrets saved before they were encrypted get encrypted now. */
   sealAtRest(): void {
     const seal = sealer(this.ctx.secrets)
+    let changed = false
     for (const row of this.ctx.db.prepare('SELECT id, headers FROM providers').all() as unknown as { id: string; headers: string }[]) {
       const sealed = JSON.stringify(mapSecrets(json(row.headers, {}), seal))
-      if (sealed !== row.headers) this.ctx.db.prepare('UPDATE providers SET headers = ? WHERE id = ?').run(sealed, row.id)
+      if (sealed !== row.headers) {
+        this.ctx.db.prepare('UPDATE providers SET headers = ? WHERE id = ?').run(sealed, row.id)
+        changed = true
+      }
+    }
+    if (changed) {
+      this.cache.clear()
+      this.listCache = null
     }
   }
 
   list(): Provider[] {
-    const rows = this.ctx.db.prepare('SELECT * FROM providers ORDER BY created_at').all() as unknown as ProviderRow[]
-    return [...rows.map((r) => toProvider(r, this.ctx.secrets)), ...this.transient.values()]
+    if (!this.listCache) {
+      const rows = this.ctx.db.prepare('SELECT * FROM providers ORDER BY created_at').all() as unknown as ProviderRow[]
+      this.listCache = rows.map((r) => {
+        const p = toProvider(r, this.ctx.secrets)
+        this.cache.set(p.id, p)
+        return p
+      })
+    }
+    return [...this.listCache, ...this.transient.values()]
   }
 
   get(id: string): Provider {
-    return this.transient.get(id) ?? toProvider(this.row(id), this.ctx.secrets)
+    const live = this.transient.get(id)
+    if (live) return live
+    const cached = this.cache.get(id)
+    if (cached) return cached
+    const p = toProvider(this.row(id), this.ctx.secrets)
+    this.cache.set(id, p)
+    return p
   }
 
   /** Add or replace a provider that lives only in memory (a running local model). */
@@ -134,6 +159,7 @@ export class ProviderService {
         input.enabled === false ? 0 : 1,
         Date.now()
       )
+    this.invalidate(id)
     return this.get(id)
   }
 
@@ -154,12 +180,14 @@ export class ProviderService {
         input.enabled === undefined ? cur.enabled : input.enabled ? 1 : 0,
         id
       )
+    this.invalidate(id)
     return this.get(id)
   }
 
   remove(id: string): void {
     this.notTransient(id)
     this.ctx.db.prepare('DELETE FROM providers WHERE id = ?').run(id)
+    this.invalidate(id)
   }
 
   /** Save a model list edited by hand (e.g. flagging a model as embedding). */
@@ -171,7 +199,13 @@ export class ProviderService {
     }
     this.row(id)
     this.ctx.db.prepare('UPDATE providers SET models = ? WHERE id = ?').run(JSON.stringify(models), id)
+    this.invalidate(id)
     return this.get(id)
+  }
+
+  private invalidate(id: string): void {
+    this.cache.delete(id)
+    this.listCache = null
   }
 
   async test(id: string): Promise<ProviderTestResult> {

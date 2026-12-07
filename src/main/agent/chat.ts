@@ -31,7 +31,7 @@ import type { LspManager } from './lsp'
 import { CODING_RULES, folderNotes, loadRules } from './rules'
 import { agentInstruction } from './formatters'
 import type { ImageService } from '../images'
-import { json } from '../core/db'
+import { json, tx } from '../core/db'
 import { hostShellNote } from '../core/shell-env'
 import { gitBashPath, shellCwd, type BackgroundShells, type ChatTerminals } from './shell'
 import { errorMessage, newId, type Ctx } from '../core/context'
@@ -291,8 +291,6 @@ interface SessionRow {
   id: string
   title: string
   config: string
-  messages: string
-  archive?: string
   preview?: string | null
   created_at: number
   updated_at: number
@@ -1600,18 +1598,20 @@ export class ChatService {
     if (this.ctx.kv.get<boolean>('permissions.autoToManual', false)) return 0
     this.ctx.kv.set('permissions.autoToManual', true)
     let moved = 0
-    const setChat = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
-    for (const r of this.ctx.db.prepare('SELECT id, config FROM sessions').all() as { id: string; config: string }[]) {
-      const config = json<SessionInput>(r.config, {})
-      if (config.permissions !== 'auto') continue
-      setChat.run(JSON.stringify({ ...config, permissions: 'manual' }), r.id)
-      moved++
-    }
-    const setProject = this.ctx.db.prepare('UPDATE projects SET defaults = ? WHERE id = ?')
-    for (const r of this.ctx.db.prepare('SELECT id, defaults FROM projects').all() as { id: string; defaults: string }[]) {
-      const defaults = json<{ permissions?: unknown }>(r.defaults, {})
-      if (defaults.permissions === 'auto') setProject.run(JSON.stringify({ ...defaults, permissions: 'manual' }), r.id)
-    }
+    tx(this.ctx.db, () => {
+      const setChat = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
+      for (const r of this.ctx.db.prepare('SELECT id, config FROM sessions').all() as { id: string; config: string }[]) {
+        const config = json<SessionInput>(r.config, {})
+        if (config.permissions !== 'auto') continue
+        setChat.run(JSON.stringify({ ...config, permissions: 'manual' }), r.id)
+        moved++
+      }
+      const setProject = this.ctx.db.prepare('UPDATE projects SET defaults = ? WHERE id = ?')
+      for (const r of this.ctx.db.prepare('SELECT id, defaults FROM projects').all() as { id: string; defaults: string }[]) {
+        const defaults = json<{ permissions?: unknown }>(r.defaults, {})
+        if (defaults.permissions === 'auto') setProject.run(JSON.stringify({ ...defaults, permissions: 'manual' }), r.id)
+      }
+    })
     if ((this.settings.stored().defaultPermissions as unknown) === 'auto') this.settings.update({ defaultPermissions: 'manual' })
     return moved
   }
@@ -1619,11 +1619,15 @@ export class ChatService {
   list(): ChatSession[] {
     const rows = this.ctx.db.prepare('SELECT id, title, config, preview, created_at, updated_at FROM sessions ORDER BY updated_at DESC').all() as unknown as SessionRow[]
     // Chats from before previews existed get theirs worked out once.
-    const fill = this.ctx.db.prepare('UPDATE sessions SET preview = ? WHERE id = ?')
-    for (const r of rows) {
-      if (r.preview !== null && r.preview !== undefined) continue
-      r.preview = previewOf(this.rawMessages(r.id))
-      fill.run(r.preview, r.id)
+    const missing = rows.filter((r) => r.preview === null || r.preview === undefined)
+    if (missing.length) {
+      tx(this.ctx.db, () => {
+        const fill = this.ctx.db.prepare('UPDATE sessions SET preview = ? WHERE id = ?')
+        for (const r of missing) {
+          r.preview = previewOf(this.rawMessages(r.id))
+          fill.run(r.preview, r.id)
+        }
+      })
     }
     return rows.map(toSession)
   }
@@ -1771,37 +1775,41 @@ export class ChatService {
 
   /** Save setup keys as the shared setup and apply them to every other chat that isn't an agent's (without reordering the chat list). */
   private shareSetup(from: string, patch: SharedSetup): void {
-    this.ctx.kv.set(SHARED_KV, { ...this.ctx.kv.get<SharedSetup>(SHARED_KV, {}), ...patch })
-    const rows = this.ctx.db.prepare('SELECT id, config FROM sessions WHERE id != ?').all(from) as { id: string; config: string }[]
-    const write = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
     let changed = 0
-    for (const r of rows) {
-      const stored = json<SessionInput>(r.config, {})
-      if (stored.agentId) continue
-      const own = this.projectKeys(stored.projectId ?? null)
-      const apply = Object.entries(patch).filter(([k, v]) => !own.has(k) && JSON.stringify((stored as Record<string, unknown>)[k]) !== JSON.stringify(v))
-      if (!apply.length) continue
-      write.run(JSON.stringify({ ...stored, ...Object.fromEntries(apply) }), r.id)
-      changed++
-    }
+    tx(this.ctx.db, () => {
+      this.ctx.kv.set(SHARED_KV, { ...this.ctx.kv.get<SharedSetup>(SHARED_KV, {}), ...patch })
+      const rows = this.ctx.db.prepare('SELECT id, config FROM sessions WHERE id != ?').all(from) as { id: string; config: string }[]
+      const write = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
+      for (const r of rows) {
+        const stored = json<SessionInput>(r.config, {})
+        if (stored.agentId) continue
+        const own = this.projectKeys(stored.projectId ?? null)
+        const apply = Object.entries(patch).filter(([k, v]) => !own.has(k) && JSON.stringify((stored as Record<string, unknown>)[k]) !== JSON.stringify(v))
+        if (!apply.length) continue
+        write.run(JSON.stringify({ ...stored, ...Object.fromEntries(apply) }), r.id)
+        changed++
+      }
+    })
     if (changed) this.ctx.emit('chat', { sessionId: from, type: 'setup' } satisfies ChatEvent)
   }
 
   /** Sets the list order of chats by hand: `ids` in order get 0, 1, 2…, and `clear` goes back to newest first.
    *  Only the sort key changes: it isn't activity, so the chats' last-updated times stay. */
   reorder(ids: string[], clear: string[] = []): ChatSession[] {
-    const read = this.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?')
-    const write = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
-    const set = (id: string, order: number | null) => {
-      const row = read.get(id) as { config: string } | undefined
-      if (!row) return
-      const config = JSON.parse(row.config) as SessionConfig
-      if ((config.sortOrder ?? null) === order) return
-      config.sortOrder = order
-      write.run(JSON.stringify(config), id)
-    }
-    ids.forEach((id, i) => set(id, i))
-    for (const id of clear) set(id, null)
+    tx(this.ctx.db, () => {
+      const read = this.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?')
+      const write = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
+      const set = (id: string, order: number | null) => {
+        const row = read.get(id) as { config: string } | undefined
+        if (!row) return
+        const config = JSON.parse(row.config) as SessionConfig
+        if ((config.sortOrder ?? null) === order) return
+        config.sortOrder = order
+        write.run(JSON.stringify(config), id)
+      }
+      ids.forEach((id, i) => set(id, i))
+      for (const id of clear) set(id, null)
+    })
     return this.list()
   }
 
@@ -2014,6 +2022,13 @@ export class ChatService {
 
   isRunning(id: string): boolean {
     return this.active.has(id) || this.starting.has(id)
+  }
+
+  runningIds(): string[] {
+    if (!this.active.size && !this.starting.size) return []
+    const out = new Set<string>(this.active.keys())
+    for (const id of this.starting.keys()) out.add(id)
+    return [...out]
   }
 
   /** Running, getting ready to run, or summarising. */
@@ -2848,7 +2863,7 @@ export class ChatService {
   }
 
   private row(id: string): SessionRow {
-    const row = this.ctx.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
+    const row = this.ctx.db.prepare('SELECT id, title, config, preview, created_at, updated_at FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
     if (!row) throw new Error(`Unknown chat ${id}`)
     return row
   }

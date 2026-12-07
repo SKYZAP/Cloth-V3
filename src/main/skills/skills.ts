@@ -105,28 +105,42 @@ export class SkillService {
     return join(this.ctx.skillsDir, name)
   }
 
+  private skillCache = new Map<string, { mtimeMs: number; size: number; dirMtimeMs: number; sourceKey: string; skill: Skill }>()
+
+  invalidate(name?: string): void {
+    if (name) this.skillCache.delete(name)
+    else this.skillCache.clear()
+  }
+
   async list(): Promise<Skill[]> {
     await mkdir(this.ctx.skillsDir, { recursive: true })
     const entries = await readdir(this.ctx.skillsDir, { withFileTypes: true })
-    const skills: Skill[] = []
-    for (const e of entries) {
-      if (!e.isDirectory() || !existsSync(join(this.ctx.skillsDir, e.name, 'SKILL.md'))) continue
-      try {
-        skills.push(await this.get(e.name))
-      } catch (err) {
-        this.ctx.log('skills', `failed to read ${e.name}`, err)
-      }
-    }
-    return skills.sort((a, b) => a.name.localeCompare(b.name))
+    const dirs = entries.filter((e) => e.isDirectory() && existsSync(join(this.ctx.skillsDir, e.name, 'SKILL.md')))
+    const liveNames = new Set(dirs.map((d) => d.name))
+    for (const k of this.skillCache.keys()) if (!liveNames.has(k)) this.skillCache.delete(k)
+    const results = await Promise.all(
+      dirs.map(async (e) => {
+        try {
+          return await this.get(e.name)
+        } catch (err) {
+          this.ctx.log('skills', `failed to read ${e.name}`, err)
+          return null
+        }
+      })
+    )
+    return results.filter((s): s is Skill => s !== null).sort((a, b) => a.name.localeCompare(b.name))
   }
 
   async get(name: string): Promise<Skill> {
     const dir = this.dir(name)
     const file = join(dir, 'SKILL.md')
+    const [s, ds, src] = await Promise.all([stat(file), stat(dir), stat(join(dir, '.cloth-source.json')).catch(() => null)])
+    const sourceKey = src ? `${src.mtimeMs}:${src.size}` : ''
+    const hit = this.skillCache.get(name)
+    if (hit && hit.mtimeMs === s.mtimeMs && hit.size === s.size && hit.dirMtimeMs === ds.mtimeMs && hit.sourceKey === sourceKey) return hit.skill
     const raw = await readFile(file, 'utf8')
     const { frontmatter, body } = parseSkillMd(raw)
-    const s = await stat(file)
-    return {
+    const skill: Skill = {
       name,
       description: String(frontmatter.description ?? ''),
       body,
@@ -136,6 +150,8 @@ export class SkillService {
       updatedAt: s.mtimeMs,
       source: await readSourceFile(dir)
     }
+    this.skillCache.set(name, { mtimeMs: s.mtimeMs, size: s.size, dirMtimeMs: ds.mtimeMs, sourceKey, skill })
+    return skill
   }
 
   async create(input: SkillInput, opts: { files?: { path: string; content: string }[]; unique?: boolean } = {}): Promise<Skill> {
@@ -155,6 +171,7 @@ export class SkillService {
       await rm(dir, { recursive: true, force: true })
       throw err
     }
+    this.skillCache.delete(name)
     this.ctx.emit('skills', { type: 'changed', name })
     return this.get(name)
   }
@@ -190,6 +207,8 @@ export class SkillService {
       dir = target
     }
     await writeFile(join(dir, 'SKILL.md'), serializeSkillMd({ ...(input.frontmatter ?? {}), name: nextName, description: input.description }, input.body))
+    this.skillCache.delete(name)
+    this.skillCache.delete(nextName)
     this.ctx.emit('skills', { type: 'changed', name: nextName })
     return this.get(nextName)
   }
@@ -199,6 +218,7 @@ export class SkillService {
     const trash = join(this.ctx.dataDir, 'skills-trash')
     await mkdir(trash, { recursive: true })
     await rename(this.dir(name), join(trash, `${name}-${Date.now()}`))
+    this.skillCache.delete(name)
     this.ctx.emit('skills', { type: 'changed', name })
   }
 
@@ -215,6 +235,7 @@ export class SkillService {
     if (!full.startsWith(dir + sep)) throw new Error('Path escapes the skill folder')
     await mkdir(resolve(full, '..'), { recursive: true })
     await writeFile(full, content)
+    this.skillCache.delete(name)
   }
 
   // ─── External sources ─────────────────────────────────────────────────────

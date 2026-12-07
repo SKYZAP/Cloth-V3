@@ -215,13 +215,21 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  `,
+  /* 13 — query performance indexes */ `
+  CREATE INDEX IF NOT EXISTS usage_source_ref ON usage_events(source, ref, cost);
+  CREATE INDEX IF NOT EXISTS workflow_runs_started ON workflow_runs(started_at DESC);
+  CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated_at DESC);
   `
 ]
 
 export function openDb(file: string): Db {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
+  db.exec(
+    'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -64000; PRAGMA temp_store = MEMORY;'
+  )
+  if (file !== ':memory:') db.exec('PRAGMA mmap_size = 268435456;')
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
   for (let i = version; i < MIGRATIONS.length; i++) {
     tx(db, () => {
@@ -254,24 +262,32 @@ export function json<T>(value: unknown, fallback: T): T {
 }
 
 export class Kv {
-  constructor(private db: Db) {}
+  private readonly getStmt
+  private readonly setStmt
+  private readonly hasStmt
+  private readonly delStmt
+
+  constructor(db: Db) {
+    this.getStmt = db.prepare('SELECT value FROM kv WHERE key = ?')
+    this.setStmt = db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    this.hasStmt = db.prepare('SELECT 1 FROM kv WHERE key = ?')
+    this.delStmt = db.prepare('DELETE FROM kv WHERE key = ?')
+  }
 
   get<T>(key: string, fallback: T): T {
-    const row = this.db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined
+    const row = this.getStmt.get(key) as { value: string } | undefined
     return row ? json(row.value, fallback) : fallback
   }
 
   set(key: string, value: unknown): void {
-    this.db
-      .prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-      .run(key, JSON.stringify(value))
+    this.setStmt.run(key, JSON.stringify(value))
   }
 
   has(key: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM kv WHERE key = ?').get(key)
+    return !!this.hasStmt.get(key)
   }
 
   delete(key: string): void {
-    this.db.prepare('DELETE FROM kv WHERE key = ?').run(key)
+    this.delStmt.run(key)
   }
 }

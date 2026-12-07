@@ -93,9 +93,24 @@ export class RagService {
   }
 
   getCollection(id: string): Collection {
-    const c = this.listCollections().find((c) => c.id === id)
-    if (!c) throw new Error(`Unknown collection ${id}`)
-    return c
+    const r = this.ctx.db
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM documents d WHERE d.collection_id = c.id) AS doc_count,
+                (SELECT COUNT(*) FROM chunks k WHERE k.collection_id = c.id) AS chunk_count
+         FROM collections c WHERE c.id = ?`
+      )
+      .get(id) as unknown as (CollectionRow & { doc_count: number; chunk_count: number }) | undefined
+    if (!r) throw new Error(`Unknown collection ${id}`)
+    return {
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      embedding: json<ModelRef | null>(r.embedding, null),
+      embeddingDim: r.embedding_dim,
+      docCount: r.doc_count,
+      chunkCount: r.chunk_count,
+      createdAt: r.created_at
+    }
   }
 
   findCollection(nameOrId: string): Collection | undefined {
@@ -436,7 +451,14 @@ export class RagService {
     const docs = this.ctx.db.prepare("SELECT * FROM documents WHERE collection_id = ? AND status = 'ready' ORDER BY updated_at").all(collectionId) as unknown as DocRow[]
     const chunks = this.ctx.db.prepare('SELECT doc_id, ord, heading_path, text FROM chunks WHERE collection_id = ? ORDER BY doc_id, ord').all(collectionId) as { doc_id: string; ord: number; heading_path: string; text: string }[]
     const byDoc = new Map<string, { headingPath: string; text: string }[]>()
-    for (const c of chunks) byDoc.set(c.doc_id, [...(byDoc.get(c.doc_id) ?? []), { headingPath: c.heading_path, text: c.text }])
+    for (const c of chunks) {
+      let list = byDoc.get(c.doc_id)
+      if (!list) {
+        list = []
+        byDoc.set(c.doc_id, list)
+      }
+      list.push({ headingPath: c.heading_path, text: c.text })
+    }
     return {
       name: col.name,
       description: col.description,

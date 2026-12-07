@@ -272,7 +272,7 @@ export function createApi(s: Services): ClothApi {
       unnudge: async (id, nudgeId) => s.chat.unnudge(id, nudgeId),
       nudges: async (id) => s.chat.nudges(id),
       rewind: async (id, messageId) => s.chat.rewind(id, messageId),
-      running: async () => s.chat.list().filter((c) => s.chat.isRunning(c.id)).map((c) => c.id),
+      running: async () => s.chat.runningIds(),
       pendingApprovals: async (id) => s.chat.pendingApprovals(id),
       resolveApproval: async (approvalId, decision) => s.chat.resolveApproval(approvalId, decision),
       pendingQuestions: async (id) => s.chat.pendingQuestions(id),
@@ -604,13 +604,14 @@ async function toolUsers(s: Services): Promise<Record<string, string[]>> {
   }
   const writes = new Set(['write', 'edit', 'ast_edit'])
   const shells = new Set(['bash', 'powershell'])
-  for (const a of s.agents.list()) {
-    const setup = await s.chat.agentSetup(a.id).catch(() => null)
-    for (const t of setup?.tools ?? []) {
+  const agents = s.agents.list()
+  const setups = await Promise.all(agents.map((a) => s.chat.agentSetup(a.id).catch(() => null)))
+  agents.forEach((a, i) => {
+    for (const t of setups[i]?.tools ?? []) {
       if (!t.on || (a.fileAccess === 'read' && writes.has(t.name)) || (!a.shell && shells.has(t.name))) continue
       add(t.name, a.name)
     }
-  }
+  })
   const configs = s.settings.get().mcpClients
   const status = s.mcpClients.status()
   for (const wf of s.workflows.list()) {

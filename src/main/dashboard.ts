@@ -54,9 +54,10 @@ export class DashboardService {
     const bucketSize = range === '24h' ? HOUR : DAY
     // Bucket in local time so days start at local midnight.
     const shift = -new Date().getTimezoneOffset() * 60_000
+    const priceCache = new Map<string, Pricing | null>()
 
-    const totals = this.totals(from, now + 1)
-    const previous = span ? this.totals(from - span, from) : null
+    const totals = this.totals(from, now + 1, priceCache)
+    const previous = span ? this.totals(from - span, from, priceCache) : null
 
     // Timeline
     const tl = this.q<ModelAgg & { b: number; source: UsageSource }>(
@@ -90,13 +91,14 @@ export class DashboardService {
         b.calls += r.calls
         b.errors += r.errors
       }
-      b.cost += this.cost(r).cost
+      b.cost += this.cost(r, priceCache).cost
     }
 
     // Models
-    const names = new Map(this.deps.providers.list().map((p) => [p.id, p.name]))
+    const providers = this.deps.providers.list()
+    const names = new Map(providers.map((p) => [p.id, p.name]))
     const models = this.q<ModelAgg>(`SELECT ${MODEL_COLS} FROM usage_events WHERE at >= ? AND kind = 'llm' GROUP BY provider_id, model_id ORDER BY calls DESC`, from).map((r) => {
-      const { cost, priced } = this.cost(r)
+      const { cost, priced } = this.cost(r, priceCache)
       return {
         providerId: r.provider_id ?? '',
         provider: names.get(r.provider_id ?? '') ?? 'removed provider',
@@ -141,7 +143,7 @@ export class DashboardService {
       const s = srcMap.get(r.source) ?? { source: r.source, calls: 0, tokens: 0, cost: 0 }
       if (r.kind === 'llm') s.calls += r.calls
       s.tokens += r.input + r.output + r.cache
-      s.cost += this.cost(r).cost
+      s.cost += this.cost(r, priceCache).cost
       srcMap.set(r.source, s)
     }
     const sources = [...srcMap.values()].sort((a, b) => b.tokens - a.tokens)
@@ -182,8 +184,9 @@ export class DashboardService {
     }
 
     // Inventory
-    const providers = this.deps.providers.list()
     const collections = this.deps.rag.listCollections()
+    const chatCount = (this.ctx.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n
+    const customToolCount = (this.ctx.db.prepare('SELECT COUNT(*) AS n FROM tools').get() as { n: number }).n
     const inventory = {
       providers: providers.length,
       models: providers.reduce((n, p) => n + p.models.length, 0),
@@ -191,9 +194,9 @@ export class DashboardService {
       documents: collections.reduce((n, c) => n + c.docCount, 0),
       chunks: collections.reduce((n, c) => n + c.chunkCount, 0),
       skills: hub.length,
-      customTools: this.deps.custom.list().length,
+      customTools: customToolCount,
       workflows: flows.length,
-      chats: this.deps.chat.list().length
+      chats: chatCount
     }
 
     // Recent activity
@@ -216,13 +219,13 @@ export class DashboardService {
     return { range, since, generatedAt: now, totals, previous, bucket: bucketSize === HOUR ? 'hour' : 'day', timeline: [...buckets.values()], models, tools, skills, sources, hours, workflows, inventory, recent }
   }
 
-  private totals(from: number, to: number): DashboardTotals {
+  private totals(from: number, to: number, priceCache: Map<string, Pricing | null>): DashboardTotals {
     const rows = this.q<ModelAgg>(`SELECT ${MODEL_COLS} FROM usage_events WHERE at >= ? AND at < ? AND kind IN ('llm','embed') GROUP BY provider_id, model_id, kind`, from, to)
     const t: DashboardTotals = { calls: 0, errors: 0, inputTokens: 0, outputTokens: 0, cacheTokens: 0, embedTokens: 0, tokens: 0, cost: 0, unpricedTokens: 0, avgLatencyMs: null, toolCalls: 0, toolErrors: 0, skillUses: 0 }
     let latencySum = 0
     let latencyN = 0
     for (const r of rows) {
-      const { cost, priced } = this.cost(r)
+      const { cost, priced } = this.cost(r, priceCache)
       t.cost += cost
       if (r.kind === 'embed') {
         t.embedTokens += r.input
@@ -251,8 +254,17 @@ export class DashboardService {
   }
 
   /** Recorded cost, plus the current price for calls that were recorded without one. */
-  private cost(r: ModelAgg): { cost: number; priced: boolean } {
-    const price: Pricing | null = r.provider_id && r.model_id ? this.deps.usage.pricing(r.provider_id, r.model_id) : null
+  private cost(r: ModelAgg, priceCache?: Map<string, Pricing | null>): { cost: number; priced: boolean } {
+    let price: Pricing | null = null
+    if (r.provider_id && r.model_id) {
+      const key = `${r.provider_id}\0${r.model_id}`
+      if (priceCache?.has(key)) {
+        price = priceCache.get(key) ?? null
+      } else {
+        price = this.deps.usage.pricing(r.provider_id, r.model_id)
+        priceCache?.set(key, price)
+      }
+    }
     const late = price ? (r.u_input * price.input + r.u_output * price.output) / 1e6 : 0
     return { cost: r.stored_cost + late, priced: !!price || r.stored_cost > 0 }
   }
@@ -269,9 +281,13 @@ export class DashboardService {
       Date.now() - 30 * DAY
     ))
       out[r.name] = { calls: r.calls, errors: r.errors, lastAt: r.last, daily: Array(14).fill(0) }
-    for (const r of this.q<{ name: string; at: number }>(`SELECT name, at FROM usage_events WHERE kind = 'tool' AND at >= ? AND name IS NOT NULL`, start14)) {
-      const d = Math.floor((r.at - start14) / DAY)
-      if (out[r.name] && d >= 0 && d < 14) out[r.name].daily[d]++
+    for (const r of this.q<{ name: string; d: number; n: number }>(
+      `SELECT name, CAST((at - ?) / ? AS INTEGER) AS d, COUNT(*) AS n FROM usage_events WHERE kind = 'tool' AND at >= ? AND name IS NOT NULL GROUP BY name, d`,
+      start14,
+      DAY,
+      start14
+    )) {
+      if (out[r.name] && r.d >= 0 && r.d < 14) out[r.name].daily[r.d] = r.n
     }
     return out
   }

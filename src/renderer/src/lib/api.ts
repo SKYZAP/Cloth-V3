@@ -2,20 +2,33 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ClothApi, EventMap } from '@shared/api'
 
 /** Typed proxy over the single IPC channel: api.rag.search(...) → invoke('rag.search', [...]). */
+const nsCache = new Map<string, object>()
 export const api: ClothApi = new Proxy({} as ClothApi, {
   get(_t, ns: string) {
-    return new Proxy(
-      {},
-      {
-        get(_t2, method: string) {
-          return async (...args: unknown[]) => {
-            const res = await window.cloth.invoke(`${ns}.${method}`, args)
-            if (!res.ok) throw new Error(res.error ?? 'Unknown error')
-            return res.value
+    let proxy = nsCache.get(ns)
+    if (!proxy) {
+      const methods = new Map<string, (...args: unknown[]) => Promise<unknown>>()
+      proxy = new Proxy(
+        {},
+        {
+          get(_t2, method: string) {
+            let fn = methods.get(method)
+            if (!fn) {
+              const path = `${ns}.${method}`
+              fn = async (...args: unknown[]) => {
+                const res = await window.cloth.invoke(path, args)
+                if (!res.ok) throw new Error(res.error ?? 'Unknown error')
+                return res.value
+              }
+              methods.set(method, fn)
+            }
+            return fn
           }
         }
-      }
-    )
+      )
+      nsCache.set(ns, proxy)
+    }
+    return proxy
   }
 })
 

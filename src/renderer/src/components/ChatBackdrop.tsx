@@ -114,16 +114,18 @@ const pendingRelease = new WeakMap<HTMLCanvasElement, number>()
 
 /** The chat's background, from the theme in Settings (nothing when it's off or WebGL isn't there). */
 export function ChatBackdrop() {
-  const settings = useApp((s) => s.settings)
+  const chatTheme = useApp((s) => s.settings?.chatTheme)
+  const chatThemes = useApp((s) => s.settings?.chatThemes)
+  const chatThemeStrength = useApp((s) => s.settings?.chatThemeStrength)
   const loadSettings = useApp((s) => s.loadSettings)
   // The chat agent's chat_theme tool (or another window) changed it.
   useEvent('themes', () => void loadSettings())
-  const theme = settings ? activeTheme(settings.chatTheme, settings.chatThemes) : null
+  const theme = chatTheme !== undefined ? activeTheme(chatTheme, chatThemes) : null
   if (!theme) return null
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       <ShaderCanvas theme={theme} />
-      <div className="absolute inset-0 bg-bg" style={{ opacity: 1 - clampStrength(settings?.chatThemeStrength) }} />
+      <div className="absolute inset-0 bg-bg" style={{ opacity: 1 - clampStrength(chatThemeStrength) }} />
     </div>
   )
 }
@@ -179,13 +181,13 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
     let time = 0
     let prevNow: number | null = null
 
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect()
+    const resize = (rect?: { width: number; height: number }) => {
+      const box = rect ?? canvas.getBoundingClientRect()
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
-      const w0 = Math.max(1, Math.round(rect.width * dpr))
-      const h0 = Math.max(1, Math.round(rect.height * dpr))
-      // At most ~1.2 megapixels: it's a soft background, and this keeps it light on the GPU.
-      const k = Math.min(1, Math.sqrt(1_200_000 / (w0 * h0)))
+      const w0 = Math.max(1, Math.round(box.width * dpr))
+      const h0 = Math.max(1, Math.round(box.height * dpr))
+      // At most ~0.32 megapixels: bilinear upscaling makes soft backgrounds smooth at ~4x lower GPU cost.
+      const k = Math.min(1, Math.sqrt(320_000 / (w0 * h0)))
       const w = Math.max(1, Math.round(w0 * k))
       const h = Math.max(1, Math.round(h0 * k))
       if (canvas.width !== w || canvas.height !== h) {
@@ -194,16 +196,23 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
         gl.viewport(0, 0, w, h)
       }
     }
-    const draw = () => {
-      const t = themeRef.current
-      resize()
+    let lastTheme: ChatTheme | null = null
+    let patternIndex = 0
+    const syncTheme = (t: ChatTheme) => {
+      if (lastTheme === t) return
+      lastTheme = t
+      patternIndex = Math.max(0, THEME_PATTERNS.indexOf(t.pattern))
       gl.uniform3fv(u.colors, new Float32Array(t.colors.flatMap(hexToRgb)))
-      gl.uniform4f(u.scene, canvas.width, canvas.height, time, Math.max(0, THEME_PATTERNS.indexOf(t.pattern)))
       gl.uniform4f(u.shape, t.scale, t.intensity, t.drift, t.blur)
       gl.uniform4f(u.finish, t.grain, t.vignette, t.brightness, 0)
+    }
+    const draw = () => {
+      syncTheme(themeRef.current)
+      gl.uniform4f(u.scene, canvas.width, canvas.height, time, patternIndex)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
-    const animated = () => !still?.matches && themeRef.current.speed > 0 && document.visibilityState === 'visible'
+    let focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true
+    const animated = () => !still?.matches && themeRef.current.speed > 0 && document.visibilityState === 'visible' && focused
     const frame = (now: number) => {
       raf = 0
       if (disposed) return
@@ -222,10 +231,24 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
         if (!raf) raf = requestAnimationFrame(frame)
       } else draw()
     }
+    const onFocus = () => {
+      focused = true
+      kick()
+    }
+    const onBlur = () => {
+      focused = false
+      prevNow = null
+    }
     redraw.current = kick
-    const ro = new ResizeObserver(kick)
+    resize()
+    const ro = new ResizeObserver((entries) => {
+      resize(entries[0]?.contentRect)
+      kick()
+    })
     ro.observe(canvas)
     document.addEventListener('visibilitychange', kick)
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('blur', onBlur)
     still?.addEventListener?.('change', kick)
     kick()
     return () => {
@@ -233,6 +256,8 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
       cancelAnimationFrame(raf)
       ro.disconnect()
       document.removeEventListener('visibilitychange', kick)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('blur', onBlur)
       still?.removeEventListener?.('change', kick)
       gl.deleteBuffer(buf)
       gl.deleteProgram(program)

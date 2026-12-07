@@ -44,7 +44,7 @@ export async function loadUrl(
     return { ...extractHtml(await renderer(url, opts.signal), url), rendered: true }
   }
   const page = await fetchUrl(url, opts.signal, opts.caCertPath)
-  if (!renderer) return { ...page, rendered: false }
+  if (!renderer || !needsRendering(page)) return { ...page, rendered: false }
   const rendered = { ...extractHtml(await renderer(url, opts.signal), url), rendered: true }
   if (opts.sticky && !needsRendering(rendered)) opts.sticky.render = true
   return rendered

@@ -180,6 +180,7 @@ export class AgentService {
   private cache: AgentFile[] | null = null
 
   private files(): AgentFile[] {
+    if (this.cache) return this.cache
     this.seed()
     this.cache ??= readAgentFiles(this.settings.files)
     return this.cache

@@ -70,7 +70,10 @@ export function certificateInfo(path: string): CertificateInfo {
 /** Sites the check connects to: ones setup needs first (model providers, GitHub). */
 export const CHECK_HOSTS = ['api.openai.com', 'api.anthropic.com', 'github.com']
 
-const PUBLIC_ROOTS = new Set(rootCertificates.map((pem) => new X509Certificate(pem).fingerprint256))
+let publicRootsCache: Set<string> | null = null
+function publicRoots(): Set<string> {
+  return (publicRootsCache ??= new Set(rootCertificates.map((pem) => new X509Certificate(pem).fingerprint256)))
+}
 
 /** The certificate at the top of what the site sent (the root, or the last one it sent when the root is left out). */
 function topOf(cert: DetailedPeerCertificate): DetailedPeerCertificate {
@@ -97,7 +100,7 @@ export function probeHost(host: string, timeoutMs = 8000): Promise<NetworkProbe>
       const top = topOf(cert)
       const issuer = commonName(top.issuer ? Object.entries(top.issuer).map(([k, v]) => `${k}=${v}`).join('\n') : '')
       // Signed under a public root: the site's own certificate. Anything else is something on the way re-signing it.
-      const publicRoot = PUBLIC_ROOTS.has(top.fingerprint256) || publicIssuer(top)
+      const publicRoot = publicRoots().has(top.fingerprint256) || publicIssuer(top)
       const trusted = socket.authorized
       if (publicRoot && trusted) return finish({ host, state: 'direct' })
       finish({ host, state: trusted ? 'inspected' : 'untrusted', issuer, ...(trusted ? {} : { error: String(socket.authorizationError ?? '') }) })

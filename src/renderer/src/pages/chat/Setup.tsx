@@ -629,7 +629,7 @@ export function ServersView({ back, target: session, update, m, status }: { back
           st?.state === 'ready'
             ? `${on ? `${onTools.length} of ${own.length} tools on` : `${own.length} tools`} · ${c.approval === 'ask' ? 'asks first' : 'runs freely'}`
             : st?.state === 'error'
-              ? 'Failed to start. See Settings → MCP'
+              ? 'Failed to start. See MCP servers'
               : st?.state === 'starting'
                 ? 'Starting…'
                 : 'Lists its tools once it starts'
@@ -667,7 +667,7 @@ export function ServersView({ back, target: session, update, m, status }: { back
         </Row>
       ))}
       {configs.length > 0 && !shown.length && <Nothing>{nothingMatches(q)}</Nothing>}
-      {!configs.length && <Nothing>No external servers yet. Add one in Settings → MCP.</Nothing>}
+      {!configs.length && <Nothing>No external servers yet. Add one on the MCP servers page.</Nothing>}
     </Drill>
   )
 }

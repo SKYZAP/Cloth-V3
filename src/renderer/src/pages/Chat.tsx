@@ -263,43 +263,47 @@ export function ChatPage() {
 
   // Ctrl+N starts a chat (in the current chat's project); Ctrl+K jumps to the chat search.
   const search = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // Alt+↑/↓ moves the open chat up or down its group (its place is then set by hand).
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && active && !active.archivedAt && !q) {
-        e.preventDefault()
-        const list = ordered(live.filter((c) => groupOf(c) === groupOf(active)))
-        const i = list.findIndex((c) => c.id === active.id)
-        const j = i + (e.key === 'ArrowUp' ? -1 : 1)
-        if (i < 0 || j < 0 || j >= list.length) return
-        ;[list[i], list[j]] = [list[j], list[i]]
-        void saveOrder(list.map((c) => c.id))
-        return
-      }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
-      const k = e.key.toLowerCase()
-      if (k === 'b' && e.shiftKey && side) {
-        e.preventDefault()
-        setListHidden((h) => !h)
-        return
-      }
-      if (e.shiftKey) return
-      if (k === 'n') {
-        e.preventDefault()
-        void create(active?.projectId ?? null)
-      } else if (k === 'k') {
-        e.preventDefault()
-        setOpen(false)
-        setListHidden(false)
-        requestAnimationFrame(() => search.current?.focus())
-      } else if (k === 'e' && active) {
-        e.preventDefault()
-        void archive(active.id, !active.archivedAt)
-      }
+  const pageKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
+  pageKeyRef.current = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null
+    const editing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm'))
+    // Alt+↑/↓ moves the open chat up or down its group (its place is then set by hand).
+    if (!editing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && active && !active.archivedAt && !q) {
+      e.preventDefault()
+      const list = ordered(live.filter((c) => groupOf(c) === groupOf(active)))
+      const i = list.findIndex((c) => c.id === active.id)
+      const j = i + (e.key === 'ArrowUp' ? -1 : 1)
+      if (i < 0 || j < 0 || j >= list.length) return
+      ;[list[i], list[j]] = [list[j], list[i]]
+      void saveOrder(list.map((c) => c.id))
+      return
     }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+    const k = e.key.toLowerCase()
+    if (k === 'b' && e.shiftKey && side) {
+      e.preventDefault()
+      setListHidden((h) => !h)
+      return
+    }
+    if (e.shiftKey) return
+    if (k === 'n') {
+      e.preventDefault()
+      void create(active?.projectId ?? null)
+    } else if (k === 'k') {
+      e.preventDefault()
+      setOpen(false)
+      setListHidden(false)
+      requestAnimationFrame(() => search.current?.focus())
+    } else if (k === 'e' && active && !editing) {
+      e.preventDefault()
+      void archive(active.id, !active.archivedAt)
+    }
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => pageKeyRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
   const known = new Set(projects.map((p) => p.id))
   const listed = shown.filter((s) => !s.archivedAt)
   const archivedChats = shown.filter((s) => !!s.archivedAt)
@@ -309,7 +313,14 @@ export function ChatPage() {
   const jobsOf = new Map<string, ChatSession[]>()
   for (const s of listed) {
     const p = jobParent(s)
-    if (p) jobsOf.set(p, [...(jobsOf.get(p) ?? []), s])
+    if (p) {
+      let arr = jobsOf.get(p)
+      if (!arr) {
+        arr = []
+        jobsOf.set(p, arr)
+      }
+      arr.push(s)
+    }
   }
   const live = listed.filter((s) => !jobParent(s))
   const loose = ordered(live.filter((s) => !s.projectId || !known.has(s.projectId)))
@@ -1017,21 +1028,23 @@ function ChatView({
   }
   // ─── Side panel (terminal, files, git) ──────────────────────────────────────
   const [panel, setPanel] = usePanelState()
-  useEffect(() => {
+  const panelKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
+  panelKeyRef.current = (e: KeyboardEvent) => {
     // Ctrl+` opens the terminal (or closes the panel when it's already showing it); Ctrl+. shows or hides the panel.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === '.' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !isMobile) {
-        e.preventDefault()
-        setPanel({ open: !panel.open })
-        return
-      }
-      if (e.key !== '`' || !(e.ctrlKey || e.metaKey)) return
+    if (e.key === '.' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !isMobile) {
       e.preventDefault()
-      setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
+      setPanel({ open: !panel.open })
+      return
     }
+    if (e.key !== '`' || !(e.ctrlKey || e.metaKey)) return
+    e.preventDefault()
+    setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => panelKeyRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
   // Shift+Tab switches between Chat and Plan while the message box has focus or nothing does (Spec → Ship is left from the mode menu).
   const cyclePermission = () => {
     // Spec → Ship still waiting for its first message: Shift+Tab goes back to Chat.
@@ -1039,19 +1052,21 @@ function ChatView({
     const patch = nextModePatch(session)
     if (patch) void update(patch)
   }
+  const permKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
+  permKeyRef.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return
+    const active = document.activeElement
+    const focus = active === textarea.current ? 'composer' : !active || active === document.body ? 'none' : 'other'
+    // The message box handles its own keys (its menus take Tab first).
+    if (focus === 'composer' || !cyclesPermission(e, focus)) return
+    e.preventDefault()
+    cyclePermission()
+  }
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
-      const active = document.activeElement
-      const focus = active === textarea.current ? 'composer' : !active || active === document.body ? 'none' : 'other'
-      // The message box handles its own keys (its menus take Tab first).
-      if (focus === 'composer' || !cyclesPermission(e, focus)) return
-      e.preventDefault()
-      cyclePermission()
-    }
+    const onKey = (e: KeyboardEvent) => permKeyRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
   const approvePlan = async (mode: 'auto' | 'manual') => {
     stick.current = true
     const s = await attempt(() => api.chat.approvePlan(session.id, mode))
@@ -2206,6 +2221,7 @@ function AssistantTurnView({
             <div className="ml-auto flex gap-0.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 mobile:opacity-100">
               <Tooltip content={copied ? 'Copied' : 'Copy'}>
                 <button
+                  aria-label={copied ? 'Copied' : 'Copy reply'}
                   className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
                   onClick={() => {
                     void copyMarkdown(text)
@@ -2217,7 +2233,7 @@ function AssistantTurnView({
                 </button>
               </Tooltip>
               <Tooltip content="Regenerate">
-                <button className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg" onClick={onRegenerate}>
+                <button aria-label="Regenerate reply" className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg" onClick={onRegenerate}>
                   <ArrowClockwise size={15} />
                 </button>
               </Tooltip>

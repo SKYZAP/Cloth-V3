@@ -87,7 +87,7 @@ export function ModelPicker({
   }, [open])
 
   const keyHandler = useRef<((e: React.KeyboardEvent) => void) | null>(null)
-  const body = (
+  const body = open ? (
     <PickerList
       options={options}
       query={query}
@@ -99,9 +99,10 @@ export function ModelPicker({
       unavailable={value && !current ? value : null}
       none={allowNone ? noneLabel : null}
       onPick={pick}
+      onClose={close}
       bind={(handler) => (keyHandler.current = handler)}
     />
-  )
+  ) : null
 
   const hasWidth = /(^|\s)(w-|min-w-|flex-1)/.test(className ?? '')
   const morph = pill && open && !isMobile
@@ -291,6 +292,7 @@ function PickerList({
   unavailable,
   none,
   onPick,
+  onClose,
   bind
 }: {
   options: Option[]
@@ -304,6 +306,7 @@ function PickerList({
   unavailable: ModelRef | null
   none: string | null
   onPick(ref: ModelRef | null): void
+  onClose?: () => void
   bind(handler: (e: React.KeyboardEvent) => void): void
 }) {
   const q = query.trim()
@@ -422,7 +425,23 @@ function PickerList({
         ))}
         {!rows.length && (
           <div className="px-4 py-7 text-center text-caption text-dim">
-            {options.length ? (filters?.size ? 'No model matches all of these. Turn a filter off to see more.' : `No model matches “${q}”.`) : 'No models yet. Add a provider on the Models page.'}
+            {options.length ? (
+              filters?.size ? 'No model matches all of these. Turn a filter off to see more.' : `No model matches “${q}”.`
+            ) : (
+              <div className="flex flex-col items-center gap-2">
+                <span>No models yet.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose?.()
+                    useApp.getState().setPage('providers')
+                  }}
+                  className="rounded-md border border-line-strong bg-elev px-2.5 py-1 text-caption font-medium text-fg hover:bg-hover"
+                >
+                  Add a provider on Models
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
