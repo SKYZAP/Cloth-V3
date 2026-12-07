@@ -23,11 +23,16 @@ const day = (at: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** A plan as a readable document: its steps, its state diagram and its notes. */
+const FILE_VERB = { add: 'Add', change: 'Change', remove: 'Remove' } as const
+
+/** A plan as a readable document: its goal, steps, files, state diagram and notes. */
 export function planMarkdown(plan: PlanProposal, meta: { chatId: string | null; at: number }): string {
   const fm: Record<string, unknown> = { title: plan.title, created: new Date(meta.at).toISOString() }
   if (meta.chatId) fm.chat = meta.chatId
-  const parts = [`---\n${YAML.stringify(fm, { lineWidth: 0 }).trim()}\n---`, `# ${plan.title}`, '## Steps', plan.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')]
+  const parts = [`---\n${YAML.stringify(fm, { lineWidth: 0 }).trim()}\n---`, `# ${plan.title}`]
+  if (plan.goal?.trim()) parts.push(plan.goal.trim())
+  parts.push('## Steps', plan.steps.map((s, i) => `${i + 1}. ${s}`).join('\n'))
+  if (plan.files?.length) parts.push('## Files', plan.files.map((f) => `- ${FILE_VERB[f.change]} \`${f.path}\``).join('\n'))
   if (plan.diagram?.trim()) parts.push('## States', '```mermaid\n' + plan.diagram.trim() + '\n```')
   if (plan.notes?.trim()) parts.push('## Notes', plan.notes.trim())
   return parts.join('\n\n') + '\n'

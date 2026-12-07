@@ -769,9 +769,19 @@ export interface StageGate {
   files?: string[]
 }
 
+/** A file a plan will add, change or remove, as a path relative to the chat's folder. */
+export interface PlanFileChange {
+  path: string
+  change: 'add' | 'change' | 'remove'
+}
+
 export interface PlanProposal {
   title: string
+  /** What the change achieves for the user, in a sentence or two. */
+  goal?: string
   steps: string[]
+  /** The files it will add, change or remove. */
+  files?: PlanFileChange[]
   notes?: string
   /** A Mermaid stateDiagram-v2 of the states the change adds or touches, when it has any. */
   diagram?: string
