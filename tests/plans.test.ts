@@ -15,6 +15,12 @@ describe('plans', () => {
     expect(md.indexOf('## States')).toBeLessThan(md.indexOf('## Notes'))
   })
 
+  it('writes the goal under the title and lists the files after the steps', () => {
+    const md = planMarkdown({ ...plan, goal: 'Orders show where they are.', files: [{ path: 'src/orders.ts', change: 'change' }, { path: 'tests/orders.test.ts', change: 'add' }] }, { chatId: null, at })
+    expect(md).toContain('# Add order states\n\nOrders show where they are.\n\n## Steps')
+    expect(md).toContain('## Files\n\n- Change `src/orders.ts`\n- Add `tests/orders.test.ts`\n\n## States')
+  })
+
   it('saves one file per plan, replacing a revision from the same chat, and lists them newest first', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cloth-plans-'))
     const a = savePlan(dir, plan, { chatId: 'chat_1', at })

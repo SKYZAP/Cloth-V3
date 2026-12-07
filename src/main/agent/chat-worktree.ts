@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ChatWorktree, WorktreeFinish, WorktreeStatus } from '@shared/types'
+import type { ChatWorktree, PlanFileChange, WorktreeFinish, WorktreeStatus } from '@shared/types'
 import { git } from '../panel/git'
 import type { Ctx } from '../core/context'
 import { createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, sweepLeftovers, type WorkerTree } from './worktrees'
@@ -56,7 +56,31 @@ export class ChatWorktrees {
     if (!w) throw new Error('This chat isn’t in a worktree')
     const count = async (range: string) => Number((await git(w.root, ['rev-list', '--count', range])).stdout.trim()) || 0
     const uncommitted = existsSync(w.dir) ? (await git(w.dir, ['status', '--porcelain'])).stdout.split('\n').filter((l) => l.trim()).length : 0
-    return { branch: w.branch, base: w.base, ahead: await count(`${w.base}..${w.branch}`), behind: await count(`${w.branch}..${w.base}`), uncommitted, prUrl: w.prUrl ?? null }
+    return { branch: w.branch, base: w.base, ahead: await count(`${w.base}..${w.branch}`), behind: await count(`${w.branch}..${w.base}`), uncommitted, prUrl: w.prUrl ?? null, files: await this.changedFiles(w) }
+  }
+
+  /** The files a worktree changes against its base: what its branch committed, then what it hasn't committed yet. */
+  private async changedFiles(w: ChatWorktree): Promise<PlanFileChange[]> {
+    const files = new Map<string, PlanFileChange['change']>()
+    const kind = (code: string): PlanFileChange['change'] => (code === 'A' || code === '?' ? 'add' : code === 'D' ? 'remove' : 'change')
+    const committed = (await git(w.root, ['diff', '--name-status', '--no-renames', `${w.base}...${w.branch}`])).stdout
+    for (const line of committed.split('\n')) {
+      const [code, path] = line.split('\t')
+      if (code?.trim() && path?.trim()) files.set(path.trim(), kind(code.trim()[0]))
+    }
+    if (existsSync(w.dir)) {
+      const pending = (await git(w.dir, ['status', '--porcelain', '--no-renames', '--untracked-files=all'])).stdout
+      for (const line of pending.split('\n')) {
+        const path = line.slice(3).trim().replace(/^"|"$/g, '')
+        if (!path) continue
+        const code = line.slice(0, 2).trim()[0] ?? 'M'
+        const was = files.get(path)
+        // Added on the branch and deleted since: nothing changes after all.
+        if (was === 'add' && code === 'D') files.delete(path)
+        else if (!was || code === 'D') files.set(path, kind(code))
+      }
+    }
+    return [...files].map(([path, change]) => ({ path, change })).sort((a, b) => a.path.localeCompare(b.path))
   }
 
   /** End the worktree: merge it back, open a pull request (the worktree stays), keep the branch, or throw the work away. */

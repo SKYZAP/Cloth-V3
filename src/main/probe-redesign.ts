@@ -238,6 +238,74 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     writeFileSync(join(outDir, 'jobs-child.png'), await shot(win))
     note('background jobs captured')
   }
+  if (pages.includes('JobMerge')) {
+    // A background job that finished on a branch of its own: its report, with Merge…, and its chat, with the branch panel.
+    const { mkdirSync, rmSync } = await import('node:fs')
+    const { execFileSync } = await import('node:child_process')
+    const { jobReportMessage } = await import('./agent/chat')
+    const ws = join(outDir, 'jobmerge-ws')
+    rmSync(ws, { recursive: true, force: true })
+    mkdirSync(join(ws, 'tests'), { recursive: true })
+    mkdirSync(join(ws, 'config'), { recursive: true })
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Probe', '-c', 'user.email=probe@localhost', ...args], { cwd, stdio: 'pipe' })
+    writeFileSync(join(ws, 'config', 'test.json'), '{ "port": 4242 }\n')
+    writeFileSync(join(ws, 'tests', 'setup.ts'), 'export const port = 4242\n')
+    writeFileSync(join(ws, 'tests', 'e2e.sh'), 'PORT=4242 npm test\n')
+    g(ws, 'init', '-q', '-b', 'main')
+    g(ws, 'add', '-A')
+    g(ws, 'commit', '-qm', 'Checkout tests')
+    const t0 = Date.now() - 600_000
+    const usage = { input: 900, output: 120, cacheRead: 0, cacheWrite: 0, totalTokens: 1020, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.004 } }
+    const reply = (text: string, at: number) => ({ role: 'assistant', content: [{ type: 'text', text }], api: 'openai-completions', provider: 'mock', model: 'mock-chat', usage, stopReason: 'stop', timestamp: at })
+    const parent = s.chat.fromTranscript({ title: 'Flaky checkout tests', workspace: ws, agentId: null, messages: [] })
+    const title = 'Give each suite its own port'
+    const brief = 'Make each test suite pick a free port instead of 4242. Run the checkout tests 5 times to confirm.'
+    const report = 'Result: done\nEach suite now asks the OS for a free port (tests/free-port.ts) and passes it on; config/test.json no longer fixes 4242.\nVerification: ran the checkout tests 5 times, all passed.\nOpen questions: none.'
+    const job = s.chat.fromTranscript({
+      title,
+      workspace: ws,
+      agentId: null,
+      origin: { kind: 'job', parentId: parent.id, toolCallId: 'call_job0', job: title, access: 'operator' },
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: `<job-brief from="${parent.id}">An agent in another chat started this job.</job-brief>` }, { type: 'text', text: brief }], timestamp: t0 + 60_000 },
+        reply(report, t0 + 200_000)
+      ] as never
+    })
+    const st = await s.worktrees.start(job.id)
+    const jws = s.chat.get(job.id).workspace!
+    writeFileSync(join(jws, 'tests', 'free-port.ts'), 'export const freePort = async () => 0\n')
+    writeFileSync(join(jws, 'tests', 'setup.ts'), "import { freePort } from './free-port'\nexport const port = await freePort()\n")
+    writeFileSync(join(jws, 'config', 'test.json'), '{}\n')
+    g(jws, 'add', '-A')
+    g(jws, 'commit', '-qm', 'Free ports for each suite')
+    writeFileSync(join(jws, 'tests', 'e2e.sh'), 'npm test\n')
+    const call = { type: 'toolCall', id: 'call_job0', name: 'task', arguments: { description: title, prompt: brief, background: true, access: 'operator', worktree: true } }
+    s.chat.appendTranscript(parent.id, [
+      { role: 'user', content: [{ type: 'text', text: 'The checkout tests fail about one run in five. Find out why and fix it.' }], timestamp: t0 },
+      { role: 'assistant', content: [{ type: 'text', text: 'Two suites start servers on port 4242 at once. I’ll have a job give each suite its own port.' }, call], api: 'openai-completions', provider: 'mock', model: 'mock-chat', usage, stopReason: 'toolUse', timestamp: t0 + 20_000 },
+      { role: 'toolResult', toolCallId: 'call_job0', toolName: 'task', content: [{ type: 'text', text: 'Started in the background as its own chat.' }], details: { subagent: { role: 'worker', access: 'operator', description: title, model: 'mock-chat', blocks: [], running: false, chatId: job.id, branch: st.branch } }, isError: false, timestamp: t0 + 30_000 },
+      reply('The job is running in the background; I’ll check its report when it finishes.', t0 + 40_000),
+      jobReportMessage([{ chatId: job.id, title, status: 'done', branch: st.branch, text: report }], t0 + 210_000),
+      reply('The job finished: each suite now picks a free port, and the checkout tests passed 5 runs in a row. Its work is on its own branch, ready to merge.', t0 + 220_000)
+    ] as never)
+    await js(`localStorage.setItem('cloth.chat', ${JSON.stringify(parent.id)})`)
+    win.webContents.reload()
+    await wait(2500)
+    await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Chat')?.click()`)
+    await wait(1500)
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('Merge…'))?.click()`)
+    await wait(1500)
+    writeFileSync(join(outDir, 'jobmerge-parent.png'), await shot(win))
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Open its chat')?.click()`)
+    await wait(1500)
+    await js(`document.querySelector('section[aria-label="The job’s branch"]')?.scrollIntoView({ block: 'center' })`)
+    await wait(600)
+    writeFileSync(join(outDir, 'jobmerge-child.png'), await shot(win))
+    await js(`[...document.querySelectorAll('section[aria-label="The job’s branch"] button')].find(b => b.textContent.includes('Merge into'))?.click()`)
+    await wait(2500)
+    writeFileSync(join(outDir, 'jobmerge-merged.png'), await shot(win))
+    note('job merge: main now has ' + execFileSync('git', ['log', '--oneline', '-3'], { cwd: ws }).toString().trim().replace(/\n/g, ' | '))
+  }
   if (pages.includes('Models')) {
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Models')?.click()`)
     await wait(800)

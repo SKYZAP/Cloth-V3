@@ -1,5 +1,5 @@
 import { savePlan } from './plans'
-import type { AutoApprove, FileAccess, FileChange, Permissions, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem, ReviewFinding } from '@shared/types'
+import type { AutoApprove, FileAccess, FileChange, Permissions, PlanFileChange, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem, ReviewFinding } from '@shared/types'
 import type { SettingsService } from '../core/settings'
 import type { LspManager } from './lsp'
 import { asksBeforeRisky } from '@shared/permissions'
@@ -238,7 +238,17 @@ export const BUILTINS: BuiltinSpec[] = [
     availability: 'Chats in Plan mode',
     parameters: Type.Object({
       title: Type.String({ description: 'What the plan does, in a few words' }),
+      goal: Type.Optional(Type.String({ description: 'What the change achieves for the user, in one or two plain sentences' })),
       steps: Type.Array(Type.String(), { description: 'The concrete steps, in order: files to change and how, commands to run, checks to do' }),
+      files: Type.Optional(
+        Type.Array(
+          Type.Object({
+            path: Type.String({ description: "Relative to the chat's folder" }),
+            change: Type.Union([Type.Literal('add'), Type.Literal('change'), Type.Literal('remove')])
+          }),
+          { description: 'The files the plan will add, change or remove, tests included' }
+        )
+      ),
       notes: Type.Optional(Type.String({ description: 'Risks, open questions or assumptions the user should know before approving' })),
       diagram: Type.Optional(
         Type.String({
@@ -248,7 +258,7 @@ export const BUILTINS: BuiltinSpec[] = [
       )
     }),
     description: () =>
-      'Present your plan to the user for approval, then stop. Call it once you have explored enough to know what to change: a short title and concrete, ordered steps (and notes for risks or open questions). The user approves it — the chat then leaves Plan mode and you carry it out — or asks for changes, and you revise and present it again.',
+      'Present your plan to the user for approval, then stop. Call it once you have explored enough to know what to change: a short title, the goal in a sentence, concrete ordered steps, the files it will add, change or remove (tests included), and notes for risks or open questions. The user approves it — the chat then leaves Plan mode and you carry it out — or asks for changes, and you revise and present it again.',
     when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && inPlanMode(ctx.scope),
     async run(p, ctx) {
       const steps = (p.steps ?? []).map((x) => String(x).trim()).filter(Boolean)
@@ -257,7 +267,26 @@ export const BUILTINS: BuiltinSpec[] = [
         .trim()
         .replace(/^```(?:mermaid)?\s*\n?|\n?```\s*$/g, '')
         .trim()
-      const plan: PlanProposal = { title: String(p.title ?? '').trim() || 'Plan', steps, ...(p.notes?.trim() ? { notes: p.notes.trim() } : {}), ...(diagram ? { diagram } : {}) }
+      const goal = String(p.goal ?? '').trim()
+      const seen = new Set<string>()
+      const files: PlanFileChange[] = []
+      for (const f of p.files ?? []) {
+        const path = String(f?.path ?? '')
+          .trim()
+          .replace(/\\/g, '/')
+          .replace(/^\.\//, '')
+        if (!path || seen.has(path) || !['add', 'change', 'remove'].includes(f.change)) continue
+        seen.add(path)
+        files.push({ path, change: f.change })
+      }
+      const plan: PlanProposal = {
+        title: String(p.title ?? '').trim() || 'Plan',
+        ...(goal ? { goal } : {}),
+        steps,
+        ...(files.length ? { files: files.slice(0, 100) } : {}),
+        ...(p.notes?.trim() ? { notes: p.notes.trim() } : {}),
+        ...(diagram ? { diagram } : {})
+      }
       // Kept as a Markdown file beside settings; a plan that can't be saved is still shown.
       if (ctx.deps.plansDir) {
         try {

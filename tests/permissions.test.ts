@@ -298,7 +298,7 @@ describe('Plan mode', () => {
     faux.setResponses([
       (ctx) => {
         seen.push(ctx)
-        return fauxAssistantMessage([fauxToolCall('present_plan', { title: 'Add a notes file', steps: ['Create notes.md', 'Write the summary'], notes: 'No tests needed' }, { id: 'p' })], { stopReason: 'toolUse' })
+        return fauxAssistantMessage([fauxToolCall('present_plan', { title: 'Add a notes file', goal: 'Keep a summary in notes.md.', steps: ['Create notes.md', 'Write the summary'], files: [{ path: './notes.md', change: 'add' }, { path: 'notes.md', change: 'change' }, { path: '', change: 'add' }], notes: 'No tests needed' }, { id: 'p' })], { stopReason: 'toolUse' })
       },
       (ctx) => {
         seen.push(ctx)
@@ -315,7 +315,9 @@ describe('Plan mode', () => {
     expect(system(seen[0])).not.toMatch(/"name":\s*"write"/)
     const plan = first.traces.find((t) => t.id === 'p')!
     expect(plan.status).toBe('ok')
-    expect(plan.plan).toMatchObject({ title: 'Add a notes file', steps: ['Create notes.md', 'Write the summary'], notes: 'No tests needed' })
+    expect(plan.plan).toMatchObject({ title: 'Add a notes file', goal: 'Keep a summary in notes.md.', steps: ['Create notes.md', 'Write the summary'], notes: 'No tests needed' })
+    // Paths are tidied, and a path given twice or empty is kept once or dropped.
+    expect(plan.plan!.files).toEqual([{ path: 'notes.md', change: 'add' }])
     // Kept as Markdown in the config folder's plans/, next to settings.
     expect(plan.plan!.file).toMatch(/-add-a-notes-file\.md$/)
     expect(readFileSync(join(env.services.ctx.configDir, 'plans', plan.plan!.file!), 'utf8')).toContain('1. Create notes.md')

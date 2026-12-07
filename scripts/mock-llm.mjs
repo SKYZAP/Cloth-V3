@@ -59,6 +59,14 @@ function plan(body) {
         name: 'present_plan',
         args: {
           title: 'Track orders from placed to delivered',
+          goal: 'Every order shows where it is, from placed to delivered, and only moves on the events that should move it.',
+          files: [
+            { path: 'src/orders/status.ts', change: 'add' },
+            { path: 'src/orders/order.ts', change: 'change' },
+            { path: 'src/orders/events.ts', change: 'change' },
+            { path: 'src/pages/OrderPage.tsx', change: 'change' },
+            { path: 'tests/orders/status.test.ts', change: 'add' }
+          ],
           steps: ['Add a status column to orders (placed, paid, shipped, delivered, cancelled)', 'Move an order on payment, dispatch and delivery events', 'Show the status on the order page', 'Test every move, and the ones that are refused'],
           notes: 'Orders saved before this start as **placed**.',
           diagram: 'stateDiagram-v2\n  [*] --> Placed\n  Placed --> Paid: payment received\n  Placed --> Cancelled: customer cancels\n  Paid --> Shipped: dispatched\n  Paid --> Cancelled: refund [before dispatch]\n  Shipped --> Delivered: courier confirms\n  Delivered --> [*]\n  Cancelled --> [*]'

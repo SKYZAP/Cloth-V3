@@ -54,20 +54,26 @@ earlier about approvals".
 
 1. In Plan mode the agent has read-only tools plus `present_plan`. Writes and commands throw `PLAN_REFUSAL`.
    Computer use is off.
-2. `present_plan({title, steps, notes, diagram})` saves the plan and shows a `PlanCard`:
+2. `present_plan({title, goal, steps, files, notes, diagram})` saves the plan and shows a `PlanCard`:
+   - `goal` (optional) is what the change achieves, in a sentence or two. `files` (optional) lists
+     `{path, change: 'add' | 'change' | 'remove'}`: paths are tidied (`./` and backslashes), and empty or repeated
+     paths are dropped.
    - `diagram` (optional) is a Mermaid `stateDiagram-v2` of the states the change adds or changes, following the
      statechart rules: states in the user's words, arrows labelled with events, conditions in `[brackets]`, 20
      arrows at most. The fence is stripped if the model sends one.
    - The plan is written as Markdown to `<config>/plans/<date>-<title>.md` (`plans.ts`, `~/.cloth/plans` next to
-     settings): front matter (`title`, `created`, `chat`), then Steps, States (the diagram) and Notes. Presenting
+     settings): front matter (`title`, `created`, `chat`), then the goal, Steps, Files, States (the diagram) and Notes. Presenting
      a revised plan with the same title in the same chat replaces its file. `plan.file` names it.
-   - The `PlanCard` is a box with the title and the step count; it opens the plan in the side panel's
-     **Documents › Plans** (`openPlan(file)`). A plan from before plans were saved shows its steps in place.
-3. **Approve in Auto** or **Approve in Manual** calls `chat.approvePlan(id, mode)`:
+   - The `PlanCard` is drawn as a document with a folded corner: the title, the goal, counts of steps, files and
+     new test files, and a "Will change" list of up to 6 files marked `+` add, `~` change or `−` remove (paths are
+     cut from the start, so the file name shows). In a narrow chat the list moves under the summary. Clicking it
+     opens the plan in the side panel's **Documents › Plans** (`openPlan(file)`). A plan from before plans were
+     saved shows its steps in place.
+3. **Approve and build** (Auto) or **Approve, ask before risky actions** (Manual) calls `chat.approvePlan(id, mode)`:
    - sets the mode;
    - starts a run with a hidden `<plan-approval mode="…">` block ("Plan approved. Carry it out… keep the todo list
      current") and the visible text "Approved the plan".
-4. **Change the plan…** puts a one-off hint in the message box. The user's reply makes the agent revise and call
+4. **Ask for changes…** puts a one-off hint in the message box. The user's reply makes the agent revise and call
    `present_plan` again.
 
 ## Risky actions (`risk.ts`)
