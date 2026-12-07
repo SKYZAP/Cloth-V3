@@ -251,6 +251,38 @@ export async function removeWorkerTree(t: WorkerTree, dropBranch: boolean): Prom
   })
 }
 
+export interface MultiRepoWorktreeGroup {
+  slug: string
+  trees: (WorkerTree & { repoName: string })[]
+  failed: { repo: string; error: string }[]
+}
+
+/**
+ * Create coordinated git worktrees across multiple repositories (e.g. primary + secondary monorepo/service repos)
+ * sharing one feature slug so cross-repo changes stay isolated and reviewable together.
+ */
+export async function createMultiRepoWorktrees(
+  repos: string[],
+  worktreesDir: string,
+  opts: { slug: string; label: string; id: string }
+): Promise<MultiRepoWorktreeGroup> {
+  const unique = [...new Set(repos.map((r) => r.trim()).filter(Boolean))]
+  const trees: (WorkerTree & { repoName: string })[] = []
+  const failed: { repo: string; error: string }[] = []
+  await Promise.all(
+    unique.map(async (repo, idx) => {
+      try {
+        const t = await createWorkerTree(repo, worktreesDir, { ...opts, id: `${opts.id}_${idx}` })
+        if (!t) failed.push({ repo, error: 'Not a git repository on a branch' })
+        else trees.push({ ...t, repoName: repo.split(/[\\/]/).filter(Boolean).pop() || repo })
+      } catch (err) {
+        failed.push({ repo, error: err instanceof Error ? err.message : String(err) })
+      }
+    })
+  )
+  return { slug: opts.slug, trees, failed }
+}
+
 /** Folders the chat's checkout has that git ignores but a worker needs to build and test (linked, never copied). The file
  * tools may read through these links (DEPENDENCY_DIRS in workspace.ts). */
 const DEPS = ['node_modules']

@@ -88,6 +88,8 @@ export function AutomationDetail({
 
   const [agents, setAgents] = useState<Agent[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
+  const [approvalNote, setApprovalNote] = useState('')
+  const [resumingId, setResumingId] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [checked, setChecked] = useState<{ checkedAt: number | null; error: string | null } | null>(null)
   const [docker, setDocker] = useState<ContainerStatus | null>(null)
@@ -479,6 +481,82 @@ export function AutomationDetail({
             Open all runs in the Automation project
           </button>
         </Section>
+
+        <Section title="Webhook trigger" hint="POST to trigger from CI, scripts, or external tools">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-line bg-panel px-3.5 py-2.5">
+            <code className="truncate font-mono text-caption text-muted">
+              POST http://127.0.0.1:{settings?.mcpPort ?? 7811}/hooks/{workflow.id}
+            </code>
+            <Button
+              size="sm"
+              onClick={() => {
+                const url = `http://127.0.0.1:${settings?.mcpPort ?? 7811}/hooks/${workflow.id}`
+                void navigator.clipboard?.writeText(url)
+                useApp.getState().toast('Copied webhook URL', 'info')
+              }}
+            >
+              Copy URL
+            </Button>
+          </div>
+        </Section>
+
+        {runs.some((r) => r.status === 'waiting') && (
+          <Section title="Waiting for approval" hint="Paused with a saved checkpoint">
+            <div className="space-y-2.5">
+              {runs
+                .filter((r) => r.status === 'waiting')
+                .map((wr) => (
+                  <div key={wr.id} className="space-y-2.5 rounded-[12px] border border-warn/40 bg-warn/5 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-ui font-medium text-fg">
+                        Run <span className="font-mono text-caption text-warn">{wr.id}</span> paused at node{' '}
+                        <span className="font-mono text-caption">{wr.checkpoint?.waitingNodeId ?? 'approval'}</span>
+                      </div>
+                      <span className="font-mono text-caption text-dim">{timeAgo(wr.startedAt)}</span>
+                    </div>
+                    <Input
+                      value={approvalNote}
+                      onChange={(e) => setApprovalNote(e.target.value)}
+                      placeholder="Optional note passed to downstream steps…"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={resumingId === wr.id}
+                        onClick={async () => {
+                          setResumingId(wr.id)
+                          try {
+                            await attempt(() => api.workflows.resumeRun(wr.id, { approved: true, note: approvalNote.trim() || undefined }), 'Workflow resumed')
+                            setApprovalNote('')
+                          } finally {
+                            setResumingId(null)
+                          }
+                        }}
+                      >
+                        Approve &amp; resume
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={resumingId === wr.id}
+                        onClick={async () => {
+                          setResumingId(wr.id)
+                          try {
+                            await attempt(() => api.workflows.resumeRun(wr.id, { approved: false, note: approvalNote.trim() || undefined }), 'Workflow branch rejected')
+                            setApprovalNote('')
+                          } finally {
+                            setResumingId(null)
+                          }
+                        }}
+                      >
+                        Reject
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </Section>
+        )}
 
         <div className="mt-[30px] flex flex-wrap items-center gap-2.5 border-t border-line pt-4 text-caption text-dim">
           <FooterButton onClick={() => void duplicate()}>Duplicate</FooterButton>

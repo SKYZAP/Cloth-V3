@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Bell, CaretLeft, CaretRight, Cpu, GearSix, MagnifyingGlass, Palette, Play, PlugsConnected, Swatches as SwatchesIcon, Wrench, X } from '@phosphor-icons/react'
+import { Bell, Books, Brain, CaretLeft, CaretRight, Cpu, Flask, GearSix, MagnifyingGlass, Palette, Play, PlugsConnected, Swatches as SwatchesIcon, Wrench, X } from '@phosphor-icons/react'
 import { NAV } from './lib/nav'
 import { MotionConfig } from 'motion/react'
 import { useApp, type Page } from './lib/store'
@@ -23,6 +23,8 @@ const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ d
 const ChatPage = lazy(() => import('./pages/Chat').then((m) => ({ default: m.ChatPage })))
 const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })))
 const KnowledgePage = lazy(() => import('./pages/Knowledge').then((m) => ({ default: m.KnowledgePage })))
+const MemoriesPage = lazy(() => import('./pages/Memories').then((m) => ({ default: m.MemoriesPage })))
+const EvalsPage = lazy(() => import('./pages/Evals').then((m) => ({ default: m.EvalsPage })))
 const SkillsPage = lazy(() => import('./pages/Skills').then((m) => ({ default: m.SkillsPage })))
 const AgentsPage = lazy(() => import('./pages/Agents').then((m) => ({ default: m.AgentsPage })))
 const ToolsPage = lazy(() => import('./pages/Tools').then((m) => ({ default: m.ToolsPage })))
@@ -55,7 +57,7 @@ const SIDEBAR_GROUPS: { title: string; items: SidebarEntry[] }[] = [
     title: 'Library',
     items: [
       navEntry('agents'),
-      navEntry('knowledge'),
+      { ...navEntry('knowledge'), matches: ['knowledge', 'memories'] },
       navEntry('skills'),
       { ...navEntry('swatches'), label: 'Swatches', matches: ['swatches', 'design'] }
     ]
@@ -63,7 +65,7 @@ const SIDEBAR_GROUPS: { title: string; items: SidebarEntry[] }[] = [
   {
     title: 'System',
     items: [
-      { ...navEntry('providers'), label: 'Models', matches: ['providers', 'run'] },
+      { ...navEntry('providers'), label: 'Models', matches: ['providers', 'run', 'evals'] },
       { ...navEntry('mcp'), label: 'Extensions', matches: ['mcp', 'tools'] },
       navEntry('dashboard')
     ]
@@ -76,14 +78,38 @@ const HUB_TABS: Partial<Record<Page, { title: string; tabs: { page: Page; label:
     title: 'Models',
     tabs: [
       { page: 'providers', label: 'Cloud providers', icon: Cpu },
-      { page: 'run', label: 'Local models', icon: Play }
+      { page: 'run', label: 'Local models', icon: Play },
+      { page: 'evals', label: 'Arena & Evals', icon: Flask }
     ]
   },
   run: {
     title: 'Models',
     tabs: [
       { page: 'providers', label: 'Cloud providers', icon: Cpu },
-      { page: 'run', label: 'Local models', icon: Play }
+      { page: 'run', label: 'Local models', icon: Play },
+      { page: 'evals', label: 'Arena & Evals', icon: Flask }
+    ]
+  },
+  evals: {
+    title: 'Models',
+    tabs: [
+      { page: 'providers', label: 'Cloud providers', icon: Cpu },
+      { page: 'run', label: 'Local models', icon: Play },
+      { page: 'evals', label: 'Arena & Evals', icon: Flask }
+    ]
+  },
+  knowledge: {
+    title: 'Knowledge',
+    tabs: [
+      { page: 'knowledge', label: 'Collections', icon: Books },
+      { page: 'memories', label: 'Memory Inspector', icon: Brain }
+    ]
+  },
+  memories: {
+    title: 'Knowledge',
+    tabs: [
+      { page: 'knowledge', label: 'Collections', icon: Books },
+      { page: 'memories', label: 'Memory Inspector', icon: Brain }
     ]
   },
   mcp: {
@@ -184,6 +210,8 @@ export function PageContent({ page }: { page: Page }) {
               {page === 'boards' && <BoardsPage />}
               {page === 'swatches' && <SwatchesPage />}
               {page === 'knowledge' && <KnowledgePage />}
+              {page === 'memories' && <MemoriesPage />}
+              {page === 'evals' && <EvalsPage />}
               {page === 'skills' && <SkillsPage />}
               {page === 'agents' && <AgentsPage />}
               {page === 'tools' && <ToolsPage />}

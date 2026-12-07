@@ -88,6 +88,7 @@ export function watchSentence(w: AutomationWatch, server?: string): string {
   const every = `checking every ${everyLabel(w.everyMinutes)}`
   if (w.kind === 'url') return `Runs when the page at ${w.url || '…'} changes, ${every}`
   if (w.kind === 'file') return `Runs when files at ${w.path || '…'} change, ${every}`
+  if (w.kind === 'git') return `Runs on git ${w.event} in ${w.repo || '…'}, ${every}`
   return `Runs when ${server ?? 'the server'}’s ${w.tool || 'tool'} answers differently, ${every}`
 }
 
@@ -95,10 +96,11 @@ export function watchSentence(w: AutomationWatch, server?: string): string {
 export function newWatch(kind: AutomationWatch['kind'], configs: McpClientConfig[], every = 15): AutomationWatch {
   if (kind === 'url') return { kind: 'url', url: '', everyMinutes: every }
   if (kind === 'file') return { kind: 'file', path: '', everyMinutes: every }
+  if (kind === 'git') return { kind: 'git', repo: '', event: 'commits', everyMinutes: every }
   return { kind: 'mcp', serverId: configs[0]?.id ?? '', tool: '', args: {}, everyMinutes: every }
 }
 
-/** How a watch is set up: a web page, a local file/folder, or an MCP tool's answer (the kind is picked by the "Also when" chips). */
+/** How a watch is set up: a web page, a local file/folder, a git repo, or an MCP tool's answer (the kind is picked by the "Also when" chips). */
 export function WatchPicker({ value, onChange, folder, configs, status }: { value: AutomationWatch; onChange(w: AutomationWatch): void; folder: string | null; configs: McpClientConfig[]; status: McpClientStatus[] }) {
   const [argsText, setArgsText] = useState(() => (value.kind === 'mcp' && Object.keys(value.args).length ? JSON.stringify(value.args, null, 2) : ''))
   const [argsError, setArgsError] = useState<string | null>(null)
@@ -116,6 +118,22 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
           File or folder path
           <Input value={value.path} onChange={(e) => onChange({ ...value, path: e.target.value })} placeholder={folder || 'Path to watch…'} spellCheck={false} autoComplete="off" className="font-mono" />
         </label>
+      )}
+      {value.kind === 'git' && (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <label className="grid gap-1 text-ui text-muted">
+            Repository folder
+            <Input value={value.repo} onChange={(e) => onChange({ ...value, repo: e.target.value })} placeholder={folder || 'Path to git repo…'} spellCheck={false} autoComplete="off" className="font-mono" />
+          </label>
+          <label className="grid gap-1 text-ui text-muted">
+            Git / PR event
+            <Select value={value.event} onChange={(e) => onChange({ ...value, event: e.target.value as 'commits' | 'pr_review' | 'ci_failed' })}>
+              <option value="commits">New commits</option>
+              <option value="pr_review">PR review requested</option>
+              <option value="ci_failed">CI check failed</option>
+            </Select>
+          </label>
+        </div>
       )}
       {value.kind === 'mcp' && (
         <div className="grid gap-2.5">

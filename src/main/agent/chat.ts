@@ -1383,15 +1383,49 @@ export class AgentRuntime {
           files = []
         } else if (tree) {
           const t = tree
-          const m = await finishWorkerTree(t, p.description || 'Ticket').catch((err): MergeResult => ({ merged: false, files: [], error: `Couldn't merge its work: ${errorMessage(err)}. It is kept on branch ${t.branch}.` }))
-          if (!m.merged && m.conflicts?.length && parent.scope.sessionId) {
-            this.blackboard.write(
-              parent.scope.sessionId,
-              `merge-conflict:${t.branch}`,
-              `Branch ${t.branch} conflicted with ${t.base} in: ${m.conflicts.join(', ')}. Launch a resolver worker with continueFrom="${t.branch}" to reconcile and merge.`,
-              'coordinator',
-              ['merge-conflict']
-            )
+          let m = await finishWorkerTree(t, p.description || 'Ticket').catch((err): MergeResult => ({ merged: false, files: [], error: `Couldn't merge its work: ${errorMessage(err)}. It is kept on branch ${t.branch}.` }))
+          if (!m.merged && m.conflicts?.length) {
+            if (parent.scope.sessionId) {
+              this.blackboard.write(
+                parent.scope.sessionId,
+                `merge-conflict:${t.branch}`,
+                `Branch ${t.branch} conflicted with ${t.base} in: ${m.conflicts.join(', ')}.`,
+                'coordinator',
+                ['merge-conflict']
+              )
+            }
+            // Auto-invoke a scoped merge-conflict resolver worker once when enabled (default on).
+            if (cfg.autoResolveConflicts !== false && !signal?.aborted && parent.scope.workspace) {
+              const resolverTree = await createWorkerTree(parent.scope.workspace, WORKTREES_DIR, { slug: 'merge-fix', label: `resolve ${t.branch}`, id: `${id}_fix`, from: t.branch }).catch(() => null)
+              if (resolverTree) {
+                try {
+                  await this.run({
+                    model,
+                    prompt: `Resolve the git merge conflicts between branch ${t.branch} and ${t.base} in these files: ${m.conflicts.join(', ')}. Preserve the intent of both sides, remove all conflict markers (<<<<<<<, =======, >>>>>>>), and verify there are no syntax/type errors. Do not run git merge or git commit yourself.`,
+                    systemPrompt: 'You are Cloth’s automated Merge-Conflict Resolver. Edit only the conflicting files cleanly and keep both sides’ intended behavior intact.',
+                    scope: { ...scope, workspace: resolverTree.workspace, depth: 2, subagents: false, fileAccess: 'write' },
+                    thinking,
+                    signal,
+                    maxTurns: 20
+                  })
+                  const resolved = await finishWorkerTree(resolverTree, `Resolve merge conflict from ${t.branch}`).catch((): MergeResult => ({ merged: false, files: [] }))
+                  if (resolved.merged) {
+                    m = resolved
+                    if (parent.scope.sessionId) {
+                      this.blackboard.write(
+                        parent.scope.sessionId,
+                        `merge-conflict:${t.branch}`,
+                        `Auto-resolved merge conflicts in ${resolved.files.join(', ') || 'conflicting files'} and merged ${t.branch} into ${t.base}.`,
+                        'merge-resolver',
+                        ['merge-conflict', 'resolved']
+                      )
+                    }
+                  }
+                } catch {
+                  await removeWorkerTree(resolverTree, false).catch(() => undefined)
+                }
+              }
+            }
           }
           merged = m.merged ? (m.files.length ? `Worked in its own git copy; merged into ${t.base} (${m.files.length} file${m.files.length === 1 ? '' : 's'}).` : 'Worked in its own git copy; it changed nothing.') : (m.error ?? 'Not merged.')
           files = m.files
@@ -1803,6 +1837,7 @@ export class ChatService {
       webEnabled: cur.webEnabled,
       customTools: cur.customTools,
       workspace: cur.workspace,
+      extraWorkspaces: cur.extraWorkspaces ?? [],
       permissions: cur.permissions,
       access: cur.access,
       subagents: cur.subagents,
@@ -2461,6 +2496,7 @@ export class ChatService {
       webEnabled: session.webEnabled,
       customTools: session.customTools,
       workspace: session.workspace,
+      extraWorkspaces: session.extraWorkspaces,
       fileAccess: caps.fileAccess,
       shell: caps.shell,
       sessionId: id,

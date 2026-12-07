@@ -77,7 +77,8 @@ export const clock = (hhmm: string) => hhmm.replace(/^0(\d)/, '$1')
 const WATCH_WHEN: Record<AutomationWatch['kind'], string> = {
   url: 'a web page changes',
   mcp: 'an MCP check changes',
-  file: 'a local file changes'
+  file: 'a local file changes',
+  git: 'a git repository or PR changes'
 }
 export const watchWhen = (kind: AutomationWatch['kind']) => WATCH_WHEN[kind]
 

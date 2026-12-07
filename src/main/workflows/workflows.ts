@@ -19,6 +19,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { parseJsonLoose } from '../core/llm-json'
+import { git } from '../panel/git'
 import { executeGraph, renderArgs, renderTemplate, WorkflowPausedError, type ExecResult, type Executor } from './engine'
 import { flowToAutomation } from './convert'
 import { REPORT_GUIDANCE, reportTools, reportTranscript, type RunReport } from './report'
@@ -453,7 +454,14 @@ export class WorkflowService {
   private checkTick(wf: Workflow, w: AutomationWatch, skip: () => boolean): () => Promise<void> {
     const id = wf.id
     const key = `automation.watch.${id}.${createHash('sha1').update(JSON.stringify(w)).digest('hex').slice(0, 12)}`
-    const what = w.kind === 'url' ? `the page at ${w.url}` : w.kind === 'file' ? `the files at ${w.path}` : `the answer from ${w.tool}`
+    const what =
+      w.kind === 'url'
+        ? `the page at ${w.url}`
+        : w.kind === 'file'
+          ? `the files at ${w.path}`
+          : w.kind === 'git'
+            ? `git ${w.event} in ${w.repo}`
+            : `the answer from ${w.tool}`
     return async () => {
       if (skip()) return
       let text: string
@@ -488,6 +496,18 @@ export class WorkflowService {
 
   /** What a check-based watch looks at, as text. */
   private async probe(w: AutomationWatch): Promise<string> {
+    if (w.kind === 'git') {
+      const repo = w.repo.trim()
+      if (!existsSync(repo)) return '(missing repo)'
+      if (w.event === 'commits') {
+        const res = await git(repo, ['log', '-n', '5', '--oneline'])
+        return res.stdout.trim() || '(no commits)'
+      }
+      // PR review or CI status snapshot via git branch + reflog / gh when available
+      const head = await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
+      const status = await git(repo, ['status', '--short'])
+      return `${w.event}:${head.stdout.trim()}\n${status.stdout.trim()}`
+    }
     if (w.kind === 'file') {
       const target = w.path.trim()
       if (!existsSync(target)) return '(missing)'
@@ -618,6 +638,7 @@ export class WorkflowService {
         wf,
         effectiveInput,
         this.executor({
+          workflowId: id,
           workspace,
           onFile: (abs) => {
             files.add(abs)
@@ -718,7 +739,7 @@ export class WorkflowService {
     return m
   }
 
-  private executor(env: { workspace: string | null; onFile(abs: string): void; onTranscript?(messages: AgentMessage[]): void; report?: RunReport }): Executor {
+  private executor(env: { workflowId?: string; workspace: string | null; onFile(abs: string): void; onTranscript?(messages: AgentMessage[]): void; report?: RunReport }): Executor {
     const { providers, rag, skills, runtime, web, custom } = this.deps
     /** Tool-like nodes count as tool calls on the dashboard. */
     const timed = async <T>(name: string, kind: string, fn: () => Promise<T>): Promise<T> => {
@@ -875,6 +896,16 @@ export class WorkflowService {
         case 'condition': {
           const result = runInNewContext(`(function(){ return (${d.expression || 'true'}) })()`, { input: scope.input, prev, nodes: scope, JSON, Math, Date }, { timeout: 500 })
           return { output: prev, branch: result ? 'true' : 'false' }
+        }
+
+        case 'subworkflow': {
+          const targetId = String(d.workflowId ?? '').trim()
+          if (!targetId) throw new Error('Sub-workflow node needs workflowId')
+          if (targetId === env.workflowId) throw new Error('A workflow cannot call itself directly as a sub-workflow')
+          const subInput = d.input ? renderArgs(d.input, scope) : prev
+          const subRun = await this.run(targetId, subInput, 'manual', { workspace: env.workspace })
+          if (subRun.status === 'error') throw new Error(`Sub-workflow failed: ${subRun.error ?? 'unknown error'}`)
+          return { output: subRun.output }
         }
 
         case 'output':

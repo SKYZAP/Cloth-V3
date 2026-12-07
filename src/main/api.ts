@@ -295,7 +295,9 @@ export function createApi(s: Services): ClothApi {
       startWorkflow: (id, idea, squadId) => s.chat.startWorkflow(id, idea, squadId),
       advanceWorkflow: (id) => s.chat.advanceWorkflow(id),
       setWorkflowAutoContinue: async (id, on) => s.chat.setWorkflowAutoContinue(id, on),
-      stopWorkflow: async (id) => s.chat.stopWorkflow(id)
+      stopWorkflow: async (id) => s.chat.stopWorkflow(id),
+      searchSessions: async (query, opts) => s.sessionSearch.search(query, opts),
+      blackboard: async (sessionId) => s.runtime.blackboard.read(sessionId)
     },
     agents: {
       activity: async () => s.agents.activity(),
@@ -500,7 +502,20 @@ export function createApi(s: Services): ClothApi {
       validateCron: async (expr) => validateCron(expr),
       exportPreview: (id) => s.exporter.preview(id),
       exportStart: async (input) => s.exporter.start(input),
-      exportCancel: async (exportId) => s.exporter.cancel(exportId)
+      exportCancel: async (exportId) => s.exporter.cancel(exportId),
+      resumeRun: (runId, decision) => s.workflows.resumeRun(runId, decision),
+      triggerWebhook: async (id, payload, opts) => s.workflows.triggerWebhook(id, payload, opts)
+    },
+    memories: {
+      list: async (scope, scopeId, limit) => s.memories.list(scope, scopeId, limit),
+      search: async (opts) => s.memories.search(opts),
+      save: async (input) => s.memories.save(input),
+      delete: async (id) => s.memories.delete(id)
+    },
+    evals: {
+      history: async () => s.evals.history(),
+      runSuite: (input) => s.evals.runSuite(input),
+      compareModels: (input) => s.evals.compareModels(input)
     },
     dashboard: {
       stats: (range) => s.dashboard.stats(range),

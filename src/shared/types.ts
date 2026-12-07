@@ -405,6 +405,8 @@ export interface ChatSession {
   archivedAt?: number | null
   /** Its place in its group of the chat list, set by dragging (lower first); unset chats come first, newest first. */
   sortOrder?: number | null
+  /** Secondary read-only workspace folders linked to this chat (multi-root monorepo/microservice context). */
+  extraWorkspaces?: string[]
   /** The start of the latest message (the reply, else what was asked), for the chat list. */
   preview?: string
   createdAt: number
@@ -1165,6 +1167,7 @@ export type WorkflowNodeType =
   | 'condition'
   | 'loop'
   | 'approval'
+  | 'subworkflow'
   | 'output'
 
 export interface WorkflowNode {
@@ -1228,6 +1231,7 @@ export type AutomationWatch =
   | { kind: 'url'; url: string; everyMinutes: number }
   | { kind: 'mcp'; serverId: string; tool: string; args: Record<string, unknown>; everyMinutes: number }
   | { kind: 'file'; path: string; everyMinutes: number }
+  | { kind: 'git'; repo: string; event: 'commits' | 'pr_review' | 'ci_failed'; everyMinutes: number }
 
 /**
  * container: a Linux container on a copy of its folder; with `empty`, on a folder of its own that starts empty
@@ -1456,6 +1460,8 @@ export interface SubagentSettings {
   maxAccess?: import('./access').AgentAccess
   /** The model verifiers (Spec → Ship's checks) run on; ideally another family than the one that built. null = as other subagents. */
   reviewModel?: ModelRef | null
+  /** Automatically dispatch a scoped conflict-resolver worker when a parallel worktree merge hits conflicts (default true). */
+  autoResolveConflicts?: boolean
   /** Extra instructions every subagent gets. */
   instructions: string
 }

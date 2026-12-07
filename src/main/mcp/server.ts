@@ -197,6 +197,30 @@ export class McpHost {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, name: 'cloth' }))
       return
     }
+    // Local HTTP webhook triggers: POST /hooks/<workflowId> (optional x-webhook-secret header).
+    if (url.pathname.startsWith('/hooks/') && this.deps.workflows) {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST', 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Use POST to trigger a workflow webhook' }))
+        return
+      }
+      const origin = req.headers.origin
+      if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        res.writeHead(403).end('Forbidden origin')
+        return
+      }
+      const wfId = decodeURIComponent(url.pathname.slice('/hooks/'.length)).trim()
+      try {
+        const body = await readJson(req).catch(() => ({}))
+        const secret = typeof req.headers['x-webhook-secret'] === 'string' ? req.headers['x-webhook-secret'] : undefined
+        const run = this.deps.workflows.triggerWebhook(wfId, body ?? {}, { secret })
+        res.writeHead(202, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, runId: run.id, workflowId: wfId, status: run.status }))
+      } catch (err) {
+        const msg = errorMessage(err)
+        const status = /invalid webhook secret/i.test(msg) ? 401 : /unknown workflow/i.test(msg) ? 404 : 400
+        res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: msg }))
+      }
+      return
+    }
     if (url.pathname !== '/mcp') {
       res.writeHead(404).end('Not found')
       return

@@ -3,9 +3,11 @@ import clsx from 'clsx'
 import {
   Bell,
   Books,
+  Brain,
   ChartLineUp,
   ChatCircleDots,
   Cpu,
+  Flask,
   FlowArrow,
   GearSix,
   Kanban,
@@ -31,7 +33,7 @@ import { Modal } from './ui'
 
 interface PaletteItem {
   id: string
-  group: 'Attention' | 'Actions' | 'Chats' | 'Tickets' | 'Models' | 'Pages' | 'Knowledge'
+  group: 'Attention' | 'Actions' | 'Past Messages (FTS5)' | 'Memories' | 'Chats' | 'Tickets' | 'Models' | 'Pages' | 'Knowledge'
   label: string
   sub?: string
   icon: ReactNode
@@ -45,12 +47,14 @@ const PAGES: { page: Page; label: string; sub: string; icon: ReactNode }[] = [
   { page: 'boards', label: 'Boards', sub: 'Tickets & automated PR pipelines', icon: <Kanban size={15} /> },
   { page: 'workflows', label: 'Automations', sub: 'Scheduled & on-demand runs', icon: <FlowArrow size={15} /> },
   { page: 'agents', label: 'Agents & Squads', sub: 'Saved agents and multi-role teams', icon: <Robot size={15} /> },
-  { page: 'knowledge', label: 'Knowledge', sub: 'Local documents, PDFs & web collections', icon: <Books size={15} /> },
+  { page: 'knowledge', label: 'Knowledge · Collections', sub: 'Local documents, PDFs & web collections', icon: <Books size={15} /> },
+  { page: 'memories', label: 'Knowledge · Memory Inspector', sub: 'Scoped global, project, repo & agent memories', icon: <Brain size={15} /> },
   { page: 'skills', label: 'Skills', sub: 'Reusable instructions & skills.sh registry', icon: <Sparkle size={15} /> },
   { page: 'swatches', label: 'Swatches', sub: 'Published pages, mockups & themes', icon: <Swatches size={15} /> },
   { page: 'design', label: 'Design systems', sub: 'Tokens, palettes & component kits', icon: <Palette size={15} /> },
   { page: 'providers', label: 'Models · Cloud providers', sub: 'API keys, endpoints & favourites', icon: <Cpu size={15} /> },
   { page: 'run', label: 'Models · Local runners', sub: 'llama.cpp engines & GGUF downloads', icon: <Play size={15} /> },
+  { page: 'evals', label: 'Models · Arena & Evals', sub: 'Side-by-side model comparison & assertion suites', icon: <Flask size={15} /> },
   { page: 'mcp', label: 'Extensions · MCP servers', sub: 'External & inbound MCP connections', icon: <PlugsConnected size={15} /> },
   { page: 'tools', label: 'Extensions · Custom tools', sub: 'HTTP, script, command & prompt tools', icon: <Wrench size={15} /> },
   { page: 'dashboard', label: 'Dashboard', sub: 'Token usage, cost & performance stats', icon: <ChartLineUp size={15} /> },
@@ -79,9 +83,32 @@ export function CommandPalette() {
   const [query, setQuery] = useState('')
   const [chats, setChats] = useState<ChatSession[]>([])
   const [tickets, setTickets] = useState<BoardTicket[]>([])
+  const [ftsHits, setFtsHits] = useState<{ sessionId: string; title: string; snippet: string }[]>([])
+  const [memHits, setMemHits] = useState<{ id: string; scope: string; content: string }[]>([])
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const q = query.trim()
+    if (q.length < 2) {
+      setFtsHits([])
+      setMemHits([])
+      return
+    }
+    let live = true
+    const timer = setTimeout(() => {
+      void api.chat.searchSessions(q, { limit: 6 }).then((hits) => live && setFtsHits(hits), () => undefined)
+      void api.memories
+        .search({ query: q, scopes: [{ scope: 'global', scopeId: 'global' }], limit: 4 })
+        .then((hits) => live && setMemHits(hits), () => undefined)
+    }, 120)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [open, query])
 
   useEffect(() => {
     if (!open) return
@@ -279,13 +306,40 @@ export function CommandPalette() {
       return [...att, ...acts, ...recentChats, ...pages]
     }
     const terms = q.split(/\s+/).filter(Boolean)
-    return items
+    const matched = items
       .filter((i) => {
         const hay = `${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase()
         return terms.every((t) => hay.includes(t))
       })
-      .slice(0, 40)
-  }, [items, query])
+      .slice(0, 32)
+    const ftsItems: PaletteItem[] = ftsHits.map((h) => ({
+      id: `fts:${h.sessionId}`,
+      group: 'Past Messages (FTS5)',
+      label: h.title || 'Untitled chat',
+      sub: h.snippet.replace(/[«»]/g, ''),
+      icon: <ChatCircleDots size={15} className="text-info" />,
+      badge: 'FTS5',
+      badgeTone: 'info',
+      run: () => {
+        close()
+        openChatById(h.sessionId)
+      }
+    }))
+    const memItems: PaletteItem[] = memHits.map((m) => ({
+      id: `mem:${m.id}`,
+      group: 'Memories',
+      label: m.content,
+      sub: 'Open in Memory Inspector',
+      icon: <Brain size={15} className="text-ospec" />,
+      badge: m.scope,
+      badgeTone: 'info',
+      run: () => {
+        close()
+        setPage('memories')
+      }
+    }))
+    return [...ftsItems, ...memItems, ...matched].slice(0, 42)
+  }, [items, query, ftsHits, memHits, openChatById, setPage])
 
   useEffect(() => {
     setActive(0)

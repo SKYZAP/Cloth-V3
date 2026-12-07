@@ -9,6 +9,9 @@ import { buildTools, type ToolScope } from '../src/main/agent/tools'
 import { gradeDeterministic } from '../src/main/evals'
 import { buildCommand } from '../src/main/run/run'
 import { ComputerController } from '../src/main/computer/tool'
+import { buildXvfbRunArgs, createContainerComputerController } from '../src/main/computer/xvfb'
+import { createMultiRepoWorktrees, removeWorkerTree } from '../src/main/agent/worktrees'
+import { git } from '../src/main/panel/git'
 import type { Input, Point } from '../src/main/computer/input'
 import type { ScreenDisplay } from '../src/main/computer/coords'
 import { makeServices } from './helpers'
@@ -382,5 +385,99 @@ describe('Phase 5: Batched & UI-Grounded Computer Use', () => {
     expect(calls).toEqual(['move:200,70', 'click:left:1', 'type:hello', 'key:Return'])
     expect(captures).toBe(2)
     expect(JSON.stringify(batched.content)).toContain('Ran 3 batched actions')
+  })
+
+  it('builds localhost-only Docker Xvfb/noVNC args and executes containerized xdotool/scrot computer actions', async () => {
+    const { args, novncUrl } = buildXvfbRunArgs({ containerName: 'cloth-gui-test', vncPort: 6088, width: 1280, height: 720 })
+    expect(args).toContain('127.0.0.1:6088:6080')
+    expect(novncUrl).toContain('http://127.0.0.1:6088/vnc.html')
+
+    const executed: string[] = []
+    const { controller } = createContainerComputerController({
+      containerName: 'cloth-gui-test',
+      exec: async (cmdArgs) => {
+        const sh = cmdArgs[cmdArgs.length - 1]
+        executed.push(sh)
+        return { code: 0, stdout: sh.includes('base64') ? 'AAAA' : '', stderr: '' }
+      }
+    })
+    const tool = controller.tool({ owner: 'auto1', consent: { granted: () => true, ask: async () => true } })
+    const out = await tool.execute('c1', { action: 'left_click', coordinate: [400, 300] })
+    expect(executed.some((c) => c.includes('xdotool mousemove 400 300'))).toBe(true)
+    expect(executed.some((c) => c.includes('xdotool click'))).toBe(true)
+    expect(executed.some((c) => c.includes('scrot'))).toBe(true)
+    expect(out.content.some((c) => c.type === 'image')).toBe(true)
+  })
+})
+
+describe('Phase 5+: HTTP Webhooks, Sub-Workflows & Multi-Repo Worktrees', () => {
+  it('triggers workflows via POST /hooks/:id with secret verification and executes subworkflow composition', async () => {
+    const port = 18000 + Math.floor(Math.random() * 1000)
+    const { services } = makeServices()
+    services.settings.update({ mcpPort: port, mcpEnabled: true })
+    await services.mcp.restart()
+    try {
+      const child = services.workflows.save(services.workflows.create({ name: 'Child double' }).id, {
+        nodes: [node('t', 'trigger', {}, 0), node('dbl', 'transform', { code: 'return Number(input.val || 0) * 2' }, 100)],
+        edges: [edge('t', 'dbl')]
+      })
+      const parent = services.workflows.save(services.workflows.create({ name: 'Parent webhook' }).id, {
+        nodes: [
+          node('t', 'trigger', { webhookSecret: 'hook-key' }, 0),
+          node('sub', 'subworkflow', { workflowId: child.id }, 100),
+          node('out', 'transform', { code: 'return prev + 1' }, 200)
+        ],
+        edges: [edge('t', 'sub'), edge('sub', 'out')]
+      })
+
+      // Direct subworkflow composition run
+      const run = await services.workflows.run(parent.id, { val: 10 }, 'manual')
+      expect(run.status).toBe('ok')
+      expect(run.output).toBe(21)
+
+      // HTTP webhook endpoint rejects missing/wrong secret with 401 and accepts valid secret with 202
+      const bad = await fetch(`http://127.0.0.1:${port}/hooks/${parent.id}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-webhook-secret': 'wrong' },
+        body: JSON.stringify({ val: 5 })
+      })
+      expect(bad.status).toBe(401)
+
+      const good = await fetch(`http://127.0.0.1:${port}/hooks/${parent.id}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-webhook-secret': 'hook-key' },
+        body: JSON.stringify({ val: 5 })
+      })
+      expect(good.status).toBe(202)
+      const json = (await good.json()) as { ok: boolean; runId: string }
+      expect(json.ok).toBe(true)
+      expect(json.runId).toMatch(/^wfr_/)
+    } finally {
+      await services.mcp.stop()
+    }
+  })
+
+  it('creates coordinated multi-repo worktrees across multiple git repositories', async () => {
+    const r1 = mkdtempSync(join(tmpdir(), 'cloth-mr1-'))
+    const r2 = mkdtempSync(join(tmpdir(), 'cloth-mr2-'))
+    try {
+      for (const r of [r1, r2]) {
+        await git(r, ['init'])
+        await git(r, ['config', 'user.email', 'test@cloth.local'])
+        await git(r, ['config', 'user.name', 'Test'])
+        writeFileSync(join(r, 'README.md'), 'hello\n')
+        await git(r, ['add', '.'])
+        await git(r, ['commit', '-m', 'init'])
+      }
+      const group = await createMultiRepoWorktrees([r1, r2], '.cloth-wt', { slug: 'billing', label: 'v2', id: 'mr1' })
+      expect(group.failed).toHaveLength(0)
+      expect(group.trees).toHaveLength(2)
+      expect(group.trees[0].branch).toContain('cloth/billing')
+      expect(group.trees[1].branch).toContain('cloth/billing')
+      for (const t of group.trees) await removeWorkerTree(t, true)
+    } finally {
+      rmSync(r1, { recursive: true, force: true })
+      rmSync(r2, { recursive: true, force: true })
+    }
   })
 })

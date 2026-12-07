@@ -274,7 +274,7 @@ export const SidePanel = memo(function SidePanel({
         {visible('agents') && (
           <div className="relative min-h-0" style={place('agents')} {...sectionEvents('agents')}>
             <div className="absolute inset-0">
-              <AgentsPanel messages={messages} />
+              <AgentsPanel session={session} messages={messages} update={update} />
             </div>
           </div>
         )}

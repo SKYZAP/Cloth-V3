@@ -303,6 +303,10 @@ export interface ClothApi {
     setWorkflowAutoContinue(sessionId: string, on: boolean): Promise<ChatSession>
     /** Leave Spec → Ship; the chat carries on as a normal chat. */
     stopWorkflow(sessionId: string): Promise<ChatSession>
+    /** Full-text FTS5 search across past chat titles and message transcripts. */
+    searchSessions(query: string, opts?: { excludeSessionId?: string; limit?: number }): Promise<{ sessionId: string; title: string; snippet: string; rank: number }[]>
+    /** Live swarm blackboard notes and advisory file claims for a chat session. */
+    blackboard(sessionId: string): Promise<{ entries: { key: string; value: string; author: string; tags: string[]; updatedAt: number }[]; claims: { path: string; owner: string; claimedAt: number }[] }>
   }
   agents: {
     /** Jobs each agent ran as a subagent in the last 7 days (today and the six days before), by agent id. */
@@ -551,6 +555,23 @@ export interface ClothApi {
     watchState(id: string): Promise<{ checkedAt: number | null; error: string | null }>
     /** Run an automation's check now; it runs the automation if the answer changed. */
     checkNow(id: string): Promise<{ checkedAt: number | null; error: string | null }>
+    /** Resume a paused (`waiting`) or failed workflow run from its saved checkpoint. */
+    resumeRun(runId: string, decision?: { approved: boolean; note?: string; output?: unknown }): Promise<WorkflowRun>
+    /** Trigger a workflow via webhook payload with optional secret check. */
+    triggerWebhook(id: string, payload: unknown, opts?: { secret?: string }): Promise<WorkflowRun>
+  }
+  /** Scoped durable memory hierarchy (global / project / repo / agent) backed by SQLite + FTS5. */
+  memories: {
+    list(scope: 'global' | 'project' | 'repo' | 'agent', scopeId: string, limit?: number): Promise<import('../main/agent/memory-store').MemoryRecord[]>
+    search(opts: { query?: string; scopes: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string }[]; limit?: number }): Promise<import('../main/agent/memory-store').MemoryRecord[]>
+    save(input: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string; content: string; tags?: string[]; sourceSession?: string | null }): Promise<import('../main/agent/memory-store').MemoryRecord>
+    delete(id: string): Promise<boolean>
+  }
+  /** Built-in Eval Suite & Side-by-Side Model Arena Runner. */
+  evals: {
+    history(): Promise<import('../main/evals').EvalSuiteReport[]>
+    runSuite(input: { name: string; models: ModelRef[]; cases: import('../main/evals').EvalCase[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('../main/evals').EvalSuiteReport>
+    compareModels(input: { prompt: string; system?: string; models: ModelRef[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('../main/evals').ArenaComparison>
   }
   dashboard: {
     stats(range: UsageRange): Promise<DashboardStats>
