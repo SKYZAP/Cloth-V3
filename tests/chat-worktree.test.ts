@@ -37,6 +37,35 @@ describe('worktree chats', () => {
     expect(services.chat.get(chat.id)).toMatchObject({ workspace: folder, worktree: null })
   }, 30_000)
 
+  it('worktrees.status_whenTheBranchHasCommittedAndUncommittedWork_shouldListEveryChangedFile', async () => {
+    const { services } = makeServices()
+    const folder = repo()
+    writeFileSync(join(folder, 'gone.txt'), 'x\n')
+    execFileSync('git', ['add', '-A'], { cwd: folder })
+    execFileSync('git', ['commit', '-m', 'second'], { cwd: folder })
+    const chat = services.chat.create({ workspace: folder } as never)
+    await services.worktrees.start(chat.id)
+    const ws = services.chat.get(chat.id).workspace!
+    const g = (...args: string[]) => execFileSync('git', args, { cwd: ws, stdio: 'pipe' })
+    // Committed on the branch: a new file, and a file removed.
+    writeFileSync(join(ws, 'new.txt'), 'n\n')
+    g('rm', '-q', 'gone.txt')
+    g('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-qam', 'work')
+    g('add', 'new.txt')
+    g('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-qm', 'add new')
+    // Not committed yet: a change to a tracked file, and a new file.
+    writeFileSync(join(ws, 'a.txt'), 'changed\n')
+    writeFileSync(join(ws, 'temp.txt'), 't\n')
+    const st = await services.worktrees.status(chat.id)
+    expect(st.files).toEqual([
+      { path: 'a.txt', change: 'change' },
+      { path: 'gone.txt', change: 'remove' },
+      { path: 'new.txt', change: 'add' },
+      { path: 'temp.txt', change: 'add' }
+    ])
+    await services.worktrees.finish(chat.id, 'discard')
+  }, 30_000)
+
   it('keeps the branch, or discards it, and goes back to the folder', async () => {
     const { services } = makeServices()
     const folder = repo()

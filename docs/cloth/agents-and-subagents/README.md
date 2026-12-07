@@ -205,7 +205,8 @@ the chat that started it, which carries on. Built on `JobLauncher` (`AgentRuntim
     `access` (a Reader can't write, a Writer runs no commands), whatever its mode. No subagents of its own, no
     computer use.
   - With `worktree: true` the chat works in a worktree of its own (like a chat's own worktree, `chat-worktree.ts`):
-    the user merges it back, opens a pull request, keeps the branch or discards it from that chat.
+    the user merges it back, keeps the branch or discards it with `JobBranchPanel` (below), or opens a pull request
+    from that chat's Folder menu.
   - Its first message is the brief, marked `<job-brief from="…">` (`UiMessage.jobFrom`).
   - At most `maxParallel` of one chat's jobs run at once; past that, `task` refuses and says to wait.
 - **Reporting back** (`jobEnded`, when a run in the job's chat ends):
@@ -223,7 +224,12 @@ the chat that started it, which carries on. Built on `JobLauncher` (`AgentRuntim
   itself reports "stopped".
 - **In the UI:**
   - The call shows as `BackgroundJobLine`: who, the job, its branch, whether it still runs, and **Open its chat**.
-  - The returned reports show as `JobReportsLine` pills.
+  - The returned reports show as `JobReportsLine` pills. A job on a branch gets **Merge…**, which opens
+    `JobBranchPanel` under the pill.
+  - `JobBranchPanel` shows the job's branch, the files it changes against its base (committed or not, from
+    `worktrees.status().files`, marked `+` add, `~` change, `−` remove) and **Merge into <base>**, **Keep the branch**
+    and **Discard…** (`worktrees.finish`). It sits at the end of the job's own chat while that chat has a branch.
+    The buttons wait while the job is still working. Once the branch is closed the panel says so.
   - The brief carries `JobBriefNote`, naming the chat that started the job.
   - In the chat list, jobs sit indented under the chat that started them (while it's listed).
 

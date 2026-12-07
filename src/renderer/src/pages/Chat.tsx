@@ -41,7 +41,7 @@ import { ReferenceCard, ToolTraceCard } from '@/components/ToolTrace'
 import { SwatchBlock } from '@/components/SwatchBlock'
 import { ActivityGroup, ChangedFiles } from '@/components/Activity'
 import { AgentRunLine } from '@/components/AgentRun'
-import { BackgroundJobLine, JobBriefNote, JobReportsLine } from '@/components/JobLine'
+import { BackgroundJobLine, JobBranchPanel, JobBriefNote, JobReportsLine } from '@/components/JobLine'
 import { groupTurn, planRun } from '@/lib/activity'
 import { RunCard } from '@/components/RunCard'
 import { Tooltip } from '@/components/Tooltip'
@@ -1514,6 +1514,7 @@ function ChatView({
               </div>
             )
           })}
+          {session.origin?.kind === 'job' && session.worktree && <JobBranchPanel chatId={session.id} />}
           <AnimatePresence>
             {approvals.map((a) => (
               <ApprovalCard key={a.id} approval={a} permissions={session.permissions} onDecide={(d) => decide(a, d)} />

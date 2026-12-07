@@ -815,6 +815,8 @@ export interface WorktreeStatus {
   /** Commits on the base since the branch started. */
   behind: number
   prUrl: string | null
+  /** What the branch changes against its base, committed or not. */
+  files: PlanFileChange[]
 }
 
 /** What finishing a worktree chat did. */
