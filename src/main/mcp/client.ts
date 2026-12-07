@@ -28,6 +28,30 @@ interface McpTool {
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
 }
 
+export interface McpResourceInfo {
+  uri: string
+  name: string
+  description?: string
+  mimeType?: string
+}
+
+export interface McpPromptInfo {
+  name: string
+  description?: string
+  arguments?: { name: string; description?: string; required?: boolean }[]
+}
+
+export interface McpDiscoverEntry {
+  serverId: string
+  serverName: string
+  state: McpClientStatus['state']
+  loaded: boolean
+  tools: { name: string; toolName: string; description: string; readOnly?: boolean }[]
+}
+
+/** Max MCP tool schemas injected eagerly before deferring extra servers behind `mcp_discover`. */
+const EAGER_MCP_TOOL_LIMIT = 24
+
 /** Whether a server's tool may run in Plan mode (read-only): the tool says it only reads, or the server is trusted to run without asking. */
 export function mcpReadOnly(server: Pick<McpClientConfig, 'approval'>, tool: Pick<McpTool, 'annotations'>): boolean {
   return tool.annotations?.readOnlyHint === true || server.approval === 'auto'
@@ -103,6 +127,8 @@ export class McpClientService {
   private trusted = new Map<string, Set<string>>()
   /** Recent tool calls to external servers, newest first (for the MCP page's live log). */
   private recent: McpCallLog[] = []
+  /** Listeners notified whenever a server becomes ready or updates its tool list. */
+  private toolListeners = new Set<(serverId: string) => void>()
 
   constructor(
     private ctx: Ctx,
@@ -159,9 +185,51 @@ export class McpClientService {
     return pickedServers(chosen, this.configs().filter((c) => c.enabled).map((c) => c.id))
   }
 
+  /** Subscribe to server readiness / tool-list updates (used for mid-turn tool hot-reload). */
+  onToolsChanged(fn: (serverId: string) => void): () => void {
+    this.toolListeners.add(fn)
+    return () => this.toolListeners.delete(fn)
+  }
+
+  private notifyToolsChanged(serverId: string): void {
+    for (const fn of this.toolListeners) {
+      try {
+        fn(serverId)
+      } catch {
+        /* listener errors stay isolated */
+      }
+    }
+  }
+
   /** Start the given servers if they aren't running (errors are kept in their status, not thrown). */
   async ensure(ids: string[]): Promise<void> {
     await Promise.all(ids.map((id) => this.start(id).catch(() => undefined)))
+  }
+
+  /**
+   * Kick off startup for every server in `ids`, waiting at most `timeoutMs` so slow cold MCP servers
+   * never block a chat from starting. Servers that finish after the timeout trigger `onToolsChanged`
+   * and hot-reload into the active chat on the next turn.
+   */
+  async ensureBounded(ids: string[], timeoutMs = 1500): Promise<{ ready: string[]; pending: string[] }> {
+    const unique = [...new Set(ids)]
+    if (!unique.length) return { ready: [], pending: [] }
+    const starters = unique.map((id) => this.start(id).catch(() => undefined))
+    if (timeoutMs <= 0) return { ready: unique.filter((id) => this.conns.get(id)?.state === 'ready'), pending: unique.filter((id) => this.conns.get(id)?.state !== 'ready') }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      Promise.all(starters),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      })
+    ]).finally(() => clearTimeout(timer))
+    const ready: string[] = []
+    const pending: string[] = []
+    for (const id of unique) {
+      if (this.conns.get(id)?.state === 'ready') ready.push(id)
+      else pending.push(id)
+    }
+    return { ready, pending }
   }
 
   /** Sign in to a server that wants it (opens the browser), then connect. */
@@ -231,18 +299,20 @@ export class McpClientService {
       try {
         if (config.transport !== 'http') await within(client.connect(transport), CONNECT_TIMEOUT, `${config.name} did not start within ${CONNECT_TIMEOUT / 1000}s`)
         const tools = await listAllTools(client)
-        // Servers that change their tools while running say so; the chat gets the new list on its next turn.
+        // Servers that change their tools while running say so; active chats hot-reload on their next turn.
         client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
           if (c.client !== client) return
           c.tools = await listAllTools(client).catch(() => c.tools)
           this.ctx.kv.set(knownKey(id), c.tools.map((t) => brief({ name: t.name, description: t.description ?? '' })))
           this.changed()
+          this.notifyToolsChanged(id)
         })
         c.client = client
         c.transport = transport
         c.tools = tools
         c.state = 'ready'
         this.ctx.kv.set(knownKey(id), tools.map((t) => brief({ name: t.name, description: t.description ?? '' })))
+        this.notifyToolsChanged(id)
         transport.onclose = () => {
           if (c.transport !== transport) return
           c.state = 'off'
@@ -391,13 +461,158 @@ export class McpClientService {
     return result.content.map((x) => (x.type === 'text' ? x.text : '[image]')).join('\n')
   }
 
-  /** Agent tools for the chat's servers that are running. */
+  /** Resolve a server by id or case-insensitive name within an allowed set. */
+  resolveServer(ref: string, allowedIds?: string[]): McpClientConfig | undefined {
+    const q = ref.trim().toLowerCase()
+    const pool = this.configs().filter((c) => c.enabled && (!allowedIds || allowedIds.includes(c.id)))
+    return pool.find((c) => c.id === ref || c.name.toLowerCase() === q)
+  }
+
+  /**
+   * Discover MCP tools across configured servers (running + cached knownTools).
+   * When `server` or `load: true` is passed, starts matching server(s) on demand so their tools can be hot-reloaded.
+   */
+  async discover(serverIds: string[], opts: { query?: string; server?: string; load?: boolean } = {}): Promise<McpDiscoverEntry[]> {
+    const allowed = new Set(serverIds)
+    const configs = this.configs().filter((c) => c.enabled && allowed.has(c.id))
+    const serverFilter = opts.server?.trim().toLowerCase()
+    const targetConfigs = serverFilter ? configs.filter((c) => c.id.toLowerCase() === serverFilter || c.name.toLowerCase().includes(serverFilter)) : configs
+    const queryTerms = (opts.query ?? '')
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2)
+
+    const shouldStart = !!serverFilter || opts.load === true
+    if (shouldStart) {
+      const toStart = targetConfigs.filter((c) => {
+        if (serverFilter) return true
+        if (!queryTerms.length) return true
+        const conn = this.conns.get(c.id)
+        const cached = conn?.state === 'ready' ? conn.tools : this.ctx.kv.get<McpClientStatus['knownTools']>(knownKey(c.id), [])
+        if (!cached.length) return true
+        return cached.some((t) => queryTerms.some((term) => `${c.name} ${t.name} ${t.description ?? ''}`.toLowerCase().includes(term)))
+      })
+      if (toStart.length) await this.ensure(toStart.map((c) => c.id))
+    }
+
+    const entries: McpDiscoverEntry[] = []
+    for (const c of targetConfigs) {
+      const conn = this.conns.get(c.id)
+      const state: McpClientStatus['state'] = conn?.state ?? 'off'
+      const rawTools =
+        conn?.state === 'ready'
+          ? conn.tools.map((t) => ({ name: t.name, toolName: mcpToolName(c.name, t.name), description: (t.description ?? '').split('\n')[0].slice(0, 200), readOnly: t.annotations?.readOnlyHint }))
+          : this.ctx.kv.get<McpClientStatus['knownTools']>(knownKey(c.id), []).map((t) => ({ name: t.name, toolName: mcpToolName(c.name, t.name), description: t.description }))
+      const filtered = queryTerms.length
+        ? rawTools.filter((t) => queryTerms.every((term) => `${c.name} ${t.name} ${t.description}`.toLowerCase().includes(term)))
+        : rawTools
+      if (!queryTerms.length || filtered.length || serverFilter) {
+        entries.push({ serverId: c.id, serverName: c.name, state, loaded: state === 'ready', tools: filtered })
+      }
+    }
+    return entries
+  }
+
+  /** List MCP Resources exposed by a configured server (starting it on demand if needed). */
+  async listResources(id: string): Promise<McpResourceInfo[]> {
+    await this.ensure([id])
+    const c = this.conns.get(id)
+    if (c?.state !== 'ready' || !c.client) throw new Error(`The ${c?.config.name ?? 'MCP'} server isn't running${c?.error ? `: ${c.error}` : ''}`)
+    const out: McpResourceInfo[] = []
+    let cursor: string | undefined
+    do {
+      const page = await c.client.listResources(cursor ? { cursor } : undefined)
+      for (const r of page.resources ?? []) {
+        out.push({ uri: r.uri, name: r.name, description: r.description, mimeType: r.mimeType })
+      }
+      cursor = page.nextCursor
+    } while (cursor)
+    return out
+  }
+
+  /** Read a single MCP Resource by URI. */
+  async readResource(id: string, uri: string): Promise<{ uri: string; text: string; mimeType?: string }> {
+    await this.ensure([id])
+    const c = this.conns.get(id)
+    if (c?.state !== 'ready' || !c.client) throw new Error(`The ${c?.config.name ?? 'MCP'} server isn't running${c?.error ? `: ${c.error}` : ''}`)
+    const res = await c.client.readResource({ uri })
+    const parts: string[] = []
+    let mimeType: string | undefined
+    for (const item of res.contents ?? []) {
+      if (!mimeType && item.mimeType) mimeType = item.mimeType
+      if ('text' in item && typeof item.text === 'string') parts.push(item.text)
+      else if ('blob' in item && typeof item.blob === 'string') parts.push(`[binary ${item.mimeType ?? 'application/octet-stream'}, ${Math.round((item.blob.length * 3) / 4)} bytes]`)
+    }
+    return { uri, text: parts.join('\n') || '(empty resource)', mimeType }
+  }
+
+  /** List MCP Prompts exposed by a configured server (starting it on demand if needed). */
+  async listPrompts(id: string): Promise<McpPromptInfo[]> {
+    await this.ensure([id])
+    const c = this.conns.get(id)
+    if (c?.state !== 'ready' || !c.client) throw new Error(`The ${c?.config.name ?? 'MCP'} server isn't running${c?.error ? `: ${c.error}` : ''}`)
+    const out: McpPromptInfo[] = []
+    let cursor: string | undefined
+    do {
+      const page = await c.client.listPrompts(cursor ? { cursor } : undefined)
+      for (const p of page.prompts ?? []) {
+        out.push({ name: p.name, description: p.description, arguments: p.arguments })
+      }
+      cursor = page.nextCursor
+    } while (cursor)
+    return out
+  }
+
+  /** Render an MCP Prompt by name and optional arguments into plain text. */
+  async getPrompt(id: string, name: string, args?: Record<string, string>): Promise<string> {
+    await this.ensure([id])
+    const c = this.conns.get(id)
+    if (c?.state !== 'ready' || !c.client) throw new Error(`The ${c?.config.name ?? 'MCP'} server isn't running${c?.error ? `: ${c.error}` : ''}`)
+    const res = await c.client.getPrompt({ name, arguments: args })
+    const lines: string[] = []
+    if (res.description) lines.push(res.description, '')
+    for (const m of res.messages ?? []) {
+      const ctn = m.content
+      const body = ctn.type === 'text' ? ctn.text : ctn.type === 'resource' ? ('text' in ctn.resource ? ctn.resource.text : `[resource ${ctn.resource.uri}]`) : `[${ctn.type}]`
+      lines.push(`[${m.role}] ${body}`)
+    }
+    return lines.join('\n') || '(empty prompt)'
+  }
+
+  /** Servers configured for this chat that are not yet fully injected (still starting or deferred behind mcp_discover). */
+  deferredServers(scope: ToolScope): { id: string; name: string; state: McpClientStatus['state']; toolCount: number }[] {
+    if (!scope.mcpServers?.length) return []
+    const readyConns = scope.mcpServers.map((id) => this.conns.get(id)).filter((c): c is Conn => !!c && c.state === 'ready')
+    const totalReady = readyConns.reduce((n, c) => n + c.tools.length, 0)
+    const deferring = totalReady > EAGER_MCP_TOOL_LIMIT
+    const out: { id: string; name: string; state: McpClientStatus['state']; toolCount: number }[] = []
+    for (const id of scope.mcpServers) {
+      const cfg = this.configs().find((c) => c.id === id)
+      if (!cfg?.enabled) continue
+      const conn = this.conns.get(id)
+      if (!conn || conn.state !== 'ready') {
+        const known = this.ctx.kv.get<McpClientStatus['knownTools']>(knownKey(id), [])
+        out.push({ id, name: cfg.name, state: conn?.state ?? 'off', toolCount: known.length })
+      } else if (deferring && !scope.mcpLoaded?.has(id)) {
+        out.push({ id, name: cfg.name, state: 'ready', toolCount: conn.tools.length })
+      }
+    }
+    return out
+  }
+
+  /** Agent tools for the chat's servers that are running (deferring large server toolsets behind `mcp_discover`). */
   tools(scope: ToolScope): AgentTool<any, ToolDetails>[] {
     if (!scope.mcpServers?.length) return []
-    const out: AgentTool<any, ToolDetails>[] = []
+    const ready: Conn[] = []
     for (const id of scope.mcpServers) {
       const c = this.conns.get(id)
-      if (c?.state !== 'ready') continue
+      if (c?.state === 'ready') ready.push(c)
+    }
+    const totalTools = ready.reduce((n, c) => n + c.tools.length, 0)
+    const deferring = totalTools > EAGER_MCP_TOOL_LIMIT
+    const out: AgentTool<any, ToolDetails>[] = []
+    for (const c of ready) {
+      if (deferring && !scope.mcpLoaded?.has(c.config.id)) continue
       // Plan mode is read-only: only tools that say they only read (or trusted servers' tools).
       for (const tool of c.tools) if (!inPlanMode(scope) || mcpReadOnly(c.config, tool)) out.push(this.agentTool(c, tool, scope))
     }
@@ -407,10 +622,11 @@ export class McpClientService {
   private agentTool(c: Conn, tool: McpTool, scope: ToolScope): AgentTool<any, ToolDetails> {
     const server = c.config
     const schema = tool.inputSchema && typeof tool.inputSchema === 'object' ? tool.inputSchema : { type: 'object', properties: {} }
+    const hint = tool.annotations?.readOnlyHint ? ' [read-only]' : tool.annotations?.destructiveHint ? ' [destructive]' : ''
     return {
       name: mcpToolName(server.name, tool.name),
       label: `${server.name}: ${tool.name}`,
-      description: `${tool.description ?? tool.name} (external tool from the "${server.name}" MCP server)`.slice(0, 1024),
+      description: `${tool.description ?? tool.name} (external tool from the "${server.name}" MCP server${hint})`.slice(0, 1024),
       parameters: Type.Unsafe(schema),
       execute: async (toolCallId, params, signal) => {
         const started = Date.now()

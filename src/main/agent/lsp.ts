@@ -339,7 +339,7 @@ class LspServer {
     const deadline = Date.now() + timeoutMs
     while (!fresh() && Date.now() < deadline) await this.nextPush(deadline - Date.now())
     if (!fresh()) throw new Error('Timed out waiting for diagnostics')
-    await this.nextPush(400)
+    await this.nextPush(80)
     return fresh()!.items
   }
 
@@ -405,6 +405,29 @@ export class LspManager {
       this.timer.unref()
     }
     return s
+  }
+
+  /** Every currently active language server for `root`, or detected project servers when none have started yet. */
+  async workspaceServers(root: string): Promise<LspServer[]> {
+    const norm = process.platform === 'win32' ? root.toLowerCase() : root
+    const running: Promise<LspServer | null>[] = []
+    for (const [key, p] of this.servers) {
+      if (key.endsWith(`|${norm}`)) running.push(p.catch(() => null))
+    }
+    if (running.length) {
+      const live = (await Promise.all(running)).filter((s): s is LspServer => !!s && s.ready)
+      if (live.length) return live
+    }
+    // Cold workspace: detect language markers so non-TS repos (Python, Go, Rust, Java) get project-wide symbols too.
+    const probes: string[] = []
+    if (existsSync(join(root, 'tsconfig.json')) || existsSync(join(root, 'package.json'))) probes.push('index.ts')
+    if (existsSync(join(root, 'pyproject.toml')) || existsSync(join(root, 'requirements.txt')) || existsSync(join(root, 'setup.py'))) probes.push('main.py')
+    if (existsSync(join(root, 'go.mod'))) probes.push('main.go')
+    if (existsSync(join(root, 'Cargo.toml'))) probes.push('src/lib.rs')
+    if (existsSync(join(root, 'pom.xml')) || existsSync(join(root, 'build.gradle'))) probes.push('Main.java')
+    if (!probes.length) probes.push('index.ts')
+    const started = await Promise.all(probes.map((f) => this.server(root, join(root, f)).catch(() => null)))
+    return started.filter((s): s is LspServer => !!s && s.ready)
   }
 
   private reap(): void {

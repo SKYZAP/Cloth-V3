@@ -49,17 +49,91 @@ interface DocRow {
 
 interface VectorIndex {
   chunkIds: string[]
+  docIds: string[]
   dim: number
   data: Float32Array
+  bytes: number
 }
 
 const RRF_K = 60
 const CANDIDATES = 60
 const MAX_PER_DOC = 3
+const MAX_VECTOR_CACHE_BYTES = 128 * 1024 * 1024
 const STOPWORDS = new Set('a an and are as at be by for from how i in is it of on or that the this to was what when where which who why with do does can you my me'.split(' '))
+
+/** Zero-allocation binary min-heap Top-K dot product over packed Float32Array vectors. */
+export function topKDot(data: Float32Array, chunkIds: string[], dim: number, q: Float32Array, k = CANDIDATES): { id: string; score: number }[] {
+  const n = chunkIds.length
+  if (!n || !k) return []
+  const cap = Math.min(k, n)
+  const heapScore = new Float64Array(cap)
+  const heapIdx = new Int32Array(cap)
+  let size = 0
+
+  const siftUp = (i: number) => {
+    while (i > 0) {
+      const p = (i - 1) >> 1
+      if (heapScore[p] <= heapScore[i]) break
+      const ts = heapScore[p]
+      const ti = heapIdx[p]
+      heapScore[p] = heapScore[i]
+      heapIdx[p] = heapIdx[i]
+      heapScore[i] = ts
+      heapIdx[i] = ti
+      i = p
+    }
+  }
+  const siftDown = (i: number) => {
+    while (true) {
+      const l = (i << 1) + 1
+      if (l >= size) break
+      const r = l + 1
+      const m = r < size && heapScore[r] < heapScore[l] ? r : l
+      if (heapScore[i] <= heapScore[m]) break
+      const ts = heapScore[i]
+      const ti = heapIdx[i]
+      heapScore[i] = heapScore[m]
+      heapIdx[i] = heapIdx[m]
+      heapScore[m] = ts
+      heapIdx[m] = ti
+      i = m
+    }
+  }
+
+  const dim4 = dim - (dim & 3)
+  for (let i = 0; i < n; i++) {
+    let dot = 0
+    const off = i * dim
+    let j = 0
+    for (; j < dim4; j += 4) {
+      dot +=
+        data[off + j] * q[j] +
+        data[off + j + 1] * q[j + 1] +
+        data[off + j + 2] * q[j + 2] +
+        data[off + j + 3] * q[j + 3]
+    }
+    for (; j < dim; j++) dot += data[off + j] * q[j]
+    if (size < cap) {
+      heapScore[size] = dot
+      heapIdx[size] = i
+      siftUp(size++)
+    } else if (dot > heapScore[0]) {
+      heapScore[0] = dot
+      heapIdx[0] = i
+      siftDown(0)
+    }
+  }
+
+  const out: { id: string; score: number }[] = new Array(size)
+  for (let i = 0; i < size; i++) out[i] = { id: chunkIds[heapIdx[i]], score: heapScore[i] }
+  out.sort((a, b) => b.score - a.score)
+  return out
+}
 
 export class RagService {
   private vectorCache = new Map<string, VectorIndex>()
+  private vectorCacheBytes = 0
+  private lastProgressAt = new Map<string, number>()
   private queue: Promise<unknown> = Promise.resolve()
 
   constructor(
@@ -67,7 +141,9 @@ export class RagService {
     private providers: ProviderService,
     private settings: SettingsService,
     /** Browser renderer for JavaScript-heavy pages (bundled Obscura), if available. */
-    private renderer: () => PageRenderer | null = () => null
+    private renderer: () => PageRenderer | null = () => null,
+    /** Optional local cross-encoder reranker (llama-server --reranking) for ~20ms offline reranking. */
+    private reranker: () => { url: string; model: string } | null = () => null
   ) {}
 
   // ─── Collections ──────────────────────────────────────────────────────────
@@ -141,7 +217,7 @@ export class RagService {
         this.ctx.db.prepare('UPDATE documents SET embedded = 0 WHERE collection_id = ?').run(id)
         this.ctx.db.prepare('UPDATE collections SET embedding_dim = NULL WHERE id = ?').run(id)
       })
-      this.vectorCache.delete(id)
+      this.evictVectorCache(id)
     }
     return this.getCollection(id)
   }
@@ -152,7 +228,7 @@ export class RagService {
       this.ctx.db.prepare('DELETE FROM chunks WHERE collection_id = ?').run(id)
       this.ctx.db.prepare('DELETE FROM collections WHERE id = ?').run(id)
     })
-    this.vectorCache.delete(id)
+    this.evictVectorCache(id)
   }
 
   // ─── Documents ────────────────────────────────────────────────────────────
@@ -178,7 +254,7 @@ export class RagService {
       this.ctx.db.prepare('DELETE FROM chunks WHERE doc_id = ?').run(docId)
       this.ctx.db.prepare('DELETE FROM documents WHERE id = ?').run(docId)
     })
-    if (doc) this.vectorCache.delete(doc.collection_id)
+    if (doc) this.patchVectorCache(doc.collection_id, docId, [], null)
   }
 
   /**
@@ -234,17 +310,25 @@ export class RagService {
 
   async ingestPaths(collectionId: string, paths: string[]): Promise<{ queued: number }> {
     const files = await expandPaths(paths)
-    this.progress({ collectionId, message: `Found ${files.length} indexable files`, done: false })
-    let i = 0
-    for (const file of files) {
-      void this.enqueue(async () => {
-        i++
-        this.progress({ collectionId, message: `[${i}/${files.length}] ${file}`, done: false })
-        await this.index(collectionId, 'file', file, () => extractFile(file)).catch(() => undefined)
-        if (i === files.length) this.progress({ collectionId, message: `Indexed ${files.length} files`, done: true })
-      })
+    this.progress({ collectionId, message: `Found ${files.length} indexable files`, done: false }, true)
+    if (!files.length) {
+      this.progress({ collectionId, message: 'No indexable files found', done: true }, true)
+      return { queued: 0 }
     }
-    if (!files.length) this.progress({ collectionId, message: 'No indexable files found', done: true })
+    void this.enqueue(async () => {
+      let done = 0
+      const pending = files.slice()
+      const workers = Array.from({ length: Math.min(4, pending.length) }, async () => {
+        while (pending.length) {
+          const file = pending.shift()!
+          await this.index(collectionId, 'file', file, () => extractFile(file)).catch(() => undefined)
+          done++
+          this.progress({ collectionId, message: `[${done}/${files.length}] ${file}`, done: done === files.length }, done === files.length)
+        }
+      })
+      await Promise.all(workers)
+      this.progress({ collectionId, message: `Indexed ${files.length} files`, done: true }, true)
+    })
     return { queued: files.length }
   }
 
@@ -362,7 +446,13 @@ export class RagService {
     return next
   }
 
-  private progress(p: IngestProgress): void {
+  private progress(p: IngestProgress, force = false): void {
+    const now = Date.now()
+    if (!force && !p.done && !p.error) {
+      const prev = this.lastProgressAt.get(p.collectionId) ?? 0
+      if (now - prev < 150) return
+    }
+    this.lastProgressAt.set(p.collectionId, now)
     this.ctx.emit('ingest', p)
   }
 
@@ -414,6 +504,7 @@ export class RagService {
         }
       }
 
+      const insertedIds: string[] = []
       tx(db, () => {
         db.prepare('DELETE FROM chunks_fts WHERE rowid IN (SELECT rid FROM chunks WHERE doc_id = ?)').run(docId)
         db.prepare('DELETE FROM chunks WHERE doc_id = ?').run(docId)
@@ -423,7 +514,9 @@ export class RagService {
         const insFts = db.prepare('INSERT INTO chunks_fts (rowid, title, heading_path, text) VALUES (?, ?, ?, ?)')
         chunks.forEach((c, i) => {
           const v = vectors?.[i]
-          const r = insChunk.run(newId('chk_'), docId, collectionId, i, c.headingPath, c.text, v ? toBlob(v) : null)
+          const cid = newId('chk_')
+          insertedIds.push(cid)
+          const r = insChunk.run(cid, docId, collectionId, i, c.headingPath, c.text, v ? toBlob(v) : null)
           insFts.run(r.lastInsertRowid, title, c.headingPath, c.text)
         })
         if (vectors?.[0] && !col.embeddingDim) {
@@ -433,7 +526,7 @@ export class RagService {
           `UPDATE documents SET title = ?, status = 'ready', error = ?, hash = ?, chunk_count = ?, bytes = ?, embedded = ?, updated_at = ? WHERE id = ?`
         ).run(title, embedError, hash, chunks.length, Buffer.byteLength(extracted.text), vectors ? 1 : 0, Date.now(), docId)
       })
-      this.vectorCache.delete(collectionId)
+      this.patchVectorCache(collectionId, docId, insertedIds, vectors)
       this.progress({ collectionId, docId, message: `Indexed ${title} (${chunks.length} chunks)`, done: false })
       return this.doc(docId)
     } catch (err) {
@@ -498,7 +591,7 @@ export class RagService {
       chunkIds.forEach((id, i) => upd.run(toBlob(vecs[i]), id))
       if (vecs[0]) this.ctx.db.prepare('UPDATE collections SET embedding_dim = ? WHERE id = ?').run(vecs[0].length, collectionId)
     })
-    this.vectorCache.delete(collectionId)
+    this.evictVectorCache(collectionId)
   }
 
   // ─── Search ───────────────────────────────────────────────────────────────
@@ -595,34 +688,88 @@ export class RagService {
   private vectorSearch(collectionId: string, q: Float32Array): { id: string; score: number }[] {
     const index = this.loadVectors(collectionId)
     if (!index || index.dim !== q.length) return []
-    const { data, dim, chunkIds } = index
-    const scores: { id: string; score: number }[] = []
-    for (let i = 0; i < chunkIds.length; i++) {
-      let dot = 0
-      const off = i * dim
-      for (let j = 0; j < dim; j++) dot += data[off + j] * q[j]
-      scores.push({ id: chunkIds[i], score: dot })
+    return topKDot(index.data, index.chunkIds, index.dim, q, CANDIDATES)
+  }
+
+  private evictVectorCache(collectionId: string): void {
+    const old = this.vectorCache.get(collectionId)
+    if (!old) return
+    this.vectorCache.delete(collectionId)
+    this.vectorCacheBytes = Math.max(0, this.vectorCacheBytes - old.bytes)
+  }
+
+  private storeVectorCache(collectionId: string, index: VectorIndex): void {
+    this.evictVectorCache(collectionId)
+    while (this.vectorCacheBytes + index.bytes > MAX_VECTOR_CACHE_BYTES && this.vectorCache.size > 0) {
+      const oldestKey = this.vectorCache.keys().next().value as string
+      this.evictVectorCache(oldestKey)
     }
-    return scores.sort((a, b) => b.score - a.score).slice(0, CANDIDATES)
+    this.vectorCache.set(collectionId, index)
+    this.vectorCacheBytes += index.bytes
+  }
+
+  /** Incrementally patch the in-memory vector index for a single updated document instead of reloading the entire collection. */
+  private patchVectorCache(collectionId: string, docId: string, chunkIds: string[], vectors: Float32Array[] | null): void {
+    const cached = this.vectorCache.get(collectionId)
+    if (!cached) return
+    if (vectors?.length && vectors[0].length !== cached.dim) {
+      this.evictVectorCache(collectionId)
+      return
+    }
+    const dim = cached.dim
+    const keepIdx: number[] = []
+    for (let i = 0; i < cached.chunkIds.length; i++) {
+      if (cached.docIds[i] !== docId) keepIdx.push(i)
+    }
+    const addCount = vectors ? Math.min(chunkIds.length, vectors.length) : 0
+    const nextLen = keepIdx.length + addCount
+    if (!nextLen) {
+      this.evictVectorCache(collectionId)
+      return
+    }
+    const nextData = new Float32Array(nextLen * dim)
+    const nextIds: string[] = new Array(nextLen)
+    const nextDocs: string[] = new Array(nextLen)
+    for (let i = 0; i < keepIdx.length; i++) {
+      const src = keepIdx[i]
+      nextData.set(cached.data.subarray(src * dim, (src + 1) * dim), i * dim)
+      nextIds[i] = cached.chunkIds[src]
+      nextDocs[i] = cached.docIds[src]
+    }
+    for (let i = 0; i < addCount; i++) {
+      nextData.set(vectors![i], (keepIdx.length + i) * dim)
+      nextIds[keepIdx.length + i] = chunkIds[i]
+      nextDocs[keepIdx.length + i] = docId
+    }
+    this.storeVectorCache(collectionId, { chunkIds: nextIds, docIds: nextDocs, dim, data: nextData, bytes: nextData.byteLength })
   }
 
   private loadVectors(collectionId: string): VectorIndex | null {
     const cached = this.vectorCache.get(collectionId)
-    if (cached) return cached
+    if (cached) {
+      this.vectorCache.delete(collectionId)
+      this.vectorCache.set(collectionId, cached)
+      return cached
+    }
     const rows = this.ctx.db
-      .prepare('SELECT id, embedding FROM chunks WHERE collection_id = ? AND embedding IS NOT NULL')
-      .all(collectionId) as { id: string; embedding: Uint8Array }[]
+      .prepare('SELECT id, doc_id, embedding FROM chunks WHERE collection_id = ? AND embedding IS NOT NULL')
+      .all(collectionId) as { id: string; doc_id: string; embedding: Uint8Array }[]
     if (!rows.length) return null
     const dim = rows[0].embedding.byteLength / 4
     const data = new Float32Array(rows.length * dim)
     const chunkIds: string[] = []
-    rows.forEach((r, i) => {
-      if (r.embedding.byteLength / 4 !== dim) return
-      data.set(fromBlob(r.embedding), i * dim)
-      chunkIds[i] = r.id
-    })
-    const index = { chunkIds, dim, data }
-    this.vectorCache.set(collectionId, index)
+    const docIds: string[] = []
+    let count = 0
+    for (const r of rows) {
+      if (r.embedding.byteLength / 4 !== dim) continue
+      data.set(fromBlob(r.embedding), count * dim)
+      chunkIds[count] = r.id
+      docIds[count] = r.doc_id
+      count++
+    }
+    const packed = count === rows.length ? data : data.subarray(0, count * dim)
+    const index: VectorIndex = { chunkIds, docIds, dim, data: packed, bytes: packed.byteLength }
+    this.storeVectorCache(collectionId, index)
     return index
   }
 
@@ -735,27 +882,59 @@ export class RagService {
       }
     }
 
-    // LLM rerank of the fused candidates.
+    // Fast offline cross-encoder rerank (~20ms) when a local --reranking runner is active; else LLM rerank with thinking off.
     if (candidates.length > 1) {
-      const ratings = await this.providers
-        .complete(model, {
-          system: 'You rate search results for relevance. Reply with JSON only.',
-          prompt: `Question: ${query}\n\nRate each snippet 0 (irrelevant) to 3 (directly answers).\n${snippetList(candidates)}\n\nJSON: {"ratings": [{"i": 1, "r": 3}, ...]}`,
-          maxTokens: 600,
-          temperature: 0
-        })
-        .then((r) => parseJsonLoose<{ ratings: { i: number; r: number }[] }>(r.text)?.ratings ?? null)
-        .catch(() => null)
-      if (ratings) {
-        const rating = new Map(ratings.map((x) => [x.i - 1, x.r]))
-        candidates = candidates
-          .map((h, i) => ({ h, r: rating.get(i) ?? 0, i }))
-          .filter((x) => x.r > 0)
-          .sort((a, b) => b.r - a.r || a.i - b.i)
-          .map((x) => ({ ...x.h, score: x.r / 3 }))
-        if (!candidates.length) notes.push('Reranker judged every candidate irrelevant')
-      } else {
-        notes.push('Rerank skipped (unparseable reply)')
+      const localRerank = this.reranker()
+      let reranked = false
+      if (localRerank) {
+        try {
+          const res = await fetch(localRerank.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: localRerank.model,
+              query,
+              documents: candidates.map((h) => `${h.title}${h.headingPath ? ` › ${h.headingPath}` : ''}\n${h.text.slice(0, 600)}`)
+            }),
+            signal: AbortSignal.timeout(5000)
+          })
+          if (res.ok) {
+            const parsed = (await res.json()) as { results?: { index: number; relevance_score: number }[] }
+            if (Array.isArray(parsed.results) && parsed.results.length) {
+              candidates = parsed.results
+                .filter((r) => r.index >= 0 && r.index < candidates.length)
+                .sort((a, b) => b.relevance_score - a.relevance_score)
+                .map((r) => ({ ...candidates[r.index], score: r.relevance_score }))
+              notes.push(`Reranked locally with ${localRerank.model}`)
+              reranked = true
+            }
+          }
+        } catch {
+          /* fall back to LLM rerank */
+        }
+      }
+      if (!reranked) {
+        const ratings = await this.providers
+          .complete(model, {
+            system: 'You rate search results for relevance. Reply with JSON only.',
+            prompt: `Question: ${query}\n\nRate each snippet 0 (irrelevant) to 3 (directly answers).\n${snippetList(candidates)}\n\nJSON: {"ratings": [{"i": 1, "r": 3}, ...]}`,
+            maxTokens: 600,
+            temperature: 0,
+            thinking: 'off'
+          })
+          .then((r) => parseJsonLoose<{ ratings: { i: number; r: number }[] }>(r.text)?.ratings ?? null)
+          .catch(() => null)
+        if (ratings) {
+          const rating = new Map(ratings.map((x) => [x.i - 1, x.r]))
+          candidates = candidates
+            .map((h, i) => ({ h, r: rating.get(i) ?? 0, i }))
+            .filter((x) => x.r > 0)
+            .sort((a, b) => b.r - a.r || a.i - b.i)
+            .map((x) => ({ ...x.h, score: x.r / 3 }))
+          if (!candidates.length) notes.push('Reranker judged every candidate irrelevant')
+        } else {
+          notes.push('Rerank skipped (unparseable reply)')
+        }
       }
     }
 

@@ -54,9 +54,9 @@ export class PanelService {
   private async repo(sessionId: string, repo?: string): Promise<string> {
     const dir = this.gitDir(sessionId, repo)
     if (!dir) throw new Error('This chat has no folder')
-    const status = await gitStatus(dir)
-    if (!status.root) throw new Error('This folder is not a git repository')
-    return status.root
+    const root = await repoRoot(dir)
+    if (!root) throw new Error('This folder is not a git repository')
+    return root
   }
 
   async list(sessionId: string, dir: string) {

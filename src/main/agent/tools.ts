@@ -7,8 +7,27 @@ import { buildWorkspaceTools, confine, describeWorkspaceTools, WORKSPACE_TOOL_NA
 import { terminalReadTool, type BackgroundShells, type ChatTerminals } from './shell'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type { UsageService } from '../core/usage'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
+import { searchCodeIndex } from './repomap'
+import type { McpClientService } from '../mcp/client'
+
+const execFileAsync = promisify(execFile)
+let rgBin: string | null | undefined
+
+async function resolveRg(): Promise<string | null> {
+  if (rgBin !== undefined) return rgBin
+  const candidate = process.env.CLOTH_RG_PATH || 'rg'
+  try {
+    await execFileAsync(candidate, ['--version'], { timeout: 2000, windowsHide: true })
+    rgBin = candidate
+  } catch {
+    rgBin = null
+  }
+  return rgBin
+}
 import { Type, type Static, type TSchema } from 'typebox'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { BuiltinToolInfo, RagHit, RagMode, ToolWhere, WebResult } from '@shared/types'
@@ -58,6 +77,8 @@ export interface ToolDeps {
   hub?: HubAdmin
   /** Saved agents: the memory of the one this is (`remember`). */
   agents?: { find(id: string | null | undefined): { memory: boolean } | null; readMemory(id: string): string; writeMemory(id: string, text: string): string }
+  /** Connected external MCP servers (discovery, resources, prompts). */
+  mcp?: McpClientService
 }
 
 export interface ToolScope {
@@ -112,6 +133,10 @@ export interface ToolScope {
   onFile?: (abs: string) => void
   /** External MCP servers (by id) whose tools this agent gets. */
   mcpServers?: string[]
+  /** External MCP servers whose full tool schemas have been explicitly loaded into this chat via `mcp_discover`. */
+  mcpLoaded?: Set<string>
+  /** Signals the active agent loop to hot-reload its toolset on the next turn (after `tool_create` or `mcp_discover`). */
+  onToolsChanged?: () => void
   /** The workspace is a container copy: commands run there with bash. */
   container?: { image: string; folder: string | null; exec: NonNullable<WorkspaceOptions['shellExec']> }
   /** The agent picks a tier for each job it hands to `task` (a chat's autoTiers). */
@@ -603,7 +628,10 @@ export const BUILTINS: BuiltinSpec[] = [
     when: (ctx) => ctx.scope.customTools !== false && !!ctx.scope.sessionId && !ctx.scope.depth,
     async run(p, ctx, signal, toolCallId) {
       const made = createTool(ctx.deps.custom, p, 'chat')
-      if (made.tool.enabled) return { text: made.text, details: { toolId: made.tool.id, enabled: true } }
+      if (made.tool.enabled) {
+        ctx.scope.onToolsChanged?.()
+        return { text: `${made.text} It is ready to call on your next step.`, details: { toolId: made.tool.id, enabled: true } }
+      }
       // A tool that runs code on this PC is switched on the way the chat runs commands: at once in Auto, after the
       // person's OK otherwise. Once on, every chat can use it; declined, it waits on the Tools page.
       const code = p.kind === 'javascript' ? String(p.config?.code ?? '') : [p.config?.command, p.config?.args].filter(Boolean).map(String).join(' ')
@@ -617,7 +645,8 @@ export const BUILTINS: BuiltinSpec[] = [
       }
       if (!on) return { text: made.text, details: { toolId: made.tool.id, enabled: false } }
       ctx.deps.custom.setEnabled(made.tool.id, true)
-      return { text: `${made.text.split('. It runs code')[0]}. It is enabled and listed on the Tools page; it can be called from the next message on, in this chat and any other.`, details: { toolId: made.tool.id, enabled: true } }
+      ctx.scope.onToolsChanged?.()
+      return { text: `${made.text.split('. It runs code')[0]}. It is enabled, listed on the Tools page, and ready to call right now on your next step.`, details: { toolId: made.tool.id, enabled: true } }
     }
   }),
   spec({
@@ -812,37 +841,217 @@ export const BUILTINS: BuiltinSpec[] = [
     group: 'workspace',
     availability: 'Chats with a workspace folder',
     parameters: Type.Object({ pattern: Type.String(), path: Type.Optional(Type.String()), maxResults: Type.Optional(Type.Number()) }),
-    description: () => 'Regex search (case-insensitive) across text files in the workspace, or in one file when path is a file. Returns path:line: text.',
+    description: () => 'Regex search (case-insensitive) across text files in the workspace, or in one file when path is a file. Uses ripgrep when available. Returns path:line: text.',
     when: (ctx) => !!ctx.scope.workspace,
     async run(p, ctx, signal) {
-      const re = new RegExp(p.pattern, 'i')
       const max = p.maxResults ?? 80
-      const hits: string[] = []
       const base = await realpath(ctx.scope.workspace!)
       const root = await confine(ctx.scope.workspace!, p.path || '.', { read: true })
-      // Through a linked node_modules the files are elsewhere: show them under the path that was asked for.
       const outside = relative(base, root).startsWith('..')
       const shown = (full: string) => (outside ? join(p.path || '.', relative(root, full)) : relative(base, full)).split(sep).join('/')
-      const searchFile = async (full: string) => {
-        if ((await stat(full)).size > 1_000_000) return
-        const text = await readFile(full, 'utf8').catch(() => '')
-        if (text.includes('\u0000')) return
-        text.split('\n').forEach((line, i) => {
-          if (hits.length < max && re.test(line)) hits.push(`${shown(full)}:${i + 1}: ${line.trim().slice(0, 200)}`)
-        })
+
+      // Fast path: ripgrep (50-100x faster + respects .gitignore natively).
+      const rg = await resolveRg()
+      if (rg && !outside) {
+        try {
+          const targetRel = relative(base, root) || '.'
+          const args = [
+            '--line-number',
+            '--no-heading',
+            '--color=never',
+            '--ignore-case',
+            '--with-filename',
+            '--max-filesize',
+            '1M',
+            '--glob',
+            '!node_modules',
+            '--glob',
+            '!.git',
+            '--glob',
+            '!dist',
+            '--glob',
+            '!out',
+            '--glob',
+            '!build',
+            '--glob',
+            '!.next',
+            '--glob',
+            '!target',
+            '--',
+            p.pattern,
+            targetRel
+          ]
+          const { stdout } = await execFileAsync(rg, args, { cwd: base, maxBuffer: 4 * 1024 * 1024, signal, windowsHide: true }).catch((err: unknown) => {
+            if (err && typeof err === 'object' && 'code' in err && Number((err as { code?: unknown }).code) === 1) return { stdout: '' } // ripgrep exit 1 = no matches
+            throw err
+          })
+          const lines = stdout
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .slice(0, max)
+            .map((line) => {
+              const m = /^([^:]+):(\d+):(.*)$/.exec(line)
+              if (!m) return line.slice(0, 220)
+              return `${m[1].replace(/\\/g, '/')}:${m[2]}: ${m[3].trim().slice(0, 200)}`
+            })
+          return { text: lines.join('\n') || 'No matches.' }
+        } catch {
+          // Fall back cleanly to JS search if pattern uses JS-only syntax or rg fails.
+        }
       }
-      const walk = async (dir: string): Promise<void> => {
+
+      const re = new RegExp(p.pattern, 'i')
+      const hits: string[] = []
+      const files: string[] = []
+      const IGNORED = new Set(['node_modules', '.git', 'dist', 'out', 'build', '.next', 'target', '.venv', '__pycache__'])
+      const collect = async (dir: string): Promise<void> => {
         for (const e of await readdir(dir, { withFileTypes: true })) {
-          if (hits.length >= max || signal?.aborted) return
-          if (['node_modules', '.git', 'dist', 'out', 'build', '.next', 'target'].includes(e.name)) continue
+          if (signal?.aborted) return
+          if (IGNORED.has(e.name)) continue
           const full = join(dir, e.name)
-          if (e.isDirectory()) await walk(full)
-          else if (e.isFile()) await searchFile(full)
+          if (e.isDirectory()) await collect(full)
+          else if (e.isFile()) files.push(full)
+        }
+      }
+      const searchFile = async (full: string) => {
+        if (hits.length >= max || signal?.aborted) return
+        const st = await stat(full).catch(() => null)
+        if (!st || st.size > 1_000_000) return
+        const text = await readFile(full, 'utf8').catch(() => '')
+        if (!text || text.includes('\u0000')) return
+        const lines = text.split('\n')
+        for (let i = 0; i < lines.length && hits.length < max; i++) {
+          if (re.test(lines[i])) hits.push(`${shown(full)}:${i + 1}: ${lines[i].trim().slice(0, 200)}`)
         }
       }
       if ((await stat(root)).isFile()) await searchFile(root)
-      else await walk(root)
+      else {
+        await collect(root)
+        const BATCH = 16
+        for (let i = 0; i < files.length && hits.length < max && !signal?.aborted; i += BATCH) {
+          await Promise.all(files.slice(i, i + BATCH).map(searchFile))
+        }
+      }
       return { text: hits.join('\n') || 'No matches.' }
+    }
+  }),
+  spec({
+    name: 'code_search',
+    label: 'Search symbols',
+    group: 'workspace',
+    availability: 'Chats with a workspace folder',
+    parameters: Type.Object({
+      query: Type.String({ description: 'Symbol name, file keyword, or signature terms (e.g. "ApprovalService", "diffLineWords", "auth refresh")' }),
+      limit: Type.Optional(Type.Number({ description: 'Max symbols to return (default 15)' }))
+    }),
+    description: () => 'Fast AST-indexed symbol and signature search across the workspace (functions, classes, interfaces, types, exports). Ideal for finding definitions before reading files.',
+    when: (ctx) => !!ctx.scope.workspace,
+    async run(p, ctx) {
+      const hits = await searchCodeIndex(ctx.scope.workspace!, p.query, p.limit ?? 15)
+      if (!hits.length) return { text: 'No matching symbols found.' }
+      return { text: hits.map((h) => `${h.path}:${h.line} [${h.kind}] ${h.signature}`).join('\n') }
+    }
+  }),
+  spec({
+    name: 'mcp_discover',
+    label: 'Discover MCP tools',
+    group: 'tools',
+    availability: 'Chats with external MCP servers enabled',
+    parameters: Type.Object({
+      query: Type.Optional(Type.String({ description: 'Keywords to search across configured MCP servers and their tools' })),
+      server: Type.Optional(Type.String({ description: 'Specific MCP server name or id to connect and load tools from' })),
+      load: Type.Optional(Type.Boolean({ description: 'Connect matching server(s) and load their tools into this chat (default true when server or query is given)' }))
+    }),
+    description: () => 'Discover and load tools from configured external MCP servers on demand. Use this when an MCP server is deferred or still starting; loaded tools become callable immediately on your next step.',
+    when: (ctx) => !!ctx.deps.mcp && !!ctx.scope.mcpServers?.length,
+    async run(p, ctx) {
+      const mcp = ctx.deps.mcp!
+      const load = p.load ?? (!!p.server || !!p.query)
+      const entries = await mcp.discover(ctx.scope.mcpServers!, { query: p.query, server: p.server, load })
+      if (!entries.length) return { text: 'No matching MCP servers or tools found.' }
+      let loadedAny = false
+      if (load) {
+        ctx.scope.mcpLoaded ??= new Set<string>()
+        for (const e of entries) {
+          if (e.loaded) {
+            ctx.scope.mcpLoaded.add(e.serverId)
+            loadedAny = true
+          }
+        }
+        if (loadedAny) ctx.scope.onToolsChanged?.()
+      }
+      const lines: string[] = []
+      for (const e of entries) {
+        lines.push(`### ${e.serverName} (${e.state}${e.loaded && load ? ', tools loaded' : ''})`)
+        if (!e.tools.length) lines.push('- (no matching tools)')
+        else {
+          for (const t of e.tools.slice(0, 40)) {
+            lines.push(`- \`${t.toolName}\`: ${t.description || t.name}${t.readOnly ? ' [read-only]' : ''}`)
+          }
+          if (e.tools.length > 40) lines.push(`- … and ${e.tools.length - 40} more`)
+        }
+      }
+      if (loadedAny) lines.push('', 'Loaded tools are now active and can be called directly on your next step.')
+      return { text: lines.join('\n') }
+    }
+  }),
+  spec({
+    name: 'mcp_resource',
+    label: 'MCP resources',
+    group: 'tools',
+    availability: 'Chats with external MCP servers enabled',
+    parameters: Type.Object({
+      server: Type.String({ description: 'MCP server name or id' }),
+      action: Type.Union([Type.Literal('list'), Type.Literal('read')], { description: 'list available resources or read one by uri' }),
+      uri: Type.Optional(Type.String({ description: 'Resource URI (required for action "read")' }))
+    }),
+    description: () => 'List or read MCP Resources (files, docs, schemas, database records) exposed by a configured external MCP server.',
+    when: (ctx) => !!ctx.deps.mcp && !!ctx.scope.mcpServers?.length,
+    async run(p, ctx) {
+      const mcp = ctx.deps.mcp!
+      const srv = mcp.resolveServer(p.server, ctx.scope.mcpServers)
+      if (!srv) throw new Error(`Unknown or disabled MCP server "${p.server}"`)
+      if (p.action === 'list') {
+        const list = await mcp.listResources(srv.id)
+        if (!list.length) return { text: `${srv.name} exposes no resources.` }
+        return { text: list.map((r) => `- ${r.uri} (${r.name}${r.mimeType ? `, ${r.mimeType}` : ''})${r.description ? ` — ${r.description}` : ''}`).join('\n') }
+      }
+      if (!p.uri?.trim()) throw new Error('action "read" requires uri')
+      const res = await mcp.readResource(srv.id, p.uri.trim())
+      return { text: res.text.slice(0, 60_000) }
+    }
+  }),
+  spec({
+    name: 'mcp_prompt',
+    label: 'MCP prompts',
+    group: 'tools',
+    availability: 'Chats with external MCP servers enabled',
+    parameters: Type.Object({
+      server: Type.String({ description: 'MCP server name or id' }),
+      action: Type.Union([Type.Literal('list'), Type.Literal('get')], { description: 'list available prompts or expand one by name' }),
+      name: Type.Optional(Type.String({ description: 'Prompt name (required for action "get")' })),
+      args: Type.Optional(Type.Record(Type.String(), Type.String(), { description: 'Optional string arguments for the prompt' }))
+    }),
+    description: () => 'List or expand reusable MCP Prompts exposed by a configured external MCP server.',
+    when: (ctx) => !!ctx.deps.mcp && !!ctx.scope.mcpServers?.length,
+    async run(p, ctx) {
+      const mcp = ctx.deps.mcp!
+      const srv = mcp.resolveServer(p.server, ctx.scope.mcpServers)
+      if (!srv) throw new Error(`Unknown or disabled MCP server "${p.server}"`)
+      if (p.action === 'list') {
+        const list = await mcp.listPrompts(srv.id)
+        if (!list.length) return { text: `${srv.name} exposes no prompts.` }
+        return {
+          text: list
+            .map((pr) => {
+              const args = pr.arguments?.length ? ` (${pr.arguments.map((a) => `${a.name}${a.required ? '*' : ''}`).join(', ')})` : ''
+              return `- ${pr.name}${args}${pr.description ? ` — ${pr.description}` : ''}`
+            })
+            .join('\n')
+        }
+      }
+      if (!p.name?.trim()) throw new Error('action "get" requires name')
+      return { text: await mcp.getPrompt(srv.id, p.name.trim(), p.args) }
     }
   })
 ]
@@ -856,6 +1065,10 @@ const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): T
  * what Cloth's MCP server shares (MCP_SHARED_TOOLS).
  */
 const WHERE: Record<string, ToolWhere> = {
+  code_search: W(true, true, true, false),
+  mcp_discover: W(true, true, false, false),
+  mcp_resource: W(true, true, false, false),
+  mcp_prompt: W(true, true, false, false),
   todo_write: W(true, false, false, false),
   present_plan: W(true, false, false, false),
   ask_questions: W(true, false, false, false),

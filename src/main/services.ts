@@ -137,7 +137,13 @@ export function createServices(opts: {
   const providers = new ProviderService(ctx)
   const runs = new RunService(ctx, providers, opts.run)
   const web = new WebService(ctx, settings)
-  const rag = new RagService(ctx, providers, settings, () => (web.obscura.path() ? (url, signal) => web.obscura.renderHtml(url, signal) : null))
+  const rag = new RagService(
+    ctx,
+    providers,
+    settings,
+    () => (web.obscura.path() ? (url, signal) => web.obscura.renderHtml(url, signal) : null),
+    () => runs.rerankEndpoint()
+  )
   const examples = new ExamplesService(ctx, rag, settings)
   const skills = new SkillService(ctx, providers)
   const skillInsights = new SkillInsights(ctx, skills, providers)
@@ -198,7 +204,8 @@ ${files['components.css'] ?? ''}` }
   const workflows = new WorkflowService(ctx, { providers, rag, skills, runtime, settings, web, custom, agents, containers })
   // The chat agent's hub tools (session_read, agent_create, …) act on the app through these.
   runtime.attachHub(buildHubAdmin({ chat, projects, agents, workflows, settings, providers }))
-  const mcp = new McpHost(ctx, settings, { rag, skills, web, custom, usage: providers.usage })
+  const boards = new BoardService(ctx, { runtime, agents, settings, projects })
+  const mcp = new McpHost(ctx, settings, { rag, skills, web, custom, usage: providers.usage, agents, workflows, boards, runs, swatches })
   const remote = new RemoteHost(ctx, settings)
   const tc = opts.exportToolchain ?? {}
   const exporter = new FlowExporter(
@@ -273,7 +280,6 @@ ${files['components.css'] ?? ''}` }
     if (converted.length) ctx.log('automation', `Converted ${converted.length} flow${converted.length === 1 ? '' : 's'} into automations`)
   }
 
-  const boards = new BoardService(ctx, { runtime, agents, settings, projects })
   const squads = new SquadService(ctx, agents)
   const dashboard = new DashboardService(ctx, { usage: providers.usage, providers, rag, skills, custom, workflows, chat })
 

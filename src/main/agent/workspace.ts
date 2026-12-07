@@ -436,15 +436,21 @@ function readTool(base: AgentTool<any>): AgentTool<any> {
         return { ...r, content: r.content.map((c) => (c.type === 'text' && !/^Read image file \[/.test(c.text) ? { ...c, text: numberLines(c.text, first) } : c)) }
       }
       if (list.length === 1) return one(list[0])
+      const settled = await Promise.all(
+        list.map(async (path) => {
+          try {
+            return { path, blocks: (await one(path)).content, err: null as unknown }
+          } catch (err) {
+            return { path, blocks: null, err }
+          }
+        })
+      )
       const content: AgentToolResult<any>['content'] = []
-      for (const path of list) {
-        content.push({ type: 'text', text: `==> ${path} <==` })
-        try {
-          content.push(...(await one(path)).content)
-        } catch (err) {
-          if (signal?.aborted) throw err
-          content.push({ type: 'text', text: `(could not read: ${err instanceof Error ? err.message : String(err)})` })
-        }
+      for (const item of settled) {
+        if (item.err && signal?.aborted) throw item.err
+        content.push({ type: 'text', text: `==> ${item.path} <==` })
+        if (item.blocks) content.push(...item.blocks)
+        else content.push({ type: 'text', text: `(could not read: ${item.err instanceof Error ? item.err.message : String(item.err)})` })
       }
       return { content, details: {} }
     }
@@ -543,36 +549,49 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     await ask({ kind, path: planned.length === 1 ? planned[0].rel : `${planned.length} files`, diff: planned.map((p) => p.diff).join('\n'), added, removed }, risk)
     const state = call.getStore()
     const changes: FileChange[] = []
+    // Write all changed files in parallel.
+    await Promise.all(
+      planned.map(async (p) => {
+        await mkdir(dirname(p.abs), { recursive: true })
+        await writeFile(p.abs, p.after)
+      })
+    )
+    // Run auto-formatters/linters first when Cloth owns them so checkpoints record the post-format content (undo stays exact!).
+    const cc = o.codeChecks?.()
+    let formatNotes: string[] = []
+    if (state && cc && cc.checks.when === 'cloth') {
+      formatNotes = await checkChanged(rootReal, planned.map((p) => p.abs), cc.checks, { toolsDir: cc.toolsDir }).catch(() => [])
+    }
     for (const p of planned) {
-      if (o.checkpoints && o.sessionId && state) await o.checkpoints.record(o.sessionId, state.checkpointId, { abs: p.abs, before: p.before, after: p.after })
-      await mkdir(dirname(p.abs), { recursive: true })
-      await writeFile(p.abs, p.after)
+      const finalAfter = cc && cc.checks.when === 'cloth' ? await readFile(p.abs, 'utf8').catch(() => p.after) : p.after
+      if (o.checkpoints && o.sessionId && state) {
+        await o.checkpoints.record(o.sessionId, state.checkpointId, { abs: p.abs, before: p.before, after: finalAfter })
+      }
       const change: FileChange = { path: p.rel, kind: p.before === null ? 'create' : 'modify', diff: p.diff, added: p.added, removed: p.removed }
       for (let s: CallState | undefined = state; s; s = s.parent) s.changes.push(change)
       changes.push(change)
     }
-    // Tell the agent right away if the change broke the types, so it can fix it in the same turn.
-    if (o.lsp && state) {
-      for (const p of planned.filter((x) => lspLanguage(x.abs)).slice(0, 5)) {
-        try {
-          const server = await o.lsp.server(rootReal, p.abs)
-          if (!server.ready) {
-            // jdtls is still importing the project (can take minutes): don't hold the edit up for it.
-            state.notes.push(`${p.rel}: type check skipped, the Java language server is still importing the project`)
-            continue
-          }
-          const errors = (await server.diagnostics(p.abs, 12_000)).filter((d) => d.severity === 1)
-          state.notes.push(errors.length ? `Type errors after this change — ${formatDiagnostics(p.rel, errors, { errorsOnly: true, max: 8 })}` : `✓ ${p.rel}: no type errors`)
-        } catch {
-          /* no server / too slow: skip the check rather than fail the edit */
-        }
-      }
+    // Run post-edit LSP diagnostics (parallel across changed files) and AST coding-rule checks concurrently.
+    if (state) {
+      const lspTargets = o.lsp ? planned.filter((x) => lspLanguage(x.abs)).slice(0, 5) : []
+      const [lspNotes, rNotes] = await Promise.all([
+        Promise.all(
+          lspTargets.map(async (p) => {
+            try {
+              const server = await o.lsp!.server(rootReal, p.abs)
+              if (!server.ready) return `${p.rel}: type check skipped, the Java language server is still importing the project`
+              const errors = (await server.diagnostics(p.abs, 12_000)).filter((d) => d.severity === 1)
+              return errors.length ? `Type errors after this change — ${formatDiagnostics(p.rel, errors, { errorsOnly: true, max: 8 })}` : `✓ ${p.rel}: no type errors`
+            } catch {
+              return null
+            }
+          })
+        ),
+        ruleNotes(rootReal, o.rulesDir ?? null, planned).catch(() => [] as string[])
+      ])
+      for (const n of lspNotes) if (n) state.notes.push(n)
+      state.notes.push(...rNotes, ...formatNotes)
     }
-    // And whether it breaks the user's coding rules.
-    if (state) state.notes.push(...(await ruleNotes(rootReal, o.rulesDir ?? null, planned).catch(() => [])))
-    // And, when Cloth runs them, what the folder's formatters and linters did and found.
-    const cc = o.codeChecks?.()
-    if (state && cc && cc.checks.when === 'cloth') state.notes.push(...(await checkChanged(rootReal, planned.map((p) => p.abs), cc.checks, { toolsDir: cc.toolsDir }).catch(() => [])))
     return changes
   }
 
@@ -640,9 +659,13 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
       const rootReal = await realpath(o.root)
       const text = (t: string) => ({ content: [{ type: 'text' as const, text: t || '(nothing found)' }], details: {} })
       if (p.action === 'symbols' && p.query && !p.path) {
-        const server = await o.lsp.server(rootReal, join(rootReal, 'index.ts'))
-        const found = (await server.request<DocumentSymbol[] | null>('workspace/symbol', { query: p.query })) ?? []
-        return text(await describeLocations(rootReal, found.filter((s) => s.location).map((s) => s.location!), 40))
+        const servers = await o.lsp.workspaceServers(rootReal)
+        if (!servers.length) return text('(no language server active for this workspace)')
+        const batches = await Promise.all(
+          servers.map((srv) => srv.request<DocumentSymbol[] | null>('workspace/symbol', { query: p.query }).catch(() => []))
+        )
+        const locs = batches.flat().filter((s): s is DocumentSymbol & { location: NonNullable<DocumentSymbol['location']> } => !!s?.location).map((s) => s.location)
+        return text(await describeLocations(rootReal, locs, 40))
       }
       if (!p.path) throw new Error('path is required')
       const abs = await readable(p.path)

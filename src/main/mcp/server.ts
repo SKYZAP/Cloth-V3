@@ -13,6 +13,12 @@ import type { SkillService } from '../skills/skills'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { createSkill, createTool, indexKnowledge, RAG_INDEX_DESCRIPTION, SKILL_CREATE_DESCRIPTION, TOOL_CREATE_DESCRIPTION } from '../agent/hub'
+import { searchCodeIndex } from '../agent/repomap'
+import type { AgentService } from '../agent/agents'
+import type { WorkflowService } from '../workflows/workflows'
+import type { BoardService } from '../boards/boards'
+import type { RunService } from '../run/run'
+import type { SwatchService } from '../swatches/swatches'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 
@@ -25,8 +31,28 @@ export const TOOLS = [
   { name: 'web_search', description: 'Search the web through Cloth’s bundled engine (SearXNG or Obscura, set in Cloth’s settings).' },
   { name: 'rag_index', description: 'Index text, web pages or local files into a knowledge collection (created if needed).' },
   { name: 'tool_create', description: 'Create a custom tool that shows up on Cloth’s Tools page (code-running kinds start disabled until reviewed).' },
-  { name: 'skill_create', description: 'Create a skill (SKILL.md plus optional files) in the Cloth skill hub.' }
+  { name: 'skill_create', description: 'Create a skill (SKILL.md plus optional files) in the Cloth skill hub.' },
+  { name: 'code_search', description: 'Fast AST-indexed symbol and signature search in an absolute local workspace folder.' },
+  { name: 'agent_list', description: 'List saved specialist agents configured in Cloth (name, purpose, model, memory).' },
+  { name: 'workflow_list', description: 'List Cloth automations and workflows (name, schedule, workspace).' },
+  { name: 'workflow_run', description: 'Trigger a Cloth automation or workflow by id or name.' },
+  { name: 'board_overview', description: 'Inspect the active Cloth Board project, tickets, pipeline stages, and PR states.' },
+  { name: 'local_models', description: 'List configured local llama.cpp runners, their mode (chat/embedding/reranking), and live endpoints.' },
+  { name: 'swatch_list', description: 'List published Cloth Swatches and their local/network URLs.' }
 ]
+
+export interface McpHostDeps {
+  rag: RagService
+  skills: SkillService
+  web: WebService
+  custom: CustomToolService
+  usage?: UsageService
+  agents?: AgentService
+  workflows?: WorkflowService
+  boards?: BoardService
+  runs?: RunService
+  swatches?: SwatchService
+}
 
 type ToolResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
 
@@ -35,11 +61,13 @@ export class McpHost {
   private error: string | null = null
   private suggestedPort: number | null = null
   private recent: McpCallLog[] = []
+  private appsCache: (McpApp & { ua: string })[] | null = null
+  private appsFlushTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
     private ctx: Ctx,
     private settings: SettingsService,
-    private deps: { rag: RagService; skills: SkillService; web: WebService; custom: CustomToolService; usage?: UsageService }
+    private deps: McpHostDeps
   ) {}
 
   token(): string {
@@ -56,6 +84,17 @@ export class McpHost {
     return this.status()
   }
 
+  private activeTools(): typeof TOOLS {
+    return TOOLS.filter((t) => {
+      if (t.name === 'agent_list') return !!this.deps.agents
+      if (t.name === 'workflow_list' || t.name === 'workflow_run') return !!this.deps.workflows
+      if (t.name === 'board_overview') return !!this.deps.boards
+      if (t.name === 'local_models') return !!this.deps.runs
+      if (t.name === 'swatch_list') return !!this.deps.swatches
+      return true
+    })
+  }
+
   status(): McpStatus {
     const s = this.settings.get()
     return {
@@ -65,7 +104,7 @@ export class McpHost {
       token: this.token(),
       requireToken: s.mcpRequireToken,
       error: this.error,
-      tools: TOOLS,
+      tools: this.activeTools(),
       recent: this.recent,
       suggestedPort: this.error ? this.suggestedPort : null,
       apps: this.apps().map(({ name, lastSeen, calls }) => ({ name, lastSeen, calls }))
@@ -80,6 +119,7 @@ export class McpHost {
   }
 
   async stop(): Promise<void> {
+    this.flushApps()
     const srv = this.server
     this.server = null
     if (srv) await new Promise<void>((r) => srv.close(() => r()))
@@ -88,11 +128,26 @@ export class McpHost {
 
   /** Apps seen in MCP handshakes, by user agent (the stateless server has no sessions to remember them by). */
   private apps(): (McpApp & { ua: string })[] {
-    return this.ctx.kv.get<(McpApp & { ua: string })[]>('mcpApps', [])
+    if (!this.appsCache) this.appsCache = this.ctx.kv.get<(McpApp & { ua: string })[]>('mcpApps', [])
+    return this.appsCache
+  }
+
+  private flushApps(): void {
+    if (this.appsFlushTimer) {
+      clearTimeout(this.appsFlushTimer)
+      this.appsFlushTimer = null
+    }
+    if (this.appsCache) this.ctx.kv.set('mcpApps', this.appsCache)
   }
 
   private saveApps(list: (McpApp & { ua: string })[]): void {
-    this.ctx.kv.set('mcpApps', list.sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 12))
+    this.appsCache = list.sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 12)
+    if (!this.appsFlushTimer) {
+      this.appsFlushTimer = setTimeout(() => {
+        this.appsFlushTimer = null
+        if (this.appsCache) this.ctx.kv.set('mcpApps', this.appsCache)
+      }, 1500)
+    }
   }
 
   /** The app behind a request: its handshake name if it introduced itself, else a name from its user agent. */
@@ -339,6 +394,184 @@ export class McpHost {
       },
       (args) => logged('skill_create', args, async () => ({ content: [{ type: 'text', text: await createSkill(this.deps.skills, args) }] }))
     )
+
+    server.registerTool(
+      'code_search',
+      {
+        title: 'Search code symbols',
+        description: TOOLS[8].description,
+        inputSchema: {
+          path: z.string().describe('Absolute path to a local workspace folder'),
+          query: z.string().describe('Symbol name, keyword, or signature terms'),
+          limit: z.number().int().min(1).max(50).optional().describe('Max symbols to return (default 15)')
+        }
+      },
+      (args) =>
+        logged('code_search', args, async () => {
+          if (!isAbsolute(args.path)) throw new Error(`Use an absolute path: ${args.path}`)
+          const root = resolve(args.path)
+          const st = await stat(root).catch(() => null)
+          if (!st?.isDirectory()) throw new Error(`Not a directory: ${root}`)
+          const hits = await searchCodeIndex(root, args.query, args.limit ?? 15)
+          return {
+            content: [{ type: 'text', text: hits.map((h) => `${h.path}:${h.line} [${h.kind}] ${h.signature}`).join('\n') || 'No matching symbols found.' }],
+            structuredContent: { hits }
+          }
+        })
+    )
+
+    if (this.deps.agents) {
+      const agents = this.deps.agents
+      server.registerTool(
+        'agent_list',
+        {
+          title: 'List agents',
+          description: TOOLS[9].description,
+          inputSchema: { query: z.string().optional().describe('Filter by name or purpose') }
+        },
+        (args) =>
+          logged('agent_list', args, async () => {
+            const q = args.query?.toLowerCase()
+            const list = agents
+              .list()
+              .filter((a) => !q || a.name.toLowerCase().includes(q) || a.purpose.toLowerCase().includes(q))
+              .map((a) => ({ id: a.id, name: a.name, purpose: a.purpose, model: a.model, memory: a.memory }))
+            return {
+              content: [{ type: 'text', text: list.map((a) => `- ${a.name} (${a.id}): ${a.purpose || 'General assistant'}`).join('\n') || 'No saved agents.' }],
+              structuredContent: { agents: list }
+            }
+          })
+      )
+    }
+
+    if (this.deps.workflows) {
+      const workflows = this.deps.workflows
+      server.registerTool(
+        'workflow_list',
+        {
+          title: 'List workflows',
+          description: TOOLS[10].description,
+          inputSchema: {}
+        },
+        (args) =>
+          logged('workflow_list', args, async () => {
+            const list = workflows.list().map((w) => ({
+              id: w.id,
+              name: w.name,
+              description: w.description,
+              cron: w.cron,
+              cronEnabled: w.cronEnabled,
+              workspace: w.workspace
+            }))
+            return {
+              content: [{ type: 'text', text: list.map((w) => `- ${w.name} (${w.id})${w.cron ? ` [${w.cron}${w.cronEnabled ? ' on' : ' off'}]` : ''}: ${w.description || ''}`).join('\n') || 'No workflows.' }],
+              structuredContent: { workflows: list }
+            }
+          })
+      )
+
+      server.registerTool(
+        'workflow_run',
+        {
+          title: 'Run workflow',
+          description: TOOLS[11].description,
+          inputSchema: {
+            workflow: z.string().describe('Workflow id or exact name'),
+            input: z.unknown().optional().describe('Optional JSON input passed to the workflow'),
+            wait: z.boolean().optional().describe('Wait for completion (default false — starts in background)')
+          }
+        },
+        (args) =>
+          logged('workflow_run', args, async () => {
+            const all = workflows.list()
+            const target = all.find((w) => w.id === args.workflow || w.name.toLowerCase() === args.workflow.toLowerCase())
+            if (!target) throw new Error(`Unknown workflow "${args.workflow}"`)
+            const run = args.wait ? await workflows.run(target.id, args.input, 'manual') : workflows.startRun(target.id, args.input, 'manual')
+            return {
+              content: [{ type: 'text', text: `${args.wait ? 'Completed' : 'Started'} workflow "${target.name}" (run ${run.id}, status: ${run.status})${run.error ? ` — ${run.error}` : ''}` }],
+              structuredContent: { runId: run.id, workflowId: target.id, status: run.status, error: run.error ?? null }
+            }
+          })
+      )
+    }
+
+    if (this.deps.boards) {
+      const boards = this.deps.boards
+      server.registerTool(
+        'board_overview',
+        {
+          title: 'Board overview',
+          description: TOOLS[12].description,
+          inputSchema: {}
+        },
+        (args) =>
+          logged('board_overview', args, async () => {
+            const ov = boards.overview()
+            const tickets = ov.tickets.map((t) => ({
+              key: t.key,
+              title: t.title,
+              stage: t.stage,
+              pipelineStatus: t.pipeline?.status ?? null,
+              pr: t.pipeline?.pr?.url ?? null
+            }))
+            const activeProject = ov.projects.find((p) => p.id === ov.projectId) ?? null
+            const header = activeProject ? `Board: ${activeProject.name} (${tickets.length} tickets)` : 'No board connected.'
+            return {
+              content: [{ type: 'text', text: [header, ...tickets.map((t) => `- ${t.key} [${t.stage}${t.pipelineStatus ? ` / ${t.pipelineStatus}` : ''}]: ${t.title}${t.pr ? ` (${t.pr})` : ''}`)].join('\n') }],
+              structuredContent: { connected: !!ov.connection, project: activeProject, tickets }
+            }
+          })
+      )
+    }
+
+    if (this.deps.runs) {
+      const runs = this.deps.runs
+      server.registerTool(
+        'local_models',
+        {
+          title: 'List local models',
+          description: TOOLS[13].description,
+          inputSchema: {}
+        },
+        (args) =>
+          logged('local_models', args, async () => {
+            const runners = runs.list().map((r) => {
+              const st = runs.statusOf(r.id)
+              return { id: r.id, name: r.name, mode: r.mode ?? 'chat', state: st.state, port: r.port, url: st.url ?? null, modelPath: r.modelPath }
+            })
+            return {
+              content: [{ type: 'text', text: runners.map((r) => `- ${r.name} [${r.mode}] (${r.state}, port ${r.port}${r.url ? `, ${r.url}` : ''})`).join('\n') || 'No local runners configured.' }],
+              structuredContent: { runners }
+            }
+          })
+      )
+    }
+
+    if (this.deps.swatches) {
+      const swatches = this.deps.swatches
+      server.registerTool(
+        'swatch_list',
+        {
+          title: 'List swatches',
+          description: TOOLS[14].description,
+          inputSchema: {}
+        },
+        (args) =>
+          logged('swatch_list', args, async () => {
+            const list = swatches.list().map((s) => ({
+              id: s.id,
+              title: s.title,
+              format: s.format,
+              version: s.version,
+              links: swatches.links(s.id)
+            }))
+            return {
+              content: [{ type: 'text', text: list.map((s) => `- ${s.title} (${s.id}, v${s.version}, ${s.format})${s.links[0] ? `: ${s.links[0].url}` : ''}`).join('\n') || 'No swatches published.' }],
+              structuredContent: { swatches: list }
+            }
+          })
+      )
+    }
     return server
   }
 

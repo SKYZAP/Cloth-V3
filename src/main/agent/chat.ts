@@ -10,7 +10,8 @@ import type { ChatOrigin, ChatWorktree, ComputerTrace, ContainerSettings, Genera
 import { FINDINGS_HEAD, findingsLogLines, handoverText, nextFeatureNote, nextStage, specIndexLine, STAGE_NAME, STAGE_OPEN, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
 import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowFinish, copyWorkingChanges, createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, WORKTREES_DIR, type MergeResult, type WorkerTree } from './worktrees'
 import { checkNote, parseCheckReport, VERIFIER_INSTRUCTIONS } from './checks'
-import { stripToolResults, type StrippedResult } from './strip'
+import { maskStaleObservations, stripToolResults, type StrippedResult } from './strip'
+import { buildRepoMap } from './repomap'
 import { contextIsGuess, openFix } from '@shared/types'
 import { hasLegacyCaps, isPermissions, legacyPermissions, permissionCaps, type LegacyCaps } from '@shared/permissions'
 import { agentSlug } from '@shared/mention'
@@ -591,22 +592,24 @@ export class AgentRuntime {
   }
 
   async systemPrompt(scope: ToolScope, extra: string): Promise<string> {
+    // Immutable cacheable prefix first; volatile session context (date, live doc counts, memory) is appended at the tail
+    // so Anthropic / OpenAI / llama.cpp prompt caches stay warm across turns.
     const lines = [
       'You are Cloth, a local developer assistant running inside an offline developer hub.',
-      `Today is ${new Date().toISOString().slice(0, 10)}.`,
       'Be precise and concise. Use Markdown. Prefer showing code over describing it.',
       'For a diagram (a flow, a sequence of calls, states, an architecture, a data model, a timeline), write a ```mermaid code block: it is drawn as a diagram. Use one when a picture shows structure or flow more clearly than text, not by default.',
       '',
       UNSLOP
     ]
+    const volatile: string[] = [`Today is ${new Date().toISOString().slice(0, 10)}.`]
     const collections = scope.knowledgeEnabled === false ? [] : this.rag.listCollections().filter((c) => !scope.collectionIds.length || scope.collectionIds.includes(c.id))
     if (collections.length) {
       lines.push(
         '',
         '## Knowledge base',
-        'Use `rag_search` whenever the question may be answered by the local knowledge base. Search iteratively: refine queries if results are weak. Ground claims in results and cite them inline as [n] using the numbers from the most recent search. If the knowledge base has nothing relevant, say so.',
-        ...collections.map((c) => `- ${c.name}${c.description ? ` — ${c.description}` : ''} (${c.docCount} docs)`)
+        'Use `rag_search` whenever the question may be answered by the local knowledge base. Search iteratively: refine queries if results are weak. Ground claims in results and cite them inline as [n] using the numbers from the most recent search. If the knowledge base has nothing relevant, say so.'
       )
+      volatile.push('Available knowledge collections:', ...collections.map((c) => `- ${c.name}${c.description ? ` — ${c.description}` : ''} (${c.docCount} docs)`))
     }
     const installed = scope.skillsEnabled || scope.skillsAlways?.length ? await this.skills.list().catch(() => []) : []
     if (scope.skillsEnabled) {
@@ -621,7 +624,7 @@ export class AgentRuntime {
     const self = scope.agentId ? this.ws.agents?.find(scope.agentId) : null
     if (self?.memory) {
       const notes = memoryForPrompt(this.ws.agents!.readMemory(self.id))
-      lines.push('', '## Your memory', notes ? `Notes you kept from earlier jobs (save new ones with \`remember\`, remove wrong ones with its forget):\n${notes}` : 'You have no notes yet. Save what will matter in later jobs with `remember`.')
+      volatile.push('', '### Your memory', notes ? `Notes you kept from earlier jobs (save new ones with \`remember\`, remove wrong ones with its forget):\n${notes}` : 'You have no notes yet. Save what will matter in later jobs with `remember`.')
     }
     if (scope.webEnabled) {
       lines.push('', '## Web', 'You can search the public web with `web_search` and read pages with `web_fetch`. Prefer the local knowledge base for project-specific questions; use the web for current or external information, and cite web results as [n].')
@@ -714,10 +717,25 @@ export class AgentRuntime {
           : [])
       )
       lines.push(...(await this.codingRulesSection(scope.workspace, writable)))
+      // Inject a compact AST Repo Map into the volatile tail so the agent immediately knows the codebase layout.
+      const repoMap = await buildRepoMap(scope.workspace, 2400).catch(() => '')
+      if (repoMap) volatile.push('', '### Workspace map (key files & symbols)', repoMap)
+    }
+    if (scope.mcpServers?.length && this.ws.mcp) {
+      const deferred = this.ws.mcp.deferredServers(scope)
+      if (deferred.length) {
+        volatile.push(
+          '',
+          '### Deferred / starting MCP servers',
+          'Call `mcp_discover` to search or load tools from these servers on demand (loaded tools become callable on the very next step):',
+          ...deferred.map((s) => `- ${s.name} (${s.state}${s.toolCount ? `, ~${s.toolCount} tools` : ''})`)
+        )
+      }
     }
     const personal = this.personalNotes()
     if (personal) lines.push('', '## The user’s own instructions', 'From their AGENTS.md in Cloth’s config folder. They apply to every chat; project notes win where the two disagree.', '', personal)
     if (extra.trim()) lines.push('', '## Instructions', extra.trim())
+    if (volatile.length) lines.push('', '## Session context', ...volatile)
     return lines.join('\n')
   }
 
@@ -765,7 +783,7 @@ export class AgentRuntime {
   }
 
   /** The tools an agent with this scope gets, without the ones switched off by name. */
-  private toolset(parent: Omit<AgentRunOptions, 'prompt'>, usage = false): AgentTool<any, ToolDetails>[] {
+  toolset(parent: Omit<AgentRunOptions, 'prompt'>, usage = false): AgentTool<any, ToolDetails>[] {
     const scope = parent.scope
     const off = new Set(scope.disabledTools ?? [])
     const only = scope.onlyTools ? new Set(scope.onlyTools) : null
@@ -828,12 +846,16 @@ export class AgentRuntime {
         tools: this.toolset(opts, true),
         messages: opts.history ?? []
       },
-      streamFn: streamSimple,
+      sessionId: opts.scope.sessionId ?? undefined,
+      streamFn: (m, ctx, streamOpts) => streamSimple(m, ctx, { ...streamOpts, cacheRetention: 'long' }),
       getApiKey: async (providerId) => this.providers.apiKey(providerId) || 'cloth-local',
       toolExecution: 'parallel'
     })
-    // Only the latest few screenshots go to the model.
-    agent.transformContext = async (messages) => pruneScreenshots(messages)
+    // Wave-based screenshot pruning (batch = 3) preserves KV prompt cache between waves, plus zero-cost duplicate-read elision.
+    agent.transformContext = async (messages) => {
+      const pruned = pruneScreenshots(messages, 3, 3)
+      return maskStaleObservations(pruned, { maskStale: false }).messages
+    }
     this.providers.usage.track(agent)
     return agent
   }
@@ -1371,6 +1393,48 @@ export class AgentRuntime {
   private async runAgent(opts: AgentRunOptions): Promise<{ text: string; turn: UiMessage; messages: AgentMessage[] }> {
     const systemPrompt = await this.systemPrompt(opts.scope, opts.systemPrompt ?? '')
     const agent = this.createAgent({ ...opts, systemPrompt })
+    // Headless runs (80-turn subagents, Boards, Workflows) get automatic observation masking, compaction & result fitting
+    // so long autonomous runs never overflow the model's context window.
+    const { model: resolvedModel } = this.providers.resolve(opts.model)
+    const windowSize = resolvedModel.contextWindow || 32_768
+    const { threshold: headlessThreshold, keep: headlessKeep } = budget(windowSize)
+    let headlessCompactedAt = 0
+    let headlessRetryAbove = 0
+    agent.prepareRequest = async ({ context }, signal) => {
+      let ms = context.messages
+      let changed = false
+      const total0 = estimateHistory(ms, headlessCompactedAt)
+      if (total0 > headlessThreshold) {
+        const masked = maskStaleObservations(ms, { keepRecentTools: 6, minChars: 1200, maskStale: true })
+        if (masked.masked || masked.deduped) {
+          ms = masked.messages
+          agent.state.messages = ms.slice()
+          changed = true
+        }
+      }
+      const total1 = estimateHistory(ms, headlessCompactedAt)
+      if (total1 > Math.max(headlessThreshold, headlessRetryAbove) && ms.findLast((m) => m.role !== 'system')?.role === 'toolResult') {
+        try {
+          const plan = planCompaction(ms, headlessKeep, { steps: true })
+          if (plan) {
+            const summary = await summarize(this.providers, opts.model, plan.older, { previous: plan.previous, signal, contextWindow: windowSize })
+            const kept = compactedHistory(plan, summary)
+            headlessCompactedAt = Date.now()
+            ms = datedSummaries(kept, headlessCompactedAt)
+            agent.state.messages = ms.slice()
+            changed = true
+            const after = estimateHistory(ms, headlessCompactedAt)
+            headlessRetryAbove = after > headlessThreshold ? after + Math.round(windowSize / 10) : 0
+          }
+        } catch {
+          headlessRetryAbove = total1 + Math.round(windowSize / 10)
+        }
+      }
+      const total2 = estimateHistory(ms, headlessCompactedAt)
+      const latest = latestResults(ms).reduce((n, m) => n + estimateTokens(m), 0)
+      const fitted = total2 > headlessThreshold && latest ? fitToolResults(ms, Math.max(Math.round(windowSize / 10), headlessThreshold - (total2 - latest))) : ms
+      return changed || fitted !== ms ? { context: { ...context, messages: fitted === ms ? ms.slice() : fitted } } : undefined
+    }
     const startIndex = agent.state.messages.length
     let turns = 0
     const maxTurns = opts.maxTurns ?? 12
@@ -2598,10 +2662,14 @@ export class ChatService {
       scope = await this.runScope(id)
       // A message tagging an agent hands it the work with `task`, even in a chat that doesn't use subagents otherwise.
       if (typeof prepared.content !== 'string' && prepared.content.some((c) => c.type === 'text' && c.text.startsWith(AGENT_OPEN))) scope.subagents = true
-      // External MCP servers this chat uses: started on demand so their tools are there for the agent (the instructions load meanwhile).
+      // External MCP servers this chat uses: start them with a bounded warm-up so slow servers never block
+      // chat start; any server finishing later hot-reloads its tools automatically on the next turn.
       const mcp = this.runtime.mcpClients
-      if (mcp) scope.mcpServers = mcp.chatServers(session.mcpServers)
-      const [instructions] = await Promise.all([this.instructions(session), mcp ? mcp.ensure(scope.mcpServers!) : undefined])
+      if (mcp) {
+        scope.mcpServers = mcp.chatServers(session.mcpServers)
+        scope.mcpLoaded = new Set<string>()
+      }
+      const [instructions] = await Promise.all([this.instructions(session), mcp && scope.mcpServers?.length ? mcp.ensureBounded(scope.mcpServers, 1500) : undefined])
       systemPrompt = await this.runtime.systemPrompt(scope, instructions)
       // Summarise older turns first if the conversation is about to outgrow the model's context.
       if (this.settings.get().autoCompact && !ready.signal.aborted) {
@@ -2669,6 +2737,22 @@ export class ChatService {
     // Tool results pile up between the model calls of one turn: summarise before a call that would
     // outgrow the context too. The first call is covered by the check above.
     const model = session.model
+    // Mid-turn tool hot-reload: when tool_create, mcp_discover, or a late-starting MCP server changes the
+    // available tools, rebuild the toolset before the next LLM call so pi-agent-core announces the diff.
+    let toolsDirty = false
+    scope.onToolsChanged = () => {
+      toolsDirty = true
+    }
+    const offMcpTools = this.runtime.mcpClients?.onToolsChanged((serverId) => {
+      if (scope.mcpServers?.includes(serverId)) toolsDirty = true
+    })
+    agent.prepareNextTurnWithContext = (turn) => {
+      if (!toolsDirty) return undefined
+      toolsDirty = false
+      const nextTools = this.runtime.toolset({ model, scope, thinking: session.thinking }, true)
+      agent.state.tools = nextTools
+      return { context: { ...turn.context, tools: nextTools } }
+    }
     let retryAbove = 0
     // A reply the output limit cut off before it said or did anything (the context left it no room) gets one more go,
     // with no new message: the request below drops it and makes room. Without this the run just stopped, silently.
@@ -2702,8 +2786,18 @@ export class ChatService {
         return changed || fitted !== ms ? { context: { ...context, messages: fitted === ms ? ms.slice() : fitted } } : undefined
       }
       if (!this.settings.get().autoCompact || messages.findLast((m) => m.role !== 'system')?.role !== 'toolResult') return send(messages)
-      const tokens = estimateHistory(messages, since())
+      let tokens = estimateHistory(messages, since())
       if (tokens <= Math.max(threshold, retryAbove)) return send(messages)
+      // Free, zero-latency observation masking first: mask stale large tool outputs before paying for LLM compaction.
+      const obs = maskStaleObservations(messages, { keepRecentTools: 6, minChars: 1200, maskStale: true })
+      if (obs.masked || obs.deduped) {
+        messages = obs.messages
+        agent.state.messages = messages.slice()
+        changed = true
+        tokens = estimateHistory(messages, since())
+        this.ctx.log('chat', `masked ${obs.masked} stale & ${obs.deduped} duplicate tool results (${tokens} tokens remaining)`, id)
+        if (tokens <= Math.max(threshold, retryAbove)) return send(messages)
+      }
       try {
         // The latest step (its tool calls and their results) always stays whole.
         const kept = await this.summariseHistory(id, model, messages, { signal, splitTurns: true })
@@ -2829,6 +2923,7 @@ export class ChatService {
       } catch (err) {
         error = errorMessage(err)
       } finally {
+        offMcpTools?.()
         if (timer) clearTimeout(timer)
         pushTurn()
         flushSave()

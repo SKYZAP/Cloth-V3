@@ -180,6 +180,11 @@ export function buildCommand(runner: Runner, server: string, info: ReasoningInfo
   if (runner.device) args.push('--device', runner.device)
   args.push('-ngl', String(runner.gpuLayers), '-fa', runner.flashAttention ? 'on' : 'off', '-c', String(runner.contextSize))
   args.push('--host', '127.0.0.1', '--port', String(runner.port), '--alias', runner.alias)
+  if (runner.mode === 'embedding') args.push('--embedding', '--pooling', 'mean')
+  else if (runner.mode === 'reranking') args.push('--reranking', '--pooling', 'rank')
+  if (runner.parallel && runner.parallel > 1) args.push('--parallel', String(runner.parallel), '--cont-batching')
+  if (runner.kvQuant && runner.kvQuant !== 'f16') args.push('-ctk', runner.kvQuant, '-ctv', runner.kvQuant)
+  if (runner.cacheReuse && runner.cacheReuse > 0) args.push('--cache-reuse', String(runner.cacheReuse))
   const s = runner.sampling ?? {}
   if (s.temp !== undefined && s.temp !== null) args.push('--temp', String(s.temp))
   if (s.topP !== undefined && s.topP !== null) args.push('--top-p', String(s.topP))
@@ -612,7 +617,7 @@ export class RunService {
       maxTokens: Math.min(8192, runner.contextSize),
       reasoning: runner.reasoning === 'off' ? false : this.reasoningKindOf(runner) !== null || isReasoningModelId(runner.alias),
       vision: !!runner.mmprojPath,
-      embedding: false,
+      embedding: runner.mode === 'embedding',
       contextSource: 'server',
       // A model that takes only some levels (Bonsai 2 and 2.5): chats offer just those.
       ...((): Pick<ModelInfo, 'efforts'> => {
@@ -638,6 +643,20 @@ export class RunService {
 
   private unexpose(runnerId: string): void {
     this.providers.removeTransient(RunService.providerId(runnerId))
+  }
+
+  /** Running local cross-encoder reranker endpoint (llama-server --reranking), if one is active. */
+  rerankEndpoint(): { url: string; model: string } | null {
+    for (const [id, entry] of this.live) {
+      if (entry.status.state !== 'running') continue
+      try {
+        const r = this.get(id)
+        if (r.mode === 'reranking') return { url: `http://127.0.0.1:${r.port}/v1/rerank`, model: r.alias }
+      } catch {
+        /* removed */
+      }
+    }
+    return null
   }
 
   private missingHint(providerId: string): string | null {

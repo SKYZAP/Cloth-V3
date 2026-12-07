@@ -5,9 +5,19 @@ export const SCREENSHOT_REMOVED = '(earlier screenshot removed)'
 
 /**
  * The history with only the latest `keep` computer-tool screenshots: older ones become a short
- * note. Returns the same array when nothing changes; never mutates the messages it is given.
+ * note. When `batch > 0`, prunes only in waves (once total screenshots exceed `keep + batch`),
+ * keeping the prompt-cache prefix stable across intermediate turns.
+ * Returns the same array when nothing changes; never mutates the messages it is given.
  */
-export function pruneScreenshots(messages: AgentMessage[], keep = SCREENSHOTS_KEPT): AgentMessage[] {
+export function pruneScreenshots(messages: AgentMessage[], keep = SCREENSHOTS_KEPT, batch = 0): AgentMessage[] {
+  if (batch > 0) {
+    let total = 0
+    for (const m of messages) {
+      if (m.role !== 'toolResult' || m.toolName !== 'computer') continue
+      for (const c of m.content) if (c.type === 'image') total++
+    }
+    if (total < keep + batch) return messages
+  }
   let seen = 0
   let out: AgentMessage[] | null = null
   for (let i = messages.length - 1; i >= 0; i--) {

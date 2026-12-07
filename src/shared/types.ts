@@ -1919,6 +1919,14 @@ export interface Runner {
    * those with a reasoning effort.
    */
   reasoning: RunnerReasoning
+  /** Runner role: 'chat' (default), 'embedding' (--embedding), or 'reranking' (--reranking). */
+  mode?: 'chat' | 'embedding' | 'reranking'
+  /** Concurrent request slots (--parallel) and continuous batching. */
+  parallel?: number
+  /** KV cache quantization (-ctk / -ctv), e.g. 'q8_0' or 'q4_0'. */
+  kvQuant?: 'f16' | 'q8_0' | 'q4_0'
+  /** Prompt cache reuse minimum chunk size (--cache-reuse). */
+  cacheReuse?: number
   /** Where the model came from, when added from Hugging Face. */
   source: { repo: string; quant: string } | null
   createdAt: number

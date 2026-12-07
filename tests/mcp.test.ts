@@ -28,7 +28,23 @@ describe('MCP server', () => {
   it('lists the expected tools', async () => {
     const client = await connect()
     const { tools } = await client.listTools()
-    expect(tools.map((t) => t.name).sort()).toEqual(['rag_collections', 'rag_index', 'rag_search', 'skill_create', 'skill_list', 'skill_use', 'tool_create', 'web_search'])
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'agent_list',
+      'board_overview',
+      'code_search',
+      'local_models',
+      'rag_collections',
+      'rag_index',
+      'rag_search',
+      'skill_create',
+      'skill_list',
+      'skill_use',
+      'swatch_list',
+      'tool_create',
+      'web_search',
+      'workflow_list',
+      'workflow_run'
+    ])
     await client.close()
   })
 
@@ -107,11 +123,40 @@ describe('MCP server', () => {
     await client.close()
   })
 
+  it('exposes expanded developer-hub tools (code_search, agent_list, workflow_list, board_overview, local_models, swatch_list)', async () => {
+    const client = await connect()
+    const agents = await client.callTool({ name: 'agent_list', arguments: {} })
+    expect(agents.isError).toBeFalsy()
+    expect(agents.structuredContent).toHaveProperty('agents')
+
+    const wfs = await client.callTool({ name: 'workflow_list', arguments: {} })
+    expect(wfs.isError).toBeFalsy()
+    expect(wfs.structuredContent).toHaveProperty('workflows')
+
+    const board = await client.callTool({ name: 'board_overview', arguments: {} })
+    expect(board.isError).toBeFalsy()
+    expect(board.structuredContent).toHaveProperty('tickets')
+
+    const models = await client.callTool({ name: 'local_models', arguments: {} })
+    expect(models.isError).toBeFalsy()
+    expect(models.structuredContent).toHaveProperty('runners')
+
+    const sw = services.swatches.publish({ title: 'Demo Swatch', content: '# Hello', format: 'markdown' })
+    const swatches = await client.callTool({ name: 'swatch_list', arguments: {} })
+    expect(swatches.isError).toBeFalsy()
+    expect(JSON.stringify(swatches.structuredContent)).toContain(sw.id)
+
+    const code = await client.callTool({ name: 'code_search', arguments: { path: process.cwd(), query: 'topKDot', limit: 5 } })
+    expect(code.isError).toBeFalsy()
+    expect(JSON.stringify(code.content)).toContain('topKDot')
+    await client.close()
+  })
+
   it('enforces the bearer token when required', async () => {
     services.settings.update({ mcpRequireToken: true })
     await expect(connect()).rejects.toThrow()
     const client = await connect(services.mcp.token())
-    expect((await client.listTools()).tools.length).toBe(8)
+    expect((await client.listTools()).tools.length).toBe(15)
     await client.close()
     services.settings.update({ mcpRequireToken: false })
   })

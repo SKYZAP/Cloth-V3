@@ -289,7 +289,7 @@ async function summarizeChunk(
     FORMAT,
     opts.instructions?.trim() ? `\nAlso follow these instructions from the user: ${opts.instructions.trim()}` : ''
   ].join('\n')
-  const { text } = await providers.complete(model, { system: SYSTEM, prompt, maxTokens: 4000, temperature: 0.2, signal: opts.signal })
+  const { text } = await providers.complete(model, { system: SYSTEM, prompt, maxTokens: 4000, temperature: 0.2, thinking: 'off', signal: opts.signal })
   const summary = text.trim()
   if (!summary) throw new Error('The model returned an empty summary')
   return summary
