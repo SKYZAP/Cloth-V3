@@ -119,18 +119,24 @@ export class MemoryStore {
   }
 
   /**
-   * Recall memories across a hierarchy of scopes (e.g. agent + repo + project + global).
+   * Recall memories across a hierarchy of scopes (e.g. agent + repo + project + global),
+   * or across all memories when `scopes` is omitted (optionally narrowed by `scope`).
    * Uses FTS5 BM25 ranking when `query` is provided, falling back to most-recent items.
    */
-  search(opts: { query?: string; scopes: MemoryScopeRef[]; limit?: number }): MemoryRecord[] {
-    const limit = Math.max(1, Math.min(opts.limit ?? 12, 50))
-    const normalized = opts.scopes
+  search(opts: { query?: string; scopes?: MemoryScopeRef[]; scope?: MemoryScopeKind; limit?: number }): MemoryRecord[] {
+    const limit = Math.max(1, Math.min(opts.limit ?? 12, 100))
+    const hasScopes = opts.scopes !== undefined
+    const normalized = (opts.scopes ?? [])
       .map((s) => ({ scope: s.scope, scopeId: normalizeScopeId(s.scope, s.scopeId) }))
       .filter((s) => !!s.scopeId)
-    if (!normalized.length) return []
+    if (hasScopes && !normalized.length) return []
 
-    const whereClause = normalized.map(() => '(m.scope = ? AND m.scope_id = ?)').join(' OR ')
-    const scopeParams = normalized.flatMap((s) => [s.scope, s.scopeId])
+    const whereClause = normalized.length
+      ? normalized.map(() => '(m.scope = ? AND m.scope_id = ?)').join(' OR ')
+      : opts.scope
+        ? 'm.scope = ?'
+        : '1 = 1'
+    const scopeParams = normalized.length ? normalized.flatMap((s) => [s.scope, s.scopeId]) : opts.scope ? [opts.scope] : []
     const q = opts.query ? ftsQuery(opts.query) : ''
 
     if (q) {
@@ -145,7 +151,7 @@ export class MemoryStore {
              LIMIT ?`
           )
           .all(q, ...scopeParams, limit) as Record<string, unknown>[]
-        if (rows.length) return rows.map(toMemoryRecord)
+        if (rows.length || !hasScopes) return rows.map(toMemoryRecord)
       } catch {
         /* fallback to recency if FTS query fails */
       }

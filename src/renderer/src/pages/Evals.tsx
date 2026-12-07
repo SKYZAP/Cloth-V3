@@ -43,6 +43,7 @@ export function EvalsPage() {
   }, [providers])
 
   const [tab, setTab] = useState<'arena' | 'suite'>('arena')
+  const [modelFilter, setModelFilter] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [judgeKey, setJudgeKey] = useState<string>('')
   const [prompt, setPrompt] = useState('Write a concise TypeScript helper that deduplicates an array of objects by a key selector while preserving original order, and state its Big-O complexity.')
@@ -68,6 +69,12 @@ export function EvalsPage() {
   }, [models, selectedKeys.length, settings?.defaultModel])
 
   const selectedModels = useMemo(() => selectedKeys.map((k) => models.find((m) => m.key === k)).filter((m): m is ModelOption => !!m), [selectedKeys, models])
+  const visibleModels = useMemo(() => {
+    const q = modelFilter.trim().toLowerCase()
+    const filtered = q ? models.filter((m) => m.label.toLowerCase().includes(q) || m.ref.modelId.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q)) : models
+    const picked = selectedModels.filter((m) => !filtered.some((f) => f.key === m.key))
+    return [...picked, ...filtered].slice(0, 24)
+  }, [models, modelFilter, selectedModels])
   const judgeModel = useMemo(() => models.find((m) => m.key === judgeKey)?.ref ?? null, [judgeKey, models])
 
   const toggleModel = (key: string) => {
@@ -151,7 +158,17 @@ export function EvalsPage() {
         {/* Model selection bar */}
         <div className="rounded-[12px] border border-line bg-panel p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-ui font-medium text-fg">Models under test ({selectedModels.length}/4)</div>
+            <div className="flex items-center gap-2.5">
+              <div className="text-ui font-medium text-fg">Models under test ({selectedModels.length}/4)</div>
+              {models.length > 16 && (
+                <Input
+                  value={modelFilter}
+                  onChange={(e) => setModelFilter(e.target.value)}
+                  placeholder={`Filter ${models.length} models…`}
+                  className="h-7 w-44 text-caption"
+                />
+              )}
+            </div>
             <label className="flex items-center gap-2 text-caption text-dim">
               Blind judge (optional)
               <select
@@ -172,7 +189,7 @@ export function EvalsPage() {
             <p className="mt-2 text-caption text-dim">Add a Cloud provider or start a Local model first to run comparisons.</p>
           ) : (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {models.slice(0, 24).map((m) => {
+              {visibleModels.map((m) => {
                 const on = selectedKeys.includes(m.key)
                 return (
                   <button

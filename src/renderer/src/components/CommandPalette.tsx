@@ -101,7 +101,7 @@ export function CommandPalette() {
     const timer = setTimeout(() => {
       void api.chat.searchSessions(q, { limit: 6 }).then((hits) => live && setFtsHits(hits), () => undefined)
       void api.memories
-        .search({ query: q, scopes: [{ scope: 'global', scopeId: 'global' }], limit: 4 })
+        .search({ query: q, limit: 4 })
         .then((hits) => live && setMemHits(hits), () => undefined)
     }, 120)
     return () => {

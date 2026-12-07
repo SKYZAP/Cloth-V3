@@ -29,44 +29,16 @@ export function MemoriesPage() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const scopes: { scope: MemoryScopeKind; scopeId: string }[] = [{ scope: 'global', scopeId: 'global' }]
-      if (settings?.defaultWorkspace) scopes.push({ scope: 'repo', scopeId: settings.defaultWorkspace })
-      // Also gather repo/project/agent scopes from current chats, projects & agents so every saved memory shows up.
-      const [chats, projects, agents] = await Promise.all([
-        api.chat.list().catch(() => []),
-        api.projects.list().catch(() => []),
-        api.agents.list().catch(() => [])
-      ])
-      const seen = new Set(scopes.map((s) => `${s.scope}:${s.scopeId.toLowerCase()}`))
-      const addScope = (scope: MemoryScopeKind, scopeId: string | null | undefined) => {
-        const clean = scopeId?.trim()
-        if (!clean) return
-        const k = `${scope}:${clean.toLowerCase()}`
-        if (!seen.has(k)) {
-          seen.add(k)
-          scopes.push({ scope, scopeId: clean })
-        }
-      }
-      for (const p of projects) {
-        addScope('project', p.id)
-        addScope('repo', p.folder)
-      }
-      for (const c of chats.slice(0, 40)) {
-        addScope('repo', c.workspace)
-        addScope('project', c.projectId)
-      }
-      for (const a of agents) addScope('agent', a.id)
-      addScope('agent', 'cloth')
-      addScope('project', 'default')
-      addScope('repo', 'default')
-
-      const picked = filter === 'all' ? scopes : scopes.filter((s) => s.scope === filter)
-      const hits = await api.memories.search({ query: query.trim() || undefined, scopes: picked, limit: 50 })
+      const hits = await api.memories.search({
+        query: query.trim() || undefined,
+        scope: filter === 'all' ? undefined : filter,
+        limit: 100
+      })
       setItems(hits)
     } finally {
       setLoading(false)
     }
-  }, [filter, query, settings?.defaultWorkspace])
+  }, [filter, query])
 
   useEffect(() => {
     const t = setTimeout(() => void load(), query ? 160 : 0)

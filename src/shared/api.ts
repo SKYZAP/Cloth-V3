@@ -563,7 +563,7 @@ export interface ClothApi {
   /** Scoped durable memory hierarchy (global / project / repo / agent) backed by SQLite + FTS5. */
   memories: {
     list(scope: 'global' | 'project' | 'repo' | 'agent', scopeId: string, limit?: number): Promise<import('../main/agent/memory-store').MemoryRecord[]>
-    search(opts: { query?: string; scopes: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string }[]; limit?: number }): Promise<import('../main/agent/memory-store').MemoryRecord[]>
+    search(opts: { query?: string; scopes?: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string }[]; scope?: 'global' | 'project' | 'repo' | 'agent'; limit?: number }): Promise<import('../main/agent/memory-store').MemoryRecord[]>
     save(input: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string; content: string; tags?: string[]; sourceSession?: string | null }): Promise<import('../main/agent/memory-store').MemoryRecord>
     delete(id: string): Promise<boolean>
   }
