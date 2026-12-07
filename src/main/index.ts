@@ -271,16 +271,31 @@ else {
   })
 }
 
-/** A desktop notification when Spec → Ship finishes, stops for the person or fails, unless Cloth is in front. */
+/** A desktop notification when a chat finishes a report or waits for user approval/answer while Cloth is unfocused. */
 function notifyChatReport(e: ChatEvent): void {
-  if (e.type !== 'report' || !Notification.isSupported()) return
+  if (!Notification.isSupported()) return
   if (BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isFocused())) return
-  const n = new Notification({ title: e.title, body: e.body })
+  let title = ''
+  let body = ''
+  if (e.type === 'report') {
+    title = e.title
+    body = e.body
+  } else if (e.type === 'approval') {
+    title = 'Cloth needs your approval'
+    body = e.approval.kind === 'command' ? `Run command: ${e.approval.command ?? e.approval.path}` : `${e.approval.kind} ${e.approval.path}`
+  } else if (e.type === 'question') {
+    title = 'Cloth has a question'
+    body = e.question.question
+  } else {
+    return
+  }
+  const n = new Notification({ title, body })
   n.on('click', () => {
     const w = BrowserWindow.getAllWindows()[0]
     if (!w) return
     if (w.isMinimized()) w.restore()
     w.focus()
+    if (e.sessionId) w.webContents.send('cloth:event', 'chat', { sessionId: e.sessionId, type: 'focus' } satisfies ChatEvent)
   })
   n.show()
 }

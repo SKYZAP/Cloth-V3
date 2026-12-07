@@ -5,7 +5,7 @@ import type { GitBranch, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types
 import type { ChatService } from '../agent/chat'
 import type { ContainerService } from '../agent/containers'
 import type { ProviderService } from '../providers/providers'
-import { inside, listDir, readWorkspaceFile } from './files'
+import { inside, listDir, readWorkspaceFile, searchWorkspaceFiles } from './files'
 import { diffForMessage, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitSwitch, gitUnstage, repoRoot } from './git'
 import type { TerminalService } from './terminals'
 
@@ -61,6 +61,12 @@ export class PanelService {
 
   async list(sessionId: string, dir: string) {
     return listDir(this.files(sessionId), dir)
+  }
+
+  async searchFiles(sessionId: string, query: string, includeDirs = false): Promise<string[]> {
+    const r = this.root(sessionId)
+    if (!r.path) return []
+    return searchWorkspaceFiles(r.path, query, 20, includeDirs)
   }
 
   async read(sessionId: string, path: string) {

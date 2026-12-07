@@ -1094,11 +1094,11 @@ export type ChatEvent =
   | { sessionId: string; type: 'compacted'; error?: string }
   /** Spec → Ship ended a run on its own: finished, waiting for the person, or stopped (shown as a desktop notification). */
   | { sessionId: string; type: 'report'; title: string; body: string }
-  /**
-   * Nudges waiting for the running agent's next step changed. `returned` are ones the run ended (or was stopped)
-   * before taking: they go back to the chat's queue and are sent like any queued message.
-   */
+  /** Nudges waiting for the running agent's next step changed. `returned` are ones the run ended (or was stopped)
+   * before taking: they go back to the chat's queue and are sent like any queued message. */
   | { sessionId: string; type: 'nudges'; pending: PendingNudge[]; returned?: NudgeInput[] }
+  /** OS notification clicked: focus this exact chat session in the renderer. */
+  | { sessionId: string; type: 'focus' }
 
 /** A certificate file chosen in Settings → Network, as read: its first certificate, or why it can't be used. */
 export type CertificateInfo = { subject: string; issuer: string; validTo: number; count: number; ca: boolean } | { error: string }
@@ -1417,6 +1417,8 @@ export interface Settings {
   languages: import('./onboarding').LanguageId[]
   /** First-run setup's progress; null = never opened. */
   onboarding: import('./onboarding').OnboardingState | null
+  /** Optional spend guardrails (USD): warn when daily spend crosses dailyLimitUsd, pause auto-continue when a chat run crosses runLimitUsd. */
+  spendGuardrails?: { dailyLimitUsd: number | null; runLimitUsd: number | null }
 }
 
 export interface SubagentSettings {

@@ -1,15 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { X } from 'lucide-react'
-import { CaretLeft, CaretRight, GearSix } from '@phosphor-icons/react'
+import { Bell, CaretLeft, CaretRight, Cpu, GearSix, MagnifyingGlass, Palette, Play, PlugsConnected, Swatches as SwatchesIcon, Wrench, X } from '@phosphor-icons/react'
 import { NAV } from './lib/nav'
 import { MotionConfig } from 'motion/react'
 import { useApp, type Page } from './lib/store'
 import { useEvent } from './lib/api'
+import { attentionCountFor, useChatRuntime, useChatRuntimeBridge } from './lib/chatRuntime'
 import type { McpStatus } from '@shared/types'
 import { api } from './lib/api'
 import { Logo } from './components/Logo'
 import { ConfirmHost } from './components/ConfirmDialog'
+import { CommandPalette, NotificationLogModal, ShortcutsModal } from './components/CommandPalette'
 import { isMobile } from './lib/platform'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Tooltip } from './components/Tooltip'
@@ -34,22 +35,86 @@ const SwatchesPage = lazy(() => import('./pages/Swatches').then((m) => ({ defaul
 const DesignPage = lazy(() => import('./pages/Design').then((m) => ({ default: m.DesignPage })))
 const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })))
 
-const item = (page: Page) => NAV.find((n) => n.page === page)!
-/** Desktop sidebar, in order: Dashboard, then work, build and connect pages, evenly spaced. */
-const SIDEBAR: (typeof NAV)[number][] = [
-  item('dashboard'),
-  item('chat'),
-  item('boards'),
-  item('swatches'),
-  item('workflows'),
-  item('agents'),
-  item('skills'),
-  item('tools'),
-  item('knowledge'),
-  item('providers'),
-  item('run'),
-  { ...item('mcp'), label: 'MCP servers' }
+const navEntry = (page: Page) => NAV.find((n) => n.page === page)!
+
+interface SidebarEntry {
+  page: Page
+  label: string
+  icon: (typeof NAV)[number]['icon']
+  /** Additional Page routes that belong under this unified sidebar item. */
+  matches?: Page[]
+}
+
+/** 3-zone desktop navigation: Work, Library, System — keeping Cloth's exact theme while unifying split hubs. */
+const SIDEBAR_GROUPS: { title: string; items: SidebarEntry[] }[] = [
+  {
+    title: 'Work',
+    items: [navEntry('chat'), navEntry('boards'), navEntry('workflows')]
+  },
+  {
+    title: 'Library',
+    items: [
+      navEntry('agents'),
+      navEntry('knowledge'),
+      navEntry('skills'),
+      { ...navEntry('swatches'), label: 'Swatches', matches: ['swatches', 'design'] }
+    ]
+  },
+  {
+    title: 'System',
+    items: [
+      { ...navEntry('providers'), label: 'Models', matches: ['providers', 'run'] },
+      { ...navEntry('mcp'), label: 'Extensions', matches: ['mcp', 'tools'] },
+      navEntry('dashboard')
+    ]
+  }
 ]
+
+/** Unified hub top tab bars (styled with Cloth's hairline surface grammar; deep links still work identically). */
+const HUB_TABS: Partial<Record<Page, { title: string; tabs: { page: Page; label: string; icon: typeof Cpu }[] }>> = {
+  providers: {
+    title: 'Models',
+    tabs: [
+      { page: 'providers', label: 'Cloud providers', icon: Cpu },
+      { page: 'run', label: 'Local models', icon: Play }
+    ]
+  },
+  run: {
+    title: 'Models',
+    tabs: [
+      { page: 'providers', label: 'Cloud providers', icon: Cpu },
+      { page: 'run', label: 'Local models', icon: Play }
+    ]
+  },
+  mcp: {
+    title: 'Extensions',
+    tabs: [
+      { page: 'mcp', label: 'MCP servers', icon: PlugsConnected },
+      { page: 'tools', label: 'Custom tools', icon: Wrench }
+    ]
+  },
+  tools: {
+    title: 'Extensions',
+    tabs: [
+      { page: 'mcp', label: 'MCP servers', icon: PlugsConnected },
+      { page: 'tools', label: 'Custom tools', icon: Wrench }
+    ]
+  },
+  swatches: {
+    title: 'Swatches',
+    tabs: [
+      { page: 'swatches', label: 'Swatches', icon: SwatchesIcon },
+      { page: 'design', label: 'Design systems', icon: Palette }
+    ]
+  },
+  design: {
+    title: 'Swatches',
+    tabs: [
+      { page: 'swatches', label: 'Swatches', icon: SwatchesIcon },
+      { page: 'design', label: 'Design systems', icon: Palette }
+    ]
+  }
+}
 
 export function App() {
   return isMobile ? (
@@ -61,63 +126,119 @@ export function App() {
   )
 }
 
-/** Renders one page of the app — shared by the desktop window and the phone shell. */
-export function PageContent({ page }: { page: Page }) {
+function HubStrip({ page }: { page: Page }) {
+  const setPage = useApp((s) => s.setPage)
+  const hub = HUB_TABS[page]
+  if (!hub) return null
   return (
-    <ErrorBoundary resetKey={page} label="page">
-      <Suspense fallback={null}>
-        {page === 'dashboard' && <DashboardPage />}
-        {page === 'chat' && <ChatPage />}
-        {page === 'boards' && <BoardsPage />}
-        {page === 'swatches' && <SwatchesPage />}
-        {page === 'knowledge' && <KnowledgePage />}
-        {page === 'skills' && <SkillsPage />}
-        {page === 'agents' && <AgentsPage />}
-        {page === 'tools' && <ToolsPage />}
-        {page === 'workflows' && <WorkflowsPage />}
-        {page === 'providers' && <ProvidersPage />}
-        {page === 'run' && <RunPage />}
-        {page === 'mcp' && <McpPage />}
-        {page === 'design' && <DesignPage />}
-        {page === 'settings' && <SettingsPage />}
-      </Suspense>
-    </ErrorBoundary>
+    <div className="flex shrink-0 items-center gap-1 border-b border-line bg-bg/90 px-6 py-2 mobile:px-3">
+      {hub.tabs.map((t) => {
+        const active = t.page === page
+        const Icon = t.icon
+        return (
+          <button
+            key={t.page}
+            type="button"
+            onClick={() => setPage(t.page)}
+            aria-current={active ? 'page' : undefined}
+            className={clsx(
+              'flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-caption font-medium transition-colors',
+              active ? 'bg-elev-2 text-fg' : 'text-muted hover:bg-elev hover:text-fg'
+            )}
+          >
+            <Icon size={13} weight={active ? 'fill' : 'regular'} />
+            <span>{t.label}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Renders one page of the app — shared by the desktop window and the phone shell. Chat stays mounted once visited. */
+export function PageContent({ page }: { page: Page }) {
+  const [chatMounted, setChatMounted] = useState(page === 'chat')
+  useEffect(() => {
+    if (page === 'chat' && !chatMounted) setChatMounted(true)
+  }, [page, chatMounted])
+
+  const hub = HUB_TABS[page]
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {hub && <HubStrip page={page} />}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {/* Keep ChatPage persistently mounted after first open so switching pages preserves scroll, files, traces, and terminals. */}
+        {chatMounted && (
+          <div className={clsx('h-full w-full', page !== 'chat' && 'hidden')}>
+            <ErrorBoundary resetKey="chat" label="chat">
+              <Suspense fallback={null}>
+                <ChatPage />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
+        {page !== 'chat' && (
+          <ErrorBoundary resetKey={page} label="page">
+            <Suspense fallback={null}>
+              {page === 'dashboard' && <DashboardPage />}
+              {page === 'boards' && <BoardsPage />}
+              {page === 'swatches' && <SwatchesPage />}
+              {page === 'knowledge' && <KnowledgePage />}
+              {page === 'skills' && <SkillsPage />}
+              {page === 'agents' && <AgentsPage />}
+              {page === 'tools' && <ToolsPage />}
+              {page === 'workflows' && <WorkflowsPage />}
+              {page === 'providers' && <ProvidersPage />}
+              {page === 'run' && <RunPage />}
+              {page === 'mcp' && <McpPage />}
+              {page === 'design' && <DesignPage />}
+              {page === 'settings' && <SettingsPage />}
+            </Suspense>
+          </ErrorBoundary>
+        )}
+      </div>
+    </div>
   )
 }
 
 function DesktopApp() {
+  useChatRuntimeBridge()
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
   const onboardingOpen = useApp((s) => s.onboarding.open)
+  const folded = useApp((s) => s.sidebarFolded)
+  const setFolded = useApp((s) => s.setSidebarFolded)
+  const setPaletteOpen = useApp((s) => s.setPaletteOpen)
+  const setShortcutsOpen = useApp((s) => s.setShortcutsOpen)
+  const setNotificationsOpen = useApp((s) => s.setNotificationsOpen)
+  const notifications = useApp((s) => s.notifications)
   const loadProviders = useApp((s) => s.loadProviders)
   const loadCollections = useApp((s) => s.loadCollections)
   const loadSettings = useApp((s) => s.loadSettings)
+  const runningCount = useChatRuntime((s) => s.runningIds.length)
+  const approvals = useChatRuntime((s) => s.approvals)
+  const questions = useChatRuntime((s) => s.questions)
+  const attentionCount = attentionCountFor(approvals, questions)
   const [mcp, setMcp] = useState<McpStatus | null>(null)
-  // The page sidebar folds to a rail of icons (Ctrl+B, on any page); remembered on this device.
-  const [folded, setFolded] = useState(() => {
-    try {
-      return localStorage.getItem(FOLDED_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
-  useEffect(() => {
-    try {
-      localStorage.setItem(FOLDED_KEY, folded ? '1' : '0')
-    } catch {
-      // Storage can be unavailable; the sidebar still folds for this session.
-    }
-  }, [folded])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (!e.shiftKey && k === 'b') {
         e.preventDefault()
-        setFolded((f) => !f)
+        setFolded(!useApp.getState().sidebarFolded)
+      } else if (!e.shiftKey && k === 'k') {
+        e.preventDefault()
+        setPaletteOpen(!useApp.getState().paletteOpen)
+      } else if (!e.shiftKey && k === '/') {
+        e.preventDefault()
+        setShortcutsOpen(!useApp.getState().shortcutsOpen)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [setFolded, setPaletteOpen, setShortcutsOpen])
 
   useEffect(() => {
     void loadCollections()
@@ -129,6 +250,10 @@ function DesktopApp() {
     void api.mcp.status().then(setMcp)
   }, [loadProviders, loadCollections, loadSettings])
   useEvent('mcp', setMcp)
+  // Native OS notification clicked: jump straight to the exact chat that asked for attention.
+  useEvent('chat', (e) => {
+    if (e.type === 'focus' && e.sessionId) useApp.getState().openChatById(e.sessionId)
+  })
   // MCP servers added or changed outside this window's own edits (setup's import, a chat's add_mcp_server, the phone):
   // refresh the settings everywhere, so the MCP page and every chat's Setup list them at once.
   useEvent('mcpClients', () => void api.settings.get().then((fresh) => useApp.setState({ settings: fresh })))
@@ -166,15 +291,67 @@ function DesktopApp() {
         className={clsx('flex shrink-0 flex-col overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none', folded ? 'w-14' : 'w-[216px]')}
       >
         <div aria-hidden="true" className={clsx('drag shrink-0', isMac ? 'h-[52px]' : 'h-9')} />
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden px-2 pt-1 pb-2">
-          {SIDEBAR.map(({ page: p, label, icon: Icon }) => (
-            <NavItem key={p} folded={folded} active={page === p} onClick={() => setPage(p)} label={label} icon={<Icon size={18} weight={page === p ? 'fill' : 'regular'} />} />
+        <div className="px-2 pb-1.5 pt-1">
+          <Rail folded={folded} label="Quick jump (Ctrl+K)">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Quick jump (Ctrl+K)"
+              className={clsx(
+                'flex h-8 items-center rounded-md border border-line bg-bg/70 text-caption text-dim transition-colors hover:border-line-strong hover:text-muted',
+                folded ? 'w-10 justify-center' : 'w-full gap-2 px-2.5'
+              )}
+            >
+              <MagnifyingGlass size={14} className="shrink-0" />
+              {!folded && (
+                <>
+                  <span className="flex-1 truncate text-left">Quick jump…</span>
+                  <kbd className="rounded border border-line bg-panel px-1 font-mono text-micro text-dim">⌘K</kbd>
+                </>
+              )}
+            </button>
+          </Rail>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden px-2 py-1">
+          {SIDEBAR_GROUPS.map((group, gi) => (
+            <div key={group.title} className={clsx('flex flex-col gap-0.5', folded && gi > 0 && 'border-t border-line pt-2')}>
+              {!folded && (
+                <div className="px-2.5 pb-0.5 text-micro font-semibold uppercase tracking-[0.06em] text-dim">{group.title}</div>
+              )}
+              {group.items.map(({ page: p, label, icon: Icon, matches }) => {
+                const active = matches ? matches.includes(page) : page === p
+                const isChat = p === 'chat'
+                return (
+                  <NavItem
+                    key={p}
+                    folded={folded}
+                    active={active}
+                    onClick={() => setPage(p)}
+                    label={label}
+                    icon={<Icon size={18} weight={active ? 'fill' : 'regular'} />}
+                    attention={isChat ? attentionCount : 0}
+                    working={isChat && runningCount > 0}
+                  />
+                )
+              })}
+            </div>
           ))}
         </div>
         <div className="shrink-0 px-2 pb-2">
           <NavItem folded={folded} active={page === 'settings'} onClick={() => setPage('settings')} label="Settings" icon={<GearSix size={18} weight={page === 'settings' ? 'fill' : 'regular'} />} />
           {folded ? (
-            <div className="mt-2 flex justify-center border-t border-line pt-2">
+            <div className="mt-2 flex flex-col items-center gap-1 border-t border-line pt-2">
+              <Tooltip content={notifications.length ? `Notifications (${notifications.length})` : 'Notification log'} side="right">
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(true)}
+                  aria-label="Notification and error log"
+                  className="relative flex h-7 w-10 items-center justify-center rounded-md text-dim hover:bg-elev hover:text-fg"
+                >
+                  <Bell size={15} />
+                  {notifications.some((n) => n.kind === 'error') && <span className="absolute right-2.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" />}
+                </button>
+              </Tooltip>
               <Tooltip content={mcpLabel} side="right">
                 <button onClick={() => setPage('mcp')} aria-label={mcpLabel} className="flex h-7 w-10 items-center justify-center rounded-md hover:bg-elev">
                   <span className={clsx('h-1.5 w-1.5 rounded-full', mcp?.running ? 'bg-ok' : 'bg-danger')} />
@@ -182,14 +359,27 @@ function DesktopApp() {
               </Tooltip>
             </div>
           ) : (
-            <button
-              onClick={() => setPage('mcp')}
-              className="mt-2 flex w-full items-center gap-2 border-t border-line px-2.5 pt-3 pb-1 text-left text-caption text-dim hover:text-muted"
-              title={mcp?.url}
-            >
-              <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', mcp?.running ? 'bg-ok' : 'bg-danger')} />
-              <span className="truncate">{mcpLabel}</span>
-            </button>
+            <div className="mt-2 flex items-center gap-1 border-t border-line pt-2.5 pb-1">
+              <button
+                onClick={() => setPage('mcp')}
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-caption text-dim hover:bg-elev hover:text-muted"
+                title={mcp?.url}
+              >
+                <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', mcp?.running ? 'bg-ok' : 'bg-danger')} />
+                <span className="truncate">{mcpLabel}</span>
+              </button>
+              <Tooltip content={notifications.length ? `Notifications & errors (${notifications.length})` : 'Notification log'}>
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(true)}
+                  aria-label="Notification and error log"
+                  className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim hover:bg-elev hover:text-fg"
+                >
+                  <Bell size={14} />
+                  {notifications.some((n) => n.kind === 'error') && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" />}
+                </button>
+              </Tooltip>
+            </div>
           )}
         </div>
       </nav>
@@ -197,12 +387,12 @@ function DesktopApp() {
         <button
           tabIndex={-1}
           aria-hidden="true"
-          onClick={() => setFolded((f) => !f)}
+          onClick={() => setFolded(!folded)}
           className={clsx('no-drag absolute -right-1.5 bottom-0 z-20 w-3 cursor-pointer', isMac ? 'top-[52px]' : 'top-9')}
         />
         <div className={clsx('no-drag absolute -right-2.5 z-30 opacity-0 transition-opacity duration-150 group-hover/side:opacity-100 has-[:focus-visible]:opacity-100 motion-reduce:transition-none', isMac ? 'top-[60px]' : 'top-11')}>
           <button
-            onClick={() => setFolded((f) => !f)}
+            onClick={() => setFolded(!folded)}
             aria-expanded={!folded}
             aria-label={folded ? 'Expand the sidebar (Ctrl+B)' : 'Collapse the sidebar (Ctrl+B)'}
             className="flex h-5 w-5 items-center justify-center rounded-full border border-line-strong bg-elev-2 text-muted shadow-md shadow-black/40 outline-none transition-[color,background-color,transform] duration-150 ease-out hover:bg-elev hover:text-fg active:scale-[0.8] active:bg-panel active:text-fg active:duration-75 focus-visible:ring-2 focus-visible:ring-crimson motion-reduce:transition-none"
@@ -220,6 +410,9 @@ function DesktopApp() {
           <PageContent page={page} />
         </main>
       </div>
+      <CommandPalette />
+      <ShortcutsModal />
+      <NotificationLogModal />
       {onboardingOpen && (
         <Suspense fallback={null}>
           <Onboarding />
@@ -232,8 +425,6 @@ function DesktopApp() {
   )
 }
 
-const FOLDED_KEY = 'cloth.sidebar.folded'
-
 /** On the folded rail, a control's name shows beside it on hover or keyboard focus. */
 function Rail({ folded, label, children }: { folded: boolean; label: string; children: React.ReactElement<{ 'aria-label'?: string }> }) {
   return folded ? (
@@ -245,9 +436,25 @@ function Rail({ folded, label, children }: { folded: boolean; label: string; chi
   )
 }
 
-function NavItem({ active, onClick, label, icon, folded }: { active: boolean; onClick(): void; label: string; icon: React.ReactNode; folded: boolean }) {
+function NavItem({
+  active,
+  onClick,
+  label,
+  icon,
+  folded,
+  attention = 0,
+  working = false
+}: {
+  active: boolean
+  onClick(): void
+  label: string
+  icon: React.ReactNode
+  folded: boolean
+  attention?: number
+  working?: boolean
+}) {
   return (
-    <Rail folded={folded} label={label}>
+    <Rail folded={folded} label={attention > 0 ? `${label} · ${attention} waiting` : label}>
       <button
         onClick={onClick}
         aria-current={active ? 'page' : undefined}
@@ -259,8 +466,26 @@ function NavItem({ active, onClick, label, icon, folded }: { active: boolean; on
         )}
       >
         {active && <span className="absolute -left-2 top-[7px] bottom-[7px] w-0.5 rounded-r bg-crimson" />}
-        <span className="shrink-0">{icon}</span>
-        {!folded && <span className="truncate whitespace-nowrap">{label}</span>}
+        <span className="relative shrink-0">
+          {icon}
+          {folded && (attention > 0 || working) && (
+            <span
+              aria-hidden="true"
+              className={clsx('absolute -right-1 -top-1 h-2 w-2 rounded-full ring-2 ring-panel', attention > 0 ? 'bg-warn' : 'animate-pulse bg-info')}
+            />
+          )}
+        </span>
+        {!folded && <span className="min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>}
+        {!folded && (attention > 0 || working) && (
+          <span className="flex shrink-0 items-center gap-1.5">
+            {attention > 0 && (
+              <span title={`${attention} waiting for your input`} className="rounded-full bg-warn/15 px-1.5 py-px font-mono text-micro font-semibold text-warn">
+                {attention}
+              </span>
+            )}
+            {working && <span title="Running" className="h-1.5 w-1.5 animate-pulse rounded-full bg-info" />}
+          </span>
+        )}
       </button>
     </Rail>
   )

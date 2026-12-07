@@ -58,5 +58,6 @@ export const DEFAULT_SETTINGS: Settings = {
   codeChecks: DEFAULT_CODE_CHECKS,
   defaultWorkspace: null,
   languages: [],
-  onboarding: null
+  onboarding: null,
+  spendGuardrails: { dailyLimitUsd: null, runLimitUsd: null }
 }

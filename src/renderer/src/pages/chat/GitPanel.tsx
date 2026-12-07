@@ -5,6 +5,7 @@ import type { GitBranch as Branch, GitCommit, GitFile, GitRepo, GitStatus, Works
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, confirmAction } from '@/components/ui'
+import { DiffView } from '@/components/DiffView'
 
 const LETTER_COLOR: Record<string, string> = { M: 'text-warn', A: 'text-ok', '?': 'text-ok', D: 'text-danger-hi', R: 'text-info', C: 'text-info', U: 'text-danger-hi', T: 'text-warn' }
 
@@ -228,7 +229,7 @@ export function GitPanel({ sessionId, visible }: { sessionId: string; visible: b
             </>
           )}
         </div>
-        <DiffView text={diff.text} />
+        <DiffView diff={diff.text} fill />
       </div>
     )
 
@@ -562,58 +563,6 @@ function RowAction({ title, onClick, children }: { title: string; onClick(): voi
     <button onClick={onClick} title={title} aria-label={title} className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-elev-2 hover:text-fg">
       {children}
     </button>
-  )
-}
-
-function DiffView({ text }: { text: string }) {
-  const lines = useMemo(() => {
-    let a = 0
-    let b = 0
-    return text.split('\n').map((l) => {
-      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l)
-      if (hunk) {
-        a = Number(hunk[1])
-        b = Number(hunk[2])
-        return { kind: 'hunk' as const, text: l, a: '', b: '' }
-      }
-      if (/^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(l)) return { kind: 'meta' as const, text: l, a: '', b: '' }
-      if (l.startsWith('+')) return { kind: 'add' as const, text: l.slice(1), a: '', b: String(b++) }
-      if (l.startsWith('-')) return { kind: 'del' as const, text: l.slice(1), a: String(a++), b: '' }
-      if (l.startsWith('\\')) return { kind: 'meta' as const, text: l, a: '', b: '' }
-      const row = { kind: 'ctx' as const, text: l.slice(1), a: String(a), b: String(b) }
-      a++
-      b++
-      return row
-    })
-  }, [text])
-  if (!text.trim()) return <Empty>No textual changes.</Empty>
-  return (
-    <div className="min-h-0 flex-1 overflow-auto">
-      <table className="w-full border-collapse font-mono text-caption leading-[1.55]">
-        <tbody>
-          {lines
-            .filter((l) => l.kind !== 'meta')
-            .map((l, i) =>
-              l.kind === 'hunk' ? (
-                <tr key={i} className="bg-info/[0.07]">
-                  <td colSpan={3} className="px-2.5 py-0.5 text-caption text-info/80">
-                    {l.text}
-                  </td>
-                </tr>
-              ) : (
-                <tr key={i} className={l.kind === 'add' ? 'bg-ok/[0.10]' : l.kind === 'del' ? 'bg-danger/[0.12]' : undefined}>
-                  <td className="w-px select-none whitespace-nowrap px-1.5 text-right align-top text-dim/60">{l.a}</td>
-                  <td className="w-px select-none whitespace-nowrap px-1.5 text-right align-top text-dim/60">{l.b}</td>
-                  <td className={clsx('selectable whitespace-pre pr-4', l.kind === 'add' ? 'text-ok' : l.kind === 'del' ? 'text-danger-hi' : 'text-fg/80')}>
-                    <span className="mr-1 select-none opacity-60">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>
-                    {l.text || ' '}
-                  </td>
-                </tr>
-              )
-            )}
-        </tbody>
-      </table>
-    </div>
   )
 }
 

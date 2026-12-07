@@ -83,3 +83,55 @@ export async function readWorkspaceFile(root: string, rel: string): Promise<Work
     await handle.close()
   }
 }
+
+const indexCache = new Map<string, { at: number; files: string[]; dirs: string[] }>()
+const MAX_INDEX_FILES = 1500
+
+/** Fast cached relative file (and optional directory) list inside `root` (respects NOISE and root .gitignore), for composer `@file`/`@folder` mentions. */
+export async function searchWorkspaceFiles(root: string, query: string, limit = 20, includeDirs = false): Promise<string[]> {
+  let entry = indexCache.get(root)
+  if (!entry || Date.now() - entry.at > 15_000) {
+    const ig = await rootIgnore(root)
+    const files: string[] = []
+    const dirs: string[] = []
+    const walk = async (dir: string, rel: string) => {
+      if (files.length >= MAX_INDEX_FILES) return
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+      for (const e of entries) {
+        if (files.length >= MAX_INDEX_FILES) break
+        if (NOISE.has(e.name)) continue
+        const p = rel ? `${rel}/${e.name}` : e.name
+        const isDir = e.isDirectory()
+        if (!isDir && !e.isFile()) continue
+        try {
+          if (ig.ignores(isDir ? `${p}/` : p)) continue
+        } catch {
+          /* ignore malformed pattern */
+        }
+        if (isDir) {
+          dirs.push(`${p}/`)
+          await walk(join(dir, e.name), p)
+        } else {
+          files.push(p)
+        }
+      }
+    }
+    await walk(root, '')
+    entry = { at: Date.now(), files, dirs }
+    indexCache.set(root, entry)
+  }
+  const pool = includeDirs ? [...entry.dirs, ...entry.files] : entry.files
+  const q = query.trim().toLowerCase()
+  if (!q) return pool.slice(0, limit)
+  const scored: { path: string; score: number }[] = []
+  for (const path of pool) {
+    const low = path.toLowerCase()
+    const clean = low.endsWith('/') ? low.slice(0, -1) : low
+    const base = clean.slice(clean.lastIndexOf('/') + 1)
+    if (base.startsWith(q)) scored.push({ path, score: 0 })
+    else if (base.includes(q)) scored.push({ path, score: 1 })
+    else if (low.includes(q)) scored.push({ path, score: 2 })
+  }
+  scored.sort((a, b) => a.score - b.score || a.path.length - b.path.length)
+  return scored.slice(0, limit).map((s) => s.path)
+}

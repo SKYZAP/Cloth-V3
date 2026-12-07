@@ -2,13 +2,14 @@ import { createContext, memo, useContext, useMemo, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import clsx from 'clsx'
-import { Check, Copy, ImageIcon } from 'lucide-react'
+import { Check, Copy, Image as ImageIcon } from '@phosphor-icons/react'
 import type { RagHit } from '@shared/types'
 import { Diagram } from './Diagram'
 import { FileCode, useFileHref } from './FileLink'
 import { openWorkspaceFile } from '@/pages/chat/setupNav'
 import { AgentToken, SkillToken } from '@/pages/chat/slash'
 import { tagLinks, type MessageTags } from '@shared/message-tags'
+import { highlightCode } from '@/lib/syntax'
 
 const REMARK_PLUGINS = [remarkGfm]
 
@@ -233,11 +234,33 @@ function Citation({ n, hit }: { n: number; hit?: RagHit }) {
   )
 }
 
+function codeLang(children: React.ReactNode): string | undefined {
+  const code = (Array.isArray(children) ? children[0] : children) as { props?: { className?: string } } | null
+  const m = /\blanguage-([\w+-]+)\b/.exec(code?.props?.className ?? '')
+  return m?.[1]
+}
+
 function CodeBlock({ children }: { children: React.ReactNode }) {
   const [copied, setCopied] = useState(false)
   const text = extractText(children)
+  const lang = codeLang(children)
+  const highlighted = useMemo(() => {
+    if (!text || text.length > 20_000) return null
+    const lines = text.replace(/\n$/, '').split('\n')
+    return lines.map((line, i) => (
+      <span key={i}>
+        {highlightCode(line, lang)}
+        {i < lines.length - 1 ? '\n' : null}
+      </span>
+    ))
+  }, [text, lang])
   return (
     <div className="group/code relative">
+      {lang && (
+        <span className="pointer-events-none absolute right-9 top-2 font-mono text-micro text-dim opacity-0 transition-opacity group-hover/code:opacity-100">
+          {lang}
+        </span>
+      )}
       <button
         onClick={() => {
           void navigator.clipboard.writeText(text)
@@ -250,7 +273,7 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
       >
         {copied ? <Check size={12} /> : <Copy size={12} />}
       </button>
-      <pre>{children}</pre>
+      <pre>{highlighted ? <code className={lang ? `language-${lang}` : undefined}>{highlighted}</code> : children}</pre>
     </div>
   )
 }

@@ -121,6 +121,7 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
   const [setup, setSetup] = useState<ChatSetup | null>(null)
   const [servers, setServers] = useState<McpClientStatus[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
+  const [savingDefault, setSavingDefault] = useState(false)
   const setPage = useApp((s) => s.setPage)
   const tiers = useApp((s) => s.settings?.agentTiers)
 
@@ -231,6 +232,42 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
           <CaretRight size={12} className="shrink-0 text-dim" />
         </button>
 
+        <div
+          className={clsx(
+            'flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-caption',
+            session.agentId ? 'border-agent/25 bg-agent-soft/40 text-muted' : 'border-line bg-elev/60 text-muted'
+          )}
+        >
+          <span
+            className={clsx(
+              'shrink-0 rounded-full px-1.5 py-0.5 text-micro font-medium',
+              session.agentId ? 'bg-agent-soft text-agent' : 'bg-elev-2 text-fg'
+            )}
+          >
+            This chat only
+          </span>
+          <span className="min-w-0 flex-1 truncate text-dim">
+            {session.agentId ? 'Agent chat — stays local.' : 'Changes apply only here.'}
+          </span>
+          {!session.agentId && (
+            <button
+              type="button"
+              disabled={savingDefault}
+              onClick={async () => {
+                setSavingDefault(true)
+                try {
+                  await attempt(() => api.chat.saveAsDefault(session.id), 'Saved as default for default chats')
+                } finally {
+                  setSavingDefault(false)
+                }
+              }}
+              className="shrink-0 rounded-md border border-line-strong bg-bg px-2 py-0.5 text-micro font-medium text-fg transition-colors hover:border-crimson-line hover:text-crimson-hi disabled:opacity-50"
+            >
+              {savingDefault ? 'Saving…' : 'Save as default'}
+            </button>
+          )}
+        </div>
+
         <Group>
           <SetupRow icon={NotePencil} label="Instructions" sub={instructions || 'None'} onOpen={() => setView('instructions')} />
           <SetupRow icon={Gauge} label="Context window" sub={contextValue} onOpen={() => setView('context')} />
@@ -264,7 +301,6 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
             ))}
           </div>
         </div>
-        <p className="text-caption leading-relaxed text-dim">{session.agentId ? 'Set up from an agent: changes stay in this chat.' : 'Shared by all chats, except Instructions.'}</p>
       </div>
     </div>
   )

@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { Desktop, FilePlus, Lightning, NotePencil, Plugs, ShieldCheck, TerminalWindow, WarningCircle } from '@phosphor-icons/react'
 import type { ApprovalDecision, PendingApproval, Permissions } from '@shared/types'
 import { DiffStat, DiffView } from './DiffView'
+import { isMobile } from '@/lib/platform'
 
 const KIND = {
   write: { icon: FilePlus, verb: 'Write file' },
@@ -17,21 +18,62 @@ const KIND = {
  * Manual asks about) says why it needs a look and offers Allow once / Deny / "Switch to Auto"
  * (which allows this one and stops asking). MCP tools set to ask can be always allowed per server.
  */
-export function ApprovalCard({ approval, permissions, onDecide }: { approval: PendingApproval; permissions?: Permissions; onDecide(decision: ApprovalDecision): Promise<void> | void }) {
+export function ApprovalCard({
+  approval,
+  permissions,
+  onDecide
+}: {
+  approval: PendingApproval
+  permissions?: Permissions
+  onDecide(decision: ApprovalDecision, reason?: string): Promise<void> | void
+}) {
   const [busy, setBusy] = useState(false)
+  const [denying, setDenying] = useState(false)
+  const [reason, setReason] = useState('')
+  const reasonInput = useRef<HTMLInputElement>(null)
   const k = KIND[approval.kind]
   const manual = permissions === 'manual'
   // Manual asks only about risky actions; its third button switches the chat to Auto.
   const risky = !!approval.risk
   const switchToAuto = manual && approval.kind !== 'tool' && approval.kind !== 'computer'
-  const decide = async (d: ApprovalDecision) => {
+  const canAlways = switchToAuto || approval.kind === 'tool'
+  const decide = async (d: ApprovalDecision, denyReason?: string) => {
     setBusy(true)
     try {
-      await onDecide(d)
+      await onDecide(d, denyReason?.trim() || undefined)
     } finally {
       setBusy(false)
     }
   }
+  const openDeny = () => {
+    setDenying(true)
+    requestAnimationFrame(() => reasonInput.current?.focus())
+  }
+  // Keyboard-first safety loop: Y = allow, N = deny (with optional reason), A = always (when no input/dialog is focused).
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
+  keyRef.current = (e: KeyboardEvent) => {
+    if (busy || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
+    const t = e.target as HTMLElement | null
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm') || !!t.closest('[role="dialog"]'))) return
+    if (document.querySelector('[role="dialog"]')) return
+    const key = e.key.toLowerCase()
+    if (key === 'y') {
+      e.preventDefault()
+      void decide('allow')
+    } else if (key === 'n') {
+      e.preventDefault()
+      openDeny()
+    } else if (key === 'a' && canAlways) {
+      e.preventDefault()
+      void decide('always')
+    }
+  }
+  useEffect(() => {
+    if (isMobile) return
+    const onKey = (e: KeyboardEvent) => keyRef.current(e)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <motion.div
       role="alert"
@@ -72,23 +114,66 @@ export function ApprovalCard({ approval, permissions, onDecide }: { approval: Pe
         ) : (
           <DiffView diff={approval.diff ?? ''} maxHeight={280} />
         )}
-        <div className="mt-3 flex items-center gap-2">
+        {denying && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void decide('deny', reason)
+            }}
+            className="mt-3 flex items-center gap-2"
+          >
+            <input
+              ref={reasonInput}
+              value={reason}
+              disabled={busy}
+              onChange={(e) => setReason(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setDenying(false)
+                  setReason('')
+                }
+              }}
+              placeholder="Optional: tell the agent why or what to do instead…"
+              aria-label="Reason for declining"
+              className="h-8 min-w-0 flex-1 rounded-lg border border-line-strong bg-bg px-2.5 text-ui text-fg outline-none placeholder:text-dim focus:border-crimson-line"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="h-8 shrink-0 rounded-lg border border-danger-line bg-danger-soft px-3 text-ui font-medium text-danger-hi transition-colors hover:bg-danger/20 disabled:opacity-50"
+            >
+              {reason.trim() ? 'Deny & tell agent' : risky ? 'Deny' : 'Decline'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => (setDenying(false), setReason(''))}
+              className="h-8 shrink-0 rounded-lg px-2 text-caption text-dim transition-colors hover:bg-elev-2 hover:text-muted"
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             disabled={busy}
             onClick={() => void decide('allow')}
-            className="h-8 rounded-lg bg-crimson px-3.5 text-ui font-semibold text-white transition-colors hover:bg-crimson-hi disabled:bg-elev-2 disabled:text-dim"
+            className="flex h-8 items-center gap-1.5 rounded-lg bg-crimson px-3.5 text-ui font-semibold text-white transition-colors hover:bg-crimson-hi disabled:bg-elev-2 disabled:text-dim"
           >
-            {risky ? 'Allow once' : approval.kind === 'command' ? 'Run' : approval.kind === 'tool' || approval.kind === 'computer' ? 'Allow' : 'Apply'}
+            <span>{risky ? 'Allow once' : approval.kind === 'command' ? 'Run' : approval.kind === 'tool' || approval.kind === 'computer' ? 'Allow' : 'Apply'}</span>
+            {!isMobile && <kbd className="rounded bg-black/25 px-1 font-mono text-[10px] font-normal text-white/80">Y</kbd>}
           </button>
           <button
             disabled={busy}
-            onClick={() => void decide('deny')}
-            className="h-8 rounded-lg border border-line-strong px-3.5 text-ui font-medium text-muted transition-colors hover:border-crimson-line hover:text-fg disabled:opacity-50"
+            onClick={() => (denying ? void decide('deny', reason) : openDeny())}
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong px-3.5 text-ui font-medium text-muted transition-colors hover:border-crimson-line hover:text-fg disabled:opacity-50"
           >
-            {risky ? 'Deny' : 'Decline'}
+            <span>{risky ? 'Deny' : 'Decline'}</span>
+            {!isMobile && <kbd className="rounded border border-line bg-elev px-1 font-mono text-[10px] text-dim">N</kbd>}
           </button>
           <div className="flex-1" />
-          {(switchToAuto || approval.kind === 'tool') && (
+          {canAlways && (
             <button
               disabled={busy}
               onClick={() => void decide('always')}
@@ -98,7 +183,8 @@ export function ApprovalCard({ approval, permissions, onDecide }: { approval: Pe
               className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-caption text-dim transition-colors hover:bg-elev-2 hover:text-muted disabled:opacity-50"
             >
               {switchToAuto ? <Lightning size={14} /> : <ShieldCheck size={14} />}
-              {switchToAuto ? 'Switch to Auto' : `Always allow ${approval.tool?.server} here`}
+              <span>{switchToAuto ? 'Switch to Auto' : `Always allow ${approval.tool?.server} here`}</span>
+              {!isMobile && <kbd className="rounded border border-line bg-elev px-1 font-mono text-[10px] text-dim">A</kbd>}
             </button>
           )}
         </div>

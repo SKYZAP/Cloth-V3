@@ -1773,6 +1773,72 @@ export class ChatService {
     return this.sharedSkills()
   }
 
+  /** Save this chat's setup settings as the shared default for all default (non-agent) chats. */
+  saveAsDefault(id: string): ChatSession {
+    const cur = this.get(id)
+    const own = this.projectKeys(cur.projectId)
+    const sharedPatch = Object.fromEntries(Object.entries(pickShared(cur)).filter(([k]) => !own.has(k))) as SharedSetup
+    if (Object.keys(sharedPatch).length) this.shareSetup(id, sharedPatch)
+    return this.get(id)
+  }
+
+  /** Active chat open on Desktop (for mobile companion session handoff). */
+  private activeDesktopId: string | null = null
+  private lastDailyGuardrailDay = ''
+
+  setActiveDesktop(id: string | null): void {
+    this.activeDesktopId = id
+  }
+
+  activeDesktop(): { id: string; title: string } | null {
+    if (!this.activeDesktopId) return null
+    try {
+      const s = this.get(this.activeDesktopId)
+      return { id: s.id, title: s.title }
+    } catch {
+      this.activeDesktopId = null
+      return null
+    }
+  }
+
+  /** Check optional per-run & daily spend guardrails after a turn completes; returns true if autonomous continuation should pause. */
+  private checkSpendGuardrails(sessionId: string): boolean {
+    const g = this.settings.get().spendGuardrails
+    if (!g || (g.runLimitUsd == null && g.dailyLimitUsd == null)) return false
+    let pause = false
+    if (g.runLimitUsd != null && g.runLimitUsd > 0) {
+      const r = this.ctx.db.prepare("SELECT COALESCE(SUM(cost), 0) AS c FROM usage_events WHERE source = 'chat' AND ref = ?").get(sessionId) as { c: number } | undefined
+      const runCost = r?.c ?? 0
+      if (runCost >= g.runLimitUsd) {
+        pause = true
+        this.ctx.emit('chat', {
+          sessionId,
+          type: 'report',
+          title: 'Spend guardrail paused autonomous run',
+          body: `This chat reached $${runCost.toFixed(2)} (limit $${g.runLimitUsd.toFixed(2)}). Auto-continue was paused.`
+        } satisfies ChatEvent)
+      }
+    }
+    if (g.dailyLimitUsd != null && g.dailyLimitUsd > 0) {
+      const day = new Date().toISOString().slice(0, 10)
+      if (this.lastDailyGuardrailDay !== day) {
+        const startOfDay = new Date(`${day}T00:00:00.000Z`).getTime()
+        const r = this.ctx.db.prepare('SELECT COALESCE(SUM(cost), 0) AS c FROM usage_events WHERE at >= ?').get(startOfDay) as { c: number } | undefined
+        const dailyCost = r?.c ?? 0
+        if (dailyCost >= g.dailyLimitUsd) {
+          this.lastDailyGuardrailDay = day
+          this.ctx.emit('chat', {
+            sessionId,
+            type: 'report',
+            title: 'Daily spend warning',
+            body: `Today's spend reached $${dailyCost.toFixed(2)} (warning threshold $${g.dailyLimitUsd.toFixed(2)}).`
+          } satisfies ChatEvent)
+        }
+      }
+    }
+    return pause
+  }
+
   /** Save setup keys as the shared setup and apply them to every other chat that isn't an agent's (without reordering the chat list). */
   private shareSetup(from: string, patch: SharedSetup): void {
     let changed = 0
@@ -1827,9 +1893,13 @@ export class ChatService {
     return this.approvals?.list(id) ?? []
   }
 
-  resolveApproval(approvalId: string, decision: ApprovalDecision): void {
+  allAttention(): { approvals: PendingApproval[]; questions: PendingQuestion[] } {
+    return { approvals: this.approvals?.listAll() ?? [], questions: this.approvals?.listAllQuestions() ?? [] }
+  }
+
+  resolveApproval(approvalId: string, decision: ApprovalDecision, reason?: string): void {
     if (!this.approvals) throw new Error('Approvals are not available')
-    this.approvals.resolve(approvalId, decision)
+    this.approvals.resolve(approvalId, decision, reason)
   }
 
   pendingQuestions(id: string): PendingQuestion[] {
@@ -2113,6 +2183,29 @@ export class ChatService {
     }
     if (idx >= 0) this.saveMessages(id, raw.slice(0, idx))
     return this.messages(id)
+  }
+
+  /** Branch a chat into a new session preserving config and history up to (and including) the given turn. */
+  fork(id: string, upToUiMessageId?: string): ChatSession {
+    const src = this.get(id)
+    const raw = this.rawMessages(id)
+    let cut = raw
+    if (upToUiMessageId) {
+      const idx = raw.findIndex((m) => 'timestamp' in m && `m${m.timestamp}` === upToUiMessageId)
+      if (idx >= 0) {
+        // Include everything in that turn up to the next user message.
+        let end = idx + 1
+        while (end < raw.length && raw[end].role !== 'user') end++
+        cut = raw.slice(0, end)
+      }
+    }
+    const { id: _id, createdAt: _c, updatedAt: _u, preview: _p, title, worktree: _wt, container: _ct, workflow: _wf, origin: _or, ...rest } = src
+    const branch = this.create({ ...rest, titleSource: 'user' })
+    this.update(branch.id, { title: `${title.replace(/\s*\(branch\)$/, '')} (branch)`, titleSource: 'user' })
+    const archived = this.archive(id)
+    if (archived.length) this.ctx.db.prepare('UPDATE sessions SET archive = ? WHERE id = ?').run(JSON.stringify(archived), branch.id)
+    if (cut.length) this.saveMessages(branch.id, cut)
+    return this.get(branch.id)
   }
 
   /** Build the user message; skills invoked with /name, agents tagged with @name and attached files ride along as tagged blocks. */
@@ -2761,7 +2854,12 @@ export class ChatService {
       // go straight into Build (unless the person wants to approve them), a finished build starts the review, and a
       // review that leaves nothing to fix (it fixes what it proves itself) finishes the workflow.
       const flow = this.get(id).workflow
-      const onward = autoAdvances(finished, flow)
+      const spendPaused = this.checkSpendGuardrails(id)
+      if (spendPaused && flow?.autoContinue !== false) {
+        this.setWorkflowAutoContinue(id, false)
+        this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
+      }
+      const onward = !spendPaused && autoAdvances(finished, flow)
       if (!error && finished && onward && flow?.stage === finished.stage && flow.autoContinue !== false) {
         await this.advanceWorkflow(id)
           .then(() => this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent))

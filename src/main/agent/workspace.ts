@@ -107,6 +107,7 @@ async function throughDependencyLink(rootReal: string, abs: string): Promise<boo
 export class ApprovalService {
   private pending = new Map<string, { approval: PendingApproval; done: (d: ApprovalDecision) => void }>()
   private questions = new Map<string, { question: PendingQuestion; done: (answer: string | null, cancelled?: boolean) => void }>()
+  private denyReasons = new Map<string, string>()
 
   /** Called when a chat starts waiting for the user (computer use hands the screen back). */
   onWait?: (sessionId: string) => void
@@ -131,14 +132,26 @@ export class ApprovalService {
     })
   }
 
-  resolve(id: string, decision: ApprovalDecision): void {
+  resolve(id: string, decision: ApprovalDecision, reason?: string): void {
     const p = this.pending.get(id)
     if (!p) throw new Error('This request is no longer waiting for an answer')
+    if (decision === 'deny' && reason?.trim()) this.denyReasons.set(p.approval.sessionId, reason.trim())
+    else this.denyReasons.delete(p.approval.sessionId)
     p.done(decision)
+  }
+
+  consumeReason(sessionId: string): string | null {
+    const r = this.denyReasons.get(sessionId) ?? null
+    if (r) this.denyReasons.delete(sessionId)
+    return r
   }
 
   list(sessionId: string): PendingApproval[] {
     return [...this.pending.values()].filter((p) => p.approval.sessionId === sessionId).map((p) => p.approval)
+  }
+
+  listAll(): PendingApproval[] {
+    return [...this.pending.values()].map((p) => p.approval)
   }
 
   /** Ask the user a question. Resolves with the answer, or null when they skip it; rejects when the chat is stopped. */
@@ -169,6 +182,10 @@ export class ApprovalService {
 
   listQuestions(sessionId: string): PendingQuestion[] {
     return [...this.questions.values()].filter((q) => q.question.sessionId === sessionId).map((q) => q.question)
+  }
+
+  listAllQuestions(): PendingQuestion[] {
+    return [...this.questions.values()].map((q) => q.question)
   }
 
   /** Deny everything still waiting for a chat (stop / delete). */
@@ -495,10 +512,12 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     const state = call.getStore()
     const decision = await o.approvals.request({ ...input, ...(risk ? { risk } : {}), sessionId: o.sessionId, toolCallId: state?.toolCallId ?? null }, state?.signal)
     if (decision === 'deny') {
+      const why = o.approvals.consumeReason(o.sessionId)
+      const note = why ? ` User feedback: "${why}". Follow their feedback.` : ' Do not retry it; ask the user how to proceed.'
       throw new Error(
         input.kind === 'command'
-          ? `The user declined to run this command. Do not retry it; ask the user how to proceed.`
-          : `The user declined this change to ${input.path}. Do not retry the same change; ask the user what they want instead.`
+          ? `The user declined to run this command.${note}`
+          : `The user declined this change to ${input.path}.${note}`
       )
     }
     // "Always" ("Switch to Auto" on a risky action) allows this one and stops asking from now on.

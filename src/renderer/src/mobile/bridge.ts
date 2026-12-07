@@ -10,6 +10,7 @@ import { deviceName, getPref, native, onResume, openExternal, setPref, shareImag
  */
 
 const PAIRING_KEY = 'cloth.pairing'
+const PAIRINGS_KEY = 'cloth.pairings'
 const HOST_KEY = 'cloth.lastHost'
 
 export type ConnectionState = RemoteState | 'loading' | 'unconfigured'
@@ -17,12 +18,30 @@ export type ConnectionState = RemoteState | 'loading' | 'unconfigured'
 interface Connection {
   state: ConnectionState
   pairing: PairingPayload | null
+  /** All saved PC pairings on this phone so users can switch between machines without re-pairing. */
+  pairings: PairingPayload[]
   info: RemoteInfo | null
-  /** Bumped after a reconnect so screens remount and reload what they show. */
+  /** Bumped after a reconnect so views can refresh quietly without remounting or losing drafts. */
   generation: number
 }
 
-export const useConnection = create<Connection>(() => ({ state: 'loading', pairing: null, info: null, generation: 0 }))
+export const useConnection = create<Connection>(() => ({ state: 'loading', pairing: null, pairings: [], info: null, generation: 0 }))
+
+async function loadSavedPairings(): Promise<PairingPayload[]> {
+  const raw = await getPref(PAIRINGS_KEY)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as PairingPayload[]).filter((p) => p && typeof p.id === 'string' && typeof p.k === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+async function persistPairings(list: PairingPayload[], active: PairingPayload | null): Promise<void> {
+  await setPref(PAIRINGS_KEY, list.length ? JSON.stringify(list) : null)
+  await setPref(PAIRING_KEY, active ? JSON.stringify(active) : null)
+}
 
 const listeners = new Set<(channel: string, payload: unknown) => void>()
 let client: RemoteClient | null = null
@@ -58,19 +77,23 @@ function start(pairing: PairingPayload, preferHost: string | null, name: string)
 }
 
 export async function initConnection(): Promise<void> {
+  const saved = await loadSavedPairings()
   const raw = await getPref(PAIRING_KEY)
-  if (!raw) return useConnection.setState({ state: 'unconfigured' })
+  if (!raw && !saved.length) return useConnection.setState({ state: 'unconfigured', pairings: [] })
   try {
-    const pairing = JSON.parse(raw) as PairingPayload
-    useConnection.setState({ pairing })
+    const pairing = raw ? (JSON.parse(raw) as PairingPayload) : saved[0]
+    const pairings = saved.some((p) => p.id === pairing.id) ? saved : [pairing, ...saved]
+    if (pairings.length !== saved.length) await setPref(PAIRINGS_KEY, JSON.stringify(pairings))
+    useConnection.setState({ pairing, pairings })
     start(pairing, await getPref(HOST_KEY), await deviceName())
   } catch {
-    useConnection.setState({ state: 'unconfigured' })
+    useConnection.setState({ state: 'unconfigured', pairings: saved })
   }
 }
 
 /** Pairs with the code from the desktop's QR. Resolves once connected; throws with the reason otherwise. */
 export async function pairWith(text: string): Promise<void> {
+  const prevPairing = useConnection.getState().pairing
   const pairing = decodePairing(text)
   const c = start(pairing, null, await deviceName())
   await new Promise<void>((resolve, reject) => {
@@ -83,21 +106,53 @@ export async function pairWith(text: string): Promise<void> {
         unsub()
         c.close()
         client = null
-        useConnection.setState({ state: 'unconfigured', pairing: null })
+        if (prevPairing) {
+          useConnection.setState({ pairing: prevPairing })
+          void deviceName().then((name) => start(prevPairing, null, name))
+        } else {
+          useConnection.setState({ state: 'unconfigured', pairing: null })
+        }
         reject(new Error(s.state === 'unpaired' ? 'Your PC refused this code — it may have expired. Make a new one in Settings → Phone.' : (s.info?.error ?? "Couldn't reach your PC")))
       }
     })
   })
-  await setPref(PAIRING_KEY, JSON.stringify(pairing))
-  useConnection.setState({ pairing })
+  const cur = useConnection.getState().pairings
+  const pairings = [pairing, ...cur.filter((p) => p.id !== pairing.id)]
+  await persistPairings(pairings, pairing)
+  useConnection.setState({ pairing, pairings })
 }
 
-export async function forgetPairing(): Promise<void> {
-  client?.close()
-  client = null
-  await setPref(PAIRING_KEY, null)
+/** Switch to another previously paired PC without losing saved credentials. */
+export async function switchPairing(id: string): Promise<void> {
+  const { pairings, pairing } = useConnection.getState()
+  const target = pairings.find((p) => p.id === id)
+  if (!target || target.id === pairing?.id) return
+  await setPref(PAIRING_KEY, JSON.stringify(target))
   await setPref(HOST_KEY, null)
-  useConnection.setState({ state: 'unconfigured', pairing: null, info: null })
+  useConnection.setState((s) => ({ pairing: target, info: null, generation: s.generation + 1 }))
+  start(target, null, await deviceName())
+}
+
+export async function forgetPairing(id?: string): Promise<void> {
+  const { pairings, pairing } = useConnection.getState()
+  const targetId = id ?? pairing?.id
+  const rest = targetId ? pairings.filter((p) => p.id !== targetId) : []
+  if (!targetId || targetId === pairing?.id) {
+    client?.close()
+    client = null
+    await setPref(HOST_KEY, null)
+    const next = rest[0] ?? null
+    await persistPairings(rest, next)
+    if (next) {
+      useConnection.setState((s) => ({ pairing: next, pairings: rest, info: null, generation: s.generation + 1 }))
+      start(next, null, await deviceName())
+    } else {
+      useConnection.setState({ state: 'unconfigured', pairing: null, pairings: [], info: null })
+    }
+    return
+  }
+  await persistPairings(rest, pairing)
+  useConnection.setState({ pairings: rest })
 }
 
 export function reconnectNow(): void {

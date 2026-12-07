@@ -28,7 +28,9 @@ import { armSpecShip } from '@/pages/Chat'
  * Progress is saved per step (settings.onboarding); skipped steps show on the Dashboard until done.
  */
 
-const LABEL: Record<OnboardingStep, string> = { welcome: 'Welcome', model: 'Model', folder: 'Folder', langs: 'Languages', deps: 'Tools check', import: 'Import', modes: 'Ways to work' }
+const LABEL: Record<OnboardingStep, string> = { welcome: 'Welcome', model: 'Model', folder: 'Workspace', langs: 'Languages', deps: 'Tools check', import: 'Import', modes: 'Start chatting' }
+const CORE_STEPS: OnboardingStep[] = ['welcome', 'model', 'folder', 'modes']
+const OPTIONAL_STEPS: OnboardingStep[] = ['langs', 'deps', 'import']
 const NUMBERED = ONBOARDING_STEPS.slice(1)
 
 /** Providers the model step offers first; the rest of the presets are under "More". */
@@ -48,6 +50,7 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
   const updateSettings = useApp((s) => s.updateSettings)
   const settings = useApp((s) => s.settings)!
   const [step, setStep] = useState<OnboardingStep>(initial)
+  const [showOptional, setShowOptional] = useState(() => OPTIONAL_STEPS.includes(initial))
   const [done, setDone] = useState<Set<OnboardingStep>>(() => new Set(saved?.completedAt ? NUMBERED : NUMBERED.filter((s) => !saved?.skipped.includes(s) && ONBOARDING_STEPS.indexOf(s) < ONBOARDING_STEPS.indexOf(saved?.step ?? 'welcome'))))
   const [skipped, setSkipped] = useState<Set<OnboardingStep>>(() => new Set(saved?.skipped ?? []))
 
@@ -92,8 +95,17 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
     setStep(next)
     void save({ step: next, skipped: [...nextSkipped] })
   }
-  const nextOf = (s: OnboardingStep) => ONBOARDING_STEPS[Math.min(ONBOARDING_STEPS.indexOf(s) + 1, ONBOARDING_STEPS.length - 1)]
-  const prevOf = (s: OnboardingStep) => ONBOARDING_STEPS[Math.max(ONBOARDING_STEPS.indexOf(s) - 1, 0)]
+  const activeSteps = showOptional ? ONBOARDING_STEPS : CORE_STEPS
+  const nextOf = (s: OnboardingStep) => {
+    const idx = activeSteps.indexOf(s)
+    if (idx < 0) return ONBOARDING_STEPS[Math.min(ONBOARDING_STEPS.indexOf(s) + 1, ONBOARDING_STEPS.length - 1)]
+    return activeSteps[Math.min(idx + 1, activeSteps.length - 1)]
+  }
+  const prevOf = (s: OnboardingStep) => {
+    const idx = activeSteps.indexOf(s)
+    if (idx < 0) return ONBOARDING_STEPS[Math.max(ONBOARDING_STEPS.indexOf(s) - 1, 0)]
+    return activeSteps[Math.max(idx - 1, 0)]
+  }
   const advance = (mark: 'done' | 'skipped' = 'done') => go(nextOf(step), mark)
   const back = () => setStep(prevOf(step))
 
@@ -104,6 +116,7 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
     close()
   }
   const asking = useRef(false)
+  const askCloseRef = useRef<() => Promise<void>>(async () => undefined)
   const askClose = async () => {
     if (settings.onboarding?.completedAt) return close()
     if (asking.current) return
@@ -112,15 +125,40 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
     asking.current = false
     if (leave) await later()
   }
+  askCloseRef.current = askClose
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !asking.current) void askClose()
+      if (e.key === 'Escape' && !asking.current) void askCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
 
   const common = { advance, back, skip: () => advance('skipped') }
+  const renderStepButton = (s: OnboardingStep, num: number | null) => {
+    const isOn = s === step
+    const isDone = done.has(s) && !isOn
+    const isSkipped = skipped.has(s) && !isOn
+    return (
+      <button
+        key={s}
+        type="button"
+        onClick={() => setStep(s)}
+        aria-current={isOn ? 'step' : undefined}
+        className={clsx('flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-ui', isOn ? 'bg-elev text-fg' : 'text-dim hover:bg-elev hover:text-muted')}
+      >
+        <span
+          className={clsx(
+            'grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border-[1.5px] font-mono text-[10px]',
+            isOn ? 'border-crimson-hi text-crimson-text' : isDone ? 'border-ok bg-ok text-[#0b1a11]' : isSkipped ? 'border-dashed border-line-strong' : 'border-line-strong'
+          )}
+        >
+          {isDone ? <Check size={10} weight="bold" /> : isSkipped ? '–' : num ?? ''}
+        </span>
+        {LABEL[s]}
+      </button>
+    )
+  }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-[2px]">
       <div role="dialog" aria-modal="true" aria-labelledby="onboarding-title" className="grid h-[min(620px,calc(100vh-48px))] w-[min(900px,100%)] grid-cols-[208px_1fr] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl border border-line-strong bg-panel shadow-2xl shadow-black/60">
@@ -129,31 +167,17 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
             <Logo size={18} />
             Set up Cloth
           </div>
-          {ONBOARDING_STEPS.map((s, i) => {
-            const isOn = s === step
-            const isDone = done.has(s) && !isOn
-            const isSkipped = skipped.has(s) && !isOn
-            return (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStep(s)}
-                aria-current={isOn ? 'step' : undefined}
-                className={clsx('flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-ui', isOn ? 'bg-elev text-fg' : 'text-dim hover:bg-elev hover:text-muted')}
-              >
-                <span
-                  className={clsx(
-                    'grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border-[1.5px] font-mono text-[10px]',
-                    isOn ? 'border-crimson-hi text-crimson-text' : isDone ? 'border-ok bg-ok text-[#0b1a11]' : isSkipped ? 'border-dashed border-line-strong' : 'border-line-strong'
-                  )}
-                >
-                  {isDone ? <Check size={10} weight="bold" /> : isSkipped ? '–' : i === 0 ? '' : i}
-                </span>
-                {LABEL[s]}
-              </button>
-            )
-          })}
-          <p className="mt-auto px-2 text-caption leading-snug text-dim">Skipped steps show on the Dashboard. You can run setup again from Settings.</p>
+          {CORE_STEPS.map((s, i) => renderStepButton(s, i === 0 ? null : i))}
+          <button
+            type="button"
+            onClick={() => setShowOptional((v) => !v)}
+            className="mt-3 flex items-center gap-1.5 px-2 py-1 text-left text-micro font-semibold uppercase tracking-[0.06em] text-dim hover:text-muted"
+          >
+            <CaretDown size={11} className={clsx('transition-transform', !showOptional && '-rotate-90')} />
+            Optional setup
+          </button>
+          {showOptional && OPTIONAL_STEPS.map((s) => renderStepButton(s, null))}
+          <p className="mt-auto px-2 text-caption leading-snug text-dim">3 quick steps to start chatting. Optional tools & imports stay available here or in Settings.</p>
         </aside>
         <div className="relative flex min-h-0 min-w-0 flex-col">
           <button type="button" onClick={() => void askClose()} aria-label="Close setup" className="absolute top-3 right-3 z-10 rounded-md p-1.5 text-dim hover:bg-elev hover:text-fg">
@@ -605,7 +629,8 @@ function LanguagesStep({
   const updateSettings = useApp((s) => s.updateSettings)
   const toast = useApp((s) => s.toast)
   const ls = useLanguageServers([...langs])
-  const [library, setLibrary] = useState(true)
+  // Opt-in by default so first-run setup never silently spends API credits without explicit consent.
+  const [library, setLibrary] = useState(false)
   const [cadence, setCadence] = useState<BestPracticeCadence>('monthly')
   const [busy, setBusy] = useState(false)
   const picked = LANGUAGES.filter((l) => langs.has(l.id))
@@ -645,7 +670,7 @@ function LanguagesStep({
     <Pane
       n={3}
       title="What do you write?"
-      lede={`${scan?.languages.length ? 'Picked from your folder. ' : ''}Cloth turns on code intelligence for these, and can keep a library of current good practice for the agent to look up.`}
+      lede={`${scan?.languages.length ? 'Picked from your folder. ' : ''}Cloth turns on code intelligence for these. You can also opt in below to build a background best-practice library.`}
       footer={
         <>
           <Button variant="ghost" onClick={back}>

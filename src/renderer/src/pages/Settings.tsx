@@ -54,8 +54,11 @@ import { ACCESS_LEVELS, maxDelegatedAccess, type AgentAccess } from '@shared/acc
 
 type SectionId = 'models' | 'chat' | 'coding' | 'languages' | 'subagents' | 'web' | 'network' | 'knowledge' | 'design' | 'phone' | 'swatches' | 'mcp' | 'deps' | 'about'
 
+type SectionGroup = 'Models & Agents' | 'General & Chat' | 'Code Quality' | 'Services & Network' | 'Data & About'
+
 interface SectionDef {
   id: SectionId
+  group: SectionGroup
   title: string
   icon: Icon
   blurb: string
@@ -65,20 +68,20 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: 'models', title: 'Models', icon: Cpu, blurb: 'Which model does each job. Add or edit providers on the Models page.', keywords: 'default model embedding image llm provider' },
-  { id: 'chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, how long ones stay within the model’s limit, the background behind them, and how agents tidy the code they write.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact summarise summarize context window title name rename ai titles background theme shader animation flow waves strength' },
-  { id: 'coding', title: 'Coding rules', icon: Code, blurb: 'Rule checks on the code agents write.', keywords: 'style conventions lint ast-grep sgconfig agents.md claude.md preferences rules' },
-  { id: 'languages', title: 'Languages', icon: Translate, blurb: 'The languages you work in, and the language servers that give agents go to definition, references and type errors.', keywords: 'lsp language server code intelligence gopls rust-analyzer clangd jdtls pyright typescript go rust c++ java install', desktopOnly: true },
-  { id: 'subagents', title: 'Subagents', icon: Robot, blurb: 'Helpers a chat can hand parts of a task to, what they may do, and the reasoning levels they run at.', keywords: 'task delegate reader writer operator access reasoning tier parallel turns agent' },
-  { id: 'web', title: 'Web search', icon: GlobeHemisphereWest, blurb: 'Where chats look things up when web search is on.', keywords: 'searxng obscura web_fetch internet results' },
-  { id: 'network', title: 'Network', icon: ShieldCheck, blurb: 'How Cloth reaches sites over HTTPS, and certificates it trusts on networks that inspect it.', keywords: 'certificate cert ca pem crt ssl tls https proxy corporate company antivirus norton zscaler trust store mcp web search' },
-  { id: 'knowledge', title: 'Knowledge', icon: Books, blurb: 'How documents are split before they’re indexed. Changes apply to documents added afterwards.', keywords: 'chunk chunking overlap rag index' },
-  { id: 'design', title: 'Design systems', icon: Palette, blurb: 'Palettes, type and shape that projects follow.', keywords: 'design system palette colours colors fonts theme tokens tailwind shadcn DESIGN.md' },
-  { id: 'phone', title: 'Phone', icon: DeviceMobile, blurb: 'Chat with Cloth from the Android app.', keywords: 'mobile android pair qr remote tailscale wifi', desktopOnly: true },
-  { id: 'swatches', title: 'Swatches', icon: SwatchesIcon, blurb: 'Where the pages chats publish are served, and who can open them.', keywords: 'swatch swatches port server network share link lan wifi page', desktopOnly: true },
-  { id: 'mcp', title: 'MCP server', icon: PlugsConnected, blurb: 'Lets other apps, like your editor, use Cloth’s skills and knowledge.', keywords: 'mcp port server claude cursor' },
-  { id: 'deps', title: 'Dependencies', icon: Package, blurb: 'Programs Cloth ships with, the ones it uses from this PC, and what each one is for.', keywords: 'git github gh docker rancher nerdctl container engine node python bash powershell obscura searxng openspec installed programs tools requirements', desktopOnly: true },
-  { id: 'about', title: 'Data & about', icon: Info, blurb: 'Where Cloth keeps its data, and which version you have.', keywords: 'data folder version database about update updates github release setup onboarding first run welcome languages import' }
+  { id: 'models', group: 'Models & Agents', title: 'Models', icon: Cpu, blurb: 'Which model does each job, plus optional spend guardrails. Add or edit providers on the Models page.', keywords: 'default model embedding image llm provider spend budget guardrail cost limit' },
+  { id: 'subagents', group: 'Models & Agents', title: 'Subagents', icon: Robot, blurb: 'Helpers a chat can hand parts of a task to, what they may do, and the reasoning levels they run at.', keywords: 'task delegate reader writer operator access reasoning tier parallel turns agent' },
+  { id: 'chat', group: 'General & Chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, how long ones stay within the model’s limit, the background behind them, and how agents tidy the code they write.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact summarise summarize context window title name rename ai titles background theme shader animation flow waves strength' },
+  { id: 'knowledge', group: 'General & Chat', title: 'Knowledge', icon: Books, blurb: 'How documents are split before they’re indexed. Changes apply to documents added afterwards.', keywords: 'chunk chunking overlap rag index' },
+  { id: 'design', group: 'General & Chat', title: 'Design systems', icon: Palette, blurb: 'Palettes, type and shape that projects follow (also available under Swatches → Design Systems).', keywords: 'design system palette colours colors fonts theme tokens tailwind shadcn DESIGN.md' },
+  { id: 'coding', group: 'Code Quality', title: 'Coding rules', icon: Code, blurb: 'Rule checks on the code agents write.', keywords: 'style conventions lint ast-grep sgconfig agents.md claude.md preferences rules' },
+  { id: 'languages', group: 'Code Quality', title: 'Languages', icon: Translate, blurb: 'The languages you work in, and the language servers that give agents go to definition, references and type errors.', keywords: 'lsp language server code intelligence gopls rust-analyzer clangd jdtls pyright typescript go rust c++ java install', desktopOnly: true },
+  { id: 'web', group: 'Services & Network', title: 'Web search', icon: GlobeHemisphereWest, blurb: 'Where chats look things up when web search is on.', keywords: 'searxng obscura web_fetch internet results' },
+  { id: 'network', group: 'Services & Network', title: 'Network', icon: ShieldCheck, blurb: 'How Cloth reaches sites over HTTPS, and certificates it trusts on networks that inspect it.', keywords: 'certificate cert ca pem crt ssl tls https proxy corporate company antivirus norton zscaler trust store mcp web search' },
+  { id: 'phone', group: 'Services & Network', title: 'Phone', icon: DeviceMobile, blurb: 'Chat with Cloth from the Android app.', keywords: 'mobile android pair qr remote tailscale wifi', desktopOnly: true },
+  { id: 'swatches', group: 'Services & Network', title: 'Swatches', icon: SwatchesIcon, blurb: 'Where the pages chats publish are served, and who can open them.', keywords: 'swatch swatches port server network share link lan wifi page', desktopOnly: true },
+  { id: 'mcp', group: 'Services & Network', title: 'MCP server', icon: PlugsConnected, blurb: 'Lets other apps, like your editor, use Cloth’s skills and knowledge.', keywords: 'mcp port server claude cursor' },
+  { id: 'deps', group: 'Data & About', title: 'Dependencies', icon: Package, blurb: 'Programs Cloth ships with, the ones it uses from this PC, and what each one is for.', keywords: 'git github gh docker rancher nerdctl container engine node python bash powershell obscura searxng openspec installed programs tools requirements', desktopOnly: true },
+  { id: 'about', group: 'Data & About', title: 'Data & about', icon: Info, blurb: 'Where Cloth keeps its data, and which version you have.', keywords: 'data folder version database about update updates github release setup onboarding first run welcome languages import' }
 ]
 
 const LAST_SECTION = 'cloth.settingsSection'
@@ -154,6 +157,17 @@ function SettingsDocument({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<SectionId>(savedSection)
+  const [savedNotice, setSavedNotice] = useState(false)
+  const firstSettings = useRef(true)
+  useEffect(() => {
+    if (firstSettings.current) {
+      firstSettings.current = false
+      return
+    }
+    setSavedNotice(true)
+    const t = setTimeout(() => setSavedNotice(false), 1600)
+    return () => clearTimeout(t)
+  }, [settings])
   const scroller = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const q = query.trim().toLowerCase()
@@ -212,7 +226,14 @@ function SettingsDocument({ settings }: { settings: Settings }) {
   return (
     <div className="flex h-full">
       <aside className="flex w-[240px] shrink-0 flex-col gap-4 border-r border-line/60 px-3 pb-4 pt-6">
-        <h1 className="px-2 text-title font-semibold tracking-tight">Settings</h1>
+        <div className="flex items-center justify-between gap-2 px-2">
+          <h1 className="text-title font-semibold tracking-tight">Settings</h1>
+          {savedNotice && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-micro font-medium text-ok">
+              <CheckCircle size={11} weight="fill" /> Saved
+            </span>
+          )}
+        </div>
         <div className="relative">
           <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-[9px] text-dim" />
           <Input ref={search} className="pl-8 pr-14" placeholder="Find a setting" aria-label="Find a setting" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} />
@@ -225,30 +246,37 @@ function SettingsDocument({ settings }: { settings: Settings }) {
           )}
         </div>
         <nav aria-label="Settings sections" className="-mx-0.5 flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
-          {sections.map((s) => {
+          {sections.map((s, idx) => {
             const hit = matches(s, q)
             const on = hit && s.id === active
             const n = countIn(s.id)
+            const showGroup = idx === 0 || sections[idx - 1].group !== s.group
             return (
-              <button
-                key={s.id}
-                onClick={() => jump(s.id)}
-                disabled={!hit}
-                aria-current={on ? 'true' : undefined}
-                className={clsx(
-                  'flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 text-left text-ui font-medium transition-colors',
-                  on ? 'bg-elev text-fg' : 'text-dim hover:bg-elev hover:text-fg',
-                  !hit && 'pointer-events-none opacity-35'
+              <div key={s.id} className="flex flex-col">
+                {showGroup && (
+                  <div className={clsx('px-2 pb-1 text-micro font-semibold uppercase tracking-[0.08em] text-dim', idx > 0 ? 'pt-3' : 'pt-0.5')}>
+                    {s.group}
+                  </div>
                 )}
-              >
-                <s.icon size={16} weight={on ? 'fill' : 'regular'} />
-                <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                {n > 0 && (
-                  <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-elev-2 px-1.5 text-micro font-semibold text-muted" title={`${n} changed from the default`}>
-                    {n}
-                  </span>
-                )}
-              </button>
+                <button
+                  onClick={() => jump(s.id)}
+                  disabled={!hit}
+                  aria-current={on ? 'true' : undefined}
+                  className={clsx(
+                    'flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 text-left text-ui font-medium transition-colors',
+                    on ? 'bg-elev text-fg' : 'text-dim hover:bg-elev hover:text-fg',
+                    !hit && 'pointer-events-none opacity-35'
+                  )}
+                >
+                  <s.icon size={16} weight={on ? 'fill' : 'regular'} />
+                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  {n > 0 && (
+                    <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-elev-2 px-1.5 text-micro font-semibold text-muted" title={`${n} changed from the default`}>
+                      {n}
+                    </span>
+                  )}
+                </button>
+              </div>
             )
           })}
         </nav>
@@ -269,9 +297,11 @@ function SettingsDocument({ settings }: { settings: Settings }) {
           {shown.map((s) => (
             <section key={s.id} id={`settings-${s.id}`} aria-labelledby={`settings-${s.id}-title`} className="scroll-mt-4 pb-6 pt-3">
               <h2 id={`settings-${s.id}-title`} className="text-section font-semibold">
-                {s.title}
+                <HighlightMatch text={s.title} query={q} />
               </h2>
-              <p className="mb-4 mt-0.5 max-w-[60ch] text-ui text-dim">{s.blurb}</p>
+              <p className="mb-4 mt-0.5 max-w-[60ch] text-ui text-dim">
+                <HighlightMatch text={s.blurb} query={q} />
+              </p>
               <SectionBody id={s.id} settings={settings} />
             </section>
           ))}
@@ -373,6 +403,7 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
   switch (id) {
     case 'models':
       return (
+        <>
         <Group>
           <Row label="Chat">
             <ModelPicker className="w-72 mobile:w-full" value={settings.defaultModel} onChange={(m) => void update({ defaultModel: m })} allowNone noneLabel="None" />
@@ -384,6 +415,8 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
             <ModelPicker className="w-72 mobile:w-full" kind="image" value={settings.imageModel} onChange={(m) => void update({ imageModel: m })} allowNone noneLabel="First image model available" />
           </Row>
         </Group>
+        <SpendGuardrailsGroup settings={settings} onUpdate={update} />
+        </>
       )
     case 'chat':
       return (
@@ -1261,5 +1294,82 @@ function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: n
       <Input type="number" className="w-28" min={min} max={max} step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
       {suffix && <span className="text-caption text-dim">{suffix}</span>}
     </div>
+  )
+}
+
+/** Highlights matching search query substrings in Settings headings and blurbs. */
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  if (!query) return <>{text}</>
+  const idx = text.toLowerCase().indexOf(query)
+  if (idx < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded bg-crimson-soft px-0.5 text-fg">{text.slice(idx, idx + query.length)}</mark>
+      {text.slice(idx + query.length)}
+    </>
+  )
+}
+
+/** Optional per-run and daily USD spend limits for autonomous chats and workflows. */
+function SpendGuardrailsGroup({ settings, onUpdate }: { settings: Settings; onUpdate(patch: Partial<Settings>): Promise<void> }) {
+  const g = settings.spendGuardrails ?? { dailyLimitUsd: null, runLimitUsd: null }
+  const [daily, setDaily] = useState(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')
+  const [perRun, setPerRun] = useState(g.runLimitUsd != null ? String(g.runLimitUsd) : '')
+  useEffect(() => {
+    setDaily(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')
+    setPerRun(g.runLimitUsd != null ? String(g.runLimitUsd) : '')
+  }, [g.dailyLimitUsd, g.runLimitUsd])
+
+  const parse = (raw: string): number | null => {
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    const n = Number(trimmed)
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
+  }
+  const commit = (field: 'dailyLimitUsd' | 'runLimitUsd', raw: string) => {
+    const val = parse(raw)
+    if (field === 'dailyLimitUsd') setDaily(val != null ? String(val) : '')
+    else setPerRun(val != null ? String(val) : '')
+    if (g[field] !== val) void onUpdate({ spendGuardrails: { ...g, [field]: val } })
+  }
+
+  return (
+    <Group title="Spend guardrails">
+      <Row label="Daily spend warning" hint="Notify once per day when total API spend crosses this USD threshold. Leave blank for no limit.">
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-caption text-dim">$</span>
+          <Input
+            type="number"
+            min={0}
+            step={0.5}
+            placeholder="Off"
+            aria-label="Daily spend warning in USD"
+            className="w-28"
+            value={daily}
+            onChange={(e) => setDaily(e.target.value)}
+            onBlur={() => commit('dailyLimitUsd', daily)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+        </div>
+      </Row>
+      <Row label="Pause autonomous runs at" hint="Pauses Spec → Ship auto-continue and notifies you when a single chat crosses this USD limit.">
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-caption text-dim">$</span>
+          <Input
+            type="number"
+            min={0}
+            step={0.25}
+            placeholder="Off"
+            aria-label="Per-run spend pause in USD"
+            className="w-28"
+            value={perRun}
+            onChange={(e) => setPerRun(e.target.value)}
+            onBlur={() => commit('runLimitUsd', perRun)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+        </div>
+      </Row>
+    </Group>
   )
 }

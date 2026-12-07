@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
 import { ChatCircleDots, Check, PaperPlaneRight } from '@phosphor-icons/react'
 import type { PendingQuestion } from '@shared/types'
+import { isMobile } from '@/lib/platform'
 
 /** Inline question from the agent (`ask_user`): pick an option, type an answer, or skip. */
 export function QuestionCard({ question, onAnswer }: { question: PendingQuestion; onAnswer(answer: string | null): Promise<void> | void }) {
@@ -23,6 +24,26 @@ export function QuestionCard({ question, onAnswer }: { question: PendingQuestion
       if (multiAnswer) void send(multiAnswer)
     } else if (other.trim()) void send(other.trim())
   }
+
+  // Number keys 1–9 pick single-select options immediately when no text field or dialog is focused.
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
+  keyRef.current = (e: KeyboardEvent) => {
+    if (busy || question.multiple || !question.options.length || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
+    const t = e.target as HTMLElement | null
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm') || !!t.closest('[role="dialog"]'))) return
+    if (document.querySelector('[role="dialog"]')) return
+    const n = Number(e.key)
+    if (n >= 1 && n <= Math.min(9, question.options.length)) {
+      e.preventDefault()
+      void send(question.options[n - 1])
+    }
+  }
+  useEffect(() => {
+    if (isMobile) return
+    const onKey = (e: KeyboardEvent) => keyRef.current(e)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <motion.div

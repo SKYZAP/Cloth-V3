@@ -202,6 +202,7 @@ export function createApi(s: Services): ClothApi {
     panel: {
       root: async (id) => s.panel.root(id),
       list: (id, dir) => s.panel.list(id, dir),
+      searchFiles: (id, query, includeDirs) => s.panel.searchFiles(id, query, includeDirs),
       read: (id, path) => s.panel.read(id, path),
       open: async (id, path) => {
         const err = await shell.openPath(s.panel.absolute(id, path))
@@ -252,14 +253,18 @@ export function createApi(s: Services): ClothApi {
       sharedSkills: async () => s.chat.sharedSkills(),
       setSharedSkills: async (names, mode) => s.chat.setSharedSkills(names, mode),
       reorder: async (ids, clear) => s.chat.reorder(ids, clear),
-      update: async (id, patch) => {
-        // Changes made in a chat's Setup are the setup for every chat; its model, effort and mode carry over to new chats.
-        const next = s.chat.update(id, s.chat.rememberPicks(id, patch), { share: true })
+      update: async (id, patch, opts) => {
+        // When `opts.local` is true (per-chat Setup edits), keep changes local to this chat until the user clicks "Save as default".
+        const share = opts?.local ? false : true
+        const next = s.chat.update(id, s.chat.rememberPicks(id, patch), { share })
         // A different model: fetch its current context size in the background (a slow provider must not hold up the
         // switch); the meter is told to look again once it's known.
         if (patch.model) s.chat.refreshLimits(id, patch.model, true)
         return next
       },
+      saveAsDefault: async (id) => s.chat.saveAsDefault(id),
+      setActive: async (id) => s.chat.setActiveDesktop(id),
+      active: async () => s.chat.activeDesktop(),
       remove: async (id) => {
         s.panel.terminals.killSession(id)
         s.chat.remove(id)
@@ -272,9 +277,11 @@ export function createApi(s: Services): ClothApi {
       unnudge: async (id, nudgeId) => s.chat.unnudge(id, nudgeId),
       nudges: async (id) => s.chat.nudges(id),
       rewind: async (id, messageId) => s.chat.rewind(id, messageId),
+      fork: async (id, upToMessageId) => s.chat.fork(id, upToMessageId),
       running: async () => s.chat.runningIds(),
+      allAttention: async () => s.chat.allAttention(),
       pendingApprovals: async (id) => s.chat.pendingApprovals(id),
-      resolveApproval: async (approvalId, decision) => s.chat.resolveApproval(approvalId, decision),
+      resolveApproval: async (approvalId, decision, reason) => s.chat.resolveApproval(approvalId, decision, reason),
       pendingQuestions: async (id) => s.chat.pendingQuestions(id),
       answerQuestion: async (questionId, answer) => s.chat.answerQuestion(questionId, answer),
       undoChange: (id, toolCallId, force) => s.chat.undoChange(id, toolCallId, force),

@@ -12,13 +12,18 @@ import {
   ArrowElbowDownRight,
   Books,
   Brain,
+  CaretLeft,
   CaretRight,
   Check,
   ChatCircleDots,
   ClockCountdown,
   Copy,
+  FileText,
   FolderPlus,
   FolderSimple,
+  GitBranch,
+  GitFork,
+  GlobeHemisphereWest,
   SidebarSimple,
   MagnifyingGlass,
   NotePencil,
@@ -27,6 +32,7 @@ import {
   Plus,
   Sparkle,
   Stop,
+  TerminalWindow,
   Trash,
   X
 } from '@phosphor-icons/react'
@@ -74,6 +80,7 @@ import { openSpecDocs } from './chat/setupNav'
 import { docsVersion, ticketProgress } from '@/lib/tickets'
 import { cyclesPermission, nextModePatch, planStatus } from '@/lib/permissions'
 import { drain, enqueue, promote, requeue, setNudges, unqueue, useQueue, type QueuedMessage } from '@/lib/queue'
+import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
 import { agentSlug, invokedSkills, mentionAt, mentionedAgents, SkillText, SkillToken, slashAt, unknownSkills } from './chat/slash'
 import { AgentFace } from '@/components/AgentFace'
 
@@ -130,7 +137,11 @@ export function ChatPage() {
   // Only say there are no chats once the list has actually loaded (not while the phone is reconnecting).
   const [loaded, setLoaded] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('cloth.chat') || null)
-  const [running, setRunning] = useState<Set<string>>(new Set())
+  const runningIds = useChatRuntime((s) => s.runningIds)
+  const running = useMemo(() => new Set(runningIds), [runningIds])
+  const runtimeApprovals = useChatRuntime((s) => s.approvals)
+  const runtimeQuestions = useChatRuntime((s) => s.questions)
+  const reconnectTick = useApp((s) => s.reconnectTick)
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState(false)
   const side = useSideBySide()
@@ -142,13 +153,15 @@ export function ChatPage() {
     const list = await api.chat.list()
     setSessions(list)
     setLoaded(true)
-    setRunning(new Set(await api.chat.running()))
     if (!activeId || !list.some((s) => s.id === activeId)) setActiveId(list[0]?.id ?? null)
   }
   useEffect(() => {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  useEffect(() => {
+    if (reconnectTick > 0) void api.chat.list().then(setSessions).catch(() => undefined)
+  }, [reconnectTick])
   // Another screen (first-run setup) made a chat and asked for it: reload the list and show it.
   const chatToOpen = useApp((s) => s.chatToOpen)
   useEffect(() => {
@@ -169,24 +182,13 @@ export function ChatPage() {
     } catch {
       /* storage unavailable */
     }
+    useApp.getState().setActiveChatId(activeId)
+    if (!isMobile) void api.chat.setActive(activeId).catch(() => undefined)
   }, [activeId])
 
   useEvent('chat', (e) => {
-    if (e.type === 'start') setRunning((r) => new Set(r).add(e.sessionId))
-    // Nudges waiting for the agent; ones a run ended without reading go first in the queue (sent below, on 'end').
-    if (e.type === 'nudges') {
-      setNudges(e.sessionId, e.pending)
-      if (e.returned?.length) requeue(e.sessionId, e.returned)
-    }
     if (e.type === 'end') {
-      setRunning((r) => {
-        const n = new Set(r)
-        n.delete(e.sessionId)
-        return n
-      })
-      // A message written while it worked goes now.
-      void drain(e.sessionId)
-      // The list shows each chat's latest line and order by activity.
+      // The list shows each chat's latest line and order by activity. (Queue draining & running state live in useChatRuntimeBridge.)
       void api.chat.list().then(setSessions)
     }
     if (e.type === 'title') setSessions((ss) => ss.map((s) => (s.id === e.sessionId ? { ...s, title: e.title } : s)))
@@ -285,15 +287,17 @@ export function ChatPage() {
       setListHidden((h) => !h)
       return
     }
-    if (e.shiftKey) return
-    if (k === 'n') {
-      e.preventDefault()
-      void create(active?.projectId ?? null)
-    } else if (k === 'k') {
+    if (k === 'f' && e.shiftKey) {
       e.preventDefault()
       setOpen(false)
       setListHidden(false)
       requestAnimationFrame(() => search.current?.focus())
+      return
+    }
+    if (e.shiftKey) return
+    if (k === 'n') {
+      e.preventDefault()
+      void create(active?.projectId ?? null)
     } else if (k === 'e' && active && !editing) {
       e.preventDefault()
       void archive(active.id, !active.archivedAt)
@@ -528,6 +532,17 @@ export function ChatPage() {
           {s.title}
           {project && <span className="text-dim"> · {project.name}</span>}
         </span>
+        {(() => {
+          const attn = attentionCountFor(runtimeApprovals, runtimeQuestions, s.id)
+          return attn > 0 ? (
+            <span
+              title={`${attn} waiting for your reply`}
+              className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warn/15 px-1 font-mono text-[10px] font-medium tabular-nums text-warn"
+            >
+              {attn}
+            </span>
+          ) : null
+        })()}
         {archived ? (
           <>
             <RowAction label="Unarchive" onClick={() => void archive(s.id, false)}>
@@ -556,7 +571,7 @@ export function ChatPage() {
           <div className="flex gap-2">
             <div className="relative flex-1">
               <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" />
-              <Input ref={search} className="pl-7" placeholder={isMobile ? 'Search chats' : 'Search chats (Ctrl+K)'} aria-label="Search chats" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setFilter(''), e.currentTarget.blur())} />
+              <Input ref={search} className="pl-7" placeholder="Filter chats" title={isMobile ? 'Filter chats' : 'Filter chats (Ctrl+Shift+F)'} aria-label="Filter chats" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setFilter(''), e.currentTarget.blur())} />
             </div>
             <motion.button
               whileTap={{ scale: 0.9 }}
@@ -699,6 +714,11 @@ export function ChatPage() {
             chats={sessions}
             onOpen={(id) => (setActiveId(id), setOpen(true))}
             onNewChat={(pid) => void create(pid)}
+            onFork={(forked) => {
+              setSessions((ss) => [forked, ...ss])
+              setActiveId(forked.id)
+              setOpen(true)
+            }}
           />
         ) : (
           <Empty icon={<Logo size={22} />} title="Start a conversation" action={<Button variant="primary" onClick={() => void create()}>New chat</Button>}>
@@ -729,7 +749,8 @@ function ChatView({
   onDelete,
   chats,
   onOpen,
-  onNewChat
+  onNewChat,
+  onFork
 }: {
   session: ChatSession
   project: Project | null
@@ -744,6 +765,7 @@ function ChatView({
   chats: ChatSession[]
   onOpen(id: string): void
   onNewChat(projectId: string | null): void
+  onFork(session: ChatSession): void
 }) {
   const titleInput = useRef<HTMLInputElement>(null)
   // The title is the chat switcher; Rename (in the ··· menu) turns it into a box to type in.
@@ -785,6 +807,11 @@ function ChatView({
   const [savedAgents, setSavedAgents] = useState<Agent[]>([])
   const [mention, setMention] = useState<{ query: string; start: number; end: number } | null>(null)
   const [mentionIndex, setMentionIndex] = useState(0)
+  const [mentionFiles, setMentionFiles] = useState<string[]>([])
+  const [altVersions, setAltVersions] = useState<Record<string, { versions: UiMessage[]; index: number }>>({})
+  const pendingRegenUser = useRef<string | null>(null)
+  const lastEscRef = useRef(0)
+  const reconnectTick = useApp((s) => s.reconnectTick)
   const [attachments, setAttachments] = useState<Pending[]>([])
   // Attachments left unsent in this chat come back with its text; they're saved whenever they change, once loaded.
   const filesLoaded = useRef(false)
@@ -909,8 +936,17 @@ function ChatView({
     void api.chat.pendingApprovals(session.id).then(setApprovals)
     void api.chat.pendingQuestions(session.id).then(setQuestions)
     setShowArchived(false)
+    setAltVersions({})
+    pendingRegenUser.current = null
     return () => cancelPendingMsgs()
   }, [session.id])
+  // Quietly re-sync after mobile/remote reconnect without losing unsent drafts or scroll.
+  useEffect(() => {
+    if (!reconnectTick) return
+    void api.chat.messages(session.id).then(setMessages).catch(() => undefined)
+    void api.chat.pendingApprovals(session.id).then(setApprovals).catch(() => undefined)
+    void api.chat.pendingQuestions(session.id).then(setQuestions).catch(() => undefined)
+  }, [reconnectTick, session.id])
 
   const refreshUsage = () => void api.chat.contextUsage(session.id).then(setUsage).catch(() => setUsage(null))
   useEffect(refreshUsage, [session.id, session.model?.modelId, session.contextLimit])
@@ -947,7 +983,25 @@ function ChatView({
       setApprovals([])
       setQuestions([])
       refreshUsage()
-      void api.chat.messages(session.id).then(setMessages)
+      void api.chat.messages(session.id).then((ms) => {
+        setMessages(ms)
+        const uId = pendingRegenUser.current
+        if (uId) {
+          pendingRegenUser.current = null
+          const ui = ms.findIndex((m) => m.id === uId)
+          const nextReply = ui >= 0 ? ms[ui + 1] : undefined
+          if (nextReply?.role === 'assistant') {
+            setAltVersions((prev) => {
+              const cur = prev[uId]
+              if (!cur) return prev
+              const versions = cur.versions.some((v) => v.id === nextReply.id)
+                ? cur.versions.map((v) => (v.id === nextReply.id ? nextReply : v))
+                : [...cur.versions, nextReply]
+              return { ...prev, [uId]: { versions, index: versions.length - 1 } }
+            })
+          }
+        }
+      })
       if (e.error && !/abort/i.test(e.error)) useApp.getState().toast(e.error, 'error')
     }
   })
@@ -1002,9 +1056,9 @@ function ChatView({
 
   const [titling, setTitling] = useState(false)
   const update = async (patch: Partial<ChatSession>) => {
-    // Show the change at once (a model, an effort, a mode); the saved session replaces it when it comes back.
+    // Show the change at once (a model, an effort, a mode); keep per-chat edits local by default.
     onChange({ ...session, ...patch })
-    const s = await attempt(() => api.chat.update(session.id, patch))
+    const s = await attempt(() => api.chat.update(session.id, patch, { local: true }))
     onChange(s ?? session)
   }
 
@@ -1067,6 +1121,13 @@ function ChatView({
   }
   // ─── Side panel (terminal, files, git) ──────────────────────────────────────
   const [panel, setPanel] = usePanelState()
+  const prevPanelOpen = useRef(panel.open)
+  useEffect(() => {
+    if (panel.open && !prevPanelOpen.current && !isMobile && window.innerWidth <= 1440) {
+      useApp.getState().setSidebarFolded(true)
+    }
+    prevPanelOpen.current = panel.open
+  }, [panel.open])
   const panelKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   panelKeyRef.current = (e: KeyboardEvent) => {
     // Ctrl+` opens the terminal (or closes the panel when it's already showing it); Ctrl+. shows or hides the panel.
@@ -1182,17 +1243,89 @@ function ChatView({
       return cur.filter((a) => a.key !== key)
     })
 
-  // Slash commands: "/name" at the start of a word opens the skill picker.
-  const matches = useMemo(() => {
+  const exportMarkdown = () => {
+    const md = messages
+      .filter((m) => !m.archived)
+      .map((m) => {
+        const body = joinText(m.blocks).trim()
+        if (!body) return ''
+        return `### ${m.role === 'user' ? 'User' : m.model || 'Assistant'}\n\n${body}`
+      })
+      .filter(Boolean)
+      .join('\n\n---\n\n')
+    if (!md) return void useApp.getState().toast('Nothing to export yet', 'info')
+    void copyMarkdown(md)
+    useApp.getState().toast('Conversation copied as Markdown', 'ok')
+  }
+
+  const undoLatestEdit = () => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (m.role !== 'assistant' || m.archived) continue
+      for (let j = m.blocks.length - 1; j >= 0; j--) {
+        const b = m.blocks[j]
+        if (b.type === 'tool' && b.trace.changes?.length) {
+          void undo(b.trace.id)
+          return
+        }
+      }
+    }
+    useApp.getState().toast('No file edit to undo in this chat', 'info')
+  }
+
+  const toggleWorktree = async () => {
+    if (!session.workspace) return void useApp.getState().toast('Choose a folder for this chat first', 'info')
+    if (session.worktree) return void setPanel({ open: true, ...showTab(panel, 'git', isMobile) })
+    const res = await attempt(() => api.worktrees.start(session.id), 'Worktree branch created')
+    if (res) {
+      const fresh = (await api.chat.list()).find((c) => c.id === session.id)
+      if (fresh) onChange(fresh)
+    }
+  }
+
+  // Slash commands: built-in actions + installed "/name" skills.
+  const builtinCommands = useMemo<BuiltinSlash[]>(
+    () => [
+      { id: 'plan', name: 'plan', description: session.permissions === 'plan' ? 'Switch back to Chat mode' : 'Switch to Plan mode (Shift+Tab)', run: () => cyclePermission() },
+      { id: 'model', name: 'model', description: 'Switch the active chat model', run: () => useApp.getState().setPaletteOpen(true, 'Switch model: ') },
+      { id: 'compact', name: 'compact', description: 'Summarise earlier messages to free context', run: () => void compactNow() },
+      { id: 'strip', name: 'strip', description: 'Trim large tool outputs from context', run: () => void stripNow() },
+      { id: 'fork', name: 'fork', description: 'Branch this conversation into a new chat', run: () => void forkChat() },
+      { id: 'worktree', name: 'worktree', description: session.worktree ? 'Open worktree status in Git panel' : 'Isolate this chat in its own git worktree', run: () => void toggleWorktree() },
+      { id: 'undo', name: 'undo', description: 'Undo the most recent agent file edit', run: () => undoLatestEdit() },
+      {
+        id: 'terminal',
+        name: 'terminal',
+        description: 'Toggle the workspace terminal (Ctrl+`)',
+        run: () => setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
+      },
+      { id: 'export', name: 'export', description: 'Copy this conversation as Markdown', run: () => exportMarkdown() },
+      { id: 'clear', name: 'clear', description: 'Start a fresh chat in this project', run: () => onNewChat(session.projectId ?? null) },
+      { id: 'new', name: 'new', description: 'Start a new chat in this project', run: () => onNewChat(session.projectId ?? null) }
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session.permissions, session.id, session.projectId, session.workspace, session.worktree, panel, messages]
+  )
+  const builtinNames = useMemo(() => new Set(builtinCommands.map((c) => c.name)), [builtinCommands])
+
+  const slashItems = useMemo<SlashItem[]>(() => {
     if (!slash) return []
     const q = slash.query.toLowerCase()
-    return skills
+    const cmds: SlashItem[] = builtinCommands
+      .filter((c) => !q || c.name.includes(q) || c.description.toLowerCase().includes(q))
+      .map((cmd) => ({ kind: 'cmd', cmd }))
+    const sks: SlashItem[] = skills
       .filter((sk) => (sk.name === q || !inline.includes(sk.name)) && (!q || sk.name.includes(q) || sk.description.toLowerCase().includes(q)))
       .sort((a, b) => Number(b.name.startsWith(q)) - Number(a.name.startsWith(q)) || a.name.localeCompare(b.name))
       .slice(0, 8)
-  }, [slash, skills, inline])
-  // A "/name" that matches no skill goes as plain text; say so (not while the menu is still open for it).
-  const unknown = useMemo(() => (slash || !skills.length ? [] : unknownSkills(draft, known)), [slash, skills.length, draft, known])
+      .map((skill) => ({ kind: 'skill', skill }))
+    return [...cmds, ...sks]
+  }, [slash, builtinCommands, skills, inline])
+  // A "/name" that matches no skill or built-in command goes as plain text; say so (not while the menu is still open for it).
+  const unknown = useMemo(
+    () => (slash || !skills.length ? [] : unknownSkills(draft, new Set([...known, ...builtinNames]))),
+    [slash, skills.length, draft, known, builtinNames]
+  )
 
   const detectSlash = (value: string, caret: number) => {
     detectMention(value, caret)
@@ -1203,16 +1336,56 @@ function ChatView({
     setSlashIndex(0)
   }
 
-  // Mentions: "@name" at the start of a word opens the agent picker.
-  const agentMatches = useMemo(() => {
+  // Mentions: "@name" opens unified Files + Folders + Git + Knowledge + URL + Agents picker.
+  useEffect(() => {
+    if (!mention || !session.workspace) {
+      setMentionFiles([])
+      return
+    }
+    let cancelled = false
+    void api.panel
+      .searchFiles(session.id, mention.query, true)
+      .then((files) => !cancelled && setMentionFiles(files.slice(0, 8)))
+      .catch(() => !cancelled && setMentionFiles([]))
+    return () => {
+      cancelled = true
+    }
+  }, [mention, session.id, session.workspace])
+
+  const mentionItems = useMemo<MentionItem[]>(() => {
     if (!mention) return []
-    const q = mention.query
-    return taggable
+    const q = mention.query.toLowerCase()
+    const items: MentionItem[] = []
+    if (session.workspace) {
+      const gitOpts: { label: string; description: string; insert: string }[] = [
+        { label: 'git:diff', description: 'Review current uncommitted workspace changes', insert: 'Please inspect the current uncommitted `git diff` in this workspace. ' },
+        { label: 'git:staged', description: 'Review currently staged git changes', insert: 'Please inspect the currently staged changes (`git diff --cached`). ' },
+        { label: 'git:branch', description: 'Compare current branch against its base', insert: 'Please inspect the commits and diff on the current git branch. ' }
+      ]
+      for (const g of gitOpts) {
+        if (!q || g.label.includes(q) || g.description.toLowerCase().includes(q)) items.push({ kind: 'git', ...g })
+      }
+      for (const path of mentionFiles) {
+        items.push(path.endsWith('/') ? { kind: 'folder', path } : { kind: 'file', path })
+      }
+    }
+    if (!q || 'url'.includes(q) || 'web'.includes(q) || 'fetch'.includes(q)) {
+      items.push({ kind: 'url', label: 'url', description: 'Fetch and reference a web page in this turn' })
+    }
+    for (const col of collections) {
+      const slug = col.name.toLowerCase()
+      if (!q || `knowledge:${slug}`.includes(q) || slug.includes(q) || 'knowledge'.startsWith(q)) {
+        items.push({ kind: 'knowledge', id: col.id, name: col.name, docs: col.docCount })
+      }
+    }
+    const matchedAgents = taggable
       .map((a) => ({ agent: a, slug: agentSlug(a.name) }))
       .filter(({ agent: a, slug }) => (slug === q || !tagged.includes(slug)) && (!q || slug.includes(q) || a.name.toLowerCase().includes(q)))
       .sort((a, b) => Number(b.slug.startsWith(q)) - Number(a.slug.startsWith(q)) || a.agent.name.localeCompare(b.agent.name))
-      .slice(0, 8)
-  }, [mention, taggable, tagged])
+      .slice(0, 6)
+    for (const entry of matchedAgents) items.push({ kind: 'agent', agent: entry.agent, slug: entry.slug })
+    return items
+  }, [mention, session.workspace, mentionFiles, collections, taggable, tagged])
 
   const detectMention = (value: string, caret: number) => {
     const at = mentionAt(value, caret)
@@ -1221,9 +1394,21 @@ function ChatView({
     setMentionIndex(0)
   }
 
-  const pickAgent = (slug: string) => {
+  const pickMention = (item: MentionItem) => {
     if (!mention) return
-    const head = `${draft.slice(0, mention.start)}@${slug} `
+    let insert = ''
+    if (item.kind === 'agent') insert = `@${item.slug} `
+    else if (item.kind === 'file' || item.kind === 'folder') insert = `\`${item.path}\` `
+    else if (item.kind === 'git') insert = item.insert
+    else if (item.kind === 'url') insert = 'Fetch and reference https://'
+    else if (item.kind === 'knowledge') {
+      insert = `Search the "${item.name}" knowledge collection for context. `
+      if (!session.knowledgeEnabled || (session.collectionIds.length && !session.collectionIds.includes(item.id))) {
+        const nextIds = session.collectionIds.length ? [...new Set([...session.collectionIds, item.id])] : []
+        void update({ knowledgeEnabled: true, collectionIds: nextIds })
+      }
+    }
+    const head = `${draft.slice(0, mention.start)}${insert}`
     setDraft(head + draft.slice(mention.end).replace(/^\s/, ''))
     setMention(null)
     requestAnimationFrame(() => {
@@ -1234,9 +1419,17 @@ function ChatView({
     })
   }
 
-  const pickSkill = (sk: Skill) => {
+  const pickSlash = (item: SlashItem) => {
     if (!slash) return
-    const head = `${draft.slice(0, slash.start)}/${sk.name} `
+    if (item.kind === 'cmd') {
+      const cleaned = `${draft.slice(0, slash.start)}${draft.slice(slash.end).replace(/^\s/, '')}`
+      setDraft(cleaned)
+      setSlash(null)
+      item.cmd.run()
+      requestAnimationFrame(() => textarea.current?.focus())
+      return
+    }
+    const head = `${draft.slice(0, slash.start)}/${item.skill.name} `
     setDraft(head + draft.slice(slash.end).replace(/^\s/, ''))
     setSlash(null)
     requestAnimationFrame(() => {
@@ -1247,8 +1440,8 @@ function ChatView({
     })
   }
 
-  const decide = async (a: PendingApproval, decision: ApprovalDecision) => {
-    await attempt(() => api.chat.resolveApproval(a.id, decision))
+  const decide = async (a: PendingApproval, decision: ApprovalDecision, reason?: string) => {
+    await attempt(() => api.chat.resolveApproval(a.id, decision, reason))
     // "always" changes this chat's approval policy.
     if (decision === 'always') {
       const s = (await api.chat.list()).find((x) => x.id === session.id)
@@ -1302,18 +1495,54 @@ function ChatView({
   const regenerate = async (assistantId: string) => {
     const idx = messages.findIndex((m) => m.id === assistantId)
     const user = [...messages.slice(0, idx)].reverse().find((m) => m.role === 'user')
+    const current = messages[idx]
     if (!user) return
+    if (current?.role === 'assistant') {
+      pendingRegenUser.current = user.id
+      setAltVersions((prev) => {
+        const cur = prev[user.id]
+        const versions = cur
+          ? cur.versions.some((v) => v.id === current.id)
+            ? cur.versions
+            : [...cur.versions, current]
+          : [current]
+        return { ...prev, [user.id]: { versions, index: versions.length - 1 } }
+      })
+    }
     setMessages((ms) => ms.slice(0, ms.indexOf(user)))
     await attempt(() => api.chat.resend(session.id, user.id))
     void api.chat.messages(session.id).then(setMessages)
   }
 
+  const editAndResend = async (message: UiMessage) => {
+    if (running) return
+    const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('')
+    const rewound = await attempt(() => api.chat.rewind(session.id, message.id))
+    if (!rewound) return
+    setMessages(rewound)
+    setDraft(text)
+    refreshUsage()
+    requestAnimationFrame(() => {
+      const el = textarea.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(text.length, text.length)
+    })
+  }
+
+  const forkChat = async (upToMessageId?: string) => {
+    const forked = await attempt(() => api.chat.fork(session.id, upToMessageId), 'Chat forked')
+    if (forked) onFork(forked)
+  }
+
   // The turns' buttons go through these, which never change: a streamed update then re-renders only the turn it changed.
-  const latest = useRef({ regenerate, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue })
-  latest.current = { regenerate, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue }
+  const latest = useRef({ regenerate, editAndResend, forkChat, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue })
+  latest.current = { regenerate, editAndResend, forkChat, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue }
   const turnActions = useMemo(
     () => ({
       regenerate: (id: string) => void latest.current.regenerate(id),
+      editAndResend: (m: UiMessage) => void latest.current.editAndResend(m),
+      forkFrom: (id: string) => void latest.current.forkChat(id),
       undo: (toolCallId: string) => latest.current.undo(toolCallId),
       approvePlan: (mode: 'auto' | 'manual') => latest.current.approvePlan(mode),
       revisePlan: () => latest.current.revisePlan(),
@@ -1506,17 +1735,56 @@ function ChatView({
             return m.role === 'user' ? (
               <div key={m.id} style={offscreenOpt}>
                 {m.summary !== undefined && !m.workflowStage && <SummaryDivider summary={m.summary} />}
-                {m.workflowStage ? <StageDivider message={m} fresh={fresh} /> : m.jobReports ? <JobReportsLine message={m} fresh={fresh} /> : m.planApproval ? <PlanApprovalLine message={m} fresh={fresh} /> : <UserBubble message={m} fresh={fresh} />}
+                {m.workflowStage ? (
+                  <StageDivider message={m} fresh={fresh} />
+                ) : m.jobReports ? (
+                  <JobReportsLine message={m} fresh={fresh} />
+                ) : m.planApproval ? (
+                  <PlanApprovalLine message={m} fresh={fresh} />
+                ) : (
+                  <UserBubble message={m} fresh={fresh} onEdit={running ? undefined : () => turnActions.editAndResend(m)} onFork={() => turnActions.forkFrom(m.id)} />
+                )}
               </div>
             ) : (
-              <div key={m.id} style={offscreenOpt}>
-                <AssistantTurn message={m} invoked={live[i - 1]?.role === 'user' ? live[i - 1].skills : undefined} tagged={live[i - 1]?.role === 'user' ? live[i - 1].agents : undefined} fresh={fresh} streaming={running && isTail} onRegenerate={() => turnActions.regenerate(m.id)} awaiting={awaiting} onUndo={running || m.archived ? undefined : turnActions.undo} plan={{ actionable: planStatus(live, i, running) === 'open', onApprove: turnActions.approvePlan, onRevise: turnActions.revisePlan }} workflow={{ actionable: !running && isTail && !!session.workflow && session.workflow.stage !== 'done', onAnswer: turnActions.answerRound, onApprove: turnActions.approveStage, onRevise: turnActions.reviseStage, onFix: turnActions.fixFindings, flow: session.workflow, onAutoContinue: turnActions.setAutoContinue, docs: specDocs }} />
-              </div>
+              (() => {
+                const prevUser = live[i - 1]?.role === 'user' ? live[i - 1] : undefined
+                const alt = prevUser ? altVersions[prevUser.id] : undefined
+                const shownMsg = !running && alt && alt.versions.length > 1 ? (alt.versions[alt.index] ?? m) : m
+                const version =
+                  !running && alt && alt.versions.length > 1 && prevUser
+                    ? {
+                        index: alt.index,
+                        total: alt.versions.length,
+                        onSelect: (nextIdx: number) =>
+                          setAltVersions((prev) => {
+                            const cur = prev[prevUser.id]
+                            return cur ? { ...prev, [prevUser.id]: { ...cur, index: nextIdx } } : prev
+                          })
+                      }
+                    : undefined
+                return (
+                  <div key={m.id} style={offscreenOpt}>
+                    <AssistantTurn
+                      message={shownMsg}
+                      invoked={prevUser?.skills}
+                      tagged={prevUser?.agents}
+                      fresh={fresh}
+                      streaming={running && isTail}
+                      onRegenerate={() => turnActions.regenerate(m.id)}
+                      awaiting={awaiting}
+                      onUndo={running || m.archived ? undefined : turnActions.undo}
+                      version={version}
+                      plan={{ actionable: planStatus(live, i, running) === 'open', onApprove: turnActions.approvePlan, onRevise: turnActions.revisePlan }}
+                      workflow={{ actionable: !running && isTail && !!session.workflow && session.workflow.stage !== 'done', onAnswer: turnActions.answerRound, onApprove: turnActions.approveStage, onRevise: turnActions.reviseStage, onFix: turnActions.fixFindings, flow: session.workflow, onAutoContinue: turnActions.setAutoContinue, docs: specDocs }}
+                    />
+                  </div>
+                )
+              })()
             )
           })}
           <AnimatePresence>
             {approvals.map((a) => (
-              <ApprovalCard key={a.id} approval={a} permissions={session.permissions} onDecide={(d) => decide(a, d)} />
+              <ApprovalCard key={a.id} approval={a} permissions={session.permissions} onDecide={(d, reason) => decide(a, d, reason)} />
             ))}
             {questions.map((q) => (
               <QuestionCard key={q.id} question={q} onAnswer={(answer) => attempt(() => api.chat.answerQuestion(q.id, answer)).then(() => undefined)} />
@@ -1541,6 +1809,7 @@ function ChatView({
               </motion.div>
             )}
           </AnimatePresence>
+          {running && <StreamingTelemetry tail={live.at(-1)} usageCost={usage?.cost ?? 0} />}
         </div>
       </div>
 
@@ -1595,8 +1864,8 @@ function ChatView({
           )}
         >
           <AnimatePresence>
-            {slash && <SlashMenu key="slash" skills={matches} total={skills.length} index={slashIndex} query={slash.query} onPick={pickSkill} onHover={setSlashIndex} />}
-            {mention && <AgentMenu key="mention" agents={agentMatches} total={taggable.length} index={mentionIndex} query={mention.query} onPick={pickAgent} onHover={setMentionIndex} />}
+            {slash && <SlashMenu key="slash" items={slashItems} totalSkills={skills.length} index={slashIndex} query={slash.query} onPick={pickSlash} onHover={setSlashIndex} />}
+            {mention && <AgentMenu key="mention" items={mentionItems} totalAgents={taggable.length} hasWorkspace={!!session.workspace} index={mentionIndex} query={mention.query} onPick={pickMention} onHover={setMentionIndex} />}
           </AnimatePresence>
           <NudgeList items={nudges} approving={approvals.length > 0 || questions.length > 0} onRemove={(n) => void api.chat.unnudge(session.id, n.id).catch(() => undefined)} />
           <QueuedList items={queued} running={running} onSendNow={sendNow} onEdit={editQueued} onRemove={(m) => unqueue(session.id, m.id)} />
@@ -1641,15 +1910,15 @@ function ChatView({
               }, 120)
             }
             onKeyDown={(e) => {
-              if (mention && agentMatches.length) {
+              if (mention && mentionItems.length) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                   e.preventDefault()
-                  setMentionIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : agentMatches.length - 1)) % agentMatches.length)
+                  setMentionIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : mentionItems.length - 1)) % mentionItems.length)
                   return
                 }
                 if (e.key === 'Enter' || e.key === 'Tab') {
                   e.preventDefault()
-                  pickAgent(agentMatches[Math.min(mentionIndex, agentMatches.length - 1)].slug)
+                  pickMention(mentionItems[Math.min(mentionIndex, mentionItems.length - 1)])
                   return
                 }
               }
@@ -1658,21 +1927,33 @@ function ChatView({
                 setMention(null)
                 return
               }
-              if (slash && matches.length) {
+              if (slash && slashItems.length) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                   e.preventDefault()
-                  setSlashIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
+                  setSlashIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : slashItems.length - 1)) % slashItems.length)
                   return
                 }
                 if (e.key === 'Enter' || e.key === 'Tab') {
                   e.preventDefault()
-                  pickSkill(matches[Math.min(slashIndex, matches.length - 1)])
+                  pickSlash(slashItems[Math.min(slashIndex, slashItems.length - 1)])
                   return
                 }
               }
               if (slash && e.key === 'Escape') {
                 e.preventDefault()
                 setSlash(null)
+                return
+              }
+              if (e.key === 'Escape' && running) {
+                const now = Date.now()
+                if (now - lastEscRef.current < 450) {
+                  lastEscRef.current = 0
+                  e.preventDefault()
+                  void api.chat.abort(session.id)
+                } else {
+                  lastEscRef.current = now
+                  useApp.getState().toast('Press Esc again to stop', 'info')
+                }
                 return
               }
               if (cyclesPermission(e, 'composer')) {
@@ -1688,7 +1969,7 @@ function ChatView({
               }
             }}
             rows={1}
-            placeholder={!session.model ? 'Pick a model below to start' : specArmed ? 'Describe what you want to build. Spec → Ship starts when you send it.' : (hint ?? squadHint(squadRoom, session.workflow) ?? 'Ask anything — / for a skill, @ for an agent')}
+            placeholder={!session.model ? 'Pick a model below to start' : specArmed ? 'Describe what you want to build. Spec → Ship starts when you send it.' : (hint ?? squadHint(squadRoom, session.workflow) ?? 'Ask anything — / for commands & skills, @ for files & agents')}
             className={clsx(
               'relative block max-h-[220px] w-full resize-none bg-transparent px-[18px] pb-1.5 pt-4 text-body leading-relaxed text-fg outline-none [scrollbar-gutter:stable] placeholder:text-dim focus-visible:outline-none',
               (inline.length > 0 || tagged.length > 0) && 'text-transparent caret-fg'
@@ -1812,7 +2093,18 @@ function ChatMenu({ archived, projects, projectId, onRename, onMove, onArchive, 
   )
 }
 
-function SlashMenu({ skills, total, index, query, onPick, onHover }: { skills: Skill[]; total: number; index: number; query: string; onPick(s: Skill): void; onHover(i: number): void }) {
+type BuiltinSlash = { id: string; name: string; description: string; run(): void }
+type SlashItem = { kind: 'cmd'; cmd: BuiltinSlash } | { kind: 'skill'; skill: Skill }
+type MentionItem =
+  | { kind: 'git'; label: string; description: string; insert: string }
+  | { kind: 'folder'; path: string }
+  | { kind: 'file'; path: string }
+  | { kind: 'url'; label: string; description: string }
+  | { kind: 'knowledge'; id: string; name: string; docs: number }
+  | { kind: 'agent'; agent: Agent; slug: string }
+
+function SlashMenu({ items, totalSkills, index, query, onPick, onHover }: { items: SlashItem[]; totalSkills: number; index: number; query: string; onPick(item: SlashItem): void; onHover(i: number): void }) {
+  const firstSkill = items.findIndex((it) => it.kind === 'skill')
   return (
     <motion.div
       initial={{ opacity: 0, y: 8, scale: 0.98 }}
@@ -1823,30 +2115,46 @@ function SlashMenu({ skills, total, index, query, onPick, onHover }: { skills: S
       className="sheet-glass absolute bottom-full left-0 z-30 mb-2 w-[min(480px,100%)] overflow-hidden rounded-[14px] border border-line-strong"
       onMouseDown={(e) => e.preventDefault()}
     >
-      {skills.length ? (
+      {items.length ? (
         <LayoutGroup id="slash">
-          <div role="listbox" aria-label="Skills" className="max-h-72 overflow-y-auto p-1.5">
-            {skills.map((sk, i) => (
-              <button
-                key={sk.name}
-                role="option"
-                aria-selected={i === index}
-                onMouseEnter={() => onHover(i)}
-                onClick={() => onPick(sk)}
-                className="relative grid w-full grid-cols-[auto_1fr_auto] items-baseline gap-3 rounded-[10px] px-2.5 py-2 text-left"
-              >
-                {i === index && <motion.span layoutId="slash-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
-                <span className="relative font-mono text-ui text-skill">/{sk.name}</span>
-                <span className="relative truncate text-caption text-dim">{sk.description || 'No description'}</span>
-                <span className="relative font-mono text-micro tabular-nums text-dim" title="Roughly what its instructions add to the request">
-                  +{tokensOf(sk)}
-                </span>
-              </button>
+          <div role="listbox" aria-label="Commands and skills" className="max-h-72 overflow-y-auto p-1.5">
+            {items.map((item, i) => (
+              <Fragment key={item.kind === 'cmd' ? `cmd:${item.cmd.id}` : `skill:${item.skill.name}`}>
+                {i === 0 && item.kind === 'cmd' && <div className="px-2.5 pb-1 pt-1 text-micro font-medium uppercase tracking-wider text-dim">Commands</div>}
+                {i === firstSkill && <div className={clsx('px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-dim', i > 0 ? 'pt-2' : 'pt-1')}>Skills</div>}
+                <button
+                  role="option"
+                  aria-selected={i === index}
+                  onMouseEnter={() => onHover(i)}
+                  onClick={() => onPick(item)}
+                  className="relative grid w-full grid-cols-[auto_1fr_auto] items-baseline gap-3 rounded-[10px] px-2.5 py-2 text-left"
+                >
+                  {i === index && <motion.span layoutId="slash-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
+                  {item.kind === 'cmd' ? (
+                    <>
+                      <span className="relative flex items-center gap-1.5 font-mono text-ui text-crimson-hi">
+                        {item.cmd.id === 'terminal' ? <TerminalWindow size={13} /> : item.cmd.id === 'fork' ? <GitFork size={13} /> : null}
+                        /{item.cmd.name}
+                      </span>
+                      <span className="relative truncate text-caption text-dim">{item.cmd.description}</span>
+                      <span className="relative font-mono text-micro text-dim">action</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="relative font-mono text-ui text-skill">/{item.skill.name}</span>
+                      <span className="relative truncate text-caption text-dim">{item.skill.description || 'No description'}</span>
+                      <span className="relative font-mono text-micro tabular-nums text-dim" title="Roughly what its instructions add to the request">
+                        +{tokensOf(item.skill)}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </Fragment>
             ))}
           </div>
         </LayoutGroup>
       ) : (
-        <div className="px-4 py-4 text-caption text-dim">{total ? `No skill matches “/${query}”.` : 'No skills yet — create or import one on the Skills page.'}</div>
+        <div className="px-4 py-4 text-caption text-dim">{totalSkills ? `No command or skill matches “/${query}”.` : 'No matching command or skill.'}</div>
       )}
       <div className="flex items-center gap-1 border-t border-line px-3.5 py-1.5 text-caption text-dim">
         <Key>↑</Key> <Key>↓</Key> to choose · <Key>Tab</Key> or <Key>Enter</Key> to insert · <Key>Esc</Key> to close
@@ -1855,7 +2163,26 @@ function SlashMenu({ skills, total, index, query, onPick, onHover }: { skills: S
   )
 }
 
-function AgentMenu({ agents, total, index, query, onPick, onHover }: { agents: { agent: Agent; slug: string }[]; total: number; index: number; query: string; onPick(slug: string): void; onHover(i: number): void }) {
+function AgentMenu({
+  items,
+  totalAgents,
+  hasWorkspace,
+  index,
+  query,
+  onPick,
+  onHover
+}: {
+  items: MentionItem[]
+  totalAgents: number
+  hasWorkspace: boolean
+  index: number
+  query: string
+  onPick(item: MentionItem): void
+  onHover(i: number): void
+}) {
+  const firstWorkspace = items.findIndex((it) => it.kind === 'file' || it.kind === 'folder' || it.kind === 'git')
+  const firstContext = items.findIndex((it) => it.kind === 'url' || it.kind === 'knowledge')
+  const firstAgent = items.findIndex((it) => it.kind === 'agent')
   return (
     <motion.div
       initial={{ opacity: 0, y: 8, scale: 0.98 }}
@@ -1866,29 +2193,77 @@ function AgentMenu({ agents, total, index, query, onPick, onHover }: { agents: {
       className="sheet-glass absolute bottom-full left-0 z-30 mb-2 w-[min(480px,100%)] overflow-hidden rounded-[14px] border border-line-strong"
       onMouseDown={(e) => e.preventDefault()}
     >
-      {agents.length ? (
+      {items.length ? (
         <LayoutGroup id="mention">
-          <div className="px-3.5 pb-0.5 pt-2 text-caption font-medium text-dim">Agents</div>
-          <div role="listbox" aria-label="Agents" className="max-h-72 overflow-y-auto p-1.5 pt-1">
-            {agents.map(({ agent: a, slug }, i) => (
-              <button
-                key={a.id}
-                role="option"
-                aria-selected={i === index}
-                onMouseEnter={() => onHover(i)}
-                onClick={() => onPick(slug)}
-                className="relative grid w-full grid-cols-[auto_auto_1fr] items-center gap-3 rounded-[10px] px-2.5 py-2 text-left"
+          <div role="listbox" aria-label="Context and agents" className="max-h-72 overflow-y-auto p-1.5">
+            {items.map((item, i) => (
+              <Fragment
+                key={
+                  item.kind === 'agent'
+                    ? `agent:${item.agent.id}`
+                    : item.kind === 'file' || item.kind === 'folder'
+                      ? `${item.kind}:${item.path}`
+                      : item.kind === 'knowledge'
+                        ? `col:${item.id}`
+                        : `${item.kind}:${item.label}`
+                }
               >
-                {i === index && <motion.span layoutId="mention-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
-                <AgentFace agent={a} size={24} className="relative" />
-                <span className="relative text-ui text-agent">{a.name}</span>
-                <span className="relative truncate text-caption text-dim">{a.purpose || 'No purpose given'}</span>
-              </button>
+                {i === firstWorkspace && <div className="px-2.5 pb-1 pt-1 text-micro font-medium uppercase tracking-wider text-dim">Workspace</div>}
+                {i === firstContext && <div className={clsx('px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-dim', i > 0 ? 'pt-2' : 'pt-1')}>Context</div>}
+                {i === firstAgent && <div className={clsx('px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-dim', i > 0 ? 'pt-2' : 'pt-1')}>Agents</div>}
+                <button
+                  role="option"
+                  aria-selected={i === index}
+                  onMouseEnter={() => onHover(i)}
+                  onClick={() => onPick(item)}
+                  className="relative flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left"
+                >
+                  {i === index && <motion.span layoutId="mention-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
+                  {item.kind === 'git' ? (
+                    <>
+                      <GitBranch size={15} className="relative shrink-0 text-crimson-hi" />
+                      <span className="relative font-mono text-ui text-fg">@{item.label}</span>
+                      <span className="relative min-w-0 flex-1 truncate text-caption text-dim">{item.description}</span>
+                    </>
+                  ) : item.kind === 'folder' ? (
+                    <>
+                      <FolderSimple size={15} className="relative shrink-0 text-muted" />
+                      <span className="relative min-w-0 flex-1 truncate font-mono text-ui text-fg">{item.path}</span>
+                      <span className="relative font-mono text-micro text-dim">folder</span>
+                    </>
+                  ) : item.kind === 'file' ? (
+                    <>
+                      <FileText size={15} className="relative shrink-0 text-muted" />
+                      <span className="relative min-w-0 flex-1 truncate font-mono text-ui text-fg">{item.path}</span>
+                    </>
+                  ) : item.kind === 'url' ? (
+                    <>
+                      <GlobeHemisphereWest size={15} className="relative shrink-0 text-info" />
+                      <span className="relative font-mono text-ui text-fg">@url</span>
+                      <span className="relative min-w-0 flex-1 truncate text-caption text-dim">{item.description}</span>
+                    </>
+                  ) : item.kind === 'knowledge' ? (
+                    <>
+                      <Books size={15} className="relative shrink-0 text-muted" />
+                      <span className="relative truncate text-ui text-fg">{item.name}</span>
+                      <span className="relative ml-auto font-mono text-micro text-dim">{item.docs} docs</span>
+                    </>
+                  ) : (
+                    <>
+                      <AgentFace agent={item.agent} size={22} className="relative shrink-0" />
+                      <span className="relative shrink-0 text-ui text-agent">{item.agent.name}</span>
+                      <span className="relative min-w-0 flex-1 truncate text-caption text-dim">{item.agent.purpose || 'No purpose given'}</span>
+                    </>
+                  )}
+                </button>
+              </Fragment>
             ))}
           </div>
         </LayoutGroup>
       ) : (
-        <div className="px-4 py-4 text-caption text-dim">{total ? `No agent matches “@${query}”.` : 'No agents yet — make one on the Agents page.'}</div>
+        <div className="px-4 py-4 text-caption text-dim">
+          {totalAgents || hasWorkspace ? `No context or agent matches “@${query}”.` : 'Link a workspace folder, add knowledge, or create an agent to use @ mentions.'}
+        </div>
       )}
       <div className="flex items-center gap-1 border-t border-line px-3.5 py-1.5 text-caption text-dim">
         <Key>↑</Key> <Key>↓</Key> to choose · <Key>Tab</Key> or <Key>Enter</Key> to insert · <Key>Esc</Key> to close
@@ -1917,6 +2292,21 @@ function SendButton({ running, queue, disabled, onSend, onLater, onStop }: { run
   return (
     <div className="flex items-center gap-1">
       <AnimatePresence initial={false}>
+        {nudging && (
+          <motion.button
+            key="stop-while-typing"
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.8 }}
+            whileTap={{ scale: 0.92 }}
+            onClick={onStop}
+            title={isMobile ? 'Stop reply' : 'Stop reply (or press Esc twice)'}
+            aria-label="Stop the reply"
+            className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-danger-line bg-danger-soft text-danger-hi transition-colors hover:bg-danger/20"
+          >
+            <Stop size={15} weight="fill" />
+          </motion.button>
+        )}
         {nudging && (
           <motion.button
             key="later"
@@ -2073,7 +2463,17 @@ function Welcome({ onPick, session, project, agent, hasKnowledge }: { onPick(t: 
 const enterProps = (fresh: boolean) =>
   fresh ? { initial: { opacity: 0, y: 14, filter: 'blur(6px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' }, transition: ENTER } : { initial: false as const }
 
-const UserBubble = memo(function UserBubble({ message, fresh }: { message: UiMessage; fresh: boolean }) {
+const UserBubble = memo(function UserBubble({
+  message,
+  fresh,
+  onEdit,
+  onFork
+}: {
+  message: UiMessage
+  fresh: boolean
+  onEdit?(): void
+  onFork?(): void
+}) {
   const text = useMemo(() => message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''), [message.blocks])
   const used = useMemo(() => new Set(message.skills ?? []), [message.skills])
   const agents = useMemo(() => new Map((message.agents ?? []).map((n) => [agentSlug(n), n] as const)), [message.agents])
@@ -2101,7 +2501,29 @@ const UserBubble = memo(function UserBubble({ message, fresh }: { message: UiMes
         </div>
       )}
       {text.trim() && (
-        <div className="absolute -bottom-8 right-0 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 mobile:opacity-100">
+        <div className="absolute -bottom-8 right-0 flex items-center gap-0.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 mobile:opacity-100">
+          {onEdit && (
+            <Tooltip content="Edit & resend">
+              <button
+                aria-label="Edit and resend message"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+                onClick={onEdit}
+              >
+                <PencilSimple size={15} />
+              </button>
+            </Tooltip>
+          )}
+          {onFork && (
+            <Tooltip content="Fork from here">
+              <button
+                aria-label="Fork chat from this message"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+                onClick={onFork}
+              >
+                <GitFork size={15} />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip content={copied ? 'Copied' : 'Copy'}>
             <button
               aria-label="Copy message"
@@ -2138,7 +2560,9 @@ const AssistantTurn = memo(
     a.plan?.actionable === b.plan?.actionable &&
     a.workflow?.actionable === b.workflow?.actionable &&
     a.workflow?.flow === b.workflow?.flow &&
-    a.workflow?.docs === b.workflow?.docs
+    a.workflow?.docs === b.workflow?.docs &&
+    a.version?.index === b.version?.index &&
+    a.version?.total === b.version?.total
 )
 
 function AssistantTurnView({
@@ -2150,6 +2574,7 @@ function AssistantTurnView({
   onRegenerate,
   awaiting,
   onUndo,
+  version,
   plan,
   workflow
 }: {
@@ -2163,6 +2588,8 @@ function AssistantTurnView({
   onRegenerate(): void
   awaiting: Set<string>
   onUndo?(toolCallId: string): Promise<void>
+  /** Alternative regenerated replies for this turn. */
+  version?: { index: number; total: number; onSelect(i: number): void }
   /** A plan this turn presented: whether it can still be approved, and what its buttons do. */
   plan?: { actionable: boolean; onApprove(mode: 'auto' | 'manual'): Promise<void>; onRevise(): void }
   /** Spec → Ship: whether this turn's latest round or gate can still be answered, and what its buttons do. */
@@ -2245,9 +2672,63 @@ function AssistantTurnView({
           return <Markdown key={i} text={block.text} references={refs} streaming={streaming && i === lastTextIdx && i === all.length - 1} className="mb-1" />
         })}
         {!streaming && <ChangedFiles traces={traces} onUndo={onUndo} />}
-        {message.error && <div className="mt-2 rounded-[10px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">{message.error}</div>}
+        {message.error && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
+            <span className="min-w-0 flex-1 break-words">{message.error}</span>
+            {!streaming && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onRegenerate}
+                  className="flex items-center gap-1 rounded-md border border-danger-line bg-bg/40 px-2 py-0.5 text-caption font-medium text-danger-hi transition-colors hover:bg-bg/70"
+                >
+                  <ArrowClockwise size={12} /> Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => useApp.getState().setPaletteOpen(true, 'Switch model: ')}
+                  className="rounded-md border border-line bg-bg/40 px-2 py-0.5 text-caption font-medium text-fg transition-colors hover:bg-bg/70"
+                >
+                  Switch model
+                </button>
+                <button
+                  type="button"
+                  onClick={() => useApp.getState().setPage('providers')}
+                  className="rounded-md px-2 py-0.5 text-caption text-muted transition-colors hover:bg-bg/40 hover:text-fg"
+                >
+                  Models
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {!streaming && (
           <motion.div initial={fresh ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="mt-2 flex items-center gap-3 text-caption text-dim">
+            {version && version.total > 1 && (
+              <span className="inline-flex items-center gap-0.5 rounded-md border border-line bg-elev px-1 py-0.5 font-mono text-micro tabular-nums text-muted">
+                <button
+                  type="button"
+                  disabled={version.index <= 0}
+                  onClick={() => version.onSelect(version.index - 1)}
+                  aria-label="Previous reply version"
+                  className="flex h-4 w-4 items-center justify-center rounded hover:bg-elev-2 hover:text-fg disabled:opacity-35"
+                >
+                  <CaretLeft size={10} />
+                </button>
+                <span className="px-0.5">
+                  {version.index + 1}/{version.total}
+                </span>
+                <button
+                  type="button"
+                  disabled={version.index >= version.total - 1}
+                  onClick={() => version.onSelect(version.index + 1)}
+                  aria-label="Next reply version"
+                  className="flex h-4 w-4 items-center justify-center rounded hover:bg-elev-2 hover:text-fg disabled:opacity-35"
+                >
+                  <CaretRight size={10} />
+                </button>
+              </span>
+            )}
             {message.model && <span>{message.model}</span>}
             {message.usage && message.usage.input + message.usage.output > 0 && <TokenCounts usage={message.usage} />}
             {own + agents > 0 && (
@@ -2341,6 +2822,55 @@ function SummaryDivider({ summary }: { summary: string }) {
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  )
+}
+
+/** Live elapsed time, active phase, and token/cost ticker mounted only while a reply streams. */
+function StreamingTelemetry({ tail, usageCost }: { tail: UiMessage | undefined; usageCost: number }) {
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    setElapsed(0)
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(id)
+  }, [])
+  const lastBlock = tail?.role === 'assistant' ? tail.blocks.at(-1) : undefined
+  const phase =
+    !lastBlock
+      ? 'Waiting for model'
+      : lastBlock.type === 'thinking'
+        ? 'Reasoning'
+        : lastBlock.type === 'tool'
+          ? lastBlock.trace.status === 'running'
+            ? `Running ${lastBlock.trace.name}`
+            : 'Processing tool result'
+          : 'Writing'
+  const toks = tail?.role === 'assistant' && tail.usage ? tail.usage.input + tail.usage.output : 0
+  const turnCost = (tail?.role === 'assistant' ? (tail.usage?.cost ?? 0) + agentCost(tail) : 0) || usageCost
+  const mins = Math.floor(elapsed / 60)
+  const secs = elapsed % 60
+  const clock = mins > 0 ? `${mins}m ${String(secs).padStart(2, '0')}s` : `${secs}s`
+  return (
+    <div className="mb-6 ml-11 flex flex-wrap items-center gap-2 text-caption text-dim mobile:ml-0" aria-live="off">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 font-mono text-micro tabular-nums">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-info" />
+        <span className="text-muted">{phase}</span>
+        <span>·</span>
+        <span>{clock}</span>
+        {toks > 0 && (
+          <>
+            <span>·</span>
+            <span>{formatTokens(toks)} tok</span>
+          </>
+        )}
+        {turnCost > 0 && (
+          <>
+            <span>·</span>
+            <span>{formatCost(turnCost)}</span>
+          </>
+        )}
+      </span>
     </div>
   )
 }

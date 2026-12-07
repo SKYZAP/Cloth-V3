@@ -105,7 +105,7 @@ export function Breadcrumb({
   onNewChat(projectId: string | null): void
 }) {
   const [open, setOpen] = useState<'project' | 'chat' | null>(null)
-  const [tab, setTab] = useState<'recent' | 'archived'>('recent')
+  const [tab, setTab] = useState<'recent' | 'all' | 'archived'>('recent')
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
@@ -171,20 +171,27 @@ export function Breadcrumb({
             title={project ? `Chats in ${project.name}` : 'Chats'}
             empty={tab === 'archived' ? 'No archived chats here' : 'No chat matches'}
             tabs={[
-              { value: 'recent', label: 'Recent' },
+              { value: 'recent', label: 'This project' },
+              { value: 'all', label: 'All projects' },
               { value: 'archived', label: 'Archived' }
             ]}
             tab={tab}
-            onTab={(t) => setTab(t as 'recent' | 'archived')}
+            onTab={(t) => setTab(t as 'recent' | 'all' | 'archived')}
             onClose={close}
             onPick={pick}
-            options={(tab === 'archived' ? here.filter((c) => !!c.archivedAt).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)) : [...here.filter((c) => !c.archivedAt)].sort((a, b) => b.updatedAt - a.updatedAt)).map((c) => ({
-              id: c.id,
-              label: c.title,
-              sub: c.preview?.slice(0, 80),
-              icon: c.archivedAt ? <Archive size={13} className="text-dim" /> : <ChatCircleDots size={14} className="text-dim" />,
-              current: c.id === session.id
-            }))}
+            options={(tab === 'archived'
+              ? here.filter((c) => !!c.archivedAt).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
+              : (tab === 'all' ? chats : here).filter((c) => !c.archivedAt).sort((a, b) => b.updatedAt - a.updatedAt)
+            ).map((c) => {
+              const proj = tab === 'all' && c.projectId ? projects.find((p) => p.id === c.projectId)?.name : null
+              return {
+                id: c.id,
+                label: c.title,
+                sub: proj ? `${proj}${c.preview ? ` · ${c.preview.slice(0, 60)}` : ''}` : c.preview?.slice(0, 80),
+                icon: c.archivedAt ? <Archive size={13} className="text-dim" /> : <ChatCircleDots size={14} className="text-dim" />,
+                current: c.id === session.id
+              }
+            })}
             footer={
               <button onClick={() => (close(), onNewChat(project?.id ?? null))} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg">
                 <Plus size={13} weight="bold" className="w-4" /> New chat{project ? ` in ${project.name}` : ''}

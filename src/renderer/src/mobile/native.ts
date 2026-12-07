@@ -120,3 +120,25 @@ export async function styleSystemBars(): Promise<void> {
     /* edge-to-edge devices ignore this */
   }
 }
+
+let notifId = 1
+
+/** Trigger a local notification on Android (via Capacitor LocalNotifications if present) or Web Notifications API. */
+export async function notifyLocal(title: string, body: string): Promise<void> {
+  try {
+    const cap = (Capacitor as unknown as { Plugins?: { LocalNotifications?: { checkPermissions(): Promise<{ display: string }>; requestPermissions(): Promise<{ display: string }>; schedule(o: unknown): Promise<void> } } }).Plugins?.LocalNotifications
+    if (native && cap) {
+      let perm = await cap.checkPermissions()
+      if (perm.display === 'prompt') perm = await cap.requestPermissions()
+      if (perm.display === 'granted') {
+        await cap.schedule({ notifications: [{ id: notifId++, title, body, schedule: { at: new Date(Date.now() + 100) } }] })
+      }
+      return
+    }
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification(title, { body })
+    }
+  } catch {
+    /* notification unavailable */
+  }
+}

@@ -202,6 +202,7 @@ export interface ClothApi {
   panel: {
     root(sessionId: string): Promise<WorkspaceRoot>
     list(sessionId: string, dir: string): Promise<WorkspaceEntry[]>
+    searchFiles(sessionId: string, query: string, includeDirs?: boolean): Promise<string[]>
     read(sessionId: string, path: string): Promise<WorkspaceFile>
     /** Desktop only: open with the default app / show in Explorer. */
     open(sessionId: string, path: string): Promise<void>
@@ -242,7 +243,13 @@ export interface ClothApi {
   chat: {
     list(): Promise<ChatSession[]>
     create(config?: SessionPatch): Promise<ChatSession>
-    update(id: string, patch: SessionPatch): Promise<ChatSession>
+    update(id: string, patch: SessionPatch, opts?: { local?: boolean }): Promise<ChatSession>
+    /** Promote this chat's setup settings to become the shared default for all default chats. */
+    saveAsDefault(id: string): Promise<ChatSession>
+    /** Report the chat currently open on Desktop (for mobile session handoff). */
+    setActive(id: string | null): Promise<void>
+    /** The chat currently open on Desktop, if any. */
+    active(): Promise<{ id: string; title: string } | null>
     /** Puts chats in the list in this order by hand; `clear` goes back to newest first. Returns the list. */
     reorder(ids: string[], clear?: string[]): Promise<ChatSession[]>
     remove(id: string): Promise<void>
@@ -262,9 +269,13 @@ export interface ClothApi {
   unnudge(id: string, nudgeId: string): Promise<boolean>
   nudges(id: string): Promise<PendingNudge[]>
     rewind(id: string, messageId: string): Promise<UiMessage[]>
+    /** Branch a chat into a new session preserving history up to the given message. */
+    fork(id: string, upToMessageId?: string): Promise<ChatSession>
     running(): Promise<string[]>
+    /** All pending approvals and questions across every session (for sidebar badges and mobile inbox). */
+    allAttention(): Promise<{ approvals: PendingApproval[]; questions: PendingQuestion[] }>
     pendingApprovals(id: string): Promise<PendingApproval[]>
-    resolveApproval(approvalId: string, decision: ApprovalDecision): Promise<void>
+    resolveApproval(approvalId: string, decision: ApprovalDecision, reason?: string): Promise<void>
     pendingQuestions(id: string): Promise<PendingQuestion[]>
     /** null = the user skipped the question. */
     answerQuestion(questionId: string, answer: string | null): Promise<void>
