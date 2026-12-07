@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { X } from 'lucide-react'
 import { CaretLeft, CaretRight, GearSix } from '@phosphor-icons/react'
@@ -6,31 +6,33 @@ import { NAV } from './lib/nav'
 import { MotionConfig } from 'motion/react'
 import { useApp, type Page } from './lib/store'
 import { useEvent } from './lib/api'
-import { ChatPage } from './pages/Chat'
-import { DashboardPage } from './pages/Dashboard'
-import { KnowledgePage } from './pages/Knowledge'
-import { SkillsPage } from './pages/Skills'
-import { AgentsPage } from './pages/Agents'
-import { ToolsPage } from './pages/Tools'
-import { WorkflowsPage } from './pages/Workflows'
-import { ProvidersPage } from './pages/Providers'
-import { McpPage } from './pages/Mcp'
-import { RunPage } from './pages/Run'
-import { BoardsPage } from './pages/Boards'
-import { SwatchesPage } from './pages/Swatches'
-import { DesignPage } from './pages/Design'
-import { SettingsPage } from './pages/Settings'
 import type { McpStatus } from '@shared/types'
-import { useState } from 'react'
 import { api } from './lib/api'
 import { Logo } from './components/Logo'
 import { ConfirmHost } from './components/ConfirmDialog'
-import { Onboarding } from './components/Onboarding'
 import { isMobile } from './lib/platform'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Tooltip } from './components/Tooltip'
+
 // Phone-only chrome (and its Capacitor plugins) never loads on the desktop.
 const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: m.MobileShell })))
+const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
+
+// Every page loads on demand so startup parses only the active screen.
+const ChatPage = lazy(() => import('./pages/Chat').then((m) => ({ default: m.ChatPage })))
+const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })))
+const KnowledgePage = lazy(() => import('./pages/Knowledge').then((m) => ({ default: m.KnowledgePage })))
+const SkillsPage = lazy(() => import('./pages/Skills').then((m) => ({ default: m.SkillsPage })))
+const AgentsPage = lazy(() => import('./pages/Agents').then((m) => ({ default: m.AgentsPage })))
+const ToolsPage = lazy(() => import('./pages/Tools').then((m) => ({ default: m.ToolsPage })))
+const WorkflowsPage = lazy(() => import('./pages/Workflows').then((m) => ({ default: m.WorkflowsPage })))
+const ProvidersPage = lazy(() => import('./pages/Providers').then((m) => ({ default: m.ProvidersPage })))
+const McpPage = lazy(() => import('./pages/Mcp').then((m) => ({ default: m.McpPage })))
+const RunPage = lazy(() => import('./pages/Run').then((m) => ({ default: m.RunPage })))
+const BoardsPage = lazy(() => import('./pages/Boards').then((m) => ({ default: m.BoardsPage })))
+const SwatchesPage = lazy(() => import('./pages/Swatches').then((m) => ({ default: m.SwatchesPage })))
+const DesignPage = lazy(() => import('./pages/Design').then((m) => ({ default: m.DesignPage })))
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })))
 
 const item = (page: Page) => NAV.find((n) => n.page === page)!
 /** Desktop sidebar, in order: Dashboard, then work, build and connect pages, evenly spaced. */
@@ -63,20 +65,22 @@ export function App() {
 export function PageContent({ page }: { page: Page }) {
   return (
     <ErrorBoundary resetKey={page} label="page">
-      {page === 'dashboard' && <DashboardPage />}
-      {page === 'chat' && <ChatPage />}
-      {page === 'boards' && <BoardsPage />}
-      {page === 'swatches' && <SwatchesPage />}
-      {page === 'knowledge' && <KnowledgePage />}
-      {page === 'skills' && <SkillsPage />}
-      {page === 'agents' && <AgentsPage />}
-      {page === 'tools' && <ToolsPage />}
-      {page === 'workflows' && <WorkflowsPage />}
-      {page === 'providers' && <ProvidersPage />}
-      {page === 'run' && <RunPage />}
-      {page === 'mcp' && <McpPage />}
-      {page === 'design' && <DesignPage />}
-      {page === 'settings' && <SettingsPage />}
+      <Suspense fallback={null}>
+        {page === 'dashboard' && <DashboardPage />}
+        {page === 'chat' && <ChatPage />}
+        {page === 'boards' && <BoardsPage />}
+        {page === 'swatches' && <SwatchesPage />}
+        {page === 'knowledge' && <KnowledgePage />}
+        {page === 'skills' && <SkillsPage />}
+        {page === 'agents' && <AgentsPage />}
+        {page === 'tools' && <ToolsPage />}
+        {page === 'workflows' && <WorkflowsPage />}
+        {page === 'providers' && <ProvidersPage />}
+        {page === 'run' && <RunPage />}
+        {page === 'mcp' && <McpPage />}
+        {page === 'design' && <DesignPage />}
+        {page === 'settings' && <SettingsPage />}
+      </Suspense>
     </ErrorBoundary>
   )
 }
@@ -84,6 +88,7 @@ export function PageContent({ page }: { page: Page }) {
 function DesktopApp() {
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
+  const onboardingOpen = useApp((s) => s.onboarding.open)
   const loadProviders = useApp((s) => s.loadProviders)
   const loadCollections = useApp((s) => s.loadCollections)
   const loadSettings = useApp((s) => s.loadSettings)
@@ -215,7 +220,11 @@ function DesktopApp() {
           <PageContent page={page} />
         </main>
       </div>
-      <Onboarding />
+      {onboardingOpen && (
+        <Suspense fallback={null}>
+          <Onboarding />
+        </Suspense>
+      )}
       <Toasts />
       <ConfirmHost />
     </div>

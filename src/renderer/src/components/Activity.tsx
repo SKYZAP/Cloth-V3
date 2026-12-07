@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowCounterClockwise, Brain, CaretRight, CircleNotch, Wrench } from '@phosphor-icons/react'
@@ -13,7 +13,7 @@ const EASE = [0.32, 0.72, 0, 1] as const
 const lowerFirst = (s: string) => s && s[0].toLowerCase() + s.slice(1)
 
 /** A stretch of thinking and tool calls, folded into one quiet line that opens into a slim timeline. */
-export function ActivityGroup({
+export const ActivityGroup = memo(function ActivityGroup({
   blocks,
   live,
   fresh,
@@ -102,7 +102,7 @@ export function ActivityGroup({
       </AnimatePresence>
     </motion.div>
   )
-}
+})
 
 /** The step in progress, updated in place, with a timer since the group started (its first step's reply). */
 function LiveLine({ blocks, start, open, onToggle }: { blocks: UiBlock[]; start: number | undefined; open: boolean; onToggle(): void }) {
@@ -167,7 +167,7 @@ export function ThinkingRow({ text: raw }: { text: string }) {
   )
 }
 
-export function ToolRow({ trace, open, awaiting, onToggle }: { trace: ToolTrace; open: boolean; awaiting: boolean; onToggle(): void }) {
+export const ToolRow = memo(function ToolRow({ trace, open, awaiting, onToggle }: { trace: ToolTrace; open: boolean; awaiting: boolean; onToggle(): void }) {
   const Icon = ICONS[trace.name] ?? Wrench
   // Running steps read in the present tense ("Reading"), finished ones in the past ("Read").
   const { verb, target } = trace.status === 'running' ? liveStep(trace) : toolVerb(trace)
@@ -195,10 +195,10 @@ export function ToolRow({ trace, open, awaiting, onToggle }: { trace: ToolTrace;
       )}
     </button>
   )
-}
+})
 
 /** Every file a finished turn changed, with line counts and one Undo for the lot. */
-export function ChangedFiles({ traces, onUndo }: { traces: ToolTrace[]; onUndo?(toolCallId: string): Promise<void> }) {
+export const ChangedFiles = memo(function ChangedFiles({ traces, onUndo }: { traces: ToolTrace[]; onUndo?(toolCallId: string): Promise<void> }) {
   const { files, added, removed, undoable } = useMemo(() => changedFiles(traces), [traces])
   const [busy, setBusy] = useState(false)
   if (!files.length) return null
@@ -246,4 +246,4 @@ export function ChangedFiles({ traces, onUndo }: { traces: ToolTrace[]; onUndo?(
       ))}
     </div>
   )
-}
+})

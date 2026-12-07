@@ -413,13 +413,26 @@ export function ChatPage() {
       const b = r.getBoundingClientRect()
       return y < b.top + b.height / 2 ? { group: r.dataset.group, before: r.dataset.chatRow } : { group: r.dataset.group, after: r.dataset.chatRow }
     }
+    let rafId = 0
+    let lastX = x0
+    let lastY = y0
+    const flushDrag = () => {
+      rafId = 0
+      target = find(lastX, lastY)
+      setDrag({ id: c.id, title: c.title, x: lastX, y: lastY, target })
+    }
     const move = (ev: PointerEvent) => {
       if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return
       on = true
-      target = find(ev.clientX, ev.clientY)
-      setDrag({ id: c.id, title: c.title, x: ev.clientX, y: ev.clientY, target })
+      lastX = ev.clientX
+      lastY = ev.clientY
+      if (!rafId) rafId = requestAnimationFrame(flushDrag)
     }
     const end = (drop: boolean) => {
+      if (rafId) {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
@@ -862,7 +875,33 @@ function ChatView({
   useEffect(loadAgents, [])
   useEvent('agents', (e) => e.type === 'changed' && loadAgents())
 
+  const pendingMsgs = useRef(new Map<string, UiMessage>())
+  const msgRaf = useRef(0)
+  const cancelPendingMsgs = () => {
+    if (msgRaf.current) {
+      cancelAnimationFrame(msgRaf.current)
+      msgRaf.current = 0
+    }
+    pendingMsgs.current.clear()
+  }
+  const flushPendingMsgs = () => {
+    msgRaf.current = 0
+    if (!pendingMsgs.current.size) return
+    const batch = new Map(pendingMsgs.current)
+    pendingMsgs.current.clear()
+    setMessages((ms) => {
+      const next = ms.slice()
+      for (const msg of batch.values()) {
+        const i = next.findIndex((m) => m.id === msg.id)
+        if (i < 0) next.push(msg)
+        else next[i] = msg
+      }
+      return next
+    })
+  }
+
   useEffect(() => {
+    cancelPendingMsgs()
     void api.chat.messages(session.id).then((ms) => {
       initialIds.current = new Set(ms.map((m) => m.id))
       setMessages(ms)
@@ -870,6 +909,7 @@ function ChatView({
     void api.chat.pendingApprovals(session.id).then(setApprovals)
     void api.chat.pendingQuestions(session.id).then(setQuestions)
     setShowArchived(false)
+    return () => cancelPendingMsgs()
   }, [session.id])
 
   const refreshUsage = () => void api.chat.contextUsage(session.id).then(setUsage).catch(() => setUsage(null))
@@ -880,13 +920,8 @@ function ChatView({
     // The model's limits changed (read again in the background), or the setup did: the meter looks again.
     if (e.type === 'setup') refreshUsage()
     if (e.type === 'message') {
-      setMessages((ms) => {
-        const i = ms.findIndex((m) => m.id === e.message.id)
-        if (i < 0) return [...ms, e.message]
-        const next = ms.slice()
-        next[i] = e.message
-        return next
-      })
+      pendingMsgs.current.set(e.message.id, e.message)
+      if (!msgRaf.current) msgRaf.current = requestAnimationFrame(flushPendingMsgs)
     }
     if (e.type === 'approval') setApprovals((as) => (as.some((a) => a.id === e.approval.id) ? as : [...as, e.approval]))
     if (e.type === 'approval-done') setApprovals((as) => as.filter((a) => a.id !== e.id))
@@ -894,6 +929,7 @@ function ChatView({
     if (e.type === 'question-done') setQuestions((qs) => qs.filter((q) => q.id !== e.id))
     if (e.type === 'compacting') setCompacting(true)
     if (e.type === 'compacted') {
+      cancelPendingMsgs()
       setCompacting(false)
       // Keep a message sent while summarising: it shows before it is saved, so the reload doesn't have it yet.
       void api.chat.messages(session.id).then((ms) =>
@@ -907,6 +943,7 @@ function ChatView({
       if (e.error) useApp.getState().toast(`Couldn't summarise: ${e.error}`, 'error')
     }
     if (e.type === 'end') {
+      cancelPendingMsgs()
       setApprovals([])
       setQuestions([])
       refreshUsage()
@@ -945,8 +982,10 @@ function ChatView({
   }, [])
   useEffect(() => {
     const el = scroller.current
-    if (el && stick.current) el.scrollTo({ top: el.scrollHeight, behavior: initialIds.current && initialIds.current.size !== messages.length ? 'smooth' : 'auto' })
-  }, [messages])
+    if (el && stick.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: !running && initialIds.current && initialIds.current.size !== messages.length ? 'smooth' : 'auto' })
+    }
+  }, [messages, running])
 
   // Opening a chat puts the cursor in its message box (not on the phone: that would pop the keyboard).
   useEffect(() => {
@@ -1462,13 +1501,17 @@ function ChatView({
           )}
           {live.map((m, i) => {
             const fresh = !!initialIds.current && !initialIds.current.has(m.id)
+            const isTail = i === live.length - 1
+            const offscreenOpt = !isTail && !fresh ? { contentVisibility: 'auto' as const, containIntrinsicSize: 'auto 180px' } : undefined
             return m.role === 'user' ? (
-              <div key={m.id}>
+              <div key={m.id} style={offscreenOpt}>
                 {m.summary !== undefined && !m.workflowStage && <SummaryDivider summary={m.summary} />}
                 {m.workflowStage ? <StageDivider message={m} fresh={fresh} /> : m.jobReports ? <JobReportsLine message={m} fresh={fresh} /> : m.planApproval ? <PlanApprovalLine message={m} fresh={fresh} /> : <UserBubble message={m} fresh={fresh} />}
               </div>
             ) : (
-              <AssistantTurn key={m.id} message={m} invoked={live[i - 1]?.role === 'user' ? live[i - 1].skills : undefined} tagged={live[i - 1]?.role === 'user' ? live[i - 1].agents : undefined} fresh={fresh} streaming={running && i === live.length - 1} onRegenerate={() => turnActions.regenerate(m.id)} awaiting={awaiting} onUndo={running || m.archived ? undefined : turnActions.undo} plan={{ actionable: planStatus(live, i, running) === 'open', onApprove: turnActions.approvePlan, onRevise: turnActions.revisePlan }} workflow={{ actionable: !running && i === live.length - 1 && !!session.workflow && session.workflow.stage !== 'done', onAnswer: turnActions.answerRound, onApprove: turnActions.approveStage, onRevise: turnActions.reviseStage, onFix: turnActions.fixFindings, flow: session.workflow, onAutoContinue: turnActions.setAutoContinue, docs: specDocs }} />
+              <div key={m.id} style={offscreenOpt}>
+                <AssistantTurn message={m} invoked={live[i - 1]?.role === 'user' ? live[i - 1].skills : undefined} tagged={live[i - 1]?.role === 'user' ? live[i - 1].agents : undefined} fresh={fresh} streaming={running && isTail} onRegenerate={() => turnActions.regenerate(m.id)} awaiting={awaiting} onUndo={running || m.archived ? undefined : turnActions.undo} plan={{ actionable: planStatus(live, i, running) === 'open', onApprove: turnActions.approvePlan, onRevise: turnActions.revisePlan }} workflow={{ actionable: !running && isTail && !!session.workflow && session.workflow.stage !== 'done', onAnswer: turnActions.answerRound, onApprove: turnActions.approveStage, onRevise: turnActions.reviseStage, onFix: turnActions.fixFindings, flow: session.workflow, onAutoContinue: turnActions.setAutoContinue, docs: specDocs }} />
+              </div>
             )
           })}
           <AnimatePresence>
@@ -2030,12 +2073,12 @@ function Welcome({ onPick, session, project, agent, hasKnowledge }: { onPick(t: 
 const enterProps = (fresh: boolean) =>
   fresh ? { initial: { opacity: 0, y: 14, filter: 'blur(6px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' }, transition: ENTER } : { initial: false as const }
 
-function UserBubble({ message, fresh }: { message: UiMessage; fresh: boolean }) {
-  const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('')
+const UserBubble = memo(function UserBubble({ message, fresh }: { message: UiMessage; fresh: boolean }) {
+  const text = useMemo(() => message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''), [message.blocks])
   const used = useMemo(() => new Set(message.skills ?? []), [message.skills])
   const agents = useMemo(() => new Map((message.agents ?? []).map((n) => [agentSlug(n), n] as const)), [message.agents])
   // Messages from before skills were written inline carry them only as a list: show those first.
-  const leading = (message.skills ?? []).filter((n) => !invokedSkills(text, used).includes(n))
+  const leading = useMemo(() => (message.skills ?? []).filter((n) => !invokedSkills(text, used).includes(n)), [message.skills, text, used])
   const tags = useMemo(() => ({ skills: new Set([...used].map((n) => n.toLowerCase())), agents }), [used, agents])
   const [copied, setCopied] = useState(false)
   return (
@@ -2076,7 +2119,7 @@ function UserBubble({ message, fresh }: { message: UiMessage; fresh: boolean }) 
       )}
     </motion.div>
   )
-}
+})
 
 /**
  * A turn re-renders only when what it shows changes: its handlers come from the chat's stable turn actions (onRegenerate

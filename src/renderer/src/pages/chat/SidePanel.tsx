@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { FolderSimple, GitBranch, ListChecks, Robot, Rows, SlidersHorizontal, Swatches, TerminalWindow, X } from '@phosphor-icons/react'
 import type { ChatSession, TerminalInfo, UiMessage, WorkspaceFile } from '@shared/types'
@@ -9,14 +9,15 @@ import { Tooltip } from '@/components/Tooltip'
 import { canStack, focusOrReplace, focusSection, migrate, resize, shownTabs, stackBelow, unstack, type PanelStack, type PanelTab } from '@shared/panel-stack'
 import { isMobile } from '@/lib/platform'
 import { IconButton } from '@/components/ui'
-import { Terminals } from './Terminals'
-import { Files } from './Files'
-import { GitPanel } from './GitPanel'
-import { SetupPanel } from './Setup'
-import { AgentsPanel } from './AgentsPanel'
-import { SpecTab } from './SpecTab'
-import { SwatchesPanel } from './SwatchesPanel'
 import { useSetupNav } from './setupNav'
+
+const Terminals = lazy(() => import('./Terminals').then((m) => ({ default: m.Terminals })))
+const Files = lazy(() => import('./Files').then((m) => ({ default: m.Files })))
+const GitPanel = lazy(() => import('./GitPanel').then((m) => ({ default: m.GitPanel })))
+const SetupPanel = lazy(() => import('./Setup').then((m) => ({ default: m.SetupPanel })))
+const AgentsPanel = lazy(() => import('./AgentsPanel').then((m) => ({ default: m.AgentsPanel })))
+const SpecTab = lazy(() => import('./SpecTab').then((m) => ({ default: m.SpecTab })))
+const SwatchesPanel = lazy(() => import('./SwatchesPanel').then((m) => ({ default: m.SwatchesPanel })))
 
 export type { PanelTab } from '@shared/panel-stack'
 const KEY = 'cloth.chat.panel'
@@ -75,7 +76,7 @@ const HANDLE = 4
 const FULL = 'Up to three can be stacked'
 
 /** The chat's side panel: what the chat can use, the folder's files, terminals, git changes and agent runs — up to three stacked. */
-export function SidePanel({
+export const SidePanel = memo(function SidePanel({
   session,
   messages,
   update,
@@ -179,6 +180,7 @@ export function SidePanel({
       )}
       {isMobile ? (
       <div className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
         {TABS.map((t) => {
           const on = shown.includes(t.id)
           return (
@@ -195,7 +197,7 @@ export function SidePanel({
             </button>
           )
         })}
-        <div className="flex-1" />
+        </div>
         <button onClick={() => set({ open: false })} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-dim hover:bg-elev-2 hover:text-fg" aria-label="Close panel" title="Close">
           <X size={15} />
         </button>
@@ -240,6 +242,7 @@ export function SidePanel({
               )
             ]
           })}
+        <Suspense fallback={null}>
         {visible('setup') && (
           <div className="relative min-h-0" style={place('setup')} {...sectionEvents('setup')}>
             <div className="absolute inset-0">
@@ -289,10 +292,11 @@ export function SidePanel({
             </div>
           </div>
         )}
+        </Suspense>
       </div>
     </aside>
   )
-}
+})
 
 /** What the dock shows on each tab while the panel is closed or showing something else: running shells, git changes, running agents. */
 function useDockBadges(session: ChatSession, messages: UiMessage[]) {
@@ -327,9 +331,12 @@ function useDockBadges(session: ChatSession, messages: UiMessage[]) {
       )
     }
     loadGit.current()
-    const t = setInterval(() => loadGit.current(), 10_000)
+    const onFocus = () => loadGit.current()
+    window.addEventListener('focus', onFocus)
+    const t = setInterval(() => loadGit.current(), 60_000)
     return () => {
       live = false
+      window.removeEventListener('focus', onFocus)
       clearInterval(t)
       loadGit.current = () => undefined
     }

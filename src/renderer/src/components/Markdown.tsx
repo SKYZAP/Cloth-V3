@@ -1,5 +1,5 @@
-import { memo, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import { createContext, memo, useContext, useMemo, useState } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import clsx from 'clsx'
 import { Check, Copy, ImageIcon } from 'lucide-react'
@@ -10,57 +10,157 @@ import { openWorkspaceFile } from '@/pages/chat/setupNav'
 import { AgentToken, SkillToken } from '@/pages/chat/slash'
 import { tagLinks, type MessageTags } from '@shared/message-tags'
 
+const REMARK_PLUGINS = [remarkGfm]
+
+interface MdContext {
+  references?: RagHit[]
+  user?: MessageTags
+  streaming?: boolean
+}
+
+const MarkdownCtx = createContext<MdContext>({})
+
+function MdLink({ href, children }: { href?: string; children?: React.ReactNode }) {
+  const { references, user } = useContext(MarkdownCtx)
+  if (href?.startsWith('#cite-') && references) {
+    const hit = references[Number(href.slice(6)) - 1]
+    return <Citation n={Number(href.slice(6))} hit={hit} />
+  }
+  if (user && href?.startsWith('#skill:')) return <SkillToken name={decodeURIComponent(href.slice(7))} />
+  if (user && href?.startsWith('#agent:')) {
+    const slug = decodeURIComponent(href.slice(7))
+    return <AgentToken slug={slug} name={user.agents.get(slug.toLowerCase()) ?? slug} />
+  }
+  return <ReplyLink href={href}>{children}</ReplyLink>
+}
+
+// Inline code naming a file in the chat's folder opens it in the file viewer (blocks end in a newline).
+function MdCode({ className, children }: { className?: string; children?: React.ReactNode }) {
+  const text = extractText(children)
+  if (className || text.includes('\n')) return <code className={className}>{children}</code>
+  return <FileCode text={text} />
+}
+
+function MdImg({ src, alt }: { src?: string; alt?: string }) {
+  return <ReplyImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} />
+}
+
+// The wrapper draws the frame and scrolls sideways, so the table itself can fill the width.
+function MdTable({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="table-wrap">
+      <table>{children}</table>
+    </div>
+  )
+}
+
+function MdPre({ children }: { children?: React.ReactNode }) {
+  const { streaming } = useContext(MarkdownCtx)
+  // ```mermaid blocks are drawn as diagrams.
+  const mermaid = mermaidSource(children)
+  if (mermaid !== null) return <Diagram source={mermaid} streaming={streaming} />
+  return <CodeBlock>{children}</CodeBlock>
+}
+
+/** Module-level stable component map so React never unmounts/remounts CodeBlock, Diagram, or ReplyImage during streaming. */
+const COMPONENTS: Components = {
+  a: MdLink,
+  code: MdCode,
+  img: MdImg,
+  table: MdTable,
+  pre: MdPre
+}
+
+const MarkdownBlock = memo(function MarkdownBlock({ source }: { source: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
+      {source}
+    </ReactMarkdown>
+  )
+})
+
+const REF_DEF_RE = /^\s{0,3}\[[^\]]+\]:\s/m
+const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})/
+const CONTINUATION_RE = /^\s*(?:[-*+]\s|\d+[.)]\s|>\s|\|| {2,}|\t)/
+
+/**
+ * Splits a streaming Markdown document at safe top-level blank-line boundaries outside fenced code blocks
+ * so completed paragraphs/fences stay memoized and only the live tail block re-parses on each token delta.
+ */
+function splitStreamingBlocks(source: string): string[] {
+  if (source.length < 600 || REF_DEF_RE.test(source)) return [source]
+  const lines = source.split('\n')
+  const blocks: string[] = []
+  let start = 0
+  let fenceChar = ''
+  let fenceLen = 0
+  let sawBlank = false
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const fm = FENCE_RE.exec(line)
+    if (fm) {
+      const ch = fm[1][0]
+      const len = fm[1].length
+      if (!fenceChar) {
+        fenceChar = ch
+        fenceLen = len
+      } else if (ch === fenceChar && len >= fenceLen && line.trim() === fm[1]) {
+        fenceChar = ''
+        fenceLen = 0
+      }
+      sawBlank = false
+      continue
+    }
+    if (fenceChar) continue
+    if (!line.trim()) {
+      sawBlank = true
+      continue
+    }
+    if (sawBlank && i > start && !CONTINUATION_RE.test(line)) {
+      const chunk = lines.slice(start, i).join('\n').trimEnd()
+      if (chunk) blocks.push(chunk)
+      start = i
+    }
+    sawBlank = false
+  }
+  const tail = lines.slice(start).join('\n')
+  if (tail || !blocks.length) blocks.push(tail)
+  return blocks
+}
+
 /**
  * Markdown renderer with code-copy buttons and [n] citation chips linked to RAG hits. `user`: a message the person
  * wrote: line breaks kept as typed, long lines and code wrapped, and its `/skill` and `@agent` tags shown as tokens.
  */
 export const Markdown = memo(function Markdown({ text, references, streaming, className, user }: { text: string; references?: RagHit[]; streaming?: boolean; className?: string; user?: MessageTags }) {
-  const withCites = references?.length ? text.replace(/\[(\d{1,2})\](?!\()/g, (m, n) => (Number(n) <= references.length ? `[${n}](#cite-${n})` : m)) : text
-  const source = user ? tagLinks(withCites, user) : withCites
+  const source = useMemo(() => {
+    const withCites = references?.length ? text.replace(/\[(\d{1,2})\](?!\()/g, (m, n) => (Number(n) <= references.length ? `[${n}](#cite-${n})` : m)) : text
+    return user ? tagLinks(withCites, user) : withCites
+  }, [text, references, user])
+
+  const blocks = useMemo(() => (streaming && !user ? splitStreamingBlocks(source) : null), [source, streaming, user])
+  const settledCtx = useMemo<MdContext>(() => ({ references, user, streaming: false }), [references, user])
+  const liveCtx = useMemo<MdContext>(() => ({ references, user, streaming }), [references, user, streaming])
+
   return (
     <div className={clsx('prose-cloth', user && 'prose-user', streaming && 'streaming-caret', className)}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a({ href, children }) {
-            if (href?.startsWith('#cite-') && references) {
-              const hit = references[Number(href.slice(6)) - 1]
-              return <Citation n={Number(href.slice(6))} hit={hit} />
-            }
-            if (user && href?.startsWith('#skill:')) return <SkillToken name={decodeURIComponent(href.slice(7))} />
-            if (user && href?.startsWith('#agent:')) {
-              const slug = decodeURIComponent(href.slice(7))
-              return <AgentToken slug={slug} name={user.agents.get(slug.toLowerCase()) ?? slug} />
-            }
-            return <ReplyLink href={href}>{children}</ReplyLink>
-          },
-          // Inline code naming a file in the chat's folder opens it in the file viewer (blocks end in a newline).
-          code({ className, children }) {
-            const text = extractText(children)
-            if (className || text.includes('\n')) return <code className={className}>{children}</code>
-            return <FileCode text={text} />
-          },
-          img({ src, alt }) {
-            return <ReplyImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} />
-          },
-          // The wrapper draws the frame and scrolls sideways, so the table itself can fill the width.
-          table({ children }) {
-            return (
-              <div className="table-wrap">
-                <table>{children}</table>
-              </div>
-            )
-          },
-          pre({ children }) {
-            // ```mermaid blocks are drawn as diagrams.
-            const mermaid = mermaidSource(children)
-            if (mermaid !== null) return <Diagram source={mermaid} streaming={streaming} />
-            return <CodeBlock>{children}</CodeBlock>
-          }
-        }}
-      >
-        {source}
-      </ReactMarkdown>
+      {blocks && blocks.length > 1 ? (
+        <>
+          <MarkdownCtx.Provider value={settledCtx}>
+            {blocks.slice(0, -1).map((chunk, i) => (
+              <MarkdownBlock key={i} source={chunk} />
+            ))}
+          </MarkdownCtx.Provider>
+          <MarkdownCtx.Provider value={liveCtx}>
+            <MarkdownBlock source={blocks[blocks.length - 1]} />
+          </MarkdownCtx.Provider>
+        </>
+      ) : (
+        <MarkdownCtx.Provider value={liveCtx}>
+          <MarkdownBlock source={source} />
+        </MarkdownCtx.Provider>
+      )}
     </div>
   )
 })
@@ -146,6 +246,7 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
         }}
         className="absolute right-2 top-2 hidden h-6 w-6 items-center justify-center rounded border border-line bg-elev text-dim hover:text-fg group-hover/code:flex"
         title="Copy"
+        aria-label={copied ? 'Copied' : 'Copy code'}
       >
         {copied ? <Check size={12} /> : <Copy size={12} />}
       </button>

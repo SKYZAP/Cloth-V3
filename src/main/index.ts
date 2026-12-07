@@ -1,7 +1,7 @@
 import { mark, summary as startupSummary } from './core/startup-trace'
 import { app, BrowserWindow, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, safeStorage, shell } from 'electron'
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { createReadStream, existsSync } from 'node:fs'
+import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ClothApi } from '@shared/api'
@@ -152,7 +152,9 @@ else {
       const id = new URL(req.url).pathname.replace(/^\/+/, '')
       const found = await (await servicesReady).images.file(id)
       if (!found) return new Response('Not found', { status: 404 })
-      return new Response(new Uint8Array(await readFile(found.file)), { headers: { 'content-type': found.mime, 'cache-control': 'max-age=31536000, immutable' } })
+      return new Response(Readable.toWeb(createReadStream(found.file)) as ReadableStream, {
+        headers: { 'content-type': found.mime, 'cache-control': 'max-age=31536000, immutable' }
+      })
     })
     createWindow()
     mark('window')

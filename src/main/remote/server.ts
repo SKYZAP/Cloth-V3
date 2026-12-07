@@ -1,7 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import { hostname, homedir, networkInterfaces } from 'node:os'
-import { existsSync } from 'node:fs'
-import { readFile, readdir, stat } from 'node:fs/promises'
+import { access, readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, join, parse } from 'node:path'
 import { WebSocketServer, type WebSocket, type RawData } from 'ws'
 import type { RemoteDevice, RemoteDirEntry, RemoteHostAddress, RemotePairing, RemoteStatus } from '@shared/types'
@@ -166,7 +165,19 @@ export class RemoteHost {
   async roots(): Promise<RemoteDirEntry[]> {
     const out: RemoteDirEntry[] = [{ name: 'Home', path: homedir(), dir: true }]
     if (process.platform === 'win32') {
-      for (const l of 'CDEFGHIJKLMNOPQRSTUVWXYZ') if (existsSync(`${l}:\\`)) out.push({ name: `${l}:`, path: `${l}:\\`, dir: true })
+      // Async timed probe avoids 5-30s main-thread freezes on disconnected mapped network drives.
+      const letters = [...'CDEFGHIJKLMNOPQRSTUVWXYZ']
+      const found = await Promise.all(
+        letters.map(async (l) => {
+          const p = `${l}:\\`
+          const ok = await Promise.race([
+            access(p).then(() => true, () => false),
+            new Promise<boolean>((r) => setTimeout(() => r(false), 250))
+          ])
+          return ok ? { name: `${l}:`, path: p, dir: true } : null
+        })
+      )
+      for (const entry of found) if (entry) out.push(entry)
     } else out.push({ name: '/', path: '/', dir: true })
     return out
   }
@@ -340,15 +351,31 @@ export class RemoteHost {
     this.send(client, reply)
   }
 
-  /** Forwards a desktop event to every connected phone. Streaming chat updates are coalesced. */
+  /** Forwards a desktop event to every connected phone. High-frequency streams are coalesced with backpressure. */
   broadcast(channel: string, payload: unknown): void {
     if (!this.clients.size) return
     const frame: ServerFrame = { t: 'event', channel, payload }
-    const p = payload as { type?: string; message?: { id?: string } }
-    const coalesce = channel === 'chat' && p?.type === 'message' && typeof p.message?.id === 'string'
+    const p = payload as { type?: string; id?: string; data?: string; collectionId?: string; message?: { id?: string } }
+    let coalesceKey: string | null = null
+    if (channel === 'chat' && p?.type === 'message' && typeof p.message?.id === 'string') coalesceKey = `chat:${p.message.id}`
+    else if (channel === 'terminal' && p?.type === 'data' && typeof p.id === 'string') coalesceKey = `term:${p.id}`
+    else if (channel === 'ingest' && typeof p?.collectionId === 'string') coalesceKey = `ingest:${p.collectionId}`
+
     for (const c of this.clients) {
-      if (coalesce) {
-        c.pending.set(p.message!.id!, frame)
+      if (coalesceKey) {
+        // Backpressure: drop coalescable streaming frames when the phone's socket queue is already full.
+        if (c.ws.bufferedAmount > MAX_BUFFERED_DROP) continue
+        if (channel === 'terminal' && typeof p.data === 'string') {
+          const prev = c.pending.get(coalesceKey)
+          if (prev?.t === 'event') {
+            const prevData = (prev.payload as { data?: string }).data ?? ''
+            c.pending.set(coalesceKey, { t: 'event', channel, payload: { ...p, data: (prevData + p.data).slice(-64 * 1024) } })
+          } else {
+            c.pending.set(coalesceKey, frame)
+          }
+        } else {
+          c.pending.set(coalesceKey, frame)
+        }
         if (!c.flushTimer) c.flushTimer = setTimeout(() => this.flush(c), COALESCE_MS)
       } else {
         this.flush(c)
@@ -366,6 +393,12 @@ export class RemoteHost {
   }
 
   private send(c: Client, frame: ServerFrame): void {
+    if (c.ws.readyState !== c.ws.OPEN) return
+    if (c.ws.bufferedAmount > MAX_BUFFERED_CLOSE) {
+      this.ctx.log('remote', 'closing stalled phone connection (backpressure limit)')
+      c.ws.close(1011, 'Slow client')
+      return
+    }
     let sealed: Promise<Uint8Array>
     try {
       sealed = c.channel.seal(frame)
@@ -389,6 +422,9 @@ export class RemoteHost {
     })
   }
 }
+
+const MAX_BUFFERED_DROP = 4 * 1024 * 1024
+const MAX_BUFFERED_CLOSE = 16 * 1024 * 1024
 
 function toBytes(data: RawData): Uint8Array {
   if (Array.isArray(data)) return new Uint8Array(Buffer.concat(data))

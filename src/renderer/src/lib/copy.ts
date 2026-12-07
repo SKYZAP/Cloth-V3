@@ -2,7 +2,6 @@
  * Copying from a chat keeps its formatting: the clipboard gets Markdown as plain text (pastes into a message box,
  * an editor or a terminal as written) and HTML (pastes into a document or an email as headings, lists and code).
  */
-import { marked } from 'marked'
 import TurndownService from 'turndown'
 
 /** A message's text blocks as one piece: empty blocks (around tool calls) dropped, so it starts with what was said. */
@@ -17,6 +16,7 @@ export function joinText(blocks: { type: string; text?: string }[], sep = '\n\n'
 export async function copyMarkdown(markdown: string): Promise<void> {
   const text = markdown.trim()
   try {
+    const { marked } = await import('marked')
     const html = await marked.parse(text, { gfm: true })
     await navigator.clipboard.write([
       new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })

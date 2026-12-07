@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import QRCode from "qrcode";
+const SWATCH_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const coverCache = new Map<string, string | null>();
 import {
   ArrowLeft,
   ArrowSquareOut,
@@ -132,10 +133,6 @@ export function SwatchesPage() {
   const active = items?.find((swatch) => swatch.id === selected);
   const visibleItems = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    const collator = new Intl.Collator(undefined, {
-      sensitivity: "base",
-      numeric: true,
-    });
     return [...(items ?? [])]
       .filter(
         (swatch) =>
@@ -143,7 +140,7 @@ export function SwatchesPage() {
           (!query || swatch.title.toLocaleLowerCase().includes(query)),
       )
       .sort((a, b) => {
-        if (sortOrder === "name") return collator.compare(a.title, b.title);
+        if (sortOrder === "name") return SWATCH_COLLATOR.compare(a.title, b.title);
         if (sortOrder === "created") return b.createdAt - a.createdAt;
         return b.updatedAt - a.updatedAt;
       });
@@ -680,9 +677,11 @@ function SwatchCard({ swatch, onOpen }: { swatch: Swatch; onOpen(): void }) {
 
 function SwatchRow({ swatch, onOpen }: { swatch: Swatch; onOpen(): void }) {
   const { label, icon: FormatIcon } = FORMAT[swatch.format];
-  const image = useCover(swatch);
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const image = useCover(swatch, rowRef);
   return (
     <button
+      ref={rowRef}
       type="button"
       onClick={onOpen}
       aria-label={`Open ${swatch.title}, ${label.toLowerCase()}`}
@@ -722,23 +721,74 @@ function SwatchRow({ swatch, onOpen }: { swatch: Swatch; onOpen(): void }) {
 }
 
 /** The picture on a swatch's card: its first board or the page as rendered; null until made (in the background). */
-function useCover(swatch: Swatch): string | null {
-  const [cover, setCover] = useState<string | null>(null);
-  const load = () =>
-    void api.swatches.cover(swatch.id).then(setCover, () => setCover(null));
-  useEffect(load, [swatch.id, swatch.version]); // eslint-disable-line react-hooks/exhaustive-deps
+function useCover(swatch: Swatch, elRef: React.RefObject<Element | null>): string | null {
+  const cacheKey = `${swatch.id}:${swatch.version}`;
+  const [cover, setCover] = useState<string | null>(() => coverCache.get(cacheKey) ?? null);
+  const [visible, setVisible] = useState(() => coverCache.has(cacheKey));
+
+  useEffect(() => {
+    if (coverCache.has(cacheKey)) {
+      setCover(coverCache.get(cacheKey) ?? null);
+      setVisible(true);
+      return;
+    }
+    const el = elRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          obs.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [cacheKey, elRef]);
+
+  const load = (force = false) => {
+    if (!force && coverCache.has(cacheKey)) {
+      setCover(coverCache.get(cacheKey) ?? null);
+      return;
+    }
+    void api.swatches.cover(swatch.id).then(
+      (next) => {
+        if (next) coverCache.set(cacheKey, next);
+        setCover(next);
+      },
+      () => setCover(null),
+    );
+  };
+
+  useEffect(() => {
+    if (visible) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey, visible]);
+
   useEvent("swatches", (event) => {
-    // Made, or the server it is rendered from has just started.
-    if ((event.type === "thumbs" && event.id === swatch.id) || event.type === "status") load();
+    if (!visible) return;
+    // Made, or the server it is rendered from has just started (only retry missing covers on status).
+    if (event.type === "thumbs" && event.id === swatch.id) {
+      coverCache.delete(cacheKey);
+      load(true);
+    } else if (event.type === "status" && !coverCache.get(cacheKey)) {
+      load(true);
+    }
   });
   return cover;
 }
 
 function SwatchArt({ swatch }: { swatch: Swatch }) {
   const { label, icon: FormatIcon, cover } = FORMAT[swatch.format];
-  const image = useCover(swatch);
+  const artRef = useRef<HTMLSpanElement>(null);
+  const image = useCover(swatch, artRef);
   return (
     <span
+      ref={artRef}
       className={clsx(
         "relative block h-[168px] overflow-hidden border-b border-line bg-gradient-to-br",
         cover,
@@ -963,6 +1013,7 @@ function SwatchDetail({
           : undefined;
         if (networkLink) {
           try {
+            const { default: QRCode } = await import("qrcode");
             const data = await QRCode.toDataURL(networkLink.url, {
               margin: 1,
               width: 240,

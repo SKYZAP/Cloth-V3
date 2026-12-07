@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { ArrowsHorizontal, Brain, CaretDown, Check, Desktop, Eye, MagnifyingGlass, Star } from '@phosphor-icons/react'
@@ -310,6 +310,7 @@ function PickerList({
   bind(handler: (e: React.KeyboardEvent) => void): void
 }) {
   const q = query.trim()
+  const starredSet = useMemo(() => new Set(starred), [starred])
   const sections = useMemo(
     () => modelSections({ options, query: q, tests: FILTERS.filter((f) => filters?.has(f.id)).map((f) => f.test), starred, none, unavailable }),
     [options, q, filters, starred, none, unavailable]
@@ -317,26 +318,40 @@ function PickerList({
   // Keyboard movement walks the rows only; headings are skipped.
   const rows = useMemo<Row[]>(() => sections.flatMap((s) => s.rows), [sections])
 
-  const selectedIndex = rows.findIndex((r) => (r.kind === 'none' ? currentKey === null : r.kind === 'model' ? r.option.key === currentKey : r.kind === 'unavailable'))
-  const [active, setActive] = useState(0)
-  useEffect(() => setActive(q ? 0 : Math.max(0, selectedIndex)), [q, rows.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const selectedIndex = useMemo(
+    () => rows.findIndex((r) => (r.kind === 'none' ? currentKey === null : r.kind === 'model' ? r.option.key === currentKey : r.kind === 'unavailable')),
+    [rows, currentKey]
+  )
+  const activeRef = useRef(0)
   const list = useRef<HTMLDivElement>(null)
   const glide = useRef<HTMLDivElement>(null)
   const rowEls = useRef<(HTMLDivElement | null)[]>([])
-  useLayoutEffect(() => {
-    const el = rowEls.current[active]
+
+  const highlightRow = useCallback((idx: number, scrollIntoView: boolean) => {
+    const prevEl = rowEls.current[activeRef.current]
+    if (prevEl) prevEl.removeAttribute('data-active')
+    activeRef.current = idx
+    const el = rowEls.current[idx]
     const g = glide.current
     if (!g) return
     if (!el) return void (g.style.opacity = '0')
+    el.setAttribute('data-active', '')
     g.style.opacity = '1'
     g.style.transform = `translateY(${el.offsetTop}px)`
     g.style.height = `${el.offsetHeight}px`
-    const box = list.current
-    if (box) {
-      if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 6
-      else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight + 6
+    if (scrollIntoView) {
+      const box = list.current
+      if (box) {
+        if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 6
+        else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight + 6
+      }
     }
-  }, [active, rows])
+  }, [])
+
+  useLayoutEffect(() => {
+    rowEls.current.length = rows.length
+    highlightRow(q ? 0 : Math.max(0, selectedIndex), true)
+  }, [q, rows, selectedIndex, highlightRow])
 
   const choose = (r: Row | undefined) => {
     if (!r) return
@@ -345,13 +360,13 @@ function PickerList({
   bind((e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setActive((a) => (rows.length ? (a + 1) % rows.length : 0))
+      if (rows.length) highlightRow((activeRef.current + 1) % rows.length, true)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      setActive((a) => (rows.length ? (a - 1 + rows.length) % rows.length : 0))
+      if (rows.length) highlightRow((activeRef.current - 1 + rows.length) % rows.length, true)
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      choose(rows[active])
+      choose(rows[activeRef.current])
     }
   })
 
@@ -405,10 +420,11 @@ function PickerList({
                   ref={(el) => void (rowEls.current[i] = el)}
                   role="option"
                   aria-selected={i === selectedIndex}
-                  onMouseMove={() => i !== active && setActive(i)}
+                  onMouseEnter={() => i !== activeRef.current && highlightRow(i, false)}
                   onClick={() => choose(r)}
+                  style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 38px' }}
                   // Dim text is under 4.5:1 on the hover highlight, so the highlighted row lifts it to muted.
-                  className={clsx('relative flex min-h-[38px] cursor-default items-center gap-2.5 rounded-[10px] px-2 py-1.5 mobile:min-h-[48px]', i === active && '[&_.text-dim]:text-muted')}
+                  className="relative flex min-h-[38px] cursor-default items-center gap-2.5 rounded-[10px] px-2 py-1.5 data-[active]:[&_.text-dim]:text-muted mobile:min-h-[48px]"
                 >
                   <span className="flex w-3.5 shrink-0 text-fg">{i === selectedIndex && <Check size={13} weight="bold" />}</span>
                   {r.kind === 'none' ? (
@@ -416,7 +432,7 @@ function PickerList({
                   ) : r.kind === 'unavailable' ? (
                     <span className="min-w-0 flex-1 break-all text-ui text-dim">{r.ref.modelId} (unavailable)</span>
                   ) : (
-                    <ModelRow option={r.option} hits={r.hits} showProvider={r.showProvider} starred={starred.includes(r.option.key)} onStar={() => onStar(r.option.key)} selected={i === selectedIndex} />
+                    <ModelRow option={r.option} hits={r.hits} showProvider={r.showProvider} starred={starredSet.has(r.option.key)} onStar={onStar} selected={i === selectedIndex} />
                   )}
                 </div>
               )
@@ -468,7 +484,7 @@ function PickerList({
  * One model: its name (wrapping, never cut off; its id on hover when it differs), plus the provider under it
  * when the row isn't under its provider's heading.
  */
-function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { option: Option; hits: number[]; showProvider: boolean; starred: boolean; onStar(): void; selected: boolean }) {
+const ModelRow = memo(function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { option: Option; hits: number[]; showProvider: boolean; starred: boolean; onStar(key: string): void; selected: boolean }) {
   const m = option.model
   const guess = contextIsGuess(m)
   return (
@@ -492,7 +508,7 @@ function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { o
           aria-label={starred ? `Remove ${m.name} from favourites` : `Add ${m.name} to favourites`}
           onClick={(e) => {
             e.stopPropagation()
-            onStar()
+            onStar(option.key)
           }}
           className={clsx('-my-1 flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-elev-2', starred ? 'text-warn' : 'text-dim hover:text-warn')}
         >
@@ -501,24 +517,31 @@ function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { o
       </span>
     </>
   )
-}
+})
 
 function Highlight({ text, hits }: { text: string; hits: number[] }) {
   if (!hits.length) return <>{text}</>
+  const chars = [...text]
   const set = new Set(hits)
-  return (
-    <>
-      {[...text].map((c, i) =>
-        set.has(i) ? (
-          <span key={i} className="font-semibold text-fg">
-            {c}
-          </span>
-        ) : (
-          c
-        )
-      )}
-    </>
-  )
+  const parts: ReactNode[] = []
+  let i = 0
+  while (i < chars.length) {
+    const on = set.has(i)
+    let j = i + 1
+    while (j < chars.length && set.has(j) === on) j++
+    const seg = chars.slice(i, j).join('')
+    parts.push(
+      on ? (
+        <span key={i} className="font-semibold text-fg">
+          {seg}
+        </span>
+      ) : (
+        seg
+      )
+    )
+    i = j
+  }
+  return <>{parts}</>
 }
 
 function Kbd({ children }: { children: ReactNode }) {

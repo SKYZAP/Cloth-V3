@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { MergeLedger } from './MergeLedger'
 import { AnimatePresence, motion } from 'motion/react'
@@ -127,13 +127,15 @@ const refLabel = (r: RagHit) => {
 }
 
 /** `fresh` animates the card in — only for traces that appear live, not when loading history. */
-export function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, compact, defaultOpen }: { trace: Trace; fresh?: boolean; awaiting?: boolean; onUndo?(toolCallId: string): Promise<void>; superseded?: boolean; /** Inside a group: tighter. */ compact?: boolean; defaultOpen?: boolean }) {
+export const ToolTraceCard = memo(function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, compact, defaultOpen }: { trace: Trace; fresh?: boolean; awaiting?: boolean; onUndo?(toolCallId: string): Promise<void>; superseded?: boolean; /** Inside a group: tighter. */ compact?: boolean; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(!!defaultOpen)
   const [undoing, setUndoing] = useState(false)
   const changes = trace.changes ?? []
   const undone = changes.length > 0 && changes.every((c) => c.undone)
   const Icon = ICONS[trace.name] ?? Wrench
   const refs = trace.references
+  const summary = useMemo(() => summarize(trace), [trace])
+  const formattedArgs = useMemo(() => (open ? pretty(trace.args) : ''), [open, trace.args])
   return (
     <motion.div
       id={trace.subagent ? runCardId(trace.id) : undefined}
@@ -152,7 +154,7 @@ export function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, comp
             {runName(trace.subagent)}
           </span>
         )}
-        <span className={clsx('min-w-0 flex-1 truncate text-caption', trace.name === 'skill_use' ? 'font-mono text-skill' : trace.name === 'agent_mention' ? 'text-agent' : 'text-dim')}>{summarize(trace)}</span>
+        <span className={clsx('min-w-0 flex-1 truncate text-caption', trace.name === 'skill_use' ? 'font-mono text-skill' : trace.name === 'agent_mention' ? 'text-agent' : 'text-dim')}>{summary}</span>
         <span className="flex shrink-0 items-center gap-2 font-mono text-caption text-dim">
           {awaiting && <span className="rounded-full bg-warn/10 px-2 py-px text-micro text-warn">{trace.name === 'ask_user' ? 'waiting for you' : 'awaiting approval'}</span>}
           {refs.length > 0 && <span>{refs.length} refs</span>}
@@ -289,7 +291,7 @@ export function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, comp
                 ))
               ) : (
                 <Section label="Arguments">
-                  <pre className="selectable max-h-48 overflow-auto rounded-lg border border-line bg-bg p-2.5 font-mono text-caption text-muted">{pretty(trace.args)}</pre>
+                  <pre className="selectable max-h-48 overflow-auto rounded-lg border border-line bg-bg p-2.5 font-mono text-caption text-muted">{formattedArgs}</pre>
                 </Section>
               )}
               {refs.length > 0 ? (
@@ -313,7 +315,7 @@ export function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, comp
       </AnimatePresence>
     </motion.div>
   )
-}
+})
 
 /** A subagent's run: its own tool calls as a compact timeline, then its report. */
 function SubagentBody({ trace }: { trace: Trace }) {

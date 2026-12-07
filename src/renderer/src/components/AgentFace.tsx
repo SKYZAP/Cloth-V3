@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { memo, useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { agentLook, lookTheme, type AgentLook } from '@shared/agent-look'
 import { patternStill } from '@/lib/pattern-still'
@@ -9,26 +9,66 @@ import { patternStill } from '@/lib/pattern-still'
  * still, looking ahead.
  */
 
-type Watcher = (x: number, y: number) => void
-const watchers = new Set<Watcher>()
+interface FaceTarget {
+  box: HTMLSpanElement
+  eyes: HTMLSpanElement
+  size: number
+  visible: boolean
+}
+
+const targets = new Set<FaceTarget>()
+const byBox = new WeakMap<Element, FaceTarget>()
+let io: IntersectionObserver | null = null
 let frame = 0
 let pointer = { x: -1, y: -1 }
+
+function ensureObserver(): IntersectionObserver | null {
+  if (io || typeof IntersectionObserver === 'undefined') return io
+  io = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const t = byBox.get(e.target)
+        if (t) t.visible = e.isIntersecting
+      }
+    },
+    { rootMargin: '80px' }
+  )
+  return io
+}
 
 function onPointer(e: PointerEvent) {
   pointer = { x: e.clientX, y: e.clientY }
   if (frame) return
   frame = requestAnimationFrame(() => {
     frame = 0
-    for (const w of watchers) w(pointer.x, pointer.y)
+    if (pointer.x < 0) return
+    // Two-pass read-then-write avoids forced synchronous layout thrashing across many faces (e.g. Boards).
+    const measured: { t: FaceTarget; r: DOMRect }[] = []
+    for (const t of targets) {
+      if (!t.visible) continue
+      measured.push({ t, r: t.box.getBoundingClientRect() })
+    }
+    const { x, y } = pointer
+    for (const { t, r } of measured) {
+      const dx = x - (r.left + r.width / 2)
+      const dy = y - (r.top + r.height * 0.45)
+      const d = Math.hypot(dx, dy) || 1
+      const reach = t.size * 0.09 * Math.min(1, d / (t.size * 3))
+      t.eyes.style.translate = `${((dx / d) * reach).toFixed(1)}px ${((dy / d) * reach).toFixed(1)}px`
+    }
   })
 }
 
-function watchPointer(w: Watcher): () => void {
-  if (!watchers.size) window.addEventListener('pointermove', onPointer, { passive: true })
-  watchers.add(w)
+function registerTarget(t: FaceTarget): () => void {
+  if (!targets.size) window.addEventListener('pointermove', onPointer, { passive: true })
+  targets.add(t)
+  byBox.set(t.box, t)
+  ensureObserver()?.observe(t.box)
   return () => {
-    watchers.delete(w)
-    if (!watchers.size) window.removeEventListener('pointermove', onPointer)
+    targets.delete(t)
+    byBox.delete(t.box)
+    io?.unobserve(t.box)
+    if (!targets.size) window.removeEventListener('pointermove', onPointer)
   }
 }
 
@@ -36,7 +76,7 @@ const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce
 
 export type FaceMood = 'idle' | 'working' | 'failed'
 
-export function AgentFace({
+export const AgentFace = memo(function AgentFace({
   agent,
   look,
   size = 36,
@@ -54,42 +94,47 @@ export function AgentFace({
   style?: CSSProperties
 }) {
   const l = look ?? agentLook(agent ?? { id: 'agent' })
-  const px = Math.min(512, Math.round(size * Math.min(window.devicePixelRatio || 1, 2)))
+  const px = Math.min(192, Math.round(size * Math.min(window.devicePixelRatio || 1, 2)))
   const url = useMemo(() => patternStill(lookTheme(l), 3 + l.seed * 0.37, px), [l.pattern, l.hue, l.seed, px])
   const eyes = useRef<HTMLSpanElement>(null)
   const box = useRef<HTMLSpanElement>(null)
+  const targetRef = useRef<FaceTarget | null>(null)
 
   // Follow the pointer: the eyes move up to a fifth of the face towards it.
   useEffect(() => {
     if (mood === 'working' || reducedMotion()) return
-    return watchPointer((x, y) => {
-      const r = box.current?.getBoundingClientRect()
-      const el = eyes.current
-      if (!r || !el || x < 0) return
-      const dx = x - (r.left + r.width / 2)
-      const dy = y - (r.top + r.height * 0.45)
-      const d = Math.hypot(dx, dy) || 1
-      const reach = size * 0.09 * Math.min(1, d / (size * 3))
-      el.style.translate = `${((dx / d) * reach).toFixed(1)}px ${((dy / d) * reach).toFixed(1)}px`
-    })
+    const b = box.current
+    const e = eyes.current
+    if (!b || !e) return
+    const target: FaceTarget = { box: b, eyes: e, size, visible: true }
+    targetRef.current = target
+    const unregister = registerTarget(target)
+    return () => {
+      targetRef.current = null
+      unregister()
+    }
   }, [mood, size])
 
-  // Blink every few seconds, at a slightly different moment for each face.
+  // Blink every few seconds when visible, at a slightly different moment for each face.
   useEffect(() => {
     if (reducedMotion()) return
     let timer = 0
+    let unblink = 0
     const next = () => {
       timer = window.setTimeout(() => {
         const el = eyes.current
-        if (el) {
+        if (el && !document.hidden && (targetRef.current?.visible ?? true)) {
           el.dataset.blink = '1'
-          window.setTimeout(() => el && delete el.dataset.blink, 140)
+          unblink = window.setTimeout(() => el && delete el.dataset.blink, 140)
         }
         next()
       }, 2600 + Math.random() * 4200)
     }
     next()
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      clearTimeout(unblink)
+    }
   }, [])
 
   const dot = Math.max(3, Math.round(size * 0.13))
@@ -111,4 +156,4 @@ export function AgentFace({
       </span>
     </span>
   )
-}
+})

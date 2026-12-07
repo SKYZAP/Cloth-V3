@@ -1,8 +1,11 @@
+import { memo, useMemo, useState } from 'react'
 import clsx from 'clsx'
 
-/** Unified diff with coloured +/- lines and old/new line numbers. */
-export function DiffView({ diff, maxHeight = 320 }: { diff: string; maxHeight?: number }) {
-  const rows: { kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta'; text: string; a?: number; b?: number }[] = []
+type DiffRow = { kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta'; text: string; a?: number; b?: number }
+const INITIAL_DIFF_ROWS = 250
+
+function parseDiff(diff: string): DiffRow[] {
+  const rows: DiffRow[] = []
   let a = 0
   let b = 0
   for (const line of diff.split('\n')) {
@@ -17,11 +20,20 @@ export function DiffView({ diff, maxHeight = 320 }: { diff: string; maxHeight?: 
     else if (line.startsWith('…') || line.startsWith('\\')) rows.push({ kind: 'meta', text: line })
     else if (line.length || rows.length) rows.push({ kind: 'ctx', text: line.slice(1), a: a++, b: b++ })
   }
+  return rows
+}
+
+/** Unified diff with coloured +/- lines and old/new line numbers. */
+export const DiffView = memo(function DiffView({ diff, maxHeight = 320 }: { diff: string; maxHeight?: number }) {
+  const rows = useMemo(() => parseDiff(diff), [diff])
+  const [expanded, setExpanded] = useState(false)
+  const truncated = !expanded && rows.length > INITIAL_DIFF_ROWS
+  const visible = truncated ? rows.slice(0, INITIAL_DIFF_ROWS) : rows
   return (
     <div className="selectable overflow-auto rounded-lg border border-line bg-bg font-mono text-caption leading-[1.55]" style={{ maxHeight }}>
       <table className="w-full border-collapse">
         <tbody>
-          {rows.map((r, i) =>
+          {visible.map((r, i) =>
             r.kind === 'hunk' || r.kind === 'meta' ? (
               <tr key={i} className="bg-elev/60">
                 <td colSpan={3} className="px-2 py-0.5 text-micro text-dim">
@@ -41,9 +53,18 @@ export function DiffView({ diff, maxHeight = 320 }: { diff: string; maxHeight?: 
           )}
         </tbody>
       </table>
+      {truncated && (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="w-full border-t border-line bg-elev/60 py-1.5 text-center font-sans text-caption text-muted hover:bg-elev hover:text-fg"
+        >
+          Show remaining {rows.length - INITIAL_DIFF_ROWS} lines ({rows.length} total)
+        </button>
+      )}
     </div>
   )
-}
+})
 
 export function DiffStat({ added, removed }: { added: number; removed: number }) {
   return (

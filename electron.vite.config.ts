@@ -5,6 +5,17 @@ import tailwindcss from '@tailwindcss/vite'
 
 const alias = { '@shared': resolve('src/shared') }
 
+function rendererChunks(id: string): string | undefined {
+  if (!id.includes('node_modules')) return undefined
+  if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\') || id.includes('scheduler')) return 'vendor-react'
+  if (id.includes('/motion') || id.includes('\\motion') || id.includes('framer-motion')) return 'vendor-motion'
+  if (id.includes('@codemirror') || id.includes('@lezer') || id.includes('@uiw/react-codemirror')) return 'vendor-codemirror'
+  if (id.includes('@xterm')) return 'vendor-xterm'
+  if (id.includes('react-markdown') || id.includes('remark-') || id.includes('mdast-') || id.includes('hast-') || id.includes('micromark') || id.includes('unist-')) return 'vendor-markdown'
+  if (id.includes('@phosphor-icons') || id.includes('lucide-react')) return 'vendor-icons'
+  return undefined
+}
+
 export default defineConfig(({ command }) => {
   const prod = command === 'build'
   return {
@@ -40,7 +51,10 @@ export default defineConfig(({ command }) => {
       build: {
         minify: prod ? 'esbuild' : false,
         cssMinify: prod,
-        rollupOptions: { input: { index: resolve('src/renderer/index.html') } }
+        rollupOptions: {
+          input: { index: resolve('src/renderer/index.html') },
+          output: { manualChunks: rendererChunks }
+        }
       }
     }
   }

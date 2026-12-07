@@ -1858,8 +1858,10 @@ export class ChatService {
 
   messages(id: string): UiMessage[] {
     const archived = toUiMessages(this.archive(id)).map((m) => ({ ...m, archived: true }))
-    // A chat running now: its pending calls, so a hand-off still at work shows as a running agent after a reload.
-    return [...archived, ...toUiMessages(this.rawMessages(id), this.active.get(id)?.state.pendingToolCalls)]
+    // A chat running now: read its live in-memory messages directly (avoids stale/expensive DB reads mid-turn).
+    const active = this.active.get(id)
+    const live = active ? active.state.messages : this.rawMessages(id)
+    return [...archived, ...toUiMessages(live, active?.state.pendingToolCalls)]
   }
 
   /** How full the model's context is, and where auto-summarising kicks in. */
@@ -2666,6 +2668,22 @@ export class ChatService {
 
     // When the model began writing this step's output: its speed is output tokens over the time it spent writing.
     let firstOutputAt: number | null = null
+    let saveTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleSave = () => {
+      if (saveTimer) return
+      saveTimer = setTimeout(() => {
+        saveTimer = null
+        this.saveMessages(id, agent.state.messages)
+      }, 750)
+    }
+    const flushSave = () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer)
+        saveTimer = null
+      }
+      this.saveMessages(id, agent.state.messages)
+    }
+
     agent.subscribe((e) => {
       switch (e.type) {
         case 'message_start':
@@ -2699,11 +2717,11 @@ export class ChatService {
             if (ui) emit({ sessionId: id, type: 'message', message: ui })
           }
           pushTurn()
-          this.saveMessages(id, agent.state.messages)
+          scheduleSave()
           break
         case 'tool_execution_end':
           pushTurn()
-          this.saveMessages(id, agent.state.messages)
+          scheduleSave()
           break
       }
     })
@@ -2720,7 +2738,7 @@ export class ChatService {
       } finally {
         if (timer) clearTimeout(timer)
         pushTurn()
-        this.saveMessages(id, agent.state.messages)
+        flushSave()
         this.active.delete(id)
         this.runtime.releaseComputer(id)
         // Local servers (LM Studio) load a model on first use: its real context size is known now.

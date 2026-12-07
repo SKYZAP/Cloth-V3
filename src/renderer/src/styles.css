@@ -626,8 +626,8 @@ html.mobile .prose-cloth pre {
   mask: radial-gradient(circle, transparent 3px, #000 3.5px);
 }
 .holo-card[data-still] .holo-foil { background-position: 0 0, 50% 0; }
-/* Big boards: cards off screen skip layout and paint until scrolled to. */
-.holo-card[data-still] { content-visibility: auto; contain-intrinsic-size: auto 132px; }
+/* Cards off screen skip layout and paint until scrolled to. */
+.holo-card { content-visibility: auto; contain-intrinsic-size: auto 132px; }
 /* Full-art foil (the gathered board): the whole card is foil in the state's colour, the agent is the art,
    and text sits on dark glass. Sized like a trading card. */
 .holo-full {
@@ -683,11 +683,15 @@ html.mobile .prose-cloth pre {
   z-index: 3;
   margin: 6px;
   border-radius: 8px;
+  background: rgb(8 8 12 / 0.8);
+}
+.holo-full:hover .foil-glass,
+.holo-full.holo-active .foil-glass {
   background: rgb(8 8 12 / 0.66);
   backdrop-filter: blur(6px);
 }
 .holo-full[data-state='todo'] .foil-art { opacity: 0.4; filter: grayscale(0.6); }
-.holo-full[data-still] { contain-intrinsic-size: auto 316px; }
+.holo-full { contain-intrinsic-size: auto 316px; }
 html.mobile .holo-full { width: 100%; aspect-ratio: auto; min-height: 280px; }
 @media (prefers-reduced-motion: reduce) {
   .holo-card { transition: none; }

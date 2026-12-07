@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { isMobile } from '@/lib/platform'
 import { animate, motion } from 'motion/react'
@@ -78,7 +78,9 @@ export function DashboardPage() {
 
   useEffect(() => {
     void load(range)
-    const t = setInterval(() => void load(range), 20_000)
+    const t = setInterval(() => {
+      if (!document.hidden) void load(range)
+    }, 20_000)
     return () => clearInterval(t)
   }, [range, load])
 
@@ -210,24 +212,33 @@ function Heading({ icon: I, title, right }: { icon: Icon; title: string; right?:
   )
 }
 
+const defaultCountFormat = (n: number) => compact(Math.round(n))
+
 /** Number that eases from its previous value. */
-function Count({ value, format = (n) => compact(Math.round(n)) }: { value: number; format?: (n: number) => string }) {
+function Count({ value, format = defaultCountFormat }: { value: number; format?: (n: number) => string }) {
   const ref = useRef<HTMLSpanElement>(null)
-  const last = useRef(0)
+  const last = useRef<number | null>(null)
+  const fmtRef = useRef(format)
+  fmtRef.current = format
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const controls = animate(last.current, value, {
+    if (last.current === value) {
+      el.textContent = fmtRef.current(value)
+      return
+    }
+    const from = last.current ?? 0
+    const controls = animate(from, value, {
       duration: 0.9,
       ease: [0.22, 1, 0.36, 1],
       onUpdate: (v) => {
-        el.textContent = format(v)
+        el.textContent = fmtRef.current(v)
       }
     })
     last.current = value
     return () => controls.stop()
-  }, [value, format])
-  return <span ref={ref}>{format(0)}</span>
+  }, [value])
+  return <span ref={ref}>{format(last.current ?? 0)}</span>
 }
 
 function Bar({ value, max, color = OUTPUT, delay = 0 }: { value: number; max: number; color?: string; delay?: number }) {
@@ -396,9 +407,14 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
   const data = stats.timeline
   // The series a tokens bar splits into, largest first, so the biggest part sits on the baseline. Models past the eight
   // colour slots share Other.
-  const names = new Map(stats.models.map((m) => [modelKey(m), m.modelId]))
-  const parts: Part[] = (() => {
+  const otherTokens = useCallback(
+    (b: DashboardStats['timeline'][number]): number =>
+      Math.max(0, b.input + b.output - Object.entries(b.byModel).reduce((n, [k, v]) => n + (k in slots ? v : 0), 0)),
+    [slots]
+  )
+  const parts = useMemo<Part[]>(() => {
     if (stackBy === 'io') return [{ key: 'input', label: 'input', color: INPUT }, { key: 'output', label: 'output', color: OUTPUT }]
+    const names = new Map(stats.models.map((m) => [modelKey(m), m.modelId]))
     const sum = new Map<string, number>()
     for (const b of data) for (const [k, n] of Object.entries(stackBy === 'source' ? b.bySource : b.byModel)) sum.set(k, (sum.get(k) ?? 0) + (n ?? 0))
     const keys = [...sum.keys()].sort((a, b) => sum.get(b)! - sum.get(a)!)
@@ -406,19 +422,27 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
     const own = keys.filter((k) => k in slots).map((k) => ({ key: k, label: names.get(k) ?? k.split('/').pop() ?? k, color: modelColor(slots, k) }))
     // Other: models past the colour slots, and embeddings (counted in the total, not a chat model's).
     return data.some((b) => otherTokens(b) > 0) ? [...own, { key: '_other', label: 'Other & embeddings', color: OTHER }] : own
-  })()
-  function otherTokens(b: DashboardStats['timeline'][number]): number {
-    return Math.max(0, b.input + b.output - Object.entries(b.byModel).reduce((n, [k, v]) => n + (k in slots ? v : 0), 0))
-  }
+  }, [stackBy, stats.models, data, slots, otherTokens])
   const partValue = (b: DashboardStats['timeline'][number], key: string): number => {
     if (stackBy === 'io') return key === 'input' ? b.input : b.output
     if (stackBy === 'source') return b.bySource[key as UsageSource] ?? 0
     if (key === '_other') return otherTokens(b)
     return b.byModel[key] ?? 0
   }
-  const value = (b: DashboardStats['timeline'][number]) => (metric === 'tokens' ? b.input + b.output : metric === 'cost' ? b.cost : b.calls)
-  const max = Math.max(...data.map(value), 0)
-  const nice = niceMax(max)
+  const value = useCallback(
+    (b: DashboardStats['timeline'][number]) => (metric === 'tokens' ? b.input + b.output : metric === 'cost' ? b.cost : b.calls),
+    [metric]
+  )
+  const { nice, total } = useMemo(() => {
+    let maxV = 0
+    let sumV = 0
+    for (const b of data) {
+      const v = value(b)
+      if (v > maxV) maxV = v
+      sumV += v
+    }
+    return { nice: niceMax(maxV), total: sumV }
+  }, [data, value])
   const fmt = (n: number) => (metric === 'cost' ? money(n) : compact(Math.round(n)))
   const label = (t: number) => {
     const d = new Date(t)
@@ -426,7 +450,6 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
   }
   // Narrow (phone) charts fit fewer date labels before they collide.
   const every = Math.max(1, Math.ceil(data.length / (isMobile ? 4 : 8)))
-  const total = data.reduce((n, b) => n + value(b), 0)
   const h = hover !== null ? data[hover] : null
 
   return (

@@ -25,6 +25,20 @@ export default defineConfig({
   build: {
     outDir: resolve('out/mobile'),
     emptyOutDir: true,
-    rollupOptions: { input: { index: resolve('src/renderer/mobile.html') } }
+    rollupOptions: {
+      input: { index: resolve('src/renderer/mobile.html') },
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\') || id.includes('scheduler')) return 'vendor-react'
+          if (id.includes('/motion') || id.includes('\\motion') || id.includes('framer-motion')) return 'vendor-motion'
+          if (id.includes('@codemirror') || id.includes('@lezer') || id.includes('@uiw/react-codemirror')) return 'vendor-codemirror'
+          if (id.includes('@xterm')) return 'vendor-xterm'
+          if (id.includes('react-markdown') || id.includes('remark-') || id.includes('mdast-') || id.includes('hast-') || id.includes('micromark') || id.includes('unist-')) return 'vendor-markdown'
+          if (id.includes('@phosphor-icons') || id.includes('lucide-react')) return 'vendor-icons'
+          return undefined
+        }
+      }
+    }
   }
 })

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import QRCode from 'qrcode'
 import { motion } from 'motion/react'
 import { CheckCircle, DeviceMobile, PencilSimple, Plus, WifiHigh } from '@phosphor-icons/react'
 import type { RemoteHostAddress, RemotePairing, RemoteStatus } from '@shared/types'
@@ -126,7 +125,14 @@ function PairModal({ pairing, status, onClose }: { pairing: RemotePairing | null
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     setQr(null)
-    if (pairing) void QRCode.toDataURL(pairing.link, { margin: 1, width: 560, errorCorrectionLevel: 'M', color: { dark: '#09090c', light: '#ffffff' } }).then(setQr)
+    if (!pairing) return
+    let live = true
+    void import('qrcode')
+      .then(({ default: QRCode }) => QRCode.toDataURL(pairing.link, { margin: 1, width: 560, errorCorrectionLevel: 'M', color: { dark: '#09090c', light: '#ffffff' } }))
+      .then((url) => live && setQr(url))
+    return () => {
+      live = false
+    }
   }, [pairing])
   useEffect(() => {
     if (!pairing) return
