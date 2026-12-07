@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm'
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { Cron } from 'croner'
@@ -19,7 +19,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { parseJsonLoose } from '../core/llm-json'
-import { executeGraph, renderArgs, renderTemplate, type Executor } from './engine'
+import { executeGraph, renderArgs, renderTemplate, WorkflowPausedError, type ExecResult, type Executor } from './engine'
 import { flowToAutomation } from './convert'
 import { REPORT_GUIDANCE, reportTools, reportTranscript, type RunReport } from './report'
 
@@ -453,7 +453,7 @@ export class WorkflowService {
   private checkTick(wf: Workflow, w: AutomationWatch, skip: () => boolean): () => Promise<void> {
     const id = wf.id
     const key = `automation.watch.${id}.${createHash('sha1').update(JSON.stringify(w)).digest('hex').slice(0, 12)}`
-    const what = w.kind === 'url' ? `the page at ${w.url}` : `the answer from ${w.tool}`
+    const what = w.kind === 'url' ? `the page at ${w.url}` : w.kind === 'file' ? `the files at ${w.path}` : `the answer from ${w.tool}`
     return async () => {
       if (skip()) return
       let text: string
@@ -488,6 +488,22 @@ export class WorkflowService {
 
   /** What a check-based watch looks at, as text. */
   private async probe(w: AutomationWatch): Promise<string> {
+    if (w.kind === 'file') {
+      const target = w.path.trim()
+      if (!existsSync(target)) return '(missing)'
+      const st = statSync(target)
+      if (!st.isDirectory()) return `${target}:${st.size}:${Math.trunc(st.mtimeMs)}`
+      const entries = readdirSync(target, { withFileTypes: true })
+        .filter((e) => !e.name.startsWith('.'))
+        .slice(0, 200)
+        .map((e) => {
+          const full = join(target, e.name)
+          const est = statSync(full)
+          return `${e.name}:${est.size}:${Math.trunc(est.mtimeMs)}`
+        })
+        .sort()
+      return entries.join('\n') || '(empty)'
+    }
     if (w.kind === 'mcp') {
       const mcp = this.deps.runtime.mcpClients
       if (!mcp) throw new Error('MCP servers are not available here')
@@ -533,16 +549,50 @@ export class WorkflowService {
     return done
   }
 
-  private begin(id: string, input: unknown, trigger: WorkflowRun['trigger'], opts: RunOptions): { run: WorkflowRun; done: Promise<WorkflowRun> } {
+  /** Trigger a workflow via webhook payload, validating an optional `webhookSecret` configured on its trigger node. */
+  triggerWebhook(id: string, payload: unknown, opts: { secret?: string } = {}): WorkflowRun {
     const wf = this.get(id)
-    const busy = wf.automation ? this.inFlight.get(id) : undefined
+    const triggerNode = wf.nodes.find((n) => n.type === 'trigger')
+    const expected = typeof triggerNode?.data?.webhookSecret === 'string' ? triggerNode.data.webhookSecret.trim() : ''
+    if (expected && opts.secret !== expected) throw new Error('Invalid webhook secret')
+    return this.startRun(id, payload, 'webhook')
+  }
+
+  /** Resume a paused (`waiting`) or failed (`error`) workflow run from its saved checkpoint without re-running completed nodes. */
+  async resumeRun(runId: string, decision?: { approved: boolean; note?: string; output?: unknown }): Promise<WorkflowRun> {
+    const row = this.ctx.db.prepare('SELECT data FROM workflow_runs WHERE id = ?').get(runId) as { data: string } | undefined
+    if (!row) throw new Error(`Unknown workflow run ${runId}`)
+    const prevRun = json<WorkflowRun>(row.data, null as unknown as WorkflowRun)
+    if (!prevRun) throw new Error(`Corrupt workflow run ${runId}`)
+    const wf = this.get(prevRun.workflowId)
+    const initialResults: Record<string, ExecResult> = { ...(prevRun.checkpoint?.results ?? {}) }
+    const waitingId = prevRun.checkpoint?.waitingNodeId
+    if (waitingId && decision) {
+      initialResults[waitingId] = {
+        output: decision.output ?? { approved: decision.approved, note: decision.note ?? null },
+        branch: decision.approved ? 'approved' : 'rejected'
+      }
+    }
+    const { done } = this.begin(wf.id, prevRun.input, prevRun.trigger, { workspace: prevRun.workspace }, { initialResults, runId: prevRun.id })
+    return done
+  }
+
+  private begin(
+    id: string,
+    input: unknown,
+    trigger: WorkflowRun['trigger'],
+    opts: RunOptions,
+    resume?: { initialResults: Record<string, ExecResult>; runId: string }
+  ): { run: WorkflowRun; done: Promise<WorkflowRun> } {
+    const wf = this.get(id)
+    const busy = wf.automation && !resume ? this.inFlight.get(id) : undefined
     if (busy) return { run: { ...busy.run }, done: busy.done }
     const effectiveInput = input === undefined || input === null || input === '' ? this.defaultInput(wf) : input
     const workspace = (opts.workspace === undefined ? wf.workspace : opts.workspace) || null
     if (workspace && !existsSync(workspace)) throw new Error(`The workspace folder does not exist: ${workspace}`)
     const files = new Set<string>()
     const run: WorkflowRun = {
-      id: newId('wfr_'),
+      id: resume?.runId ?? newId('wfr_'),
       workflowId: id,
       trigger,
       status: 'running',
@@ -578,6 +628,7 @@ export class WorkflowService {
         }),
         controller.signal,
         {
+          initialResults: resume?.initialResults,
           onUpdate: (traces) => {
             run.nodes = traces
             this.persist(run)
@@ -588,16 +639,24 @@ export class WorkflowService {
       .then(({ output, traces }) => {
         run.nodes = traces
         run.output = output
+        run.checkpoint = undefined
         run.status = 'ok'
         return run
       })
       .catch((err) => {
+        if (err instanceof WorkflowPausedError) {
+          run.nodes = err.traces
+          run.checkpoint = err.checkpoint
+          run.status = 'waiting'
+          run.error = null
+          return run
+        }
         run.status = 'error'
         run.error = errorMessage(err)
         return run
       })
       .finally(() => {
-        run.finishedAt = Date.now()
+        if (run.status !== 'waiting') run.finishedAt = Date.now()
         this.running.delete(run.id)
         this.active.set(id, Date.now())
         this.persist(run)

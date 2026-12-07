@@ -63,30 +63,41 @@ export const DEPENDENCY_DIRS = ['node_modules']
  * `read`: a path through a linked dependency folder (DEPENDENCY_DIRS) may lead outside, so the agent can read a
  * library's code; nothing is ever written there, and any other link out of the workspace is still refused.
  */
-export async function confine(root: string, p: string, opts: { read?: boolean } = {}): Promise<string> {
-  const rootReal = await realpath(root)
-  const abs = isAbsolute(p) ? resolve(p) : resolve(rootReal, p)
-  let probe = abs
-  const rest: string[] = []
-  while (!existsSync(probe)) {
-    const parent = dirname(probe)
-    if (parent === probe) break
-    rest.unshift(probe.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)))
-    probe = parent
+export async function confine(root: string, p: string, opts: { read?: boolean; extraRoots?: string[] } = {}): Promise<string> {
+  const tryRoot = async (base: string): Promise<string | null> => {
+    const rootReal = await realpath(base)
+    const abs = isAbsolute(p) ? resolve(p) : resolve(rootReal, p)
+    let probe = abs
+    const rest: string[] = []
+    while (!existsSync(probe)) {
+      const parent = dirname(probe)
+      if (parent === probe) break
+      rest.unshift(probe.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)))
+      probe = parent
+    }
+    const real = join(existsSync(probe) ? await realpath(probe) : probe, ...rest)
+    const inside = (a: string, b: string) => {
+      const rel = relative(b, a)
+      return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+    }
+    const rootAbs = resolve(base)
+    if (!inside(real, rootReal) && !inside(abs, rootReal) && !inside(abs, rootAbs)) return null
+    if (!inside(real, rootReal)) {
+      if (opts.read && (await throughDependencyLink(rootReal, inside(abs, rootReal) ? abs : resolve(rootReal, relative(base, abs))))) return real
+      throw new Error(`"${p}" resolves through a link to a location outside the workspace.`)
+    }
+    return real
   }
-  const real = join(existsSync(probe) ? await realpath(probe) : probe, ...rest)
-  const inside = (a: string, b: string) => {
-    const rel = relative(b, a)
-    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  const primary = await tryRoot(root)
+  if (primary !== null) return primary
+  if (opts.read && opts.extraRoots?.length && isAbsolute(p)) {
+    for (const extra of opts.extraRoots) {
+      if (!extra?.trim() || !existsSync(extra)) continue
+      const match = await tryRoot(extra)
+      if (match !== null) return match
+    }
   }
-  // The root as given and its real path are the same folder (macOS /var is /private/var; Windows has 8.3 short names).
-  const rootAbs = resolve(root)
-  if (!inside(real, rootReal) && !inside(abs, rootReal) && !inside(abs, rootAbs)) throw new Error(`"${p}" is outside the workspace (${root}). Only files inside the workspace can be accessed.`)
-  if (!inside(real, rootReal)) {
-    if (opts.read && (await throughDependencyLink(rootReal, inside(abs, rootReal) ? abs : resolve(rootReal, relative(root, abs))))) return real
-    throw new Error(`"${p}" resolves through a link to a location outside the workspace.`)
-  }
-  return real
+  throw new Error(`"${p}" is outside the workspace (${root}). Only files inside the workspace can be accessed.`)
 }
 
 /** Whether the first link on the way from the workspace root to `abs` is a dependency folder (DEPENDENCY_DIRS). */
@@ -299,6 +310,8 @@ const call = new AsyncLocalStorage<CallState>()
 
 export interface WorkspaceOptions {
   root: string
+  /** Optional secondary workspace roots allowed for read-only cross-repo inspection (monorepo / multi-repo). */
+  extraRoots?: string[]
   sessionId: string | null
   access: FileAccess
   shell: boolean
@@ -489,8 +502,8 @@ export function describeWorkspaceTools(): BuiltinToolInfo[] {
 /** pi's coding tools, confined to the workspace, with approvals and checkpoints on every change. */
 export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
   const inside = (p: string) => confine(o.root, p)
-  /** For tools that only read: may follow a linked node_modules out of the workspace (confine). */
-  const readable = (p: string) => confine(o.root, p, { read: true })
+  /** For tools that only read: may follow a linked node_modules or secondary read-only workspace roots. */
+  const readable = (p: string) => confine(o.root, p, { read: true, extraRoots: o.extraRoots })
   const commandShell: 'bash' | 'powershell' = o.shellExec || process.platform !== 'win32' ? 'bash' : 'powershell'
   /** Why a command needs a person's look (risk.ts), or null; never in a container. */
   const commandRiskOf = async (command: string, cwd: string, shell: 'bash' | 'powershell' = commandShell): Promise<string | null> =>

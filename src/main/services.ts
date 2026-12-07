@@ -13,6 +13,7 @@ import { ExamplesService } from './rag/examples'
 import { SkillService } from './skills/skills'
 import { SkillRegistry } from './skills/registry'
 import { AgentRuntime, ChatService } from './agent/chat'
+import { MemoryStore, SessionSearchIndex } from './agent/memory-store'
 import { buildHubAdmin } from './agent/admin'
 import { ProjectService } from './agent/projects'
 import { AgentService } from './agent/agents'
@@ -37,6 +38,7 @@ import { WebService } from './web/web'
 import { WorkflowService } from './workflows/workflows'
 import { McpHost } from './mcp/server'
 import { DashboardService } from './dashboard'
+import { EvalService } from './evals'
 import { ImageService } from './images'
 import { RemoteHost } from './remote/server'
 import { FlowExporter, type ExportToolchain } from './export/exporter'
@@ -60,6 +62,8 @@ export interface Services {
   web: WebService
   custom: CustomToolService
   runtime: AgentRuntime
+  memories: MemoryStore
+  sessionSearch: SessionSearchIndex
   /** Commands chats started with run_in_background. */
   background: BackgroundShells
   chat: ChatService
@@ -76,6 +80,7 @@ export interface Services {
   workflows: WorkflowService
   mcp: McpHost
   dashboard: DashboardService
+  evals: EvalService
   lsp: LspManager
   images: ImageService
   remote: RemoteHost
@@ -171,7 +176,9 @@ export function createServices(opts: {
     )
   const swatches = new SwatchService(ctx, settings)
   const background = new BackgroundShells()
-  const runtime = new AgentRuntime(providers, rag, skills, web, custom, { approvals, checkpoints, lsp, rulesDir, plansDir: join(ctx.configDir, PLANS_DIR), formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background })
+  const memories = new MemoryStore(ctx)
+  const sessionSearch = new SessionSearchIndex(ctx)
+  const runtime = new AgentRuntime(providers, rag, skills, web, custom, { approvals, checkpoints, lsp, rulesDir, plansDir: join(ctx.configDir, PLANS_DIR), formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background, memories, sessionSearch })
   const designs = new DesignService(ctx, providers)
   const projects: ProjectService = new ProjectService(ctx, () => chat, designs, () => settings.get().defaultDesignId)
   // Docker Desktop or Rancher Desktop (docker or nerdctl), as Settings › Dependencies picks; tests pass a stand-in.
@@ -282,7 +289,8 @@ ${files['components.css'] ?? ''}` }
 
   const squads = new SquadService(ctx, agents)
   const dashboard = new DashboardService(ctx, { usage: providers.usage, providers, rag, skills, custom, workflows, chat })
+  const evals = new EvalService(ctx, providers)
 
   const updates = new UpdateService(ctx, { version: opts.updates?.version ?? '0.0.0', updater: opts.updates?.updater ?? null, channelFile: opts.updates?.channelFile, fetch: opts.updates?.fetch ?? ((...a) => fetch(...a)) })
-  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, background, chat, worktrees: new ChatWorktrees(ctx, chat), squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
+  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees: new ChatWorktrees(ctx, chat), squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

@@ -1,6 +1,7 @@
 import { BrowserWindow, globalShortcut, screen, shell, systemPreferences } from 'electron'
 import { inputSupported, loadInput, type Point } from './input'
 import { capture, listDisplays, zoom, type ScreenDisplay } from './screen'
+import { inspectUiTree } from './a11y'
 import { ComputerController, type ComputerHost } from './tool'
 
 const SCREEN_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
@@ -144,6 +145,7 @@ export function createComputer(notify: (n: PermissionNotice) => void): ComputerC
     displays: listDisplays,
     capture,
     zoom,
+    uiTree: (display, query) => inspectUiTree(display, query, process.platform),
     host: new ElectronComputerHost(notify)
   })
 }

@@ -1164,6 +1164,7 @@ export type WorkflowNodeType =
   | 'transform'
   | 'condition'
   | 'loop'
+  | 'approval'
   | 'output'
 
 export interface WorkflowNode {
@@ -1226,6 +1227,7 @@ export interface Automation {
 export type AutomationWatch =
   | { kind: 'url'; url: string; everyMinutes: number }
   | { kind: 'mcp'; serverId: string; tool: string; args: Record<string, unknown>; everyMinutes: number }
+  | { kind: 'file'; path: string; everyMinutes: number }
 
 /**
  * container: a Linux container on a copy of its folder; with `empty`, on a folder of its own that starts empty
@@ -1263,7 +1265,7 @@ export interface AutomationInput {
   workspace?: string | null
 }
 
-export type NodeRunStatus = 'pending' | 'running' | 'ok' | 'error' | 'skipped'
+export type NodeRunStatus = 'pending' | 'running' | 'waiting' | 'ok' | 'error' | 'skipped'
 
 export interface NodeRunTrace {
   nodeId: string
@@ -1277,17 +1279,21 @@ export interface NodeRunTrace {
   durationMs?: number
   /** Loop nodes: iterations run. Body nodes: times the node ran across iterations. */
   iterations?: number
+  /** Retry attempts performed before succeeding or failing. */
+  retries?: number
 }
 
 export interface WorkflowRun {
   id: string
   workflowId: string
-  trigger: 'manual' | 'cron' | 'mcp' | 'change'
-  status: 'running' | 'ok' | 'error'
+  trigger: 'manual' | 'cron' | 'mcp' | 'change' | 'webhook' | 'file'
+  status: 'running' | 'waiting' | 'ok' | 'error'
   input: unknown
   output: unknown
   nodes: NodeRunTrace[]
   error: string | null
+  /** Saved completed-node outputs for resuming paused approval nodes or failed runs. */
+  checkpoint?: { results: Record<string, { output: unknown; branch?: string }>; waitingNodeId?: string }
   /** The workspace this run used, and the files it created or changed there (absolute paths). */
   workspace?: string | null
   files?: string[]
@@ -1927,6 +1933,14 @@ export interface Runner {
   kvQuant?: 'f16' | 'q8_0' | 'q4_0'
   /** Prompt cache reuse minimum chunk size (--cache-reuse). */
   cacheReuse?: number
+  /** Optional smaller draft GGUF model for speculative decoding (-md). */
+  draftModelPath?: string | null
+  /** Max draft tokens per step for speculative decoding (--draft-max). */
+  draftMax?: number
+  /** Automatically stop this runner after N idle minutes to reclaim GPU VRAM (0 = never). */
+  idleMinutes?: number
+  /** Automatically start this runner on demand when selected by a chat or workflow. */
+  autoStart?: boolean
   /** Where the model came from, when added from Hugging Face. */
   source: { repo: string; quant: string } | null
   createdAt: number

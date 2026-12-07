@@ -220,6 +220,33 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS usage_source_ref ON usage_events(source, ref, cost);
   CREATE INDEX IF NOT EXISTS workflow_runs_started ON workflow_runs(started_at DESC);
   CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated_at DESC);
+  `,
+  /* 14 — scoped semantic memory hierarchy & FTS5 cross-chat search */ `
+  CREATE TABLE IF NOT EXISTS memories (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    scope_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]',
+    source_session TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS memories_scope ON memories(scope, scope_id, updated_at DESC);
+  CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+    id UNINDEXED,
+    scope UNINDEXED,
+    scope_id UNINDEXED,
+    content,
+    tags,
+    tokenize = 'porter unicode61 remove_diacritics 2'
+  );
+  CREATE VIRTUAL TABLE IF NOT EXISTS session_search_fts USING fts5(
+    session_id UNINDEXED,
+    title,
+    body,
+    tokenize = 'porter unicode61 remove_diacritics 2'
+  );
   `
 ]
 

@@ -9,10 +9,13 @@ import type { JsonValue } from '@earendil-works/pi-ai'
 import type { UsageService } from '../core/usage'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { runInNewContext } from 'node:vm'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { searchCodeIndex } from './repomap'
 import type { McpClientService } from '../mcp/client'
+import type { SwarmBlackboard } from './blackboard'
+import type { MemoryScopeKind, MemoryScopeRef, MemoryStore, SessionSearchIndex } from './memory-store'
 
 const execFileAsync = promisify(execFile)
 let rgBin: string | null | undefined
@@ -79,6 +82,12 @@ export interface ToolDeps {
   agents?: { find(id: string | null | undefined): { memory: boolean } | null; readMemory(id: string): string; writeMemory(id: string, text: string): string }
   /** Connected external MCP servers (discovery, resources, prompts). */
   mcp?: McpClientService
+  /** Session-scoped swarm blackboard for multi-agent coordination. */
+  blackboard?: SwarmBlackboard
+  /** Scoped durable memory store (global / project / repo / agent). */
+  memories?: MemoryStore
+  /** FTS5 cross-chat search index across past sessions. */
+  sessionSearch?: SessionSearchIndex
 }
 
 export interface ToolScope {
@@ -88,10 +97,14 @@ export interface ToolScope {
   webEnabled?: boolean
   customTools?: boolean
   workspace: string | null
+  /** Secondary read-only workspace roots for cross-repo inspection (multi-root workspaces). */
+  extraWorkspaces?: string[]
   /** Default read-only. Write access needs a session to ask for approvals. */
   fileAccess?: FileAccess
   shell?: boolean
   sessionId?: string
+  /** Chat project id, used for project-scoped semantic memories. */
+  projectId?: string | null
   autoApprove?: () => AutoApprove
   onAlways?: (scope: 'edits' | 'all') => void
   /**
@@ -1053,6 +1066,210 @@ export const BUILTINS: BuiltinSpec[] = [
       if (!p.name?.trim()) throw new Error('action "get" requires name')
       return { text: await mcp.getPrompt(srv.id, p.name.trim(), p.args) }
     }
+  }),
+  spec({
+    name: 'blackboard_write',
+    label: 'Write blackboard',
+    group: 'planning',
+    availability: 'Chats with subagents enabled and delegated subagents',
+    parameters: Type.Object({
+      key: Type.Optional(Type.String({ description: 'Short topic key (e.g. "api-contract", "auth-findings") when posting a note' })),
+      value: Type.Optional(Type.String({ description: 'Concise shared finding, contract, or decision' })),
+      tags: Type.Optional(Type.Array(Type.String(), { description: 'Optional tags for filtering' })),
+      claim_file: Type.Optional(Type.String({ description: 'Optional relative file path to claim ownership of while editing in parallel' }))
+    }),
+    description: () => 'Post a shared note or advisory file-ownership claim to this chat’s swarm blackboard so sibling subagents and the coordinator stay aligned.',
+    when: (ctx) => !!ctx.deps.blackboard && !!ctx.scope.sessionId && (!!ctx.scope.subagents || (ctx.scope.depth ?? 0) > 0),
+    async run(p, ctx) {
+      const bb = ctx.deps.blackboard!
+      const sid = ctx.scope.sessionId!
+      const author = ctx.scope.agentId || (ctx.scope.depth ? `subagent-d${ctx.scope.depth}` : 'coordinator')
+      const notes: string[] = []
+      if (p.claim_file?.trim()) {
+        const res = bb.claimFile(sid, p.claim_file, author)
+        if (!res.ok) notes.push(`File "${p.claim_file}" is already claimed by ${res.existing?.owner} — coordinate or edit a different file.`)
+        else notes.push(`Claimed "${p.claim_file}" for ${author}.`)
+      }
+      if (p.key?.trim()) {
+        if (!p.value?.trim()) throw new Error('value is required when writing a blackboard key')
+        bb.write(sid, p.key, p.value, author, p.tags)
+        notes.push(`Saved "${p.key}" on the swarm blackboard.`)
+      }
+      if (!notes.length) throw new Error('Provide key + value, or claim_file')
+      return { text: notes.join(' ') }
+    }
+  }),
+  spec({
+    name: 'blackboard_read',
+    label: 'Read blackboard',
+    group: 'planning',
+    availability: 'Chats with subagents enabled and delegated subagents',
+    parameters: Type.Object({
+      key: Type.Optional(Type.String({ description: 'Exact key to read' })),
+      prefix: Type.Optional(Type.String({ description: 'Key prefix filter' })),
+      tag: Type.Optional(Type.String({ description: 'Tag filter' }))
+    }),
+    description: () => 'Read shared notes, interface contracts, merge handoffs, and active file claims from this chat’s swarm blackboard.',
+    when: (ctx) => !!ctx.deps.blackboard && !!ctx.scope.sessionId && (!!ctx.scope.subagents || (ctx.scope.depth ?? 0) > 0),
+    async run(p, ctx) {
+      const { entries, claims } = ctx.deps.blackboard!.read(ctx.scope.sessionId!, p)
+      if (!entries.length && !claims.length) return { text: 'The swarm blackboard is empty.' }
+      const out: string[] = []
+      if (entries.length) {
+        out.push('### Shared notes')
+        for (const e of entries) out.push(`- **${e.key}** (${e.author}${e.tags.length ? `, [${e.tags.join(', ')}]` : ''}): ${e.value}`)
+      }
+      if (claims.length) {
+        out.push('', '### Active file claims')
+        for (const c of claims) out.push(`- ${c.path} → ${c.owner}`)
+      }
+      return { text: out.join('\n') }
+    }
+  }),
+  spec({
+    name: 'memory_save',
+    label: 'Save memory',
+    group: 'hub',
+    availability: 'Chats and subagents',
+    parameters: Type.Object({
+      scope: Type.Union([Type.Literal('global'), Type.Literal('project'), Type.Literal('repo'), Type.Literal('agent')], {
+        description: 'Scope level: global (all chats), project (current project), repo (current workspace folder), or agent (current saved agent)'
+      }),
+      content: Type.String({ description: 'Concise, durable preference, architectural fact, or decision worth remembering across chats' }),
+      tags: Type.Optional(Type.Array(Type.String(), { description: 'Optional keywords/tags' }))
+    }),
+    description: () => 'Save a durable memory scoped to global, project, repo, or agent level so future chats automatically recall it.',
+    when: (ctx) => !!ctx.deps.memories && !!ctx.scope.sessionId,
+    async run(p, ctx) {
+      const store = ctx.deps.memories!
+      const scopeId =
+        p.scope === 'global'
+          ? 'global'
+          : p.scope === 'project'
+            ? ctx.scope.projectId || 'default'
+            : p.scope === 'repo'
+              ? ctx.scope.workspace || 'default'
+              : ctx.scope.agentId || 'cloth'
+      const saved = store.save({ scope: p.scope as MemoryScopeKind, scopeId, content: p.content, tags: p.tags, sourceSession: ctx.scope.sessionId })
+      return { text: `Saved [${saved.scope}] memory (${saved.id}): ${saved.content}` }
+    }
+  }),
+  spec({
+    name: 'memory_recall',
+    label: 'Recall memory',
+    group: 'hub',
+    availability: 'Chats and subagents',
+    parameters: Type.Object({
+      query: Type.Optional(Type.String({ description: 'Keywords to search across scoped memories (omit for latest memories)' })),
+      scope: Type.Optional(Type.Union([Type.Literal('global'), Type.Literal('project'), Type.Literal('repo'), Type.Literal('agent')], { description: 'Restrict to one scope level (default: all active scopes)' })),
+      limit: Type.Optional(Type.Number({ description: 'Max memories to return (default 12)' }))
+    }),
+    description: () => 'Search durable scoped memories across agent, repo, project, and global scopes.',
+    when: (ctx) => !!ctx.deps.memories,
+    async run(p, ctx) {
+      const active: MemoryScopeRef[] = [{ scope: 'global', scopeId: 'global' }]
+      if (ctx.scope.projectId) active.push({ scope: 'project', scopeId: ctx.scope.projectId })
+      if (ctx.scope.workspace) active.push({ scope: 'repo', scopeId: ctx.scope.workspace })
+      if (ctx.scope.agentId) active.push({ scope: 'agent', scopeId: ctx.scope.agentId })
+      const scopes = p.scope ? active.filter((s) => s.scope === p.scope) : active
+      const hits = ctx.deps.memories!.search({ query: p.query, scopes, limit: p.limit ?? 12 })
+      if (!hits.length) return { text: 'No matching memories found.' }
+      return { text: hits.map((m) => `- [${m.scope}] (${m.id}) ${m.content}${m.tags.length ? ` [${m.tags.join(', ')}]` : ''}`).join('\n') }
+    }
+  }),
+  spec({
+    name: 'session_search',
+    label: 'Search past chats',
+    group: 'hub',
+    availability: 'Chats and subagents',
+    parameters: Type.Object({
+      query: Type.String({ description: 'Full-text keywords to search across past conversations (titles and message transcripts)' }),
+      limit: Type.Optional(Type.Number({ description: 'Max matching chats to return (default 8)' }))
+    }),
+    description: () => 'Full-text FTS5 search across all past Cloth conversations (titles and message contents). Follow up with session_read on a returned sessionId to read the full discussion.',
+    when: (ctx) => !!ctx.deps.sessionSearch && !!ctx.scope.sessionId,
+    async run(p, ctx) {
+      const hits = ctx.deps.sessionSearch!.search(p.query, { excludeSessionId: ctx.scope.sessionId, limit: p.limit ?? 8 })
+      if (!hits.length) return { text: 'No past chats matched that query.' }
+      return { text: hits.map((h) => `- ${h.sessionId} — **${h.title}**: ${h.snippet}`).join('\n') }
+    }
+  }),
+  spec({
+    name: 'run_script',
+    label: 'Run sandboxed script',
+    group: 'tools',
+    availability: 'Chats with custom tools enabled',
+    parameters: Type.Object({
+      code: Type.String({ description: 'Async JavaScript body (may use await and return a value). Safe injected API: `cloth.readFile(path)`, `cloth.codeSearch(query, limit)`, `cloth.ragSearch(query, k)`, `cloth.memoryRecall(query)`, `cloth.log(...)`.' })
+    }),
+    description: () => 'Execute a short, read-only sandboxed JavaScript script with the `cloth` helper SDK to aggregate files, filter search results, compute stats, or chain multiple lookups in a single turn (no shell/filesystem write access; 8s timeout).',
+    when: (ctx) => ctx.scope.customTools !== false,
+    async run(p, ctx) {
+      const logs: string[] = []
+      const ws = ctx.scope.workspace
+      const extraRoots = ctx.scope.extraWorkspaces
+      const cloth = Object.freeze({
+        log: (...args: unknown[]) => {
+          if (logs.length < 200) logs.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
+        },
+        readFile: async (path: string) => {
+          if (!ws) throw new Error('No workspace folder is attached to this chat')
+          const abs = await confine(ws, String(path), { read: true, extraRoots })
+          const raw = await readFile(abs, 'utf8')
+          return raw.slice(0, 200_000)
+        },
+        codeSearch: async (query: string, limit = 15) => {
+          if (!ws) throw new Error('No workspace folder is attached to this chat')
+          return searchCodeIndex(ws, String(query), Math.min(Math.max(Number(limit) || 15, 1), 50))
+        },
+        ragSearch: async (query: string, k = 6) => {
+          const res = await ctx.deps.rag.search({
+            query: String(query),
+            collectionIds: ctx.scope.collectionIds.length ? ctx.scope.collectionIds : undefined,
+            k: Math.min(Math.max(Number(k) || 6, 1), 20),
+            mode: 'hybrid'
+          })
+          return res.hits.map((h) => ({ title: h.title, source: h.source, score: h.score, text: h.text }))
+        },
+        memoryRecall: (query?: string) => {
+          if (!ctx.deps.memories) return []
+          const scopes: MemoryScopeRef[] = [{ scope: 'global', scopeId: 'global' }]
+          if (ctx.scope.projectId) scopes.push({ scope: 'project', scopeId: ctx.scope.projectId })
+          if (ws) scopes.push({ scope: 'repo', scopeId: ws })
+          if (ctx.scope.agentId) scopes.push({ scope: 'agent', scopeId: ctx.scope.agentId })
+          return ctx.deps.memories.search({ query, scopes, limit: 15 }).map((m) => ({ scope: m.scope, content: m.content, tags: m.tags }))
+        }
+      })
+      const sandbox = Object.assign(Object.create(null), {
+        cloth,
+        JSON,
+        Math,
+        Date,
+        RegExp,
+        Array,
+        Object,
+        Map,
+        Set,
+        Number,
+        String,
+        Boolean,
+        Promise,
+        console: { log: cloth.log, warn: cloth.log, error: cloth.log }
+      })
+      const wrapped = `(async () => {\n${p.code}\n})()`
+      const promise = runInNewContext(wrapped, sandbox, { timeout: 2000 }) as Promise<unknown>
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const result = await Promise.race([
+        Promise.resolve(promise),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('run_script timed out after 8s')), 8000)
+        })
+      ]).finally(() => clearTimeout(timer))
+      const parts: string[] = []
+      if (logs.length) parts.push(`[logs]\n${logs.join('\n')}`)
+      if (result !== undefined) parts.push(typeof result === 'string' ? result : JSON.stringify(result, null, 2))
+      return { text: (parts.join('\n\n') || '(completed with no return value)').slice(0, 60_000) }
+    }
   })
 ]
 
@@ -1069,6 +1286,12 @@ const WHERE: Record<string, ToolWhere> = {
   mcp_discover: W(true, true, false, false),
   mcp_resource: W(true, true, false, false),
   mcp_prompt: W(true, true, false, false),
+  blackboard_write: W(true, true, false, false),
+  blackboard_read: W(true, true, false, false),
+  memory_save: W(true, true, false, false),
+  memory_recall: W(true, true, true, false),
+  session_search: W(true, true, false, false),
+  run_script: W(true, true, true, false),
   todo_write: W(true, false, false, false),
   present_plan: W(true, false, false, false),
   ask_questions: W(true, false, false, false),
@@ -1156,6 +1379,7 @@ export function buildTools(deps: ToolDeps, scope: ToolScope): AgentTool<any, Too
     tools.push(
       ...buildWorkspaceTools({
         root: scope.workspace,
+        extraRoots: scope.extraWorkspaces,
         sessionId: scope.sessionId ?? null,
         access: writable ? 'write' : 'read',
         // Commands need someone to approve them, an allowlist, or a container to run in.

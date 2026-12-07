@@ -87,15 +87,18 @@ export const everyLabel = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? '
 export function watchSentence(w: AutomationWatch, server?: string): string {
   const every = `checking every ${everyLabel(w.everyMinutes)}`
   if (w.kind === 'url') return `Runs when the page at ${w.url || '…'} changes, ${every}`
+  if (w.kind === 'file') return `Runs when files at ${w.path || '…'} change, ${every}`
   return `Runs when ${server ?? 'the server'}’s ${w.tool || 'tool'} answers differently, ${every}`
 }
 
 /** A fresh watch of this kind (an automation watches at most one thing). */
 export function newWatch(kind: AutomationWatch['kind'], configs: McpClientConfig[], every = 15): AutomationWatch {
-  return kind === 'url' ? { kind: 'url', url: '', everyMinutes: every } : { kind: 'mcp', serverId: configs[0]?.id ?? '', tool: '', args: {}, everyMinutes: every }
+  if (kind === 'url') return { kind: 'url', url: '', everyMinutes: every }
+  if (kind === 'file') return { kind: 'file', path: '', everyMinutes: every }
+  return { kind: 'mcp', serverId: configs[0]?.id ?? '', tool: '', args: {}, everyMinutes: every }
 }
 
-/** How a watch is set up: a web page, or an MCP tool's answer (the kind is picked by the "Also when" chips). */
+/** How a watch is set up: a web page, a local file/folder, or an MCP tool's answer (the kind is picked by the "Also when" chips). */
 export function WatchPicker({ value, onChange, folder, configs, status }: { value: AutomationWatch; onChange(w: AutomationWatch): void; folder: string | null; configs: McpClientConfig[]; status: McpClientStatus[] }) {
   const [argsText, setArgsText] = useState(() => (value.kind === 'mcp' && Object.keys(value.args).length ? JSON.stringify(value.args, null, 2) : ''))
   const [argsError, setArgsError] = useState<string | null>(null)
@@ -106,6 +109,12 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
         <label className="grid gap-1 text-ui text-muted">
           Page address
           <Input value={value.url} onChange={(e) => onChange({ ...value, url: e.target.value })} placeholder="https://example.com/pricing…" spellCheck={false} autoComplete="off" className="font-mono" />
+        </label>
+      )}
+      {value.kind === 'file' && (
+        <label className="grid gap-1 text-ui text-muted">
+          File or folder path
+          <Input value={value.path} onChange={(e) => onChange({ ...value, path: e.target.value })} placeholder={folder || 'Path to watch…'} spellCheck={false} autoComplete="off" className="font-mono" />
         </label>
       )}
       {value.kind === 'mcp' && (

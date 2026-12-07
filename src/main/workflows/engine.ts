@@ -20,9 +20,45 @@ export type Executor = (node: WorkflowNode, input: ExecInput) => Promise<ExecRes
 
 export interface EngineHooks {
   onUpdate?: (traces: NodeRunTrace[]) => void
+  /** Max independent DAG nodes executing concurrently in a scope (default 4). */
+  maxParallel?: number
+  /** Previously completed node results for resuming from a saved checkpoint. */
+  initialResults?: Record<string, ExecResult>
+  /** Human-in-the-loop handler for `approval` nodes; returning 'pause' suspends the run cleanly with a checkpoint. */
+  onApproval?: (
+    node: WorkflowNode,
+    prev: unknown,
+    scope: Record<string, unknown>
+  ) => Promise<{ approved: boolean; output?: unknown; note?: string } | 'pause'>
 }
 
 export class WorkflowError extends Error {}
+
+export class WorkflowPausedError extends Error {
+  constructor(
+    readonly nodeId: string,
+    readonly traces: NodeRunTrace[],
+    readonly checkpoint: { results: Record<string, ExecResult>; waitingNodeId: string }
+  ) {
+    super(`Workflow paused awaiting approval at node "${nodeId}"`)
+  }
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new WorkflowError('Run cancelled'))
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new WorkflowError('Run cancelled'))
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 /** Loop node handles: `body` runs once per iteration, `done` continues after the loop, `next` (target) closes the loop. */
 export const LOOP_BODY = 'body'
@@ -150,63 +186,176 @@ export async function executeGraph(
   const traceById = new Map(traces.map((t) => [t.nodeId, t]))
   const results = new Map<string, ExecResult>()
   const scope: Record<string, unknown> = { input }
+  const maxParallel = Math.max(1, Math.min(hooks.maxParallel ?? 4, 16))
+  // Hydrate checkpoint results when resuming a paused or failed run.
+  if (hooks.initialResults) {
+    for (const n of order) {
+      const saved = hooks.initialResults[n.id]
+      if (saved) {
+        results.set(n.id, saved)
+        scope[n.data.key] = saved.output
+        const t = traceById.get(n.id)!
+        t.status = 'ok'
+        t.output = saved.output
+      }
+    }
+  }
+  const snapshotCheckpoint = (waitingNodeId?: string) => ({
+    results: Object.fromEntries(results.entries()),
+    ...(waitingNodeId ? { waitingNodeId } : {})
+  })
   const emit = () => hooks.onUpdate?.(traces.map((t) => ({ ...t })))
   const check = () => {
     if (signal.aborted) throw new WorkflowError('Run cancelled')
   }
 
-  const activeInputs = (node: WorkflowNode) =>
+  const activeInputs = (node: WorkflowNode, resMap: Map<string, ExecResult> = results) =>
     (incoming.get(node.id) ?? []).filter((e) => {
-      const r = results.get(e.source)
+      const r = resMap.get(e.source)
       if (!r) return false
       return r.branch === undefined || !e.sourceHandle || e.sourceHandle === r.branch
     })
 
-  /** Run every node directly owned by `loopId` (null = top level) in topological order. */
-  const runScope = async (loopId: string | null): Promise<void> => {
-    for (const node of order) {
-      if (owner.get(node.id) !== loopId) continue
-      check()
-      const edges = incoming.get(node.id) ?? []
-      const active = activeInputs(node)
-      const t = traceById.get(node.id)!
-      if (edges.length && !active.length) {
-        if (t.status === 'pending') t.status = 'skipped'
+  /** Execute one node with optional retries & exponential backoff. */
+  const runNodeWithRetry = async (
+    node: WorkflowNode,
+    prev: unknown,
+    localScope: Record<string, unknown>,
+    t: NodeRunTrace
+  ): Promise<ExecResult> => {
+    if (node.type === 'approval') {
+      if (hooks.onApproval) {
+        t.status = 'waiting'
         emit()
-        continue
+        const dec = await hooks.onApproval(node, prev, localScope)
+        if (dec === 'pause') throw new WorkflowPausedError(node.id, traces.map((x) => ({ ...x })), snapshotCheckpoint(node.id) as { results: Record<string, ExecResult>; waitingNodeId: string })
+        if (!dec.approved) return { output: dec.output ?? { approved: false, note: dec.note ?? null, input: prev }, branch: 'rejected' }
+        return { output: dec.output ?? { approved: true, note: dec.note ?? null, input: prev }, branch: 'approved' }
       }
-      const prev = active.length ? results.get(active[0].source)!.output : input
-      t.status = 'running'
-      t.startedAt = Date.now()
-      t.input = prev
-      t.error = undefined
+      t.status = 'waiting'
       emit()
+      throw new WorkflowPausedError(node.id, traces.map((x) => ({ ...x })), snapshotCheckpoint(node.id) as { results: Record<string, ExecResult>; waitingNodeId: string })
+    }
+    const maxRetries = Math.max(0, Math.min(Number(node.data.retries) || 0, 5))
+    const baseDelay = Math.max(10, Math.min(Number(node.data.retryDelayMs) || 250, 30_000))
+    let lastErr: unknown
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      check()
+      if (attempt > 0) {
+        t.retries = attempt
+        emit()
+        await sleepAbortable(baseDelay * Math.pow(2, attempt - 1), signal)
+      }
       try {
-        const res = node.type === 'loop' ? await runLoop(node, prev) : await executor(node, { scope: { ...scope, prev }, prev, signal })
-        results.set(node.id, res)
-        scope[node.data.key] = res.output
-        t.status = 'ok'
-        t.output = res.output
+        return node.type === 'loop' ? await runLoop(node, prev) : await executor(node, { scope: { ...localScope, prev }, prev, signal })
       } catch (err) {
-        if (err instanceof WorkflowError && node.type === 'loop') {
-          t.status = 'error'
-          t.error = err.message
-          t.durationMs = Date.now() - t.startedAt
-          emit()
-          throw err
-        }
-        t.status = 'error'
-        t.error = errorMessage(err)
-        if (!node.data.continueOnError) {
-          t.durationMs = Date.now() - t.startedAt
-          emit()
-          throw new WorkflowError(`${node.data.label || node.data.key}: ${t.error}`)
-        }
-        results.set(node.id, { output: null })
-        scope[node.data.key] = null
+        if (err instanceof WorkflowPausedError || signal.aborted || (err instanceof WorkflowError && node.type === 'loop')) throw err
+        lastErr = err
       }
-      t.durationMs = Date.now() - t.startedAt
-      emit()
+    }
+    throw lastErr
+  }
+
+  /**
+   * Run every node directly owned by `loopId` (null = top level) using a true parallel DAG scheduler:
+   * nodes whose upstream dependencies in this scope have settled run concurrently up to `maxParallel`.
+   */
+  const runScope = async (
+    loopId: string | null,
+    resMap: Map<string, ExecResult> = results,
+    localScope: Record<string, unknown> = scope,
+    updateTraces = true
+  ): Promise<void> => {
+    const scopeNodes = order.filter((n) => owner.get(n.id) === loopId)
+    const scopeIds = new Set(scopeNodes.map((n) => n.id))
+    const pending = new Set<string>()
+    const settled = new Set<string>()
+    for (const n of scopeNodes) {
+      if (resMap.has(n.id)) settled.add(n.id)
+      else pending.add(n.id)
+    }
+
+    const readyNodes = (): WorkflowNode[] => {
+      const ready: WorkflowNode[] = []
+      for (const n of scopeNodes) {
+        if (!pending.has(n.id)) continue
+        const deps = (incoming.get(n.id) ?? []).filter((e) => scopeIds.has(e.source))
+        if (deps.every((e) => settled.has(e.source))) ready.push(n)
+      }
+      return ready
+    }
+
+    while (pending.size > 0) {
+      check()
+      const wave = readyNodes()
+      if (!wave.length) break
+      // Execute ready wave in bounded concurrent batches (preserves order for sequential fallback when maxParallel=1).
+      for (let i = 0; i < wave.length; i += maxParallel) {
+        const batch = wave.slice(i, i + maxParallel)
+        await Promise.all(
+          batch.map(async (node) => {
+            pending.delete(node.id)
+            check()
+            const edges = incoming.get(node.id) ?? []
+            const active = activeInputs(node, resMap)
+            const t = traceById.get(node.id)!
+            if (edges.length && !active.length) {
+              if (updateTraces && t.status === 'pending') t.status = 'skipped'
+              settled.add(node.id)
+              if (updateTraces) emit()
+              return
+            }
+            const prev = active.length ? resMap.get(active[0].source)!.output : input
+            const startedAt = Date.now()
+            if (updateTraces) {
+              t.status = 'running'
+              t.startedAt = startedAt
+              t.input = prev
+              t.error = undefined
+              emit()
+            }
+            try {
+              const res = await runNodeWithRetry(node, prev, localScope, t)
+              resMap.set(node.id, res)
+              localScope[node.data.key] = res.output
+              if (updateTraces) {
+                t.status = 'ok'
+                t.output = res.output
+              }
+            } catch (err) {
+              if (err instanceof WorkflowPausedError) throw err
+              if (err instanceof WorkflowError && node.type === 'loop') {
+                if (updateTraces) {
+                  t.status = 'error'
+                  t.error = err.message
+                  t.durationMs = Date.now() - startedAt
+                  emit()
+                }
+                throw err
+              }
+              const msg = errorMessage(err)
+              if (updateTraces) {
+                t.status = 'error'
+                t.error = msg
+              }
+              if (!node.data.continueOnError) {
+                if (updateTraces) {
+                  t.durationMs = Date.now() - startedAt
+                  emit()
+                }
+                throw new WorkflowError(`${node.data.label || node.data.key}: ${msg}`)
+              }
+              resMap.set(node.id, { output: null })
+              localScope[node.data.key] = null
+            }
+            settled.add(node.id)
+            if (updateTraces) {
+              t.durationMs = Date.now() - startedAt
+              emit()
+            }
+          })
+        )
+      }
     }
   }
 
@@ -220,6 +369,46 @@ export async function executeGraph(
     const count = items ? items.length : max
     const outerLoop = scope.loop
     const trace = traceById.get(loop.id)!
+    const concurrency = mode === 'each' ? Math.max(1, Math.min(Number(d.concurrency) || 1, 8)) : 1
+
+    if (mode === 'each' && concurrency > 1 && items && items.length > 1) {
+      // Bounded concurrent loop execution with isolated per-item scopes and ordered result collection.
+      const outResults = new Array<unknown>(items.length)
+      let completed = 0
+      let nextIdx = 0
+      const worker = async () => {
+        while (nextIdx < items.length) {
+          check()
+          const idx = nextIdx++
+          const item = items[idx]
+          const iterRes = new Map(results)
+          for (const id of body) iterRes.delete(id)
+          iterRes.set(loop.id, { output: item, branch: LOOP_BODY })
+          const iterScope: Record<string, unknown> = { ...scope }
+          const iterLoopState: LoopState = { item, index: idx, count: items.length, results: [], last: undefined }
+          iterScope[loop.data.key] = iterLoopState
+          iterScope.loop = iterLoopState
+          await runScope(loop.id, iterRes, iterScope, false)
+          outResults[idx] = iterationResult(loop, body, iterRes)
+          completed++
+          trace.iterations = completed
+          for (const id of body) {
+            const bt = traceById.get(id)
+            if (bt && iterRes.has(id)) {
+              bt.status = 'ok'
+              bt.output = iterRes.get(id)!.output
+              bt.iterations = (bt.iterations ?? 0) + 1
+            }
+          }
+          emit()
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()))
+      scope.loop = outerLoop
+      for (const id of body) if (traceById.get(id)?.status === 'pending') traceById.get(id)!.status = 'skipped'
+      return { output: outResults, branch: LOOP_DONE }
+    }
+
     const state: LoopState = { item: items ? items[0] : prev, index: 0, count: items ? items.length : null, results: [], last: undefined }
 
     for (let i = 0; i < count; i++) {
@@ -255,13 +444,13 @@ export async function executeGraph(
   }
 
   /** What one iteration produced: whatever feeds the loop's `next` handle, else the last body node that ran. */
-  const iterationResult = (loop: WorkflowNode, body: Set<string>): unknown => {
+  const iterationResult = (loop: WorkflowNode, body: Set<string>, resMap: Map<string, ExecResult> = results): unknown => {
     for (const e of loopBack.get(loop.id) ?? []) {
-      const r = results.get(e.source)
+      const r = resMap.get(e.source)
       if (r && (r.branch === undefined || !e.sourceHandle || e.sourceHandle === r.branch)) return r.output
     }
-    const last = [...order].reverse().find((n) => body.has(n.id) && results.has(n.id))
-    return last ? results.get(last.id)!.output : null
+    const last = [...order].reverse().find((n) => body.has(n.id) && resMap.has(n.id))
+    return last ? resMap.get(last.id)!.output : null
   }
 
   await runScope(null)

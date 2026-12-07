@@ -185,6 +185,10 @@ export function buildCommand(runner: Runner, server: string, info: ReasoningInfo
   if (runner.parallel && runner.parallel > 1) args.push('--parallel', String(runner.parallel), '--cont-batching')
   if (runner.kvQuant && runner.kvQuant !== 'f16') args.push('-ctk', runner.kvQuant, '-ctv', runner.kvQuant)
   if (runner.cacheReuse && runner.cacheReuse > 0) args.push('--cache-reuse', String(runner.cacheReuse))
+  if (runner.draftModelPath?.trim()) {
+    args.push('-md', runner.draftModelPath.trim())
+    if (runner.draftMax && runner.draftMax > 0) args.push('--draft-max', String(runner.draftMax))
+  }
   const s = runner.sampling ?? {}
   if (s.temp !== undefined && s.temp !== null) args.push('--temp', String(s.temp))
   if (s.topP !== undefined && s.topP !== null) args.push('--top-p', String(s.topP))
@@ -349,6 +353,8 @@ export class RunService {
   private last = new Map<string, RunnerStatus>()
   private logs = new Map<string, string[]>()
   private downloads = new Map<string, AbortController>()
+  private lastUsed = new Map<string, number>()
+  private reaper: ReturnType<typeof setInterval> | null = null
   private seeded = false
 
   constructor(
@@ -466,6 +472,8 @@ export class RunService {
     const url = `http://127.0.0.1:${runner.port}`
     const live: Live = { child, stopping: false, partial: { out: '', err: '' }, status: { id, state: 'starting', pid: child.pid, url, startedAt: Date.now() } }
     this.live.set(id, live)
+    this.lastUsed.set(id, Date.now())
+    this.ensureReaper()
     this.last.delete(id)
     const onData = (key: 'out' | 'err') => (buf: Buffer | string) => {
       const text = live.partial[key] + buf.toString()
@@ -499,8 +507,68 @@ export class RunService {
   }
 
   async stopAll(): Promise<void> {
+    if (this.reaper) {
+      clearInterval(this.reaper)
+      this.reaper = null
+    }
     for (const id of [...this.downloads.keys()]) this.cancelDownload(id)
     await Promise.allSettled([...this.live.keys()].map((id) => this.stop(id)))
+  }
+
+  /** Record activity on a runner so idle VRAM eviction resets its timer. */
+  touch(id: string, at = Date.now()): void {
+    this.lastUsed.set(id, at)
+  }
+
+  private ensureReaper(): void {
+    if (this.reaper) return
+    this.reaper = setInterval(() => void this.reapIdle().catch(() => undefined), 60_000)
+    this.reaper.unref()
+  }
+
+  /** Stop any running runners whose `idleMinutes` threshold has elapsed, reclaiming GPU VRAM. */
+  async reapIdle(now = Date.now()): Promise<string[]> {
+    const evicted: string[] = []
+    for (const [id, live] of [...this.live.entries()]) {
+      if (live.status.state !== 'running') continue
+      let runner: Runner
+      try {
+        runner = this.get(id)
+      } catch {
+        continue
+      }
+      const idleMin = runner.idleMinutes ?? 0
+      if (idleMin <= 0) continue
+      const last = this.lastUsed.get(id) ?? live.status.startedAt ?? now
+      if (now - last >= idleMin * 60_000) {
+        this.ctx.log('run', `evicting idle runner ${runner.name} after ${idleMin}m to reclaim VRAM`)
+        await this.stop(id)
+        evicted.push(id)
+      }
+    }
+    return evicted
+  }
+
+  /**
+   * Ensure a runner is started on demand. When `exclusiveVram` is true, stops any other running
+   * chat runners first so the incoming model fits cleanly in GPU VRAM.
+   */
+  async ensureRunning(id: string, opts: { exclusiveVram?: boolean } = {}): Promise<RunnerStatus> {
+    this.touch(id)
+    const cur = this.live.get(id)
+    if (cur && (cur.status.state === 'running' || cur.status.state === 'starting')) return { ...cur.status }
+    const target = this.get(id)
+    if (opts.exclusiveVram && (target.mode ?? 'chat') === 'chat') {
+      for (const otherId of [...this.live.keys()]) {
+        if (otherId === id) continue
+        try {
+          if ((this.get(otherId).mode ?? 'chat') === 'chat') await this.stop(otherId)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    return this.start(id)
   }
 
   /** Devices this runner's llama-server can use. */

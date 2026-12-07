@@ -4,10 +4,13 @@ import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
 import { parseCombo, sleep as realSleep, type Input, type Point } from './input'
 import { checkRegion, fromOs, toOs, type ScreenDisplay } from './coords'
 import type { Shot } from './screen'
+import type { UiElement } from './a11y'
 
 export const ACTIONS = [
   'screenshot',
   'zoom',
+  'ui_tree',
+  'batch',
   'mouse_move',
   'left_click',
   'right_click',
@@ -28,6 +31,20 @@ export type ComputerAction = (typeof ACTIONS)[number]
 
 const coordinate = (description: string) => Type.Array(Type.Integer(), { minItems: 2, maxItems: 2, description })
 
+const batchStepSchema = Type.Object({
+  action: Type.Union(
+    ['mouse_move', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'scroll', 'type', 'key', 'wait'].map((a) => Type.Literal(a)),
+    { description: 'Sub-action to execute in sequence' }
+  ),
+  coordinate: Type.Optional(coordinate('[x, y] in screenshot pixels')),
+  element: Type.Optional(Type.String({ description: 'Optional UI element name from ui_tree to ground a click without guessing coordinates' })),
+  text: Type.Optional(Type.String()),
+  scroll_direction: Type.Optional(Type.Union([Type.Literal('up'), Type.Literal('down'), Type.Literal('left'), Type.Literal('right')])),
+  scroll_amount: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
+  repeat: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  duration: Type.Optional(Type.Number({ minimum: 0, maximum: 10 }))
+})
+
 export const computerParameters = Type.Object({
   action: Type.Union(
     ACTIONS.map((a) => Type.Literal(a)),
@@ -35,7 +52,9 @@ export const computerParameters = Type.Object({
   ),
   coordinate: Type.Optional(coordinate('[x, y] in screenshot pixels: where to click, move, scroll or end a drag')),
   start_coordinate: Type.Optional(coordinate('[x, y] where a left_click_drag starts')),
-  text: Type.Optional(Type.String({ description: 'For type: the text. For key and hold_key: a key or combo like "Return", "ctrl+s", "cmd+shift+t", "Page_Down", "F5"' })),
+  element: Type.Optional(Type.String({ description: 'For click actions: accessibility label/name from ui_tree to click its grounded center automatically' })),
+  actions: Type.Optional(Type.Array(batchStepSchema, { minItems: 1, maxItems: 12, description: 'For batch: ordered sub-actions executed sequentially with ONE final screenshot' })),
+  text: Type.Optional(Type.String({ description: 'For type: the text. For key and hold_key: a key or combo like "Return", "ctrl+s", "cmd+shift+t", "Page_Down", "F5". For ui_tree: optional substring filter.' })),
   scroll_direction: Type.Optional(Type.Union([Type.Literal('up'), Type.Literal('down'), Type.Literal('left'), Type.Literal('right')])),
   scroll_amount: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: 'Wheel notches to scroll (default 3)' })),
   repeat: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'How many times to press the key (default 1)' })),
@@ -83,6 +102,8 @@ export interface ComputerDeps {
   displays(): ScreenDisplay[]
   capture(display: ScreenDisplay): Promise<Shot>
   zoom(display: ScreenDisplay, region: readonly number[]): Promise<Shot>
+  /** Optional accessibility UI tree inspector for grounded element lookup. */
+  uiTree?(display: ScreenDisplay, query?: string): Promise<UiElement[]>
   host: ComputerHost
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -108,7 +129,7 @@ export interface ComputerDetails {
 }
 
 /** Actions that change the screen: a fresh screenshot follows them. */
-const CHANGES = new Set<ComputerAction>(['mouse_move', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'scroll', 'type', 'key', 'hold_key', 'wait'])
+const CHANGES = new Set<ComputerAction>(['mouse_move', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'scroll', 'type', 'key', 'hold_key', 'wait', 'batch'])
 const POINTER = new Set<ComputerAction>(['mouse_move', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'scroll'])
 const KEYBOARD = new Set<ComputerAction>(['type', 'key', 'hold_key'])
 const CLICKS: Partial<Record<ComputerAction, { button: 'left' | 'right' | 'middle'; count: number; verb: string }>> = {
@@ -145,7 +166,7 @@ export class ComputerController {
     const lines = [
       `Control this ${mac ? 'Mac' : 'Windows PC'} with the mouse and keyboard, and see it with screenshots. Coordinates are pixels in the latest screenshot of the active display.`,
       `The OS is ${mac ? 'macOS: use cmd for shortcuts (cmd+c, cmd+tab)' : 'Windows: use ctrl for shortcuts (ctrl+c, alt+tab)'}. Keys use xdotool-style names: Return, Escape, Tab, BackSpace, Delete, Page_Down, Home, Up, F5, and combos like ${mac ? 'cmd+shift+t' : 'ctrl+shift+t'}.`,
-      'Start with a screenshot. After actions that change the screen you get a fresh screenshot. Use zoom to read small text. Prefer keyboard shortcuts when they are reliable.',
+      'Start with a screenshot or ui_tree. Use ui_tree to inspect exact clickable controls on the active window, and batch to run multi-step sequences (click → type → Return) with a single final screenshot. Use zoom to read small text. Prefer keyboard shortcuts when they are reliable.',
       'If a result says the user stopped or paused computer use, stop and tell the user what you were doing.',
       `Displays (pass display to switch; the active one is ${current}):`,
       ...list.map((d, i) => `- ${i}: ${d.shot.width}×${d.shot.height} screenshots${d.primary ? ' (primary)' : ''}`)
@@ -275,7 +296,20 @@ export class ComputerController {
           const bad = checkRegion(display, p.region)
           if (bad) throw new Refusal(bad)
         }
-        const target = p.action === 'left_click_drag' ? point(p.coordinate, 'coordinate') : p.coordinate ? point(p.coordinate, 'coordinate') : null
+        if (p.action === 'batch') {
+          if (!p.actions?.length) throw new Refusal('batch needs a non-empty actions array.')
+          if (p.actions.length > 12) throw new Refusal('batch takes at most 12 actions per call.')
+        }
+        const resolveElement = async (label: string): Promise<[number, number]> => {
+          if (!deps.uiTree) throw new Refusal('UI accessibility inspection is not available on this host; pass coordinate [x, y] instead.')
+          const found = await deps.uiTree(display, label)
+          const q = label.trim().toLowerCase()
+          const match = found.find((e) => e.name.toLowerCase() === q) ?? found[0]
+          if (!match) throw new Refusal(`No visible UI element matched "${label}". Run ui_tree or screenshot to inspect available controls.`)
+          return match.center
+        }
+        const effectiveCoord = p.coordinate ?? (p.element && CLICKS[p.action] ? await resolveElement(p.element) : undefined)
+        const target = p.action === 'left_click_drag' ? point(effectiveCoord, 'coordinate') : effectiveCoord ? point(effectiveCoord, 'coordinate') : null
         const from = p.action === 'left_click_drag' && p.start_coordinate ? point(p.start_coordinate, 'start_coordinate') : null
         if (p.action === 'mouse_move' && !target) throw new Refusal('mouse_move needs coordinate.')
 
@@ -288,6 +322,13 @@ export class ComputerController {
         if (p.action === 'cursor_position') {
           const at = fromOs(display, await input.cursor())
           return { content: [{ type: 'text', text: at ? `The cursor is at [${at[0]}, ${at[1]}].` : 'The cursor is on another display.' }], details: details() }
+        }
+        if (p.action === 'ui_tree') {
+          const items = deps.uiTree ? await deps.uiTree(display, p.text) : []
+          const summary = items.length
+            ? items.map((el) => `- [${el.role}] "${el.name}" center=[${el.center[0]}, ${el.center[1]}] rect=[${el.rect.join(', ')}]`).join('\n')
+            : 'No accessible UI elements found on the active window.'
+          return { content: [{ type: 'text', text: summary }], details: details() }
         }
 
         // Step aside (once per stretch of work), then act.
@@ -314,11 +355,63 @@ export class ComputerController {
           if (click) {
             if (target) await input.move(target.x, target.y)
             await input.click(click.button, click.count)
-            text = `${click.verb}${p.coordinate ? ` at [${p.coordinate.join(', ')}]` : ''}.`
+            text = `${click.verb}${effectiveCoord ? ` at [${effectiveCoord.join(', ')}]` : ''}${p.element ? ` ("${p.element}")` : ''}.`
           } else
             switch (p.action) {
               case 'screenshot':
                 break
+              case 'batch': {
+                const summaries: string[] = []
+                for (const step of p.actions!) {
+                  if (action.signal.aborted) throw new Refusal(STOPPED)
+                  await checkFailsafe(input)
+                  const stepCoord = step.coordinate ?? (step.element && CLICKS[step.action] ? await resolveElement(step.element) : undefined)
+                  const stepTarget = stepCoord ? point(stepCoord, 'coordinate') : null
+                  if (POINTER.has(step.action as ComputerAction)) {
+                    if (stepTarget) refuseCloth(stepTarget)
+                    else refuseCloth(await input.cursor())
+                  }
+                  if (KEYBOARD.has(step.action as ComputerAction) && deps.host.clothFocused()) {
+                    throw new Refusal("Cloth's window has the keyboard focus. Click the app you want to type in first.")
+                  }
+                  const stepClick = CLICKS[step.action as ComputerAction]
+                  if (stepClick) {
+                    if (stepTarget) await input.move(stepTarget.x, stepTarget.y)
+                    await input.click(stepClick.button, stepClick.count)
+                    summaries.push(`${stepClick.verb}${stepCoord ? ` [${stepCoord.join(',')}]` : ''}`)
+                  } else if (step.action === 'mouse_move') {
+                    if (!stepTarget) throw new Refusal('batch mouse_move needs coordinate.')
+                    await input.move(stepTarget.x, stepTarget.y)
+                    summaries.push(`Moved [${stepCoord!.join(',')}]`)
+                  } else if (step.action === 'scroll') {
+                    const n = step.scroll_amount ?? 3
+                    const dir = step.scroll_direction ?? 'down'
+                    await input.scroll(dir === 'left' ? -n : dir === 'right' ? n : 0, dir === 'up' ? -n : dir === 'down' ? n : 0, stepTarget ?? undefined)
+                    summaries.push(`Scrolled ${dir} ${n}`)
+                  } else if (step.action === 'type') {
+                    if (!step.text) throw new Refusal('batch type needs text.')
+                    for (let i = 0; i < step.text.length; i += LIMITS.typeChunk) {
+                      if (action.signal.aborted) throw new Refusal(STOPPED)
+                      if (i) await checkFailsafe(input)
+                      await input.typeText(step.text.slice(i, i + LIMITS.typeChunk))
+                      run.cursor = await input.cursor()
+                    }
+                    summaries.push(`Typed ${step.text.length} chars`)
+                  } else if (step.action === 'key') {
+                    if (!step.text) throw new Refusal('batch key needs text.')
+                    parseCombo(step.text)
+                    await input.key(step.text, step.repeat ?? 1)
+                    summaries.push(`Key ${step.text}`)
+                  } else if (step.action === 'wait') {
+                    const secs = Math.min(step.duration ?? 0.5, LIMITS.waitSeconds)
+                    await this.sleep(secs * 1000, action.signal)
+                    summaries.push(`Waited ${secs}s`)
+                  }
+                  run.cursor = await input.cursor()
+                }
+                text = `Ran ${summaries.length} batched actions: ${summaries.join(' → ')}.`
+                break
+              }
               case 'zoom': {
                 const shot = await deps.zoom(display, p.region!)
                 return result(`Zoomed into [${p.region!.join(', ')}]. This image is ${shot.width}×${shot.height}; click using the full screenshot's coordinates, not this image's.`, shot, details({ thumbnail: shot.thumbnail, width: shot.width, height: shot.height }))

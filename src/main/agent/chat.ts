@@ -12,6 +12,8 @@ import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowFinish
 import { checkNote, parseCheckReport, VERIFIER_INSTRUCTIONS } from './checks'
 import { maskStaleObservations, stripToolResults, type StrippedResult } from './strip'
 import { buildRepoMap } from './repomap'
+import { SwarmBlackboard } from './blackboard'
+import type { MemoryScopeRef, MemoryStore, SessionSearchIndex } from './memory-store'
 import { contextIsGuess, openFix } from '@shared/types'
 import { hasLegacyCaps, isPermissions, legacyPermissions, permissionCaps, type LegacyCaps } from '@shared/permissions'
 import { agentSlug } from '@shared/mention'
@@ -487,13 +489,15 @@ const FOLDER_TOOLS = ['read', 'ls', 'find', 'grep', 'ast_grep']
 const PERSONAL_NOTES_LIMIT = 12_000
 
 export class AgentRuntime {
+  readonly blackboard = new SwarmBlackboard()
+
   constructor(
     readonly providers: ProviderService,
     private rag: RagService,
     private skills: SkillService,
     private web: WebService,
     private custom: CustomToolService,
-    private ws: { approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals } = {}
+    private ws: { approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals; memories?: MemoryStore; sessionSearch?: SessionSearchIndex } = {}
   ) {}
 
   /** Commands chats started with run_in_background. */
@@ -539,6 +543,14 @@ export class AgentRuntime {
 
   get mcpClients(): McpClientService | undefined {
     return this.ws.mcp
+  }
+
+  get memories(): MemoryStore | undefined {
+    return this.ws.memories
+  }
+
+  get sessionSearch(): SessionSearchIndex | undefined {
+    return this.ws.sessionSearch
   }
 
   /** Saved agents other agents may hand work to by name. */
@@ -735,6 +747,14 @@ export class AgentRuntime {
     const personal = this.personalNotes()
     if (personal) lines.push('', '## The user’s own instructions', 'From their AGENTS.md in Cloth’s config folder. They apply to every chat; project notes win where the two disagree.', '', personal)
     if (extra.trim()) lines.push('', '## Instructions', extra.trim())
+    if (this.ws.memories) {
+      const scopes: MemoryScopeRef[] = [{ scope: 'global', scopeId: 'global' }]
+      if (scope.projectId) scopes.push({ scope: 'project', scopeId: scope.projectId })
+      if (scope.workspace) scopes.push({ scope: 'repo', scopeId: scope.workspace })
+      if (scope.agentId) scopes.push({ scope: 'agent', scopeId: scope.agentId })
+      const memDigest = this.ws.memories.forPrompt(scopes, 1600)
+      if (memDigest) volatile.push('', '### Remembered preferences & facts', memDigest)
+    }
     if (volatile.length) lines.push('', '## Session context', ...volatile)
     return lines.join('\n')
   }
@@ -788,8 +808,8 @@ export class AgentRuntime {
     const off = new Set(scope.disabledTools ?? [])
     const only = scope.onlyTools ? new Set(scope.onlyTools) : null
     return [
-      ...buildTools({ rag: this.rag, skills: this.skills, web: this.web, custom: this.custom, ...(usage ? { usage: this.providers.usage } : {}), ...this.ws }, scope),
-      ...(scope.subagents && !scope.depth ? [this.taskTool(parent)] : []),
+      ...buildTools({ rag: this.rag, skills: this.skills, web: this.web, custom: this.custom, blackboard: this.blackboard, ...(usage ? { usage: this.providers.usage } : {}), ...this.ws }, scope),
+      ...(scope.subagents && (scope.depth ?? 0) < 2 ? [this.taskTool(parent)] : []),
       ...(this.imagesAvailable(scope) ? [this.imageTool()] : []),
       ...(this.swatchesAvailable(scope) ? [this.swatchTool(scope)] : []),
       ...(this.mockupsAvailable(scope) ? [this.mockupTool(scope), this.lookTool()] : []),
@@ -1183,14 +1203,17 @@ export class AgentRuntime {
         // A check runs things, so it needs a chat that may run commands; without that it is a reader.
         const verify = !named && (p.kind === 'check' || p.role === 'verifier') && !!parent.scope.shell && !!parent.scope.workspace
         const role: SubagentRun['role'] = verify ? 'verifier' : access === 'reader' ? 'scout' : 'worker'
+        const nextDepth = (parent.scope.depth ?? 0) + 1
+        // Bounded recursive delegation: depth-1 worker leads may delegate leaf scout/verifier sub-tasks (depth 2), never deeper.
+        const canRecurse = nextDepth < 2 && !!parent.scope.subagents && role === 'worker'
         let scope: ToolScope = {
           ...parent.scope,
-          depth: 1,
-          subagents: false,
+          depth: nextDepth,
+          subagents: canRecurse,
           ...(role === 'scout' ? { fileAccess: 'read' as const, shell: false } : role === 'verifier' ? { fileAccess: 'read' as const, shell: true } : { fileAccess: 'write' as const, shell: access === 'operator' && !!parent.scope.shell })
         }
         if (named) {
-          scope = { ...agentScope(named, scope), depth: 1, subagents: false }
+          scope = { ...agentScope(named, scope), depth: nextDepth, subagents: canRecurse }
           if (named.mcpServers && this.ws.mcp) {
             scope.mcpServers = this.ws.mcp.chatServers(named.mcpServers)
             await this.ws.mcp.ensure(scope.mcpServers)
@@ -1344,6 +1367,7 @@ export class AgentRuntime {
             throw err
           })
           .finally(() => {
+            if (parent.scope.sessionId) this.blackboard.releaseOwner(parent.scope.sessionId, named?.id || `subagent-d${nextDepth}`)
             progress.cancel()
             release()
           })
@@ -1360,6 +1384,15 @@ export class AgentRuntime {
         } else if (tree) {
           const t = tree
           const m = await finishWorkerTree(t, p.description || 'Ticket').catch((err): MergeResult => ({ merged: false, files: [], error: `Couldn't merge its work: ${errorMessage(err)}. It is kept on branch ${t.branch}.` }))
+          if (!m.merged && m.conflicts?.length && parent.scope.sessionId) {
+            this.blackboard.write(
+              parent.scope.sessionId,
+              `merge-conflict:${t.branch}`,
+              `Branch ${t.branch} conflicted with ${t.base} in: ${m.conflicts.join(', ')}. Launch a resolver worker with continueFrom="${t.branch}" to reconcile and merge.`,
+              'coordinator',
+              ['merge-conflict']
+            )
+          }
           merged = m.merged ? (m.files.length ? `Worked in its own git copy; merged into ${t.base} (${m.files.length} file${m.files.length === 1 ? '' : 's'}).` : 'Worked in its own git copy; it changed nothing.') : (m.error ?? 'Not merged.')
           files = m.files
         }
@@ -1948,6 +1981,8 @@ export class ChatService {
     void this.runtime.background?.stopSession(id, true)
     shellCwd.reset(id)
     this.held.delete(id)
+    this.runtime.blackboard.clear(id)
+    this.runtime.sessionSearch?.removeSession(id)
     this.ctx.db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
     void this.checkpoints?.removeSession(id)
     void this.containers?.remove(id).catch(() => undefined)
@@ -2429,6 +2464,7 @@ export class ChatService {
       fileAccess: caps.fileAccess,
       shell: caps.shell,
       sessionId: id,
+      projectId: session.projectId,
       // Spec → Ship works through agents (scouts map the code, workers build), whatever the chat's own setting.
       subagents: session.subagents || (!!session.workflow && session.workflow.stage !== 'done') || (!!session.openspec && session.openspec.step !== 'done'),
       codeIntel: session.codeIntel,
@@ -2981,7 +3017,12 @@ export class ChatService {
       // Spec → Ship runs on its own: tell the person when it finishes, stops for them, or fails.
       const report = workflowReport({ error, finished, onward, wrapped: !!wrapped, slug: flow?.slug ?? null, reply: this.lastReply(id) })
       if (report) this.ctx.emit('chat', { sessionId: id, type: 'report', ...report } satisfies ChatEvent)
-      if (!error) await this.retitle(id).catch((err) => this.ctx.log('chat', 'title failed', errorMessage(err)))
+      if (!error) {
+        const s = this.get(id)
+        const target: MemoryScopeRef = s.workspace ? { scope: 'repo', scopeId: s.workspace } : s.projectId ? { scope: 'project', scopeId: s.projectId } : { scope: 'global', scopeId: 'global' }
+        this.runtime.memories?.distillFromMessages(id, agent.state.messages, target)
+        await this.retitle(id).catch((err) => this.ctx.log('chat', 'title failed', errorMessage(err)))
+      }
     })
   }
 
@@ -3070,7 +3111,12 @@ export class ChatService {
 
   private saveMessages(id: string, messages: AgentMessage[]): void {
     // Screenshots beyond the latest few never go to the model again: don't keep them either.
-    this.ctx.db.prepare('UPDATE sessions SET messages = ?, preview = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(pruneScreenshots(messages)), previewOf(messages), Date.now(), id)
+    const pruned = pruneScreenshots(messages)
+    this.ctx.db.prepare('UPDATE sessions SET messages = ?, preview = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(pruned), previewOf(messages), Date.now(), id)
+    if (this.runtime.sessionSearch) {
+      const title = (this.ctx.db.prepare('SELECT title FROM sessions WHERE id = ?').get(id) as { title?: string } | undefined)?.title ?? ''
+      this.runtime.sessionSearch.indexSession(id, title, pruned)
+    }
   }
 
   private row(id: string): SessionRow {
