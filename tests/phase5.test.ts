@@ -341,7 +341,7 @@ describe('Phase 5: Evals, Sandboxed run_script & Local Runner Speculative Decodi
     }
   })
 
-  it('emits speculative decoding flags (-md / --draft-max) in buildCommand', () => {
+  it('emits speculative decoding flags (-md / --spec-draft-n-max) in buildCommand', () => {
     const runner: Runner = {
       id: 'r_spec',
       name: 'Speculative',
@@ -369,7 +369,7 @@ describe('Phase 5: Evals, Sandboxed run_script & Local Runner Speculative Decodi
     const cmd = buildCommand(runner, '/bin/llama-server')
     expect(cmd.args).toContain('-md')
     expect(cmd.args).toContain('/models/draft-0.5b.gguf')
-    expect(cmd.args).toContain('--draft-max')
+    expect(cmd.args).toContain('--spec-draft-n-max')
     expect(cmd.args).toContain('8')
   })
 })

@@ -1894,7 +1894,7 @@ export interface McpClientStatus {
 
 // ─── Run (local models with llama.cpp's llama-server) ────────────────────────
 
-export type RunnerBuiltin = 'bonsai-2-27b'
+export type RunnerBuiltin = 'bonsai-2-27b' | 'bonsai-2.5-27b' | 'qwen4-35b-a3b'
 
 export interface RunnerSampling {
   temp?: number
@@ -1966,7 +1966,10 @@ export type RunnerReasoning = 'default' | 'off' | 'on' | 'low' | 'medium' | 'hig
  * Built-in models that accept only some reasoning levels, in order: the runner offers just these, starts on
  * the last, and chats that use the model pick from the same ones. Bonsai 2 takes low, medium and xhigh.
  */
-export const RUNNER_LEVELS: Partial<Record<RunnerBuiltin, ('low' | 'medium' | 'xhigh')[]>> = { 'bonsai-2-27b': ['low', 'medium', 'xhigh'] }
+export const RUNNER_LEVELS: Partial<Record<RunnerBuiltin, ('low' | 'medium' | 'xhigh')[]>> = {
+  'bonsai-2-27b': ['low', 'medium', 'xhigh'],
+  'bonsai-2.5-27b': ['low', 'medium', 'xhigh']
+}
 /** What a model's chat template allows: an effort level, thinking on/off, or nothing to set. */
 export type ReasoningKind = 'levels' | 'toggle' | null
 /** An effort level a chat template can take, lowest first. */

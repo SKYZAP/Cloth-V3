@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { WarningCircle } from '@phosphor-icons/react'
+import { DownloadSimple, WarningCircle } from '@phosphor-icons/react'
 import type { Provider, ProviderTestResult } from '@shared/types'
 import type { EvalSuiteReport } from '../../../../main/evals'
 import { api } from '@/lib/api'
 import { attempt, sameRef, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal, Switch, Textarea, confirmAction } from '@/components/ui'
 import { DEFAULT_CASES } from '../Evals'
-import { GB, active, message, progressKey } from '../run/shared'
+import { GB, ProgressBar, active, message, progressKey } from '../run/shared'
 import { usage as memoryOf } from '../run/RunnerView'
 import { ConfigureDialog } from './Configure'
 import { ImagePlayground, PriceCell } from './extras'
@@ -123,9 +123,11 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
   const setLogsFor = useModelsUi((s) => s.setLogsFor)
   const openDialog = useModelsUi((s) => s.open)
   const [busy, setBusy] = useState(false)
+  const [downloadingNow, setDownloadingNow] = useState(false)
   const running = isRunning(status)
   const ready = !!runner.serverPath && !!runner.modelPath
   const logs = logsFor === runner.id
+  const canDownloadNow = !!runner.builtin && !runner.modelPath && !download
 
   // About how much it takes, from its file size (the header read on demand is too slow for a status line).
   const [aboutGB, setAboutGB] = useState<number | null>(null)
@@ -144,16 +146,29 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
         ? { dot: 'bg-warn animate-pulse motion-reduce:animate-none', label: 'Starting' }
         : status?.state === 'error'
           ? { dot: 'bg-danger', label: 'Stopped with an error' }
-          : !runner.serverPath
-            ? { dot: 'bg-line-strong', label: 'Needs llama.cpp' }
-            : !runner.modelPath
-              ? { dot: 'bg-line-strong', label: 'No model file yet' }
+          : !runner.modelPath
+            ? { dot: 'bg-line-strong', label: runner.builtin ? 'Ready to download' : 'No model file yet' }
+            : !runner.serverPath
+              ? { dot: 'bg-line-strong', label: 'Needs llama.cpp' }
               : { dot: 'bg-line-strong', label: 'Stopped' }
 
   const toggle = async () => {
     setBusy(true)
     await attempt(() => (running ? api.runs.stop(runner.id) : api.runs.start(runner.id)))
     setBusy(false)
+  }
+
+  const startDownload = async () => {
+    setDownloadingNow(true)
+    try {
+      const updated = await api.runs.downloadModel(runner.id)
+      useLocal.getState().replace(updated)
+      useApp.getState().toast(`${updated.name} downloaded and ready`, 'ok')
+    } catch (err) {
+      if (!/cancel|abort/i.test(message(err))) useApp.getState().toast(message(err), 'error')
+    } finally {
+      setDownloadingNow(false)
+    }
   }
 
   return (
@@ -163,7 +178,15 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
         <span className="min-w-0 flex-1 text-[12.5px]" aria-live="polite">
           {label}
         </span>
-        {!runner.serverPath ? (
+        {canDownloadNow ? (
+          <Button size="sm" variant="primary" icon={<DownloadSimple size={13} />} loading={downloadingNow} onClick={() => void startDownload()}>
+            Download now
+          </Button>
+        ) : download ? (
+          <Button size="sm" variant="ghost" onClick={() => void attempt(() => api.runs.cancelDownload(runner.id))}>
+            Cancel
+          </Button>
+        ) : !runner.serverPath ? (
           <Button size="sm" onClick={() => openDialog('engine')}>
             Set up
           </Button>
@@ -173,6 +196,20 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
           </Button>
         )}
       </div>
+      {download && <ProgressBar p={download} label={runner.source ? `${runner.source.quant} from ${runner.source.repo}` : runner.name} onCancel={() => void attempt(() => api.runs.cancelDownload(runner.id))} />}
+      {!runner.modelPath && runner.builtin && runner.source && !download && (
+        <p className="text-caption text-dim">
+          Downloads <span className="font-mono text-muted">{runner.source.quant}</span> from <span className="font-mono text-muted">{runner.source.repo}</span> using Cloth&apos;s optimized llama.cpp preset.
+          {!runner.serverPath && (
+            <>
+              {' '}
+              <button type="button" onClick={() => openDialog('engine')} className="text-crimson-text hover:underline">
+                Install llama.cpp
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {status?.state === 'error' && status.error && <p className="selectable line-clamp-4 whitespace-pre-wrap break-words text-caption text-danger-hi">{status.error}</p>}
       <div className="flex gap-2">
         <Button size="sm" variant="outline" className="h-[30px] flex-1" onClick={onConfigure}>

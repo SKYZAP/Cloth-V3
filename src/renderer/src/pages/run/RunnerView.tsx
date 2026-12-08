@@ -193,10 +193,10 @@ function Setup({
   if (runner.serverPath && runner.modelPath && !downloading) return null
 
   const { build } = engineStatus(engines)
-  const needsPrism = !!runner.builtin
-  const usable = build && (!needsPrism || build.flavour === 'prism') ? build : (engines?.installed.find((b) => b.flavour === 'prism' && needsPrism) ?? null)
+  const needsPrism = runner.builtin === 'bonsai-2-27b' || runner.builtin === 'bonsai-2.5-27b'
+  const usable = build && (!needsPrism || build.flavour === 'prism') ? build : (engines?.installed.find((b) => (needsPrism ? b.flavour === 'prism' : true)) ?? null)
 
-  const downloadBonsai = async () => {
+  const downloadBuiltin = async () => {
     setBusy(true)
     try {
       onChange(await api.runs.downloadModel(runner.id))
@@ -236,12 +236,12 @@ function Setup({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Warning size={15} className="shrink-0 text-warn" aria-hidden="true" />
               <span className="min-w-0 flex-1 text-ui">
-                {download?.state === 'error' ? `The download failed: ${download.error ?? 'unknown error'}.` : runner.source ? "The model's download didn't finish." : 'No model file yet.'}
+                {download?.state === 'error' ? `The download failed: ${download.error ?? 'unknown error'}.` : runner.builtin ? `${runner.name} is ready to download.` : runner.source ? "The model's download didn't finish." : 'No model file yet.'}
                 {runner.source && !runner.builtin && <span className="text-dim"> Delete this and add the model again to resume; finished files are kept.</span>}
               </span>
               {runner.builtin ? (
-                <Button size="sm" variant="primary" loading={busy} disabled={locked} onClick={() => void downloadBonsai()}>
-                  Download Bonsai
+                <Button size="sm" variant="primary" loading={busy} disabled={locked} onClick={() => void downloadBuiltin()}>
+                  Download now
                 </Button>
               ) : runner.source ? (
                 <Button size="sm" variant="ghost" className="!text-danger-hi hover:!bg-danger-soft" icon={<Trash size={13} />} onClick={() => void remove()}>

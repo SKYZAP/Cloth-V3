@@ -434,10 +434,12 @@ export interface ClothApi {
     runtimeOptions(): Promise<import('./types').RuntimeOptions>
     /** Download and unpack a build, then set the runner's serverPath. Progress: 'progress' events (kind 'runtime'). */
     downloadRuntime(id: string, backend: import('./types').RuntimeBackend): Promise<import('./types').Runner>
-    /** Bonsai's files on Hugging Face with sizes and what's already downloaded (HEAD only). */
-    modelDownloadInfo(): Promise<import('./types').ModelDownloadInfo>
+    /** Built-in preset's files on Hugging Face with sizes and what's already downloaded (HEAD only). */
+    modelDownloadInfo(id?: string): Promise<import('./types').ModelDownloadInfo>
     /** Download (resuming a partial file) and set the runner's model and projector. Progress: kind 'model'. */
     downloadModel(id: string): Promise<import('./types').Runner>
+    /** Apply the packaged optimized llama.cpp preset (.ini) settings to a built-in runner (keeps paths/device/port). */
+    applyPreset(id: string): Promise<import('./types').Runner>
     cancelDownload(id: string): Promise<void>
     /** What the runner's model file says about itself: trained context, context-cache size per token, reasoning. */
     modelMeta(id: string): Promise<import('./types').ModelMeta | null>

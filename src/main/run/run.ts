@@ -44,13 +44,14 @@ import { modelMeta } from './gguf'
 import { groupFiles, listRepoFiles, searchHub, HF_BASE } from './hub'
 import { fromDevices, hardwareFrom, parseMacSysctl, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
 import { assetPatterns, ENGINE_BACKENDS, ENGINE_REPOS, isNewer, newestRelease, type EngineAssets, type EngineTarget, type ReleaseJson as EngineReleaseJson } from './engines'
+import { BUILTIN_ORDER, BUILTIN_SPECS, loadBuiltinPreset, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const PRISM_RELEASES_LATEST = 'https://api.github.com/repos/PrismML-Eng/llama.cpp/releases/latest'
-export const BONSAI_REPO = 'prism-ml/Ternary-Bonsai-2-27B-gguf'
-export const BONSAI_MODEL_FILE = 'Ternary-Bonsai-2-27B-PQ2_0.gguf'
-export const BONSAI_MMPROJ_FILE = 'Ternary-Bonsai-2-27B-mmproj-BF16.gguf'
+export const BONSAI_REPO = BUILTIN_SPECS['bonsai-2-27b'].repo
+export const BONSAI_MODEL_FILE = BUILTIN_SPECS['bonsai-2-27b'].modelFiles[0]
+export const BONSAI_MMPROJ_FILE = BUILTIN_SPECS['bonsai-2-27b'].mmprojFile!
 export const RUNTIME_BACKENDS: RuntimeBackend[] = ['hip-radeon', 'vulkan', 'cuda-12.4', 'cpu']
 
 const LOG_LINES = 2000
@@ -62,28 +63,8 @@ const PROVIDER_PREFIX = 'run-'
 export const FORMAT_ERROR = "This llama.cpp can't read this model's format. Use the build it needs (e.g. PrismML's for Bonsai)."
 export const DEVICE_ERROR = "That GPU isn't available to this llama.cpp build."
 
-type RunnerConfig = Omit<Runner, 'id' | 'name' | 'builtin' | 'createdAt' | 'updatedAt'>
-
-const BUILTINS: Record<RunnerBuiltin, { name: string; config: RunnerConfig }> = {
-  'bonsai-2-27b': {
-    name: 'Bonsai 2 27B',
-    config: {
-      serverPath: null,
-      modelPath: null,
-      mmprojPath: null,
-      device: null,
-      gpuLayers: 99,
-      contextSize: 32768,
-      port: 8090,
-      flashAttention: true,
-      sampling: { temp: 1.0, topP: 0.95, topK: 20, minP: 0.05 },
-      extraArgs: '--jinja',
-      alias: 'bonsai-2-27b',
-      useInChats: true,
-      reasoning: 'xhigh',
-      source: { repo: BONSAI_REPO, quant: 'PQ2_0' }
-    }
-  }
+function builtinPreset(kind: RunnerBuiltin): { name: string; spec: BuiltinSpec; config: RunnerConfig } {
+  return loadBuiltinPreset(kind)
 }
 
 const DEFAULTS: RunnerConfig = {
@@ -184,12 +165,13 @@ export function buildCommand(runner: Runner, server: string, info: ReasoningInfo
   args.push('--host', '127.0.0.1', '--port', String(runner.port), '--alias', runner.alias)
   if (runner.mode === 'embedding') args.push('--embedding', '--pooling', 'mean')
   else if (runner.mode === 'reranking') args.push('--reranking', '--pooling', 'rank')
-  if (runner.parallel && runner.parallel > 1) args.push('--parallel', String(runner.parallel), '--cont-batching')
+  if (runner.parallel === 1) args.push('-np', '1')
+  else if (runner.parallel && runner.parallel > 1) args.push('--parallel', String(runner.parallel), '--cont-batching')
   if (runner.kvQuant && runner.kvQuant !== 'f16') args.push('-ctk', runner.kvQuant, '-ctv', runner.kvQuant)
   if (runner.cacheReuse && runner.cacheReuse > 0) args.push('--cache-reuse', String(runner.cacheReuse))
   if (runner.draftModelPath?.trim()) {
     args.push('-md', runner.draftModelPath.trim())
-    if (runner.draftMax && runner.draftMax > 0) args.push('--draft-max', String(runner.draftMax))
+    if (runner.draftMax && runner.draftMax > 0) args.push('--spec-draft-n-max', String(runner.draftMax))
   }
   const s = runner.sampling ?? {}
   if (s.temp !== undefined && s.temp !== null) args.push('--temp', String(s.temp))
@@ -203,7 +185,11 @@ export function buildCommand(runner: Runner, server: string, info: ReasoningInfo
   // A built-in with its own levels takes an effort level whatever its header says.
   const builtinLevels = runner.builtin ? RUNNER_LEVELS[runner.builtin] : undefined
   args.push(...reasoningArgs(runner.reasoning, builtinLevels ? 'levels' : kind, builtinLevels ? { reasoningLevels: [...builtinLevels], thinkingOff: meta.thinkingOff } : meta))
-  args.push(...splitArgs(runner.extraArgs ?? ''))
+  let extra = splitArgs(runner.extraArgs ?? '')
+  // If a built-in preset includes MTP drafting for `-mtp.gguf` files, omit those flags when a non-MTP file is loaded.
+  const mtpPattern = runner.builtin ? BUILTIN_SPECS[runner.builtin]?.mtpFilePattern : undefined
+  if (mtpPattern && !mtpPattern.test(runner.modelPath)) extra = stripMtpArgs(extra)
+  args.push(...extra)
   return { file: server, args, cwd: dirname(server) }
 }
 
@@ -774,43 +760,113 @@ export class RunService {
   }
 
   private detectModel(): RunDetection['model'] {
-    const snapshots = join(hfHubCache(this.deps.env, this.deps.home), `models--${BONSAI_REPO.replace('/', '--')}`, 'snapshots')
-    const dirs = [...safeReaddir(snapshots).map((s) => join(snapshots, s)), this.modelsDir()]
-    for (const dir of dirs) {
-      const model = join(dir, BONSAI_MODEL_FILE)
-      if (!existsSync(model)) continue
-      // The projector next to the model, else one anywhere we look.
-      const mm = [dir, ...dirs].map((d) => join(d, BONSAI_MMPROJ_FILE)).find((p) => existsSync(p)) ?? null
-      return { found: true, path: model, mmprojPath: mm }
+    return this.detectModelFor('bonsai-2-27b')
+  }
+
+  private detectModelFor(builtin: RunnerBuiltin): RunDetection['model'] {
+    const spec = BUILTIN_SPECS[builtin]
+    const snapshots = join(hfHubCache(this.deps.env, this.deps.home), `models--${spec.repo.replace('/', '--')}`, 'snapshots')
+    const repoDir = join(this.modelsDir(), safeName(spec.repo.replace('/', '__')))
+    const dirs = [repoDir, ...safeReaddir(snapshots).map((s) => join(snapshots, s)), this.modelsDir()]
+    for (const candidate of spec.detectModelFiles) {
+      for (const dir of dirs) {
+        const model = join(dir, ...candidate.split('/'))
+        if (!existsSync(model)) continue
+        const mm =
+          spec.detectMmprojFiles
+            .flatMap((m) => [dir, ...dirs].map((d) => join(d, ...m.split('/'))))
+            .find((p) => existsSync(p)) ?? null
+        return { found: true, path: model, mmprojPath: mm }
+      }
     }
     return { found: false, path: null, mmprojPath: null }
   }
 
-  /** Fill the built-in runner's empty paths from what's on disk. */
+  private bestEngineFor(builtin: RunnerBuiltin): string | null {
+    const spec = BUILTIN_SPECS[builtin]
+    const installed = this.installedEngines()
+    const preferred = installed.filter((b) => b.flavour === spec.engine).sort((a, b) => (isNewer(a.tag, b.tag) ? -1 : isNewer(b.tag, a.tag) ? 1 : b.installedAt - a.installedAt))[0]
+    if (preferred) return preferred.path
+    if (spec.engine === 'prism') return this.detectRuntime().path
+    return this.currentBuild()?.path ?? this.detectRuntime().path
+  }
+
+  /**
+   * Fill built-in runners' empty paths from what's on disk, and self-heal stale missing
+   * model/projector/server paths (e.g. when a Hugging Face cache snapshot was deleted).
+   */
   private autofill(): void {
-    const row = this.ctx.db.prepare("SELECT * FROM runners WHERE builtin = 'bonsai-2-27b'").get() as RunnerRow | undefined
-    if (!row) return
-    const r = toRunner(row)
-    if (r.serverPath && r.modelPath && r.mmprojPath) return
-    const d = this.detect()
-    const patch: RunnerPatch = {}
-    if (!r.serverPath && d.runtime.path) patch.serverPath = d.runtime.path
-    if (!r.modelPath && d.model.path) patch.modelPath = d.model.path
-    if (!r.mmprojPath && d.model.mmprojPath && (r.modelPath ?? d.model.path)) patch.mmprojPath = d.model.mmprojPath
-    if (!Object.keys(patch).length) return
-    const { id: _i, name: _n, builtin: _b, createdAt: _c, updatedAt: _u, ...config } = r
-    this.ctx.db.prepare('UPDATE runners SET config = ?, updated_at = ? WHERE id = ?').run(JSON.stringify({ ...config, ...patch }), Date.now(), r.id)
+    const rows = this.ctx.db.prepare('SELECT * FROM runners WHERE builtin IS NOT NULL').all() as unknown as RunnerRow[]
+    for (const row of rows) {
+      const r = toRunner(row)
+      if (!r.builtin || !BUILTIN_SPECS[r.builtin]) continue
+      const patch: RunnerPatch = {}
+      const serverMissing = !r.serverPath || !resolveServer(r.serverPath, this.deps.platform)
+      if (serverMissing) {
+        const eng = this.bestEngineFor(r.builtin)
+        if (eng) patch.serverPath = eng
+        else if (r.serverPath) patch.serverPath = null
+      }
+      const modelMissing = !r.modelPath || !existsSync(r.modelPath)
+      const mmprojMissing = !!r.mmprojPath && !existsSync(r.mmprojPath)
+      if (modelMissing || !r.mmprojPath || mmprojMissing) {
+        const d = this.detectModelFor(r.builtin)
+        if (modelMissing) {
+          if (d.path) patch.modelPath = d.path
+          else if (r.modelPath) patch.modelPath = null
+        }
+        const effectiveModel = patch.modelPath !== undefined ? patch.modelPath : r.modelPath
+        if (!effectiveModel) {
+          if (r.mmprojPath) patch.mmprojPath = null
+        } else if ((!r.mmprojPath || mmprojMissing) && d.mmprojPath) {
+          patch.mmprojPath = d.mmprojPath
+        } else if (mmprojMissing) {
+          patch.mmprojPath = null
+        }
+      }
+      if (!Object.keys(patch).length) continue
+      const { id: _i, name: _n, builtin: _b, createdAt: _c, updatedAt: _u, ...config } = r
+      this.ctx.db.prepare('UPDATE runners SET config = ?, updated_at = ? WHERE id = ?').run(JSON.stringify({ ...config, ...patch }), Date.now(), r.id)
+    }
   }
 
   private seed(): void {
     if (this.seeded) return
     this.seeded = true
-    for (const [kind, b] of Object.entries(BUILTINS) as [RunnerBuiltin, (typeof BUILTINS)[RunnerBuiltin]][]) {
-      const have = this.ctx.db.prepare('SELECT id FROM runners WHERE builtin = ?').get(kind)
-      if (have) continue
+    const existingRows = this.ctx.db.prepare('SELECT builtin, config FROM runners').all() as unknown as { builtin: string | null; config: string }[]
+    const haveBuiltins = new Set(existingRows.map((r) => r.builtin).filter(Boolean))
+    const takenPorts = new Set(existingRows.map((r) => json<Partial<RunnerConfig>>(r.config, {}).port).filter((p): p is number => typeof p === 'number'))
+    for (const kind of BUILTIN_ORDER) {
+      if (haveBuiltins.has(kind)) continue
+      const b = builtinPreset(kind)
+      let port = b.config.port
+      while (takenPorts.has(port)) port++
+      takenPorts.add(port)
       const now = Date.now()
-      this.ctx.db.prepare('INSERT INTO runners (id, name, builtin, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(newId('rnr_'), b.name, kind, JSON.stringify(b.config), now, now)
+      this.ctx.db
+        .prepare('INSERT INTO runners (id, name, builtin, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(newId('rnr_'), b.name, kind, JSON.stringify({ ...b.config, port }), now, now)
     }
+  }
+
+  /** Re-apply Cloth's packaged optimized llama.cpp preset (.ini) to a built-in runner without losing paths/device/port. */
+  applyPreset(id: string): Runner {
+    const cur = this.get(id)
+    if (!cur.builtin || !BUILTIN_SPECS[cur.builtin]) throw new Error(`${cur.name} does not have a packaged Cloth preset`)
+    const preset = builtinPreset(cur.builtin).config
+    return this.update(id, {
+      gpuLayers: preset.gpuLayers,
+      contextSize: preset.contextSize,
+      flashAttention: preset.flashAttention,
+      sampling: preset.sampling,
+      extraArgs: preset.extraArgs,
+      reasoning: preset.reasoning,
+      parallel: preset.parallel,
+      kvQuant: preset.kvQuant,
+      cacheReuse: preset.cacheReuse,
+      batchSize: preset.batchSize,
+      source: preset.source
+    })
   }
 
   // ── Downloads ──
@@ -842,51 +898,79 @@ export class RunService {
     })
   }
 
-  private modelFiles(): { name: string; url: string; optional: boolean }[] {
-    const base = `${this.deps.hfBase.replace(/\/+$/, '')}/${BONSAI_REPO}/resolve/main`
-    return [
-      { name: BONSAI_MODEL_FILE, url: `${base}/${BONSAI_MODEL_FILE}`, optional: false },
-      { name: BONSAI_MMPROJ_FILE, url: `${base}/${BONSAI_MMPROJ_FILE}`, optional: true }
-    ]
+  private modelFiles(builtin: RunnerBuiltin = 'bonsai-2-27b'): { name: string; url: string; optional: boolean }[] {
+    const spec = BUILTIN_SPECS[builtin]
+    const base = `${this.deps.hfBase.replace(/\/+$/, '')}/${spec.repo}/resolve/main`
+    const files = spec.modelFiles.map((path) => ({
+      name: path,
+      url: `${base}/${path.split('/').map(encodeURIComponent).join('/')}`,
+      optional: false
+    }))
+    if (spec.mmprojFile) {
+      files.push({
+        name: spec.mmprojFile,
+        url: `${base}/${spec.mmprojFile.split('/').map(encodeURIComponent).join('/')}`,
+        optional: true
+      })
+    }
+    return files
   }
 
-  async modelDownloadInfo(): Promise<ModelDownloadInfo> {
-    const dir = this.modelsDir()
+  private builtinFor(id?: string): RunnerBuiltin {
+    if (!id) return 'bonsai-2-27b'
+    if (id in BUILTIN_SPECS) return id as RunnerBuiltin
+    const r = this.get(id)
+    if (!r.builtin || !(r.builtin in BUILTIN_SPECS)) throw new Error(`${r.name} is not a built-in downloadable preset`)
+    return r.builtin
+  }
+
+  async modelDownloadInfo(id?: string): Promise<ModelDownloadInfo> {
+    const builtin = this.builtinFor(id)
+    const spec = BUILTIN_SPECS[builtin]
+    const dir = join(this.modelsDir(), safeName(spec.repo.replace('/', '__')))
     const files: ModelDownloadInfo['files'] = []
-    for (const f of this.modelFiles()) {
+    for (const f of this.modelFiles(builtin)) {
       const size = await remoteSize(f.url, this.deps.fetch)
       if (size === null) {
         if (f.optional) continue
         throw new Error(`${f.name} isn't available on Hugging Face`)
       }
-      const done = join(dir, f.name)
+      const done = join(dir, ...f.name.split('/'))
       const present = existsSync(done) ? statSync(done).size : existsSync(`${done}.part`) ? statSync(`${done}.part`).size : 0
       files.push({ ...f, size, present })
     }
-    return { dir, source: `https://huggingface.co/${BONSAI_REPO}`, files }
+    return { dir, source: `https://huggingface.co/${spec.repo}`, files }
   }
 
   async downloadModel(id: string): Promise<Runner> {
-    this.get(id)
+    const r = this.get(id)
+    const builtin = this.builtinFor(id)
+    const spec = BUILTIN_SPECS[builtin]
     return this.download(id, 'model', async (signal, progress) => {
-      const info = await this.modelDownloadInfo()
+      const info = await this.modelDownloadInfo(id)
       const total = info.files.reduce((n, f) => n + f.size, 0)
       let before = 0
       const paths: Record<string, string> = {}
       for (const f of info.files) {
-        const dest = join(info.dir, f.name)
+        const dest = join(info.dir, ...f.name.split('/'))
         if (!(existsSync(dest) && (!f.size || statSync(dest).size === f.size))) {
           await downloadFile(f.url, dest, {
             fetch: this.deps.fetch,
             signal,
             expectedSize: f.size || undefined,
-            onProgress: (r) => progress({ file: f.name, received: before + r, total, state: 'downloading' })
+            onProgress: (rec) => progress({ file: f.name, received: before + rec, total, state: 'downloading' })
           })
         }
         before += f.size || statSync(dest).size
         paths[f.name] = dest
       }
-      return this.update(id, { modelPath: paths[BONSAI_MODEL_FILE], ...(paths[BONSAI_MMPROJ_FILE] ? { mmprojPath: paths[BONSAI_MMPROJ_FILE] } : {}) })
+      const firstModel = paths[spec.modelFiles[0]]
+      const mmproj = spec.mmprojFile ? paths[spec.mmprojFile] : undefined
+      return this.update(r.id, {
+        modelPath: firstModel,
+        ...(mmproj ? { mmprojPath: mmproj } : {}),
+        source: { repo: spec.repo, quant: spec.quant }
+      })
     })
   }
 
@@ -1063,7 +1147,8 @@ export class RunService {
       const root = this.enginesDir(flavour)
       for (const r of this.list()) {
         const onOlder = r.serverPath && r.serverPath.startsWith(root) && r.serverPath.includes(`-${backend}`) && r.serverPath !== exe
-        if (onOlder || (!r.serverPath && !r.builtin)) this.update(r.id, { serverPath: exe })
+        const wantsThis = !r.serverPath && (!r.builtin || BUILTIN_SPECS[r.builtin]?.engine === flavour)
+        if (onOlder || wantsThis) this.update(r.id, { serverPath: exe })
       }
       this.hw = null
       return this.list()[0]
@@ -1255,7 +1340,7 @@ export class RunService {
 
 function toRunner(r: RunnerRow): Runner {
   const builtin = (r.builtin as RunnerBuiltin | null) ?? null
-  const base = builtin ? BUILTINS[builtin]?.config ?? DEFAULTS : DEFAULTS
+  const base = builtin && BUILTIN_SPECS[builtin] ? builtinPreset(builtin).config : DEFAULTS
   const config = { ...base, ...json<Partial<RunnerConfig>>(r.config, {}) }
   // Saved before the model's levels were known (Bonsai's was 'default'): it starts on its top level.
   const levels = builtin ? RUNNER_LEVELS[builtin] : undefined
@@ -1263,7 +1348,32 @@ function toRunner(r: RunnerRow): Runner {
   return { id: r.id, name: r.name, builtin, ...config, sampling: { ...(config.sampling ?? {}) }, createdAt: r.created_at, updatedAt: r.updated_at }
 }
 
-const CONFIG_KEYS: (keyof RunnerConfig)[] = ['serverPath', 'modelPath', 'mmprojPath', 'device', 'gpuLayers', 'contextSize', 'port', 'flashAttention', 'sampling', 'extraArgs', 'alias', 'useInChats', 'reasoning', 'source']
+const CONFIG_KEYS: (keyof RunnerConfig)[] = [
+  'serverPath',
+  'modelPath',
+  'mmprojPath',
+  'device',
+  'gpuLayers',
+  'contextSize',
+  'port',
+  'flashAttention',
+  'sampling',
+  'extraArgs',
+  'alias',
+  'useInChats',
+  'reasoning',
+  'source',
+  'mode',
+  'parallel',
+  'kvQuant',
+  'cacheReuse',
+  'draftModelPath',
+  'draftMax',
+  'idleMinutes',
+  'threads',
+  'batchSize',
+  'reasoningBudget'
+]
 const REASONING: RunnerReasoning[] = ['default', 'off', 'on', 'low', 'medium', 'high', 'xhigh']
 
 function pickConfig(input: RunnerPatch): Partial<RunnerConfig> {
