@@ -210,7 +210,8 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
   const contextValue = session.contextLimit ? `${tokensLabel(session.contextLimit)}, set for all chats` : modelWindow ? `${tokensLabel(modelWindow)}, the model’s` : 'The model’s'
   return (
     <div ref={root} className="h-full overflow-y-auto">
-      <div className="grid gap-3 p-3">
+      {/* minmax(0,1fr): a long agent purpose truncates instead of widening the column past the panel. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-3">
         <button
           onClick={() => setView('agent')}
           aria-label={`Agent: ${agent ? agent.name : 'Default'}${changed ? ', changed in this chat' : ''}`}

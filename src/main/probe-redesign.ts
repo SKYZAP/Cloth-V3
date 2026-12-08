@@ -92,7 +92,7 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     win.webContents.reload()
     await wait(2500)
   }
-  const navPages = pages.filter((p) => !['Plan', 'Squads', 'Folder'].includes(p))
+  const navPages = pages.filter((p) => !['Plan', 'Squads', 'Folder', 'Setup'].includes(p))
   for (const label of navPages) {
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === ${JSON.stringify(label)})?.click()`)
     await wait(1200)
@@ -177,6 +177,28 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await js(`[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Git' || b.title === 'Git')?.click()`)
     await wait(1800)
     writeFileSync(join(outDir, 'git-panel-branch.png'), await shot(win))
+  }
+  if (pages.includes('Setup')) {
+    // An agent with a long purpose: Setup must stay the panel's width, its switches in view.
+    const bob = s.agents.create({ name: 'Bob', purpose: 'The board’s own agent: writes requirements for tickets, builds them, reviews the work and opens pull requests.' })
+    const chat = s.chat.create({ model: { providerId: a.id, modelId: 'mock-chat' } })
+    s.chat.useAgent(chat.id, bob.id)
+    await js(`localStorage.setItem('cloth.chat', ${JSON.stringify(chat.id)})`)
+    win.webContents.reload()
+    await wait(2500)
+    await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Chat')?.click()`)
+    await wait(1500)
+    await js(`document.querySelector('button[aria-label="Setup"]')?.click()`)
+    await wait(1200)
+    writeFileSync(join(outDir, 'setup-agent.png'), await shot(win))
+    const measure = `(() => { const b = document.querySelector('button[aria-label^="Agent:"]'); const box = b?.parentElement?.parentElement; return box ? JSON.stringify({ scroll: box.scrollWidth, client: box.clientWidth }) : 'no setup' })()`
+    note('setup overflow: ' + (await js(measure)))
+    const dbg = win.webContents.debugger
+    await dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1024, height: 900, deviceScaleFactor: 1, mobile: false })
+    await wait(900)
+    writeFileSync(join(outDir, 'setup-agent-narrow.png'), await shot(win))
+    note('setup overflow at 1024: ' + (await js(measure)))
+    await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
   }
   if (pages.includes('Plan')) {
     const { mkdirSync } = await import('node:fs')
