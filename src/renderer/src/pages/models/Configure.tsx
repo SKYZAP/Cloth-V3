@@ -126,6 +126,31 @@ export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; ope
             </button>
           </span>
           <span className="flex gap-2">
+            {runner.builtin && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  const r = await attempt(() => api.runs.applyPreset(runner.id), 'Applied optimized llama.cpp preset')
+                  if (r) {
+                    useLocal.getState().replace(r)
+                    setContext(r.contextSize)
+                    setReasoning(r.reasoning)
+                    setF((prev) => ({
+                      ...prev,
+                      gpuLayers: r.gpuLayers >= 99 ? '' : String(r.gpuLayers),
+                      batch: numText(r.batchSize),
+                      temp: numText(r.sampling.temp),
+                      extra: r.extraArgs
+                    }))
+                  }
+                  setBusy(false)
+                }}
+              >
+                Apply optimized preset
+              </Button>
+            )}
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>

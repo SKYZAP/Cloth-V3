@@ -154,6 +154,7 @@
       "out/**",
       "package.json",
       "resources/icon.png",
+      "resources/llama-presets/**",
       "!**/*.map",
       "!out/runner/**"
     ],
@@ -204,6 +205,13 @@
       "category": "Development"
     },
     "extraResources": [
+      {
+        "from": "resources/llama-presets",
+        "to": "llama-presets",
+        "filter": [
+          "**/*.ini"
+        ]
+      },
       {
         "from": "sidecars/obscura",
         "to": "obscura",

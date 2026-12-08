@@ -276,7 +276,7 @@ describe('log parsing', () => {
 describe('runners', () => {
   it('gives Bonsai only the reasoning levels it takes, starting on xhigh', () => {
     const { runs, s } = setup()
-    const b = runs.list()[0]
+    const b = runs.list().find((r) => r.builtin === 'bonsai-2-27b')!
     expect(b.reasoning).toBe('xhigh')
     expect(() => runs.update(b.id, { reasoning: 'high' })).toThrow(/only these reasoning levels: low, medium, xhigh/)
     expect(() => runs.update(b.id, { reasoning: 'default' })).toThrow(/only these reasoning levels/)
@@ -293,11 +293,11 @@ describe('runners', () => {
     expect(runs.update(mine.id, { reasoning: 'high' }).reasoning).toBe('high')
   })
 
-  it('seeds the built-in Bonsai runner once; it can be edited but not deleted', async () => {
+  it('seeds the built-in default runners once; they can be edited but not deleted', async () => {
     const { runs, s } = setup()
     const all = runs.list()
-    expect(all).toHaveLength(1)
-    const b = all[0]
+    expect(all).toHaveLength(3)
+    const b = all.find((r) => r.builtin === 'bonsai-2-27b')!
     expect(b).toMatchObject({
       name: 'Bonsai 2 27B',
       builtin: 'bonsai-2-27b',
@@ -306,20 +306,23 @@ describe('runners', () => {
       gpuLayers: 99,
       contextSize: 32768,
       flashAttention: true,
-      sampling: { temp: 1, topP: 0.95, topK: 20, minP: 0.05 },
-      extraArgs: '--jinja',
+      parallel: 1,
+      kvQuant: 'q8_0',
+      cacheReuse: 256,
+      sampling: { temp: 1, topP: 0.95, topK: 20, minP: 0 },
       useInChats: true
     })
+    expect(b.extraArgs).toContain('--jinja')
     expect(runs.update(b.id, { device: 'Vulkan0', contextSize: 16384 })).toMatchObject({ device: 'Vulkan0', contextSize: 16384, name: 'Bonsai 2 27B' })
     await expect(runs.remove(b.id)).rejects.toThrow(/built in/)
     // A second service on the same database doesn't seed again.
-    expect(new RunService(s.ctx, s.providers, { home: tmp(), env: {} }).list()).toHaveLength(1)
+    expect(new RunService(s.ctx, s.providers, { home: tmp(), env: {} }).list()).toHaveLength(3)
 
     const mine = runs.create({ name: 'Qwen 3 8B' })
-    expect(mine).toMatchObject({ builtin: null, alias: 'qwen-3-8b', port: 8091 })
+    expect(mine).toMatchObject({ builtin: null, alias: 'qwen-3-8b', port: 8093 })
     expect(() => runs.update(mine.id, { port: 70000 })).toThrow(/Port/)
     await runs.remove(mine.id)
-    expect(runs.list()).toHaveLength(1)
+    expect(runs.list()).toHaveLength(3)
   })
 
   it('detects the model in an HF cache (HF_HUB_CACHE) and llama-prism in the home folder, and fills the built-in', () => {
@@ -336,7 +339,7 @@ describe('runners', () => {
       runtime: { found: true, path: join(home, 'llama-prism', 'llama-server.exe') },
       model: { found: true, path: join(snap, BONSAI_MODEL_FILE), mmprojPath: join(snap, BONSAI_MMPROJ_FILE) }
     })
-    const b = runs.list()[0]
+    const b = runs.list().find((r) => r.builtin === 'bonsai-2-27b')!
     expect(b.serverPath).toBe(join(home, 'llama-prism', 'llama-server.exe'))
     expect(b.modelPath).toBe(join(snap, BONSAI_MODEL_FILE))
     expect(b.mmprojPath).toBe(join(snap, BONSAI_MMPROJ_FILE))
@@ -570,14 +573,15 @@ describe('downloads', () => {
     const base = '/prism-ml/Ternary-Bonsai-2-27B-gguf/resolve/main'
     const srv = await fileServer({ [`${base}/${BONSAI_MODEL_FILE}`]: model })
     const { runs, dataDir, runEvents } = setup({ hfBase: srv.url })
-    mkdirSync(join(dataDir, 'models'), { recursive: true })
-    writeFileSync(join(dataDir, 'models', `${BONSAI_MODEL_FILE}.part`), model.subarray(0, 10_000))
+    const modelDir = join(dataDir, 'models', 'prism-ml__Ternary-Bonsai-2-27B-gguf')
+    mkdirSync(modelDir, { recursive: true })
+    writeFileSync(join(modelDir, `${BONSAI_MODEL_FILE}.part`), model.subarray(0, 10_000))
     const info = await runs.modelDownloadInfo()
     expect(info.files).toEqual([{ name: BONSAI_MODEL_FILE, url: `${srv.url}${base}/${BONSAI_MODEL_FILE}`, size: 50_000, present: 10_000, optional: false }])
 
-    const b = runs.list()[0]
+    const b = runs.list().find((r) => r.builtin === 'bonsai-2-27b')!
     const updated = await runs.downloadModel(b.id)
-    expect(updated.modelPath).toBe(join(dataDir, 'models', BONSAI_MODEL_FILE))
+    expect(updated.modelPath).toBe(join(modelDir, BONSAI_MODEL_FILE))
     expect(updated.mmprojPath).toBeNull()
     expect(readFileSync(updated.modelPath!).equals(model)).toBe(true)
     expect(srv.ranges).toContain('bytes=10000-')
