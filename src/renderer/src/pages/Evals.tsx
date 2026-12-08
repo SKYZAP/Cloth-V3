@@ -1,21 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { CheckCircle, Play, Plus, Trash, Trophy, WarningCircle } from '@phosphor-icons/react'
-import type { ModelRef } from '@shared/types'
+import { CheckCircle, Play, Plus, Trash, WarningCircle } from '@phosphor-icons/react'
 import type { ArenaComparison, EvalCase, EvalSuiteReport } from '../../../main/evals'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Spinner, Textarea } from '@/components/ui'
 import { ModelsHeader } from './models/ModelsHeader'
 import { useModelsUi } from './models/ui'
+import { isLocalUrl } from './models/rows'
+import { ArenaBoxes, JudgeButton, ModelPickerDialog, SLOT_LETTERS, type ArenaModel, type ArenaResult } from './models/ArenaBoxes'
 
-interface ModelOption {
-  key: string
-  ref: ModelRef
-  label: string
-  provider: string
-  local?: boolean
-}
+type ModelOption = ArenaModel
 
 export const DEFAULT_CASES: EvalCase[] = [
   { id: 'json-strict', prompt: 'Return a JSON object with keys "status" set to "ok" and "items" as an array of 3 numbers. Reply with JSON only.', jsonValid: true, contains: ['status', 'items'] },
@@ -38,7 +33,7 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
           ref: { providerId: p.id, modelId: m.id },
           label: m.name || m.id,
           provider: p.name,
-          local: p.local
+          local: p.local || isLocalUrl(p.baseUrl)
         })
       }
     }
@@ -46,8 +41,10 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   }, [providers])
 
   const tab = view
-  const [modelFilter, setModelFilter] = useState('')
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([])
+  /** Box A to D: a model key, or null for an empty box. */
+  const [slots, setSlots] = useState<(string | null)[]>([])
+  /** Which box the picker is choosing for, or the judge. */
+  const [picking, setPicking] = useState<number | 'judge' | null>(null)
   const [judgeKey, setJudgeKey] = useState<string>('')
   const [prompt, setPrompt] = useState('Write a concise TypeScript helper that deduplicates an array of objects by a key selector while preserving original order, and state its Big-O complexity.')
   const [system, setSystem] = useState('')
@@ -69,28 +66,42 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
     if (!seed || !models.length) return
     useModelsUi.getState().setArenaSeed(null)
     const keys = seed.map((r) => `${r.providerId}::${r.modelId}`).filter((k) => models.some((m) => m.key === k))
-    if (keys.length) setSelectedKeys(keys)
+    if (keys.length) setSlots(keys.length >= 2 ? keys.slice(0, 4) : [...keys, null])
   }, [models])
 
   useEffect(() => {
-    if (!selectedKeys.length && models.length) {
+    if (!slots.length && models.length) {
       const defKey = settings?.defaultModel ? `${settings.defaultModel.providerId}::${settings.defaultModel.modelId}` : ''
       const ordered = defKey && models.some((m) => m.key === defKey) ? [defKey, ...models.filter((m) => m.key !== defKey).map((m) => m.key)] : models.map((m) => m.key)
-      setSelectedKeys(ordered.slice(0, Math.min(2, ordered.length)))
+      setSlots([ordered[0], ordered[1] ?? null])
     }
-  }, [models, selectedKeys.length, settings?.defaultModel])
+  }, [models, slots.length, settings?.defaultModel])
 
-  const selectedModels = useMemo(() => selectedKeys.map((k) => models.find((m) => m.key === k)).filter((m): m is ModelOption => !!m), [selectedKeys, models])
-  const visibleModels = useMemo(() => {
-    const q = modelFilter.trim().toLowerCase()
-    const filtered = q ? models.filter((m) => m.label.toLowerCase().includes(q) || m.ref.modelId.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q)) : models
-    const picked = selectedModels.filter((m) => !filtered.some((f) => f.key === m.key))
-    return [...picked, ...filtered].slice(0, 24)
-  }, [models, modelFilter, selectedModels])
-  const judgeModel = useMemo(() => models.find((m) => m.key === judgeKey)?.ref ?? null, [judgeKey, models])
+  const byKey = useMemo(() => new Map(models.map((m) => [m.key, m])), [models])
+  const slotModels = useMemo(() => slots.map((k) => (k ? byKey.get(k) ?? null : null)), [slots, byKey])
+  const selectedModels = useMemo(() => slotModels.filter((m): m is ModelOption => !!m), [slotModels])
+  const judgeModel = useMemo(() => byKey.get(judgeKey)?.ref ?? null, [judgeKey, byKey])
+  const results = useMemo(() => {
+    if (!arena) return null
+    const out = new Map<string, ArenaResult>()
+    for (const e of arena.entries) out.set(`${e.model.providerId}::${e.model.modelId}`, e)
+    return out
+  }, [arena])
+  const taken = useMemo(() => {
+    const out = new Map<string, string>()
+    slots.forEach((k, i) => k && i !== picking && out.set(k, SLOT_LETTERS[i]))
+    return out
+  }, [slots, picking])
 
-  const toggleModel = (key: string) => {
-    setSelectedKeys((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : cur.length < 4 ? [...cur, key] : cur))
+  const pick = (key: string) => {
+    if (picking === 'judge') setJudgeKey(key)
+    else if (picking !== null) setSlots((cur) => cur.map((k, i) => (i === picking ? key : k)))
+    setPicking(null)
+  }
+  const removeSlot = (i: number) => setSlots((cur) => (cur.length > 2 ? cur.filter((_, j) => j !== i) : cur.map((k, j) => (j === i ? null : k))))
+  const addSlot = () => {
+    setSlots((cur) => [...cur, null])
+    setPicking(slots.length)
   }
 
   const runArena = async () => {
@@ -146,127 +157,59 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
       <ModelsHeader />
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <div className="mx-auto max-w-[1160px] space-y-5">
-        {/* Model selection bar */}
-        <div className="rounded-[12px] border border-line bg-panel p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="text-ui font-medium text-fg">Models under test ({selectedModels.length}/4)</div>
-              {models.length > 16 && (
-                <Input
-                  value={modelFilter}
-                  onChange={(e) => setModelFilter(e.target.value)}
-                  placeholder={`Filter ${models.length} models…`}
-                  className="h-7 w-44 text-caption"
-                />
-              )}
-            </div>
-            <label className="flex items-center gap-2 text-caption text-dim">
-              Blind judge (optional)
-              <select
-                value={judgeKey}
-                onChange={(e) => setJudgeKey(e.target.value)}
-                className="rounded-[7px] border border-line bg-card px-2 py-1 text-caption text-fg outline-none focus:border-crimson-hi"
-              >
-                <option value="">None</option>
-                {models.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label} ({m.provider})
-                  </option>
-                ))}
-              </select>
-            </label>
+        <section aria-label="Models under test" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="m-0 text-section font-semibold">
+              Models under test <span className="font-mono text-caption font-normal text-dim">{selectedModels.length} of 4</span>
+            </h2>
+            <span className="text-caption text-dim">Click a box to choose its model. Every box gets the same prompt.</span>
           </div>
           {models.length === 0 ? (
-            <p className="mt-2 text-caption text-dim">Add a Cloud provider or start a Local model first to run comparisons.</p>
+            <p className="m-0 rounded-xl border border-line bg-panel p-4 text-ui text-dim">Add a cloud provider or start a local model in the Library to compare models.</p>
           ) : (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {visibleModels.map((m) => {
-                const on = selectedKeys.includes(m.key)
-                return (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => toggleModel(m.key)}
-                    className={clsx(
-                      'rounded-full border px-2.5 py-1 text-caption transition',
-                      on ? 'border-crimson-line bg-crimson-soft text-crimson-text' : 'border-line bg-card text-muted hover:border-line-strong hover:text-fg'
-                    )}
-                  >
-                    {m.label} <span className="text-dim">· {m.local ? 'local' : m.provider}</span>
-                  </button>
-                )
-              })}
-            </div>
+            <ArenaBoxes slots={slotModels} results={tab === 'arena' ? results : null} judged={!!arena?.entries.some((e) => e.rank)} onChoose={setPicking} onRemove={removeSlot} onAdd={addSlot} />
           )}
-        </div>
+        </section>
+        <ModelPickerDialog
+          open={picking !== null}
+          title={picking === 'judge' ? 'Choose a judge' : `Choose a model for box ${typeof picking === 'number' ? SLOT_LETTERS[picking] : ''}`}
+          models={models}
+          current={picking === 'judge' ? judgeKey || null : picking !== null ? slots[picking] ?? null : null}
+          taken={picking === 'judge' ? new Map() : taken}
+          onPick={pick}
+          onClose={() => setPicking(null)}
+          onNone={
+            picking === 'judge'
+              ? () => {
+                  setJudgeKey('')
+                  setPicking(null)
+                }
+              : undefined
+          }
+        />
 
         {tab === 'arena' ? (
           <div className="space-y-4">
-            <div className="rounded-[12px] border border-line bg-panel p-4 space-y-3">
+            <div className="rounded-xl border border-line bg-panel p-4 space-y-3">
               <div className="grid gap-2">
                 <label className="text-caption font-medium text-muted">Prompt</label>
                 <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} placeholder="Enter a prompt to run concurrently across selected models…" />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Input value={system} onChange={(e) => setSystem(e.target.value)} placeholder="Optional system prompt…" className="max-w-md" />
+                <Input value={system} onChange={(e) => setSystem(e.target.value)} placeholder="Optional system prompt…" className="max-w-md flex-1" />
+                <JudgeButton judge={byKey.get(judgeKey) ?? null} onClick={() => setPicking('judge')} />
                 <Button variant="primary" disabled={runningArena || selectedModels.length < 2 || !prompt.trim()} onClick={runArena}>
                   {runningArena ? <Spinner /> : <Play size={14} weight="fill" />}
                   {runningArena ? 'Running comparison…' : `Compare ${selectedModels.length} models`}
                 </Button>
               </div>
-              {selectedModels.length < 2 && <p className="text-caption text-warn">Pick at least 2 models above for a side-by-side comparison.</p>}
+              {selectedModels.length < 2 && <p className="text-caption text-warn">Choose at least 2 models above to compare them.</p>}
             </div>
 
-            {arena && (
-              <div className={clsx('grid gap-3.5', arena.entries.length >= 3 ? 'grid-cols-1 lg:grid-cols-3' : 'grid-cols-1 lg:grid-cols-2')}>
-                {arena.entries.map((entry) => {
-                  const key = `${entry.model.providerId}::${entry.model.modelId}`
-                  const meta = models.find((m) => m.key === key)
-                  const isWinner = arena.winner?.providerId === entry.model.providerId && arena.winner?.modelId === entry.model.modelId
-                  return (
-                    <div
-                      key={key}
-                      className={clsx(
-                        'flex flex-col gap-2.5 rounded-[12px] border bg-card p-4',
-                        isWinner ? 'border-ok/40 ring-1 ring-ok/15' : 'border-line'
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-ui font-semibold text-fg">{meta?.label ?? entry.model.modelId}</div>
-                          <div className="text-caption text-dim">{meta?.provider ?? entry.model.providerId}</div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="rounded-full border border-line bg-elev px-2 py-0.5 font-mono text-micro text-muted">
-                            {(entry.durationMs / 1000).toFixed(2)}s
-                          </span>
-                          {isWinner && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-ok/40 bg-ok/10 px-2 py-0.5 text-micro font-semibold text-ok">
-                              <Trophy size={11} weight="fill" /> Winner
-                            </span>
-                          )}
-                          {!isWinner && entry.rank && (
-                            <span className="rounded-full border border-line bg-elev-2 px-2 py-0.5 font-mono text-micro text-dim">#{entry.rank}</span>
-                          )}
-                        </div>
-                      </div>
-                      {entry.error ? (
-                        <div className="rounded-[8px] border border-danger-line bg-danger-soft p-3 text-caption text-danger-hi">{entry.error}</div>
-                      ) : (
-                        <pre className="max-h-[360px] overflow-auto whitespace-pre-wrap rounded-[8px] border border-line bg-panel p-3 font-mono text-caption text-muted">
-                          {entry.output}
-                        </pre>
-                      )}
-                      {entry.rationale && <div className="text-caption text-ok">Judge: {entry.rationale}</div>}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-[12px] border border-line bg-panel p-4 space-y-3">
+            <div className="rounded-xl border border-line bg-panel p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Input value={suiteName} onChange={(e) => setSuiteName(e.target.value)} className="max-w-xs font-medium" placeholder="Suite name" />
                 <div className="flex items-center gap-2">
@@ -282,7 +225,7 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
 
               <div className="space-y-2.5">
                 {cases.map((c, idx) => (
-                  <div key={c.id + idx} className="rounded-[10px] border border-line bg-card p-3 space-y-2">
+                  <div key={c.id + idx} className="rounded-card border border-line bg-card p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <Input value={c.id} onChange={(e) => updateCase(idx, { id: e.target.value })} className="max-w-[180px] font-mono text-caption" placeholder="case-id" />
                       <div className="flex items-center gap-3 text-caption text-muted">
@@ -316,7 +259,7 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
             </div>
 
             {history.length > 0 && (
-              <div className="rounded-[12px] border border-line bg-panel p-4 space-y-3">
+              <div className="rounded-xl border border-line bg-panel p-4 space-y-3">
                 <div className="text-ui font-semibold text-fg">Recent Eval Runs</div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-caption">
