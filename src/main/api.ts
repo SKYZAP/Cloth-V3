@@ -4,6 +4,7 @@ import { squadPrompt } from './agent/squads'
 import { certificateInfo, checkNetwork, saveSystemCertificate } from './web/trust'
 import { formatterStatuses, installFormatter, INSTALLABLE, uninstallFormatter, type InstallableFormatter } from './agent/formatter-install'
 import { runOpenSpec } from './agent/openspec'
+import { chatsJson, chatsMarkdown } from './agent/chat-export'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog, shell, BrowserWindow } from 'electron'
@@ -263,6 +264,29 @@ export function createApi(s: Services): ClothApi {
         return next
       },
       saveAsDefault: async (id) => s.chat.saveAsDefault(id),
+      exportChats: async (ids, name) => {
+        if (!ids.length) throw new Error('Pick a chat to export')
+        const chats = ids.map((id) => ({ session: s.chat.get(id), messages: s.chat.messages(id) }))
+        const safe = name.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'chat'
+        const win = BrowserWindow.getFocusedWindow()
+        const opts = {
+          title: ids.length === 1 ? 'Export chat' : `Export ${ids.length} chats`,
+          defaultPath: `${safe}.json`,
+          filters: [
+            { name: 'JSON (everything, for keeping or tools)', extensions: ['json'] },
+            { name: 'Markdown (readable)', extensions: ['md'] }
+          ]
+        }
+        const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+        if (res.canceled || !res.filePath) return null
+        const names = (key: 'agentId' | 'projectId', find: (id: string) => { name: string } | null) =>
+          Object.fromEntries(chats.flatMap(({ session }) => (session[key] ? [[session[key], find(session[key]!)?.name ?? session[key]]] : [])))
+        const text = /\.md$/i.test(res.filePath)
+          ? chatsMarkdown(chats, { agents: names('agentId', (id) => s.agents.find(id)), projects: names('projectId', (id) => s.projects.find(id)) })
+          : chatsJson(chats, app.getVersion())
+        await writeFile(res.filePath, text, 'utf8')
+        return res.filePath
+      },
       setActive: async (id) => s.chat.setActiveDesktop(id),
       active: async () => s.chat.activeDesktop(),
       remove: async (id) => {

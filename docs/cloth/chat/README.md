@@ -364,6 +364,14 @@ config **without touching `updated_at`**, because reordering isn't activity.
 `ContextMenu.tsx` is generic, shown through a portal and kept inside the window. Entries are `item`, `sub`,
 `confirm` or `sep`.
 
+### Export
+
+"Export chat…" on a chat's menu, and "Export N chats…" on a project heading's menu, call `chat.exportChats(ids, name)`.
+The save dialog picks the format by extension (`main/agent/chat-export.ts`):
+- **JSON** (`format: 'cloth.chats'`): each chat's full `ChatSession` and every `UiMessage`, tool calls and results included.
+- **Markdown**: a settings table, then the conversation with thinking and tool calls folded into `<details>`.
+  Fences grow past any backticks in a result.
+
 On a chat:
 - Rename (inline, also **F2**);
 - Move to a project (submenu);

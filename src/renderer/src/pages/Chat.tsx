@@ -17,6 +17,7 @@ import {
   Check,
   ChatCircleDots,
   ClockCountdown,
+  Export,
   Copy,
   FileText,
   FolderPlus,
@@ -357,6 +358,10 @@ export function ChatPage() {
     const next = await attempt(() => api.chat.update(c.id, { title: t }))
     if (next) setSessions((ss) => ss.map((x) => (x.id === next.id ? next : x)))
   }
+  const exportChats = async (ids: string[], name: string) => {
+    const file = await attempt(() => api.chat.exportChats(ids, name))
+    if (file) useApp.getState().toast(`Exported to ${file.split(/[\\/]/).pop()}`, 'ok')
+  }
   const chatEntries = (c: ChatSession): MenuEntry[] => {
     const here = groupOf(c) === LOOSE ? null : groupOf(c)
     return [
@@ -370,6 +375,7 @@ export function ChatPage() {
       c.archivedAt
         ? { kind: 'item', label: 'Unarchive', icon: <ArrowCounterClockwise size={15} />, run: () => void archive(c.id, false) }
         : { kind: 'item', label: 'Archive', icon: <Archive size={15} />, hint: c.id === activeId && !isMobile ? 'Ctrl+E' : undefined, run: () => void archive(c.id, true) },
+      { kind: 'item', label: 'Export chat…', icon: <Export size={15} />, run: () => void exportChats([c.id], c.title) },
       { kind: 'sep' },
       { kind: 'confirm', label: 'Delete…', icon: <Trash size={15} />, question: `“${c.title}” and its messages are deleted. This can’t be undone.`, confirmLabel: 'Delete chat', run: () => void destroy(c.id) }
     ]
@@ -382,6 +388,7 @@ export function ChatPage() {
     openMenu({ x: e.clientX, y: e.clientY }, [
       { kind: 'item', label: p ? 'New chat in this project' : 'New chat', icon: <Plus size={15} />, run: () => void create(p?.id ?? null) },
       ...(p ? [{ kind: 'item', label: 'Edit project', icon: <PencilSimple size={15} />, run: () => setEditing({ open: true, project: p }) } as MenuEntry] : []),
+      ...(chats.length ? [{ kind: 'item', label: chats.length === 1 ? 'Export chat…' : `Export ${chats.length} chats…`, icon: <Export size={15} />, run: () => void exportChats(chats.map((c) => c.id), p?.name ?? 'Chats') } as MenuEntry] : []),
       ...(placed.length ? [{ kind: 'sep' } as MenuEntry, { kind: 'item', label: 'Sort by date', icon: <ClockCountdown size={15} />, run: () => void saveOrder([], placed.map((c) => c.id)) } as MenuEntry] : [])
     ], p?.name ?? 'Chats')
   }

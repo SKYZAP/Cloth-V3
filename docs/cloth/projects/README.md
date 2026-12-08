@@ -70,7 +70,7 @@ deleted, and one deleted before that rule existed is recreated.
 There's one group per project (coloured dot, name, count), plus "Chats" for chats with no project. Groups
 collapse, and the state is remembered.
 - The heading's **+** starts a chat in the project.
-- Right-clicking a heading gives New chat, Edit project and Sort by date.
+- Right-clicking a heading gives New chat, Edit project, Export chats and Sort by date.
 
 ### Project editor
 

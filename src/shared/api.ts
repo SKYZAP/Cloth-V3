@@ -246,6 +246,9 @@ export interface ClothApi {
     update(id: string, patch: SessionPatch, opts?: { local?: boolean }): Promise<ChatSession>
     /** Promote this chat's setup settings to become the shared default for all default chats. */
     saveAsDefault(id: string): Promise<ChatSession>
+    /** Asks where to save, then writes these chats (settings, messages, tool calls and results) as JSON or Markdown.
+     *  Returns the file written, or null if the user cancelled. */
+    exportChats(ids: string[], name: string): Promise<string | null>
     /** Report the chat currently open on Desktop (for mobile session handoff). */
     setActive(id: string | null): Promise<void>
     /** The chat currently open on Desktop, if any. */

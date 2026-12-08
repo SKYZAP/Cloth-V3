@@ -92,7 +92,7 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     win.webContents.reload()
     await wait(2500)
   }
-  const navPages = pages.filter((p) => !['Plan', 'Squads', 'Folder', 'Setup'].includes(p))
+  const navPages = pages.filter((p) => !['Plan', 'Squads', 'Folder', 'Setup', 'Export'].includes(p))
   for (const label of navPages) {
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === ${JSON.stringify(label)})?.click()`)
     await wait(1200)
@@ -199,6 +199,26 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     writeFileSync(join(outDir, 'setup-agent-narrow.png'), await shot(win))
     note('setup overflow at 1024: ' + (await js(measure)))
     await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
+  }
+  if (pages.includes('Export')) {
+    // Both right-click menus offer an export: a chat's, and a project's (all its chats).
+    const p = s.projects.create({ name: 'Shop' })
+    for (const title of ['Fix the login bug', 'Price page copy']) s.chat.update(s.chat.create({ projectId: p.id }).id, { title })
+    win.webContents.reload()
+    await wait(2500)
+    await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Chat')?.click()`)
+    await wait(1500)
+    const menuAt = (sel: string) => `(() => { const el = ${sel}; if (!el) return 'missing'; const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 30, clientY: r.top + 10 })); return 'ok' })()`
+    note('chat menu: ' + (await js(menuAt(`[...document.querySelectorAll('[data-chat-row]')].find(r => r.textContent.includes('Fix the login bug'))`))))
+    await wait(600)
+    writeFileSync(join(outDir, 'export-chat-menu.png'), await shot(win))
+    note('chat menu items: ' + (await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map(b => b.textContent.trim()).join(' | ')`)))
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    await wait(400)
+    note('project menu: ' + (await js(menuAt(`document.querySelector('[data-drop-group=${JSON.stringify(p.id)}]')`))))
+    await wait(600)
+    writeFileSync(join(outDir, 'export-project-menu.png'), await shot(win))
+    note('project menu items: ' + (await js(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map(b => b.textContent.trim()).join(' | ')`)))
   }
   if (pages.includes('Plan')) {
     const { mkdirSync } = await import('node:fs')
