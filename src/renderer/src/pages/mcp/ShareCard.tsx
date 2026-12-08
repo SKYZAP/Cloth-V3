@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import clsx from 'clsx'
-import { Check, ChevronRight, Copy, KeyRound, RotateCw } from 'lucide-react'
+import { ArrowClockwise, CaretRight, Check, Copy, Key, Warning } from '@phosphor-icons/react'
 import type { McpStatus } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
@@ -61,7 +61,7 @@ export function ShareCard({ status, setStatus, foldByDefault }: { status: McpSta
           aria-controls="mcp-share-body"
           className="flex shrink-0 items-center gap-2 rounded-md py-1 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
         >
-          <ChevronRight size={14} className={clsx('shrink-0 text-dim transition-transform motion-reduce:transition-none', open && 'rotate-90')} aria-hidden="true" />
+          <CaretRight size={14} className={clsx('shrink-0 text-dim transition-transform motion-reduce:transition-none', open && 'rotate-90')} aria-hidden="true" />
           <h2 id="mcp-share" className="text-ui font-semibold">
             Use Cloth from other apps
           </h2>
@@ -79,7 +79,7 @@ export function ShareCard({ status, setStatus, foldByDefault }: { status: McpSta
         <span className="flex-1" />
         {on && (
           <button onClick={() => void attempt(() => api.mcp.restart()).then((s) => s && setStatus(s))} aria-label="Restart Cloth’s server" title="Restart Cloth’s server" className="flex h-7 w-7 items-center justify-center rounded-md text-dim hover:bg-elev-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
-            <RotateCw size={13} />
+            <ArrowClockwise size={13} />
           </button>
         )}
         <Switch checked={on} onChange={(v) => void updateSettings({ mcpEnabled: v })} ariaLabel="Let other apps use Cloth" />
@@ -177,7 +177,7 @@ function Access({ status, setStatus }: { status: McpStatus; setStatus(s: McpStat
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Switch checked={settings.mcpRequireToken} onChange={(v) => void updateSettings({ mcpRequireToken: v })} label="Require a token" />
         {status.requireToken && (
-          <Button size="sm" variant="ghost" icon={<KeyRound size={12} />} onClick={() => void api.mcp.rotateToken().then(setStatus)}>
+          <Button size="sm" variant="ghost" icon={<Key size={12} />} onClick={() => void api.mcp.rotateToken().then(setStatus)}>
             New token
           </Button>
         )}
@@ -189,6 +189,12 @@ function Access({ status, setStatus }: { status: McpStatus; setStatus(s: McpStat
           </span>
           <CopyIcon text={status.token} label="Copy token" />
         </div>
+      )}
+      {!settings.mcpRequireToken && (
+        <p role="note" className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn/10 px-2.5 py-1.5 text-caption text-warn">
+          <Warning size={14} className="mt-px shrink-0" aria-hidden="true" />
+          <span>Without a token, any program running on this computer can use Cloth’s tools.</span>
+        </p>
       )}
       <p className="text-caption text-dim">Only this computer can connect. Port {status.port} (Settings → MCP).</p>
     </div>

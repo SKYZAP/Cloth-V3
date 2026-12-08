@@ -1886,9 +1886,10 @@ export interface McpClientStatus {
   error: string | null
   /** Cloth holds a sign-in (OAuth tokens) for this server. */
   signedIn?: boolean
-  tools: { name: string; description: string; inputSchema?: Record<string, unknown> }[]
+  /** readOnly: the server marks the tool as one that only reads (MCP's readOnlyHint). */
+  tools: { name: string; description: string; inputSchema?: Record<string, unknown>; readOnly?: boolean }[]
   /** The tools it listed when it last ran (kept between runs), so a server not running yet still shows what it offers. */
-  knownTools: { name: string; description: string }[]
+  knownTools: { name: string; description: string; readOnly?: boolean }[]
 }
 
 // ─── Run (local models with llama.cpp's llama-server) ────────────────────────
@@ -1947,6 +1948,12 @@ export interface Runner {
   idleMinutes?: number
   /** Automatically start this runner on demand when selected by a chat or workflow. */
   autoStart?: boolean
+  /** CPU threads for layers not on the GPU (-t); unset lets llama.cpp decide. */
+  threads?: number
+  /** Logical batch size (-b); unset keeps llama.cpp's default. */
+  batchSize?: number
+  /** Most tokens spent thinking per reply (--reasoning-budget); unset or -1 is unlimited. Ignored when reasoning is off. */
+  reasoningBudget?: number
   /** Where the model came from, when added from Hugging Face. */
   source: { repo: string; quant: string } | null
   createdAt: number
@@ -2070,6 +2077,27 @@ export interface EnginesState {
   latest: Partial<Record<EngineFlavour, EngineRelease>> | null
   checkedAt: number | null
   autoCheck: boolean
+}
+
+/** What this PC is using right now: the Models page's meter. */
+export interface SystemUsage {
+  cpuPct: number
+  cores: number
+  ramUsedMiB: number
+  ramTotalMiB: number
+  /** The main GPU's memory: its total, and about how much Cloth's running local models take (from their files and context). */
+  gpu: { name: string; totalMiB: number; usedMiB: number } | null
+  /** Runners loaded now, with about how much memory each takes. */
+  loaded: { id: string; name: string; aboutMiB: number }[]
+}
+
+/** A .gguf file in Cloth's models folder, for adding from disk. */
+export interface LocalModelFile {
+  path: string
+  name: string
+  size: number
+  /** A vision projector (mmproj) rather than a model. */
+  projector: boolean
 }
 
 export interface Hardware {

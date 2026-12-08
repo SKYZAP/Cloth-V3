@@ -6,7 +6,8 @@ import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Inspector, refocus } from '@/components/Inspector'
 import { duration, timeAgo } from '@/lib/format'
-import { Button, Field, IconButton, Input, Select, Textarea, confirmAction, PageTitle } from '@/components/ui'
+import { Button, Field, IconButton, Input, Select, Textarea, confirmAction } from '@/components/ui'
+import { ExtensionsHeader } from '@/components/ExtensionsHeader'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
 
@@ -249,19 +250,21 @@ export function ToolsPage() {
   return (
     <div className="relative h-full">
       <div className="h-full overflow-y-auto">
-        <div className="grid gap-4 px-8 py-6 mobile:px-3 mobile:py-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[220px] flex-1">
-              <PageTitle>Tools</PageTitle>
-            </div>
-            <div className="relative w-[260px] mobile:w-full">
-              <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-              <Input id="tools-search" className="pl-7" placeholder="Search tools…" aria-label="Search tools" spellCheck={false} autoComplete="off" value={filter} onChange={(e) => setFilter(e.target.value)} />
-            </div>
-            <Button variant="primary" icon={<Plus size={13} />} onClick={() => setMaking({ id: null })}>
-              New tool
-            </Button>
-          </div>
+        <div className="grid gap-4 px-6 py-6 mobile:px-3 mobile:py-4">
+          <ExtensionsHeader
+            view="tools"
+            action={
+              <>
+                <div className="relative w-[260px] mobile:w-full">
+                  <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+                  <Input id="tools-search" className="pl-7" placeholder="Search tools…" aria-label="Search tools" spellCheck={false} autoComplete="off" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                </div>
+                <Button variant="primary" icon={<Plus size={13} />} onClick={() => setMaking({ id: null })}>
+                  Add tool
+                </Button>
+              </>
+            }
+          />
 
           <div className="sticky top-0 z-[5] flex items-center gap-3 border-b border-line bg-bg py-2">
             <div role="tablist" aria-label="Show" className="flex flex-wrap gap-0.5">
@@ -300,7 +303,7 @@ export function ToolsPage() {
                 <div className="text-body font-semibold">{q ? `No tool matches “${filter.trim()}”` : 'Nothing here yet'}</div>
                 <div className="text-ui text-dim">Make one: describe what it should do and Cloth drafts it.</div>
                 <Button size="sm" icon={<Plus size={12} />} onClick={() => setMaking({ id: null })}>
-                  New tool
+                  Add tool
                 </Button>
               </div>
             )}

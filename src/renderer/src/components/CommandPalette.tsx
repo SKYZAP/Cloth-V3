@@ -1,35 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import {
-  Bell,
-  Books,
-  Brain,
-  ChartLineUp,
-  ChatCircleDots,
-  Cpu,
-  Flask,
-  FlowArrow,
-  GearSix,
-  Kanban,
-  Keyboard,
-  MagnifyingGlass,
-  Palette,
-  Play,
-  PlugsConnected,
-  Plus,
-  Robot,
-  SidebarSimple,
-  Sparkle,
-  Swatches,
-  Trash,
-  Wrench
-} from '@phosphor-icons/react'
+import { Bell, Books, Brain, ChartLineUp, ChatCircleDots, Cpu, Flask, FlowArrow, GearSix, Kanban, Keyboard, MagnifyingGlass, Palette, Play, PlugsConnected, Plus, Pulse, Robot, SidebarSimple, Sparkle, Swatches, Trash, Wrench } from '@phosphor-icons/react'
 import type { ChatSession } from '@shared/types'
 import { cardState, CARD_STATE_LABELS, type BoardTicket } from '@shared/boards'
 import { api } from '@/lib/api'
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
 import { attempt, useApp, type Page } from '@/lib/store'
 import { Modal } from './ui'
+import { useMcpSection } from './ExtensionsHeader'
 
 interface PaletteItem {
   id: string
@@ -42,7 +20,7 @@ interface PaletteItem {
   run(): void
 }
 
-const PAGES: { page: Page; label: string; sub: string; icon: ReactNode }[] = [
+const PAGES: { page: Page; label: string; sub: string; icon: ReactNode; section?: 'servers' | 'activity' }[] = [
   { page: 'chat', label: 'Chat', sub: 'Conversations & coding sessions', icon: <ChatCircleDots size={15} /> },
   { page: 'boards', label: 'Boards', sub: 'Tickets & automated PR pipelines', icon: <Kanban size={15} /> },
   { page: 'workflows', label: 'Automations', sub: 'Scheduled & on-demand runs', icon: <FlowArrow size={15} /> },
@@ -52,11 +30,13 @@ const PAGES: { page: Page; label: string; sub: string; icon: ReactNode }[] = [
   { page: 'skills', label: 'Skills', sub: 'Reusable instructions & skills.sh registry', icon: <Sparkle size={15} /> },
   { page: 'swatches', label: 'Swatches', sub: 'Published pages, mockups & themes', icon: <Swatches size={15} /> },
   { page: 'design', label: 'Design systems', sub: 'Tokens, palettes & component kits', icon: <Palette size={15} /> },
-  { page: 'providers', label: 'Models · Cloud providers', sub: 'API keys, endpoints & favourites', icon: <Cpu size={15} /> },
-  { page: 'run', label: 'Models · Local runners', sub: 'llama.cpp engines & GGUF downloads', icon: <Play size={15} /> },
-  { page: 'evals', label: 'Models · Arena & Evals', sub: 'Side-by-side model comparison & assertion suites', icon: <Flask size={15} /> },
-  { page: 'mcp', label: 'Extensions · MCP servers', sub: 'External & inbound MCP connections', icon: <PlugsConnected size={15} /> },
-  { page: 'tools', label: 'Extensions · Custom tools', sub: 'HTTP, script, command & prompt tools', icon: <Wrench size={15} /> },
+  { page: 'providers', label: 'Models · Library', sub: 'Every cloud and local model, favourites and connections', icon: <Cpu size={15} /> },
+  { page: 'run', label: 'Models · Local models', sub: 'llama.cpp models on this PC', icon: <Play size={15} /> },
+  { page: 'arena', label: 'Models · Arena', sub: 'Compare models side by side', icon: <Flask size={15} /> },
+  { page: 'evals', label: 'Models · Evals', sub: 'Run assertion suites on models', icon: <Flask size={15} /> },
+  { page: 'mcp', label: 'Extensions · MCP servers', sub: 'External & inbound MCP connections', icon: <PlugsConnected size={15} />, section: 'servers' },
+  { page: 'tools', label: 'Extensions · Tools', sub: 'HTTP, script, command & prompt tools', icon: <Wrench size={15} /> },
+  { page: 'mcp', label: 'Extensions · Activity', sub: 'Every MCP tool call, both directions', icon: <Pulse size={15} />, section: 'activity' },
   { page: 'dashboard', label: 'Dashboard', sub: 'Token usage, cost & performance stats', icon: <ChartLineUp size={15} /> },
   { page: 'settings', label: 'Settings', sub: 'Preferences, code checks, phone & data', icon: <GearSix size={15} /> }
 ]
@@ -204,13 +184,14 @@ export function CommandPalette() {
     // Pages
     for (const p of PAGES) {
       out.push({
-        id: `page:${p.page}`,
+        id: `page:${p.page}${p.section === 'activity' ? ':activity' : ''}`,
         group: 'Pages',
         label: p.label,
         sub: p.sub,
         icon: p.icon,
         run: () => {
           close()
+          if (p.section) useMcpSection.getState().setSection(p.section)
           setPage(p.page)
         }
       })
@@ -545,8 +526,29 @@ export function NotificationLogModal() {
                   )}
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="selectable break-words text-fg">{n.text}</div>
+                  {n.title && <div className="font-medium text-fg">{n.title}</div>}
+                  <div className={clsx('selectable break-words', n.title ? 'mt-0.5 text-caption text-muted' : 'text-fg')}>{n.text}</div>
                   <div className="mt-0.5 font-mono text-micro text-dim">{new Date(n.at).toLocaleTimeString()}</div>
+                  {n.actions && (
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {n.actions.map((a) => (
+                        <button
+                          key={a.label}
+                          type="button"
+                          onClick={() => {
+                            a.run()
+                            setOpen(false)
+                          }}
+                          className={clsx(
+                            'h-7 rounded-md px-2.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                            a.primary ? 'bg-crimson text-white hover:bg-crimson-hi' : 'border border-line-strong text-muted hover:bg-elev-2 hover:text-fg'
+                          )}
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {n.action && (
                   <button

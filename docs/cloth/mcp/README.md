@@ -117,24 +117,31 @@ the `mcpCalls` event. The MCP page shows it.
 
 `call(id, tool, args)` runs one tool directly, for the MCP page's "try it".
 
-## The MCP page
+## The MCP page (Extensions → MCP servers)
 
-- **Servers** (the default tab, with the count) and **Activity** (every tool call either way, filterable).
-- **Use Cloth from other apps** sits at the top: one line with whether other apps can use Cloth, its address and the
-  on/off switch. It opens to how to connect an app (Claude Code, Cursor, GitHub Copilot, Claude Desktop, curl),
-  connected apps, access (Require a token) and the tools other apps get. Folded by default once there are servers;
-  the choice is remembered (`localStorage`).
-- **Servers as cards** (or a dense list; the choice is remembered), in sections: **Needs you** (needs a sign-in, or
-  couldn't start or connect), **Ready** (running, starting, or starts when a chat uses it) and **Off**. A card shows
-  the name, Local or Web, a two-line description, its state and its number of tools. One search matches names,
-  descriptions and tool names, and shows the matching tools on the card. Filters (All, Needs you, Ready, Off) show
-  counts.
-- **The drawer**: clicking a server opens it beside the cards (440 px, the cards make room; over them on a narrow
-  window). It has the state, Sign in or Restart / Try again / Start now / Turn on, Use in chats, Before a tool runs,
-  the error in full, its tools (with a filter past 8), and the connection with Edit (fields or JSON) and Remove.
-  Clicking the server again, ✕ or Esc closes it.
+- **Extensions header** (`components/ExtensionsHeader.tsx`, shared with the Tools page): the title, then MCP servers
+  (with the count), Tools (with the count of tools you made) and Activity, and the open view's button on the right:
+  Add server on MCP servers, Add tool on Tools, none on Activity. Which MCP view is open lives in the `useMcpSection`
+  store, so the Tools page and Ctrl+K (Extensions · MCP servers / Tools / Activity) can open Activity.
+- **No servers yet:** "Give Cloth's chats more tools", a search of the MCP registry (opens Add servers on the
+  registry tab with the search typed), **Often added first** (up to six of Cloth's presets not added yet; Add adds
+  one at once, or opens it in the registry when it needs a token), and Import from Claude Code, Cursor or VS Code /
+  Paste a config. Use Cloth from other apps sits beside it, open.
+- **With servers**, on the left:
+  - **Use Cloth from other apps**: one line with whether other apps can use Cloth, a restart button and the on/off
+    switch. It opens to how to connect an app (Claude Code, Cursor, GitHub Copilot, Claude Desktop, curl), connected
+    apps, access (Require a token, with an amber warning while it's off) and the tools other apps get. Folded by
+    default once there are servers; the choice is remembered (`localStorage`).
+  - **Servers Cloth's chats use**: one row per server (state dot, name and what it does, Local or Web, state, number
+    of tools), the ones that need you (a sign-in, or couldn't start or connect) first, then ready, then off. One
+    search matches names, descriptions and tool names, and shows the matching tools on the row.
+- **The sidebar** (right, always shown; the first server until you pick one, below the list on a narrow window):
+  name with Local or Web, what it does, its state, Sign in or Restart / Try again / Start now / Turn on, Use in
+  chats, Before a tool runs (Ask first / Just run), the error in full, **Tools available** (Reads only where the
+  server marks a tool `readOnlyHint`; a filter past 8), and the connection with Edit (fields or JSON) and Remove….
+- **Activity**: every tool call either way (Cloth's chats calling servers, other apps calling Cloth), filterable.
 - **Add servers** (a dialog like Add skills): MCP registry (with Cloth's own presets as Ready to add before a search),
-  Import, and Add new server (paste, or field by field). The server added opens in the drawer.
+  Import, and Add new server (paste, or field by field). The server added opens in the sidebar.
 
 ## Cloth as a server (`McpHost`)
 

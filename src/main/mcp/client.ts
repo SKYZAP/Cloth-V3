@@ -115,7 +115,7 @@ export const MCP_PRESETS: McpPreset[] = [
 
 /** Where a server's tool list from its last run is kept. */
 const knownKey = (id: string) => `mcp.knownTools.${id}`
-const brief = (t: { name: string; description: string }) => ({ name: t.name, description: t.description.split('\n')[0].slice(0, 200) })
+const brief = (t: { name: string; description: string; readOnly?: boolean }) => ({ name: t.name, description: t.description.split('\n')[0].slice(0, 200), ...(t.readOnly ? { readOnly: true } : {}) })
 
 /**
  * Cloth as an MCP client: starts the external servers set up in Settings (stdio), lists their tools
@@ -173,7 +173,7 @@ export class McpClientService {
   status(): McpClientStatus[] {
     return this.configs().map((c) => {
       const conn = this.conns.get(c.id)
-      const tools = (conn?.tools ?? []).map((t) => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema }))
+      const tools = (conn?.tools ?? []).map((t) => ({ name: t.name, description: t.description ?? '', inputSchema: t.inputSchema, ...(t.annotations?.readOnlyHint ? { readOnly: true } : {}) }))
       const knownTools = conn?.state === 'ready' ? tools.map(brief) : this.ctx.kv.get<McpClientStatus['knownTools']>(knownKey(c.id), [])
       const signedIn = c.transport === 'http' && McpOAuth.signedIn(this.ctx, c.id)
       return { id: c.id, state: c.enabled ? (conn?.state ?? 'off') : 'off', error: conn?.error ?? null, signedIn, tools, knownTools }
@@ -303,7 +303,7 @@ export class McpClientService {
         client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
           if (c.client !== client) return
           c.tools = await listAllTools(client).catch(() => c.tools)
-          this.ctx.kv.set(knownKey(id), c.tools.map((t) => brief({ name: t.name, description: t.description ?? '' })))
+          this.ctx.kv.set(knownKey(id), c.tools.map((t) => brief({ name: t.name, description: t.description ?? '', readOnly: t.annotations?.readOnlyHint })))
           this.changed()
           this.notifyToolsChanged(id)
         })
@@ -311,7 +311,7 @@ export class McpClientService {
         c.transport = transport
         c.tools = tools
         c.state = 'ready'
-        this.ctx.kv.set(knownKey(id), tools.map((t) => brief({ name: t.name, description: t.description ?? '' })))
+        this.ctx.kv.set(knownKey(id), tools.map((t) => brief({ name: t.name, description: t.description ?? '', readOnly: t.annotations?.readOnlyHint })))
         this.notifyToolsChanged(id)
         transport.onclose = () => {
           if (c.transport !== transport) return

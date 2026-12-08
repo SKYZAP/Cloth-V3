@@ -1,34 +1,38 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { Plus, RotateCw } from 'lucide-react'
+import { ArrowClockwise, Plus } from '@phosphor-icons/react'
 import type { McpCallLog, McpStatus } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { duration, preview } from '@/lib/format'
-import { Button, Segmented, PageTitle } from '@/components/ui'
+import { Button, Segmented } from '@/components/ui'
+import { ExtensionsHeader, useMcpSection } from '@/components/ExtensionsHeader'
 import { refocus } from '@/components/Inspector'
 import { useExternalServers } from './mcp/ExternalServers'
 import { ShareCard, appName } from './mcp/ShareCard'
 import { ServerBoard } from './mcp/ServerBoard'
-import { AddServers, type AddTab } from './mcp/AddServers'
+import { AddServers, type AddSeed, type AddTab } from './mcp/AddServers'
+import { ServersEmpty } from './mcp/ServersEmpty'
 
-type Section = 'servers' | 'activity'
 type Filter = 'all' | 'out' | 'in'
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 /**
- * MCP: at the top, whether other apps can use Cloth (folded to one line once there are servers); below it every
- * server that gives Cloth's chats tools, as cards with a drawer for one server's details. Activity is the log
- * of tool calls either way. Add server opens a dialog with the MCP registry, imports and paste.
+ * Extensions → MCP servers (layout C): on the left, whether other apps can use Cloth, folded to one line, above
+ * the list of servers Cloth's chats use; on the right, the picked server's details. With no servers yet, a
+ * starting page instead. Activity is the log of tool calls either way. Add server opens a dialog with the MCP
+ * registry, imports and paste.
  */
 export function McpPage() {
   const [status, setStatus] = useState<McpStatus | null>(null)
   const [outCalls, setOutCalls] = useState<McpCallLog[]>([])
-  const [section, setSection] = useState<Section>('servers')
+  const section = useMcpSection((s) => s.section)
+  const setSection = useMcpSection((s) => s.setSection)
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [addTab, setAddTab] = useState<AddTab>('registry')
+  const [seed, setSeed] = useState<AddSeed | undefined>()
   const settings = useApp((s) => s.settings)
   const updateSettings = useApp((s) => s.updateSettings)
   const servers = useExternalServers()
@@ -40,76 +44,51 @@ export function McpPage() {
   useEvent('mcpCalls', (c) => setOutCalls((list) => [c, ...list].slice(0, 50)))
 
   const calls = useMemo(() => [...(status?.recent ?? []).map((c) => ({ ...c, direction: 'in' as const })), ...outCalls].sort((a, b) => b.at - a.at).slice(0, 60), [status?.recent, outCalls])
-  const select = useCallback((id: string | null) => {
-    setSelected((prev) => {
-      if (!id && prev) refocus(prev)
-      return id
-    })
-  }, [])
+  const select = useCallback((id: string | null) => setSelected(id), [])
   if (!status || !settings) return null
 
-  const openAdd = (tab: AddTab = 'registry') => {
+  const openAdd = (tab: AddTab = 'registry', s?: AddSeed) => {
     setAddTab(tab)
+    setSeed(s)
     setAdding(true)
   }
   const closeAdd = () => {
     setAdding(false)
     refocus('add')
   }
+  const added = (id: string) => {
+    setAdding(false)
+    setSection('servers')
+    setSelected(id)
+  }
+  const empty = servers.configs.length === 0
 
   return (
     <div className="relative flex h-full flex-col">
       <div className="mx-auto flex min-h-0 w-[calc(100%-48px)] max-w-[2200px] flex-1 flex-col gap-4 pt-6 mobile:w-[calc(100%-24px)] mobile:pt-4">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <PageTitle>MCP</PageTitle>
-          <div role="tablist" aria-label="MCP sections" className="flex flex-1 gap-1">
-            {(
-              [
-                ['servers', 'Servers', servers.configs.length],
-                ['activity', 'Activity', null]
-              ] as const
-            ).map(([id, label, n]) => (
-              <button
-                key={id}
-                role="tab"
-                aria-selected={section === id}
-                onClick={() => setSection(id)}
-                className={clsx(
-                  'flex h-8 items-center gap-1.5 rounded-lg px-3 text-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                  section === id ? 'bg-elev-2 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]' : 'text-muted hover:text-fg'
-                )}
-              >
-                {label}
-                {n !== null && n > 0 && <span className="font-normal tabular-nums text-dim">{n}</span>}
-              </button>
-            ))}
-          </div>
-          <Button variant="primary" icon={<Plus size={13} />} onClick={() => openAdd()} data-focus-key="add">
-            Add server
-          </Button>
-        </div>
+        <ExtensionsHeader
+          view={section}
+          action={
+            section === 'servers' && (
+              <Button variant="primary" icon={<Plus size={13} />} onClick={() => openAdd()} data-focus-key="add">
+                Add server
+              </Button>
+            )
+          }
+        />
 
-        {section === 'servers' ? (
-          <ServerBoard servers={servers} selected={selected} onSelect={select} onAdd={() => openAdd()} top={<ShareCard status={status} setStatus={setStatus} foldByDefault={servers.configs.length > 0} />} />
-        ) : (
+        {section === 'activity' ? (
           <div className="min-h-0 flex-1 overflow-y-auto pb-6">
             <Activity calls={calls} />
           </div>
+        ) : empty ? (
+          <ServersEmpty servers={servers} onOpen={openAdd} onAdded={added} side={<ShareCard status={status} setStatus={setStatus} foldByDefault={false} />} />
+        ) : (
+          <ServerBoard servers={servers} selected={selected} onSelect={select} top={<ShareCard status={status} setStatus={setStatus} foldByDefault />} />
         )}
       </div>
 
-      <AddServers
-        open={adding}
-        tab={addTab}
-        onTab={setAddTab}
-        onClose={closeAdd}
-        servers={servers}
-        onAdded={(id) => {
-          setAdding(false)
-          setSection('servers')
-          setSelected(id)
-        }}
-      />
+      <AddServers open={adding} tab={addTab} onTab={setAddTab} onClose={closeAdd} servers={servers} onAdded={added} seed={seed} />
 
       {status.error && <PortProblem status={status} setStatus={setStatus} onUsePort={(p) => void updateSettings({ mcpPort: p })} />}
     </div>
@@ -127,7 +106,7 @@ function PortProblem({ status, setStatus, onUsePort }: { status: McpStatus; setS
           Use port {status.suggestedPort}
         </Button>
       ) : (
-        <Button size="sm" icon={<RotateCw size={12} />} onClick={() => void attempt(() => api.mcp.restart()).then((s) => s && setStatus(s))}>
+        <Button size="sm" icon={<ArrowClockwise size={12} />} onClick={() => void attempt(() => api.mcp.restart()).then((s) => s && setStatus(s))}>
           Try again
         </Button>
       )}

@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import clsx from 'clsx'
-import { ArrowLeft, Pencil, RotateCw, Trash2, X } from 'lucide-react'
+import { ArrowClockwise, ArrowLeft, PencilSimple, Trash } from '@phosphor-icons/react'
 import type { McpClientConfig } from '@shared/types'
 import { Button, Segmented, Switch } from '@/components/ui'
 import { ServerForm, aboutOf, commandLine, type ExternalServers } from './ExternalServers'
 import { GuidedServerForm } from './GuidedServerForm'
 import { TONE, stateOf, toolsOf } from './ServerBoard'
 
-/** One server in the drawer beside the cards: what it's doing, its switches, its tools, and its connection. */
-export function ServerDrawer({ config: c, servers, onClose }: { config: McpClientConfig; servers: ExternalServers; onClose(): void }) {
+/** One server in the sidebar beside the list: what it's doing, its switches, its tools, and its connection. */
+export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; servers: ExternalServers }) {
   const [editing, setEditing] = useState(false)
   const st = servers.status.find((s) => s.id === c.id)
   const state = servers.stateOf(c)
@@ -39,9 +39,12 @@ export function ServerDrawer({ config: c, servers, onClose }: { config: McpClien
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-section font-semibold" translate="no">
-            {editing ? `Edit ${c.name}` : c.name}
-          </h2>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-section font-semibold" translate="no">
+              {editing ? `Edit ${c.name}` : c.name}
+            </h2>
+            {!editing && <span className="shrink-0 rounded-md border border-line px-1.5 py-px text-micro text-dim">{c.transport === 'http' ? 'Web' : 'Local'}</span>}
+          </div>
           {!editing && (
             <>
               <p className="mt-0.5 text-caption text-muted">{aboutOf(c, servers.presets)}</p>
@@ -51,9 +54,6 @@ export function ServerDrawer({ config: c, servers, onClose }: { config: McpClien
             </>
           )}
         </div>
-        <button onClick={onClose} aria-label="Close" title="Close (Esc)" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-dim hover:bg-elev-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
-          <X size={15} />
-        </button>
       </div>
 
       {editing ? (
@@ -69,7 +69,7 @@ export function ServerDrawer({ config: c, servers, onClose }: { config: McpClien
               )}
               {c.enabled ? (
                 state !== 'auth' && (
-                  <Button size="sm" icon={state === 'ready' || state === 'error' ? <RotateCw size={12} /> : undefined} disabled={state === 'starting'} onClick={() => servers.restart(c.id)}>
+                  <Button size="sm" icon={state === 'ready' || state === 'error' ? <ArrowClockwise size={12} /> : undefined} disabled={state === 'starting'} onClick={() => servers.restart(c.id)}>
                     {state === 'ready' ? 'Restart' : state === 'error' ? 'Try again' : 'Start now'}
                   </Button>
                 )
@@ -86,8 +86,8 @@ export function ServerDrawer({ config: c, servers, onClose }: { config: McpClien
                 value={c.approval}
                 onChange={(approval) => servers.patch(c.id, { approval })}
                 items={[
-                  { value: 'ask', label: 'Ask me first' },
-                  { value: 'auto', label: 'Run without asking' }
+                  { value: 'ask', label: 'Ask first' },
+                  { value: 'auto', label: 'Just run' }
                 ]}
               />
             </div>
@@ -110,7 +110,7 @@ export function ServerDrawer({ config: c, servers, onClose }: { config: McpClien
           </div>
 
           <div className="flex items-center gap-2 px-4 pb-1 pt-3">
-            <h3 className="text-ui font-semibold">Tools</h3>
+            <h3 className="text-ui font-semibold">Tools available</h3>
             <span className="text-caption tabular-nums text-dim">{tools.length || ''}</span>
             <span className="flex-1" />
             {tools.length > 8 && (
@@ -131,8 +131,11 @@ export function ServerDrawer({ config: c, servers, onClose }: { config: McpClien
             <ul className="grid">
               {shown.map((t) => (
                 <li key={t.name} className="grid gap-0.5 rounded-md px-1.5 py-2 text-caption">
-                  <span className="truncate font-mono text-fg/90" translate="no" title={t.name}>
-                    {t.name}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-mono text-fg/90" translate="no" title={t.name}>
+                      {t.name}
+                    </span>
+                    {'readOnly' in t && t.readOnly && <span className="shrink-0 rounded-[5px] bg-ok/10 px-1.5 py-px text-micro text-ok">Reads only</span>}
                   </span>
                   {t.description && <span className="line-clamp-2 leading-snug text-dim">{t.description.split('\n')[0]}</span>}
                 </li>
@@ -146,11 +149,11 @@ export function ServerDrawer({ config: c, servers, onClose }: { config: McpClien
             <code className="min-w-0 flex-1 truncate font-mono text-caption text-dim" translate="no" title={commandLine(c)}>
               {commandLine(c)}
             </code>
-            <Button size="sm" variant="outline" icon={<Pencil size={12} />} onClick={() => setEditing(true)}>
+            <Button size="sm" variant="outline" icon={<PencilSimple size={12} />} onClick={() => setEditing(true)}>
               Edit
             </Button>
-            <Button size="sm" variant="ghost" className="!text-danger-hi hover:!bg-danger-soft" icon={<Trash2 size={12} />} onClick={() => void servers.remove(c).then((gone) => gone && onClose())}>
-              Remove
+            <Button size="sm" variant="ghost" className="!text-danger-hi hover:!bg-danger-soft" icon={<Trash size={12} />} onClick={() => void servers.remove(c)}>
+              Remove…
             </Button>
           </div>
         </>

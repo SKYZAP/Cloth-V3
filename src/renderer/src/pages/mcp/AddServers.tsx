@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { Check, ExternalLink, Search } from 'lucide-react'
+import { ArrowSquareOut, Check, MagnifyingGlass } from '@phosphor-icons/react'
 import type { McpClientConfig, McpPreset } from '@shared/types'
 import type { ImportSource, ImportSourceId } from '@shared/onboarding'
 import { fillWay, type McpRegistryServer } from '@shared/mcp-registry'
@@ -27,7 +27,10 @@ function freeName(want: string, taken: string[]): string {
  * Adding servers, like Add skills: search the official MCP registry, bring over servers set up in other coding
  * tools, or paste whatever a server's README says to run. Each server added starts at once.
  */
-export function AddServers({ open, tab, onTab, onClose, servers, onAdded }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; servers: ExternalServers; onAdded(id: string): void }) {
+/** What the registry tab starts with: a search typed on the empty page, or a suggested server that was picked. */
+export type AddSeed = { query?: string; preset?: string }
+
+export function AddServers({ open, tab, onTab, onClose, servers, onAdded, seed }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; servers: ExternalServers; onAdded(id: string): void; seed?: AddSeed }) {
   const [importable, setImportable] = useState<ImportItem[] | null>(null)
   useEffect(() => {
     if (open) void api.onboarding.importSources().then((s) => setImportable(importItems(s)), () => setImportable([]))
@@ -45,7 +48,7 @@ export function AddServers({ open, tab, onTab, onClose, servers, onAdded }: { op
           { value: 'new', label: 'Add new server' }
         ]}
       />
-      {tab === 'registry' && <Registry servers={servers} onAdded={onAdded} />}
+      {tab === 'registry' && <Registry key={`${seed?.query ?? ''}|${seed?.preset ?? ''}`} servers={servers} onAdded={onAdded} seed={seed} />}
       {tab === 'import' && <Import items={importable} servers={servers} onAdded={onAdded} />}
       {tab === 'new' && <NewServerTab servers={servers} onAdded={onAdded} />}
     </Modal>
@@ -58,12 +61,12 @@ const TOPICS = ['github', 'postgres', 'browser', 'filesystem', 'sentry', 'notion
 
 type Chosen = { kind: 'preset'; name: string } | { kind: 'registry'; id: string }
 
-function Registry({ servers, onAdded }: { servers: ExternalServers; onAdded(id: string): void }) {
-  const [query, setQuery] = useState('')
+function Registry({ servers, onAdded, seed }: { servers: ExternalServers; onAdded(id: string): void; seed?: AddSeed }) {
+  const [query, setQuery] = useState(seed?.query ?? '')
   const [results, setResults] = useState<McpRegistryServer[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [pick, setPick] = useState<Chosen | null>(servers.unused[0] ? { kind: 'preset', name: servers.unused[0].name } : null)
+  const [pick, setPick] = useState<Chosen | null>(seed?.preset ? { kind: 'preset', name: seed.preset } : servers.unused[0] ? { kind: 'preset', name: servers.unused[0].name } : null)
 
   useEffect(() => {
     const q = query.trim()
@@ -101,7 +104,7 @@ function Registry({ servers, onAdded }: { servers: ExternalServers; onAdded(id: 
     <div className="grid h-[min(540px,62vh)] grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-4 max-[760px]:grid-cols-1">
       <div className="flex min-h-0 flex-col gap-2">
         <div className="relative">
-          <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+          <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
           <Input autoFocus aria-label="Search the MCP registry" className="pl-7" placeholder="Search the MCP registry, e.g. github, postgres, browser…" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} autoComplete="off" />
           {searching && <Spinner size={13} className="absolute right-2.5 top-2.5" />}
         </div>
@@ -196,7 +199,7 @@ function RegistryPreview({ entry, added, servers, onAdded }: { entry: McpRegistr
           {entry.description && <p className="mt-1 text-ui leading-relaxed text-muted">{entry.description}</p>}
           {(entry.repo || entry.website) && (
             <button onClick={() => void api.app.openExternal((entry.repo || entry.website)!)} className="mt-1.5 flex max-w-full items-center gap-1 font-mono text-caption text-dim hover:text-fg" title={entry.repo || entry.website}>
-              <ExternalLink size={11} className="shrink-0" aria-hidden="true" />
+              <ArrowSquareOut size={11} className="shrink-0" aria-hidden="true" />
               <span className="truncate">{(entry.repo || entry.website)!.replace(/^https?:\/\//, '')}</span>
             </button>
           )}
