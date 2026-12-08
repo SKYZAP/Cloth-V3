@@ -27,8 +27,49 @@ export interface SessionSearchHit {
   rank: number
 }
 
-const MAX_MEMORY_CHARS = 1200
+const MAX_MEMORY_CHARS = 2400
 const MAX_SESSION_BODY_CHARS = 40_000
+
+/** Trim over-long memory content cleanly at a sentence or word boundary instead of mid-word. */
+function trimMemoryContent(raw: string): string {
+  const clean = raw.trim()
+  if (clean.length <= MAX_MEMORY_CHARS) return clean
+  const slice = clean.slice(0, MAX_MEMORY_CHARS - 1)
+  const lastPeriod = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '), slice.lastIndexOf('\n'))
+  if (lastPeriod >= MAX_MEMORY_CHARS * 0.65) return slice.slice(0, lastPeriod + 1).trim()
+  const lastSpace = slice.lastIndexOf(' ')
+  return (lastSpace > 0 ? slice.slice(0, lastSpace) : slice).trimEnd() + '…'
+}
+
+/** True when a candidate distilled line is just a meta-command pointing at prior chat context rather than a self-contained fact. */
+function isMetaMemoryCommand(fact: string): boolean {
+  const lower = fact.toLowerCase().trim()
+  // Explicit meta-commands talking about memory storage itself ("remember ... in memory", "save ... to memory")
+  if (/\b(?:in|to|into)\s+(?:your\s+)?memory\b/.test(lower)) return true
+  // "remember ..." without a self-contained "remember that <clause>" or "remember to <action>"
+  if (/\bremember\b/.test(lower)) {
+    const hasConcreteThat = /\bremember\s+that\s+(?!(?:for\s+later|please|this|these|those)\b)\S+\s+\S+/.test(lower)
+    const hasConcreteTo = /\bremember\s+to\s+(?!(?:save|store|keep|remember)\s+(?:this|that|these|those|it|all|everything)\b)\S+\s+\S+/.test(lower)
+    if (!hasConcreteThat && !hasConcreteTo) return true
+  }
+  return false
+}
+
+/** True if the assistant already saved a memory explicitly during the latest turn. */
+function turnAlreadySavedMemory(messages: AgentMessage[], afterUserIndex: number): boolean {
+  for (let i = afterUserIndex + 1; i < messages.length; i++) {
+    const m = messages[i] as { role?: string; toolName?: string; content?: unknown }
+    if (m.role === 'toolResult' && m.toolName === 'memory_save') return true
+    if (m.role === 'assistant' && Array.isArray(m.content)) {
+      for (const b of m.content) {
+        if (b && typeof b === 'object' && (b as { type?: string; name?: string }).type === 'toolCall' && (b as { name?: string }).name === 'memory_save') {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
 
 /** Sanitize user/model query into a safe FTS5 MATCH query (OR-joined quoted tokens). */
 function ftsQuery(raw: string): string {
@@ -72,7 +113,7 @@ export class MemoryStore {
   constructor(private ctx: Ctx) {}
 
   save(input: { scope: MemoryScopeKind; scopeId: string; content: string; tags?: string[]; sourceSession?: string | null }): MemoryRecord {
-    const content = input.content.trim().slice(0, MAX_MEMORY_CHARS)
+    const content = trimMemoryContent(input.content)
     if (!content) throw new Error('Memory content cannot be empty')
     const scopeId = normalizeScopeId(input.scope, input.scopeId)
     const tags = [...new Set((input.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 10)
@@ -185,23 +226,32 @@ export class MemoryStore {
   }
 
   /**
-   * Zero-cost background memory distillation: scans recent user messages for explicit durable
-   * directives ("always ...", "prefer ...", "never ...", "remember that ...") and saves them cleanly.
+   * Zero-cost background memory distillation: scans the latest user turn for explicit,
+   * self-contained durable directives ("always ...", "prefer ...", "never ...", "remember that ...")
+   * unless the assistant already called `memory_save` during this turn.
    */
   distillFromMessages(sessionId: string, messages: AgentMessage[], target: MemoryScopeRef): MemoryRecord[] {
+    let lastUserIdx = -1
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') {
+        lastUserIdx = i
+        break
+      }
+    }
+    if (lastUserIdx < 0) return []
+    // If the assistant already explicitly called memory_save for this turn, don't duplicate the raw user prompt.
+    if (turnAlreadySavedMemory(messages, lastUserIdx)) return []
+
+    const text = extractMessageText(messages[lastUserIdx])
+    if (!text || text.length > 4000) return []
+
     const saved: MemoryRecord[] = []
-    const recentUsers = messages.filter((m) => m.role === 'user').slice(-3)
-    const DIRECTIVE = /(?:^|[.!?]\s+)((?:please\s+)?(?:always|never|remember(?:\s+that)?|from now on|prefer\s+using|use\s+convention:?)\s+[^.!?\n]{12,180})/gi
-    for (const m of recentUsers) {
-      const text = extractMessageText(m)
-      if (!text || text.length > 4000) continue
-      DIRECTIVE.lastIndex = 0
-      let match: RegExpExecArray | null
-      while ((match = DIRECTIVE.exec(text)) !== null && saved.length < 3) {
-        const fact = match[1].trim()
-        if (fact.length >= 16) {
-          saved.push(this.save({ scope: target.scope, scopeId: target.scopeId, content: fact, tags: ['auto-distilled'], sourceSession: sessionId }))
-        }
+    const DIRECTIVE = /(?:^|[.!?]\s+)((?:please\s+)?(?:always|never|remember(?:\s+(?:that|to))?|from now on|prefer\s+using|use\s+convention:?)\s+[^.!?\n]{12,180})/gi
+    let match: RegExpExecArray | null
+    while ((match = DIRECTIVE.exec(text)) !== null && saved.length < 3) {
+      const fact = match[1].trim()
+      if (fact.length >= 16 && !isMetaMemoryCommand(fact)) {
+        saved.push(this.save({ scope: target.scope, scopeId: target.scopeId, content: fact, tags: ['auto-distilled'], sourceSession: sessionId }))
       }
     }
     return saved
