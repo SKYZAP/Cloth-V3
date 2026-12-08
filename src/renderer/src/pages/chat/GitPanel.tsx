@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ArrowDown, ArrowLeft, ArrowUp, ArrowUUpLeft, CaretDown, CaretRight, CaretUpDown, Check, GitBranch, GitCommit as CommitIcon, Minus, Plus, Sparkle, Stack } from '@phosphor-icons/react'
-import type { GitBranch as Branch, GitCommit, GitFile, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
+import type { ChatSession, GitBranch as Branch, GitCommit, GitFile, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, confirmAction } from '@/components/ui'
 import { DiffView } from '@/components/DiffView'
+import { WorktreeOptions } from './Worktree'
 
 const LETTER_COLOR: Record<string, string> = { M: 'text-warn', A: 'text-ok', '?': 'text-ok', D: 'text-danger-hi', R: 'text-info', C: 'text-info', U: 'text-danger-hi', T: 'text-warn' }
 
@@ -33,7 +34,7 @@ function savedRepo(sessionId: string): string {
 }
 
 /** Git for the chat's folder (or a repository inside it): changes, diffs, staging, commits, pull and push. */
-export function GitPanel({ sessionId, visible }: { sessionId: string; visible: boolean }) {
+export function GitPanel({ sessionId, session, visible }: { sessionId: string; session?: ChatSession; visible: boolean }) {
   const [root, setRoot] = useState<WorkspaceRoot | null>(null)
   // The repositories in the folder, and which one the panel shows.
   const [repos, setRepos] = useState<GitRepo[] | null>(null)
@@ -267,6 +268,11 @@ export function GitPanel({ sessionId, visible }: { sessionId: string; visible: b
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {session?.worktree && (
+          <div className="border-b border-line p-2.5">
+            <WorktreeOptions session={session} refreshKey={`${status.files.length}:${log[0]?.hash ?? ''}`} />
+          </div>
+        )}
         <div className="space-y-1.5 border-b border-line p-2.5">
           <div className="relative">
             <textarea

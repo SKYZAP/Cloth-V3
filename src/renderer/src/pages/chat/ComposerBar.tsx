@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Books, CaretDown, ChatCircle, Check, FileText, FolderSimple, GitBranch, Hand, Lightning, ListBullets, ListChecks, Paperclip, Plus, Sparkle, Wrench, type Icon } from '@phosphor-icons/react'
+import { Books, CaretDown, ChatCircle, Check, FileText, FolderSimple, Hand, Lightning, ListBullets, ListChecks, Paperclip, Plus, Sparkle, Wrench, type Icon } from '@phosphor-icons/react'
 import type { ChatSession, ContextUsage, WorkflowStage } from '@shared/types'
 import { useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
@@ -75,7 +75,8 @@ export function ComposerBar({
   const knowledge = knowledgeCount(session, collections.map((c) => c.id))
   const skillsOn = session.skillsEnabled || session.skillsAlways.length > 0
   const toolsOn = session.subagents || session.imagesEnabled || session.customTools
-  const folder = session.workspace?.split(/[\\/]/).pop()
+  // A chat on a branch of its own still shows the folder it came from: its worktree shows only in the Git panel.
+  const folder = (session.worktree?.origin ?? session.workspace)?.split(/[\\/]/).pop()
 
   const pickMode = async (next: ChatMode) => {
     if (next === mode) return
@@ -130,7 +131,7 @@ export function ComposerBar({
               content={
                 <>
                   <b className="font-semibold">Folder</b>
-                  <span className="ml-1.5 text-dim">{session.worktree ? `${session.worktree.origin.split(/[\\/]/).pop()}, worktree on ${session.worktree.branch}` : session.container ? `${folder ?? 'No folder'}, Linux container` : (folder ?? 'None chosen')}</span>
+                  <span className="ml-1.5 text-dim">{session.container ? `${folder ?? 'No folder'}, Linux container` : (folder ?? 'None chosen')}</span>
                 </>
               }
             >
@@ -141,8 +142,8 @@ export function ComposerBar({
                 aria-label={`Folder: ${folder ?? 'none chosen'}`}
                 className={clsx('flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-ui transition-colors', open ? 'bg-elev-2 text-fg' : 'text-muted hover:bg-elev-2 hover:text-fg')}
               >
-                {session.worktree ? <GitBranch size={17} weight="bold" className="shrink-0 text-ok" /> : <FolderSimple size={17} weight={session.workspace ? 'fill' : 'regular'} className="shrink-0 text-muted" />}
-                <span className="hidden max-w-[140px] truncate @[800px]:inline">{session.worktree ? session.worktree.branch.split('/').pop() : (folder ?? 'Folder')}</span>
+                <FolderSimple size={17} weight={session.workspace ? 'fill' : 'regular'} className="shrink-0 text-muted" />
+                <span className="hidden max-w-[140px] truncate @[800px]:inline">{folder ?? 'Folder'}</span>
               </button>
             </Tooltip>
           )}

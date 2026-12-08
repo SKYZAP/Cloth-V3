@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Code, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, GitBranch, GlobeHemisphereWest, X } from '@phosphor-icons/react'
-import { startWorktree, WorktreeOptions } from './Worktree'
+import { Code, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, GlobeHemisphereWest, X } from '@phosphor-icons/react'
 import { DEFAULT_CONTAINER } from '@shared/types'
 import type { ChatSession, ContainerStatus, Project } from '@shared/types'
 import { effortFor, effortLabel, effortOptions, type Effort } from '@shared/effort'
@@ -141,27 +140,19 @@ export function FolderMenu({ session, update }: { session: ChatSession; update: 
       </div>
       <Field label="Runs in">
         <Segmented
-          value={session.worktree ? 'worktree' : session.container ? 'container' : 'local'}
+          value={session.container ? 'container' : 'local'}
           onChange={(v) => {
-            if (v === 'worktree') return void (!session.worktree && session.workspace && startWorktree(session, update))
             if (session.worktree) return
             void update(v === 'container' ? { container: session.container ?? DEFAULT_CONTAINER, fileAccess: 'write', shell: true } : { container: null })
           }}
           options={[
             { value: 'local', label: 'This computer', icon: Desktop },
-            { value: 'worktree', label: 'Git worktree', icon: GitBranch },
             { value: 'container', label: 'Linux container', icon: Cube }
           ]}
-          disabled={session.worktree ? ['local', 'container'] : session.workspace && !session.container ? [] : ['worktree']}
+          disabled={session.worktree ? ['container'] : []}
           label="Runs in"
         />
       </Field>
-      {session.worktree ? (
-        <WorktreeOptions session={session} update={update} />
-      ) : (
-        !session.container &&
-        session.workspace && <p className="-mt-1.5 text-caption text-dim">A git worktree gives the chat its own branch and checkout, so its changes stay apart until you merge them back or open a pull request.</p>
-      )}
       {session.container && <ContainerOptions session={session} update={update} />}
       {(session.workspace || session.container) && (
         <label className="flex cursor-pointer items-center gap-2 text-caption text-muted">

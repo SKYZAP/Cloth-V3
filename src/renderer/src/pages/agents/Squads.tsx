@@ -7,7 +7,6 @@ import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { leaveDraft } from '@/lib/drafts'
 import { Button, Input, Modal, Textarea, confirmAction } from '@/components/ui'
-import { AddTile, CardGrid, PageSection } from '@/components/Page'
 import { AgentFace } from '@/components/AgentFace'
 
 /*
@@ -27,37 +26,67 @@ function openChat(id: string): void {
 
 type Start = { squad: Squad; mode: 'talk' | SquadRitual }
 
-export function SquadsSection({ agents, onOpenAgent }: { agents: Agent[]; onOpenAgent(id: string): void }) {
-  const [squads, setSquads] = useState<Squad[]>([])
+/** Squads, in a dialog opened from the Agents page: each squad's stages and who leads them, and making a new one. */
+export function SquadsModal({ open, onClose, agents, onOpenAgent }: { open: boolean; onClose(): void; agents: Agent[]; onOpenAgent(id: string): void }) {
+  const [squads, setSquads] = useState<Squad[] | null>(null)
   const [making, setMaking] = useState(false)
   const [managing, setManaging] = useState<string | null>(null)
   const [start, setStart] = useState<Start | null>(null)
-  const load = () => void api.squads.list().then(setSquads, () => undefined)
-  useEffect(load, [])
-  useEvent('agents', (e) => e.type === 'changed' && load())
+  const load = () => void api.squads.list().then(setSquads, () => setSquads([]))
+  useEffect(() => {
+    if (open) load()
+  }, [open])
+  useEvent('agents', (e) => open && e.type === 'changed' && load())
   const byId = new Map(agents.map((a) => [a.id, a]))
-  const managed = squads.find((s) => s.id === managing) ?? null
+  const managed = squads?.find((s) => s.id === managing) ?? null
+  const openAgent = (id: string) => {
+    setManaging(null)
+    onClose()
+    onOpenAgent(id)
+  }
 
   return (
-    <PageSection title="Squads" aside={<span className="flex items-center gap-1.5"><span className="flex items-center gap-1 rounded-full border border-warn/30 px-2 py-0.5 text-micro font-medium text-warn"><Flask size={11} />Experimental</span>A team that takes a feature from pitch to review</span>}>
-      <div className="grid gap-8">
-        {squads.map((s) => (
-          <SquadPipeline key={s.id} squad={s} agents={byId} onManage={() => setManaging(s.id)} onStart={(mode) => setStart({ squad: s, mode })} onOpenAgent={onOpenAgent} onChanged={load} />
-        ))}
-        {squads.length > 0 ? (
-          <div>
-            <Button variant="outline" icon={<Plus size={14} />} onClick={() => setMaking(true)}>Make another squad</Button>
-          </div>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Squads"
+      width={980}
+      footer={
+        <Button variant="primary" icon={<Plus size={14} />} onClick={() => setMaking(true)}>
+          Make a squad
+        </Button>
+      }
+    >
+      <div className="grid gap-6">
+        <p className="flex flex-wrap items-center gap-2 text-ui text-muted">
+          <span className="flex items-center gap-1 rounded-full border border-warn/30 px-2 py-0.5 text-micro font-medium text-warn">
+            <Flask size={11} aria-hidden="true" />
+            Experimental
+          </span>
+          A team of agents that takes a feature from pitch to review: product manager, analyst, tech lead, developer and QA.
+        </p>
+        {squads === null ? (
+          <p className="text-ui text-dim">Loading squads…</p>
+        ) : squads.length ? (
+          squads.map((s) => <SquadPipeline key={s.id} squad={s} agents={byId} onManage={() => setManaging(s.id)} onStart={(mode) => setStart({ squad: s, mode })} onOpenAgent={openAgent} onChanged={load} />)
         ) : (
-          <CardGrid label="Squads" min={340}>
-            <AddTile label="Make a squad" hint="Product manager, analyst, tech lead, developer and QA, each an agent of its own" onClick={() => setMaking(true)} />
-          </CardGrid>
+          <div className="grid justify-items-center gap-1.5 rounded-[12px] border border-dashed border-line-strong px-4 py-10 text-center">
+            <h3 className="text-ui font-medium">No squads yet</h3>
+            <p className="max-w-md text-caption text-dim">Make one and Cloth adds an agent for each role. Pitch it a feature and it questions you, writes the spec, builds it and reviews it.</p>
+          </div>
         )}
       </div>
-      <MakeSquad open={making} onClose={() => setMaking(false)} onMade={(s) => { setMaking(false); setSquads((l) => [...l, s]) }} />
-      {managed && <ManageSquad squad={managed} agents={byId} onClose={() => setManaging(null)} onChanged={load} onOpenAgent={(id) => { setManaging(null); onOpenAgent(id) }} />}
+      <MakeSquad
+        open={making}
+        onClose={() => setMaking(false)}
+        onMade={(s) => {
+          setMaking(false)
+          setSquads((l) => [...(l ?? []), s])
+        }}
+      />
+      {managed && <ManageSquad squad={managed} agents={byId} onClose={() => setManaging(null)} onChanged={load} onOpenAgent={openAgent} />}
       {start && <StartWithSquad start={start} agents={byId} onClose={() => setStart(null)} />}
-    </PageSection>
+    </Modal>
   )
 }
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Bell, Books, Brain, CaretLeft, CaretRight, Cpu, Flask, GearSix, MagnifyingGlass, Palette, Play, PlugsConnected, Swatches as SwatchesIcon, Wrench, X } from '@phosphor-icons/react'
+import { Bell, CaretLeft, CaretRight, Cpu, Flask, GearSix, MagnifyingGlass, Palette, Play, PlugsConnected, Swatches as SwatchesIcon, Wrench, X } from '@phosphor-icons/react'
 import { NAV } from './lib/nav'
 import { MotionConfig } from 'motion/react'
 import { useApp, type Page } from './lib/store'
@@ -96,20 +96,6 @@ const HUB_TABS: Partial<Record<Page, { title: string; tabs: { page: Page; label:
       { page: 'providers', label: 'Cloud providers', icon: Cpu },
       { page: 'run', label: 'Local models', icon: Play },
       { page: 'evals', label: 'Arena & Evals', icon: Flask }
-    ]
-  },
-  knowledge: {
-    title: 'Knowledge',
-    tabs: [
-      { page: 'knowledge', label: 'Collections', icon: Books },
-      { page: 'memories', label: 'Memory Inspector', icon: Brain }
-    ]
-  },
-  memories: {
-    title: 'Knowledge',
-    tabs: [
-      { page: 'knowledge', label: 'Collections', icon: Books },
-      { page: 'memories', label: 'Memory Inspector', icon: Brain }
     ]
   },
   mcp: {

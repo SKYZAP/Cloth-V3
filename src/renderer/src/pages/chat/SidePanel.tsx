@@ -267,7 +267,7 @@ export const SidePanel = memo(function SidePanel({
         {seen.has('git') && (
           <div className={clsx('relative min-h-0', !visible('git') && 'hidden')} style={place('git')} {...sectionEvents('git')}>
             <div className="absolute inset-0">
-              <GitPanel key={folder} sessionId={session.id} visible={visible('git')} />
+              <GitPanel key={folder} sessionId={session.id} session={session} visible={visible('git')} />
             </div>
           </div>
         )}

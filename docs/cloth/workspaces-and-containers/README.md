@@ -28,14 +28,26 @@ the network is on.
 
 ## Worktree chats
 
-The folder menu's **Runs in** switch has **Git worktree** when the chat's folder is a git repository (and the chat
-isn't in a container). Choosing it:
+There is no switch for it: a chat moves into a worktree on its own before a run (`ChatWorktrees.auto`, called from
+`ChatService.beforeRun`) when all of these hold:
+- it can change files (Chat or Auto mode, not Plan) and isn't in a container or a worktree already;
+- its folder is in a git repository on a branch, and git doesn't ignore the folder;
+- the folder has no changes not committed yet, untracked files included: a worktree starts from the last commit, so
+  the agent wouldn't see them. The chat then works in the folder, as before;
+- it isn't a background job's chat (`task` decides that job's worktree) or running Spec → Ship (the flow gives its
+  workers their own).
+
+Moving it:
 - creates a worktree under `<dataDir>/worktrees` on a new branch from the folder's current branch;
 - points the chat's folder at the worktree and keeps the original in `worktree.origin`;
 - tells the agent its branch and base, and not to switch branches or merge.
 
-The composer's folder chip then shows the branch. The folder menu shows how far the branch is ahead of and behind its
-base, the uncommitted files, and four ways to end it:
+After the chat's branch is merged, kept or discarded, its next run starts a new one. `/worktree` still starts one by
+hand (for a chat whose folder had uncommitted changes, say).
+
+The composer's folder chip and folder menu don't show the worktree: they keep showing the folder the chat came from
+(`worktree.origin`). Only the Git panel does. Its top shows the branch, how far it is ahead of and behind its base,
+the uncommitted files, and four ways to end it:
 
 | Action | What happens | The chat afterwards |
 |---|---|---|
@@ -52,8 +64,8 @@ leftover worktrees and moves chats whose worktree folder is gone back to their f
 | File | Role |
 |---|---|
 | `src/main/agent/containers.ts` | `ContainerService`: engine status, the copy, running the container, exec, changes / apply / discard / reset, idle stop, the `dockerCli` wrapper |
-| `src/main/agent/chat-worktree.ts` | `ChatWorktrees`: start, status, finish (merge, PR, keep, discard), the start-up sweep |
-| `src/renderer/src/pages/chat/Worktree.tsx` | The worktree box in the folder menu |
+| `src/main/agent/chat-worktree.ts` | `ChatWorktrees`: auto (before a run), start, status, finish (merge, PR, keep, discard), the start-up sweep |
+| `src/renderer/src/pages/chat/Worktree.tsx` | The chat's branch box at the top of the Git panel |
 | `src/main/agent/runtime-cli.ts` | Which container program to run: Docker Desktop's `docker`, or Rancher Desktop's `docker` or `nerdctl` |
 | `src/main/agent/ports.ts` | `PortService`: opens servers listening inside a container on this computer |
 | `src/main/agent/workspace.ts` | Folder tools, path confinement, checkpoints; see [agent-runtime](../agent-runtime/README.md) |

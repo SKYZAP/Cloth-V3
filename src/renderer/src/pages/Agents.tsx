@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, Wrench } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, UsersThree, Wrench } from '@phosphor-icons/react'
 import { AGENT_TEMPLATES, type Agent, type AgentActivity, type AgentInput, type AgentSetup, type ChatSetup, type McpClientStatus, type ModelRef } from '@shared/types'
 import { EFFORT_OPTIONS, effortLabel, normalizeEffortOrNull, type Effort } from '@shared/effort'
 import { ACCESS_LEVELS, accessCaps, accessLabel, accessOf } from '@shared/access'
@@ -19,7 +19,7 @@ import { KnowledgeView, ServersView, SkillsView, ToolsView, k, useCapabilities }
 import { Tile } from './agents/Tile'
 import { useTeamLive, type Live } from './agents/Orbit'
 import { CompareTable, WeekStrip, alwaysSkills } from './agents/Compare'
-import { SquadsSection } from './agents/Squads'
+import { SquadsModal } from './agents/Squads'
 
 export { initials } from './agents/Tile'
 
@@ -42,6 +42,7 @@ export function AgentsPage() {
   const [filter, setFilter] = useState('')
   const [creating, setCreating] = useState(false)
   const [comparing, setComparing] = useState(false)
+  const [squadsOpen, setSquadsOpen] = useState(false)
 
   const load = async () => {
     const [list, act, chats] = await Promise.all([api.agents.list(), api.agents.activity().catch(() => ({})), api.chat.list().catch(() => [])])
@@ -79,9 +80,14 @@ export function AgentsPage() {
       <PageShell
         title="Agents"
         actions={
-          <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>
-            New agent
-          </Button>
+          <>
+            <Button className={FOCUS} icon={<UsersThree size={13} aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSquadsOpen(true)}>
+              Squads
+            </Button>
+            <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>
+              New agent
+            </Button>
+          </>
         }
       >
         <section aria-labelledby="team-title" className="flex flex-wrap items-center gap-[18px] rounded-[18px] border border-crimson-line bg-[linear-gradient(100deg,rgb(207_40_69/0.14),var(--color-panel)_55%)] px-[22px] py-5">
@@ -112,7 +118,6 @@ export function AgentsPage() {
           {q && !shown.length && <p className="px-0.5 text-ui text-dim">No agent matches “{filter.trim()}”.</p>}
         </PageSection>
 
-        {loaded && <SquadsSection agents={agents} onOpenAgent={setSelected} />}
 
         {agents.length > 0 && (
           <div className="grid gap-3">
@@ -127,6 +132,8 @@ export function AgentsPage() {
           </div>
         )}
       </PageShell>
+
+      <SquadsModal open={squadsOpen} onClose={() => setSquadsOpen(false)} agents={agents} onOpenAgent={setSelected} />
 
       <Inspector open={!!current} label={current?.name ?? 'Agent'} onClose={close} width={820}>
         <InspectorHead title={current?.builtin ? 'Built-in agent' : 'Agent'} onClose={close} />

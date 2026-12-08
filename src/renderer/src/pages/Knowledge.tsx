@@ -5,10 +5,11 @@ import type { Collection, IngestProgress, ModelRef, RagAskResult, RagDocument, R
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, timeAgo } from '@/lib/format'
-import { Button, Field, IconButton, Input, Modal, Segmented, Spinner, Switch, Textarea, confirmAction, PageTitle } from '@/components/ui'
+import { Button, Field, IconButton, Input, Modal, Segmented, Spinner, Switch, Textarea, confirmAction } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Markdown } from '@/components/Markdown'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
+import { KnowledgeHeader } from '@/components/KnowledgeHeader'
 
 type Open = { kind: 'add' } | { kind: 'doc'; id: string } | { kind: 'settings' } | null
 type Source = { key: string; label: string; kind: 'folder' | 'site' | 'text'; docs: RagDocument[] }
@@ -141,9 +142,12 @@ export function KnowledgePage() {
 
   if (loaded && !collections.length)
     return (
-      <div className="grid h-full place-items-center overflow-y-auto px-5">
-        <div className="grid max-w-[520px] justify-items-center gap-3 py-10 text-center">
-          <h1 className="text-title font-semibold tracking-tight">Give Cloth something to know</h1>
+      <div className="flex h-full flex-col overflow-y-auto">
+        <div className="mx-auto w-[calc(100%-48px)] max-w-[2200px] pt-6 mobile:w-[calc(100%-24px)] mobile:pt-4">
+          <KnowledgeHeader page="knowledge" />
+        </div>
+        <div className="mx-auto grid max-w-[520px] flex-1 content-center justify-items-center gap-3 px-5 py-10 text-center">
+          <h2 className="text-section font-semibold tracking-tight">Give Cloth something to know</h2>
           <p className="text-ui text-muted">Chats search your collections and cite what they find.</p>
           <div className="mt-2 flex flex-wrap justify-center gap-2">
             <Button icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
@@ -174,35 +178,25 @@ export function KnowledgePage() {
             />
           ) : (
             <>
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="min-w-[220px] flex-1">
-                  <PageTitle>Knowledge</PageTitle>
-                </div>
-                {!hasExamples && (
-                  <Button icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
-                    Examples
-                  </Button>
-                )}
-                <Button variant="primary" icon={<Plus size={13} />} onClick={() => setCreating(true)}>
-                  New collection
-                </Button>
-              </div>
+              <KnowledgeHeader
+                page="knowledge"
+                actions={
+                  <>
+                    {!hasExamples && (
+                      <Button icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
+                        Load the examples
+                      </Button>
+                    )}
+                    <Button variant="primary" icon={<Plus size={13} />} onClick={() => setCreating(true)}>
+                      New collection
+                    </Button>
+                  </>
+                }
+              />
 
-              {collections.length > 0 && <SearchPanel collections={collections} placeholder="Search all knowledge" names={names} />}
+              {collections.length > 0 && <SearchPanel collections={collections} placeholder="Search all collections" names={names} />}
 
-              <section aria-label="Collections" className="grid grid-cols-[repeat(auto-fill,minmax(max(280px,calc((100%_-_36px)/4)),1fr))] gap-3">
-                {collections.map((c) => (
-                  <CollectionCard key={c.id} collection={c} docs={docsBy[c.id]} onOpen={() => openCollection(c.id)} />
-                ))}
-                <button
-                  onClick={() => setCreating(true)}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-[12px] border border-dashed border-line-strong p-4 text-center text-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line"
-                >
-                  <Plus size={16} aria-hidden="true" />
-                  <span className="text-ui font-medium">New collection</span>
-                  <span className="text-caption text-dim">Folders, web pages or pasted text</span>
-                </button>
-              </section>
+              <CollectionTable collections={collections} docsBy={docsBy} onOpen={openCollection} />
             </>
           )}
         </div>
@@ -235,7 +229,29 @@ export function KnowledgePage() {
   )
 }
 
-function CollectionCard({ collection: c, docs, onOpen }: { collection: Collection; docs?: RagDocument[]; onOpen(): void }) {
+const COLLECTION_COLS =
+  'grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_80px_80px_150px_90px] items-center gap-3.5 px-4 @max-[52rem]:grid-cols-[minmax(0,1fr)_80px_80px_150px_90px] mobile:grid-cols-[minmax(0,1fr)_80px]'
+
+/** Every collection, one row each: what it holds, where from, how it's searched and when it last changed. */
+function CollectionTable({ collections, docsBy, onOpen }: { collections: Collection[]; docsBy: Record<string, RagDocument[]>; onOpen(id: string): void }) {
+  return (
+    <section aria-label="Collections" className="@container overflow-hidden rounded-[12px] border border-line bg-panel">
+      <div className={clsx(COLLECTION_COLS, 'border-b border-line py-2 text-caption text-dim')}>
+        <span>Collection</span>
+        <span className="@max-[52rem]:hidden mobile:hidden">Sources</span>
+        <span className="text-right">Documents</span>
+        <span className="text-right mobile:hidden">Passages</span>
+        <span className="mobile:hidden">Search</span>
+        <span className="text-right mobile:hidden">Updated</span>
+      </div>
+      {collections.map((c) => (
+        <CollectionRow key={c.id} collection={c} docs={docsBy[c.id]} onOpen={() => onOpen(c.id)} />
+      ))}
+    </section>
+  )
+}
+
+function CollectionRow({ collection: c, docs, onOpen }: { collection: Collection; docs?: RagDocument[]; onOpen(): void }) {
   const sources = useMemo(() => sourcesOf(docs ?? []), [docs])
   const need = attention(docs, c)
   const updated = docs?.length ? Math.max(...docs.map((d) => d.updatedAt)) : null
@@ -243,23 +259,22 @@ function CollectionCard({ collection: c, docs, onOpen }: { collection: Collectio
     <button
       data-focus-key={c.id}
       onClick={onOpen}
-      className="flex min-w-0 flex-col gap-2 rounded-[12px] border border-line bg-panel p-4 text-left outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-crimson-line"
+      className={clsx(COLLECTION_COLS, 'w-full border-t border-line py-3 text-left text-ui outline-none first-of-type:border-t-0 hover:bg-elev-2 focus-visible:bg-elev-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line')}
     >
-      <span className="truncate text-body font-semibold">{c.name}</span>
-      {c.description && <span className="line-clamp-2 text-ui text-muted">{c.description}</span>}
-      <span className="text-ui tabular-nums text-dim">
-        {plural(c.docCount, 'document')}, {plural(c.chunkCount, 'passage')}
+      <span className="grid min-w-0 gap-0.5">
+        <span className="truncate font-semibold">{c.name}</span>
+        {c.description && <span className="truncate text-caption text-dim">{c.description}</span>}
       </span>
-      <span className={clsx('flex items-center gap-1.5 text-ui', need ? 'text-warn' : 'text-ok')}>
+      <span className="min-w-0 truncate text-muted @max-[52rem]:hidden mobile:hidden" translate="no">
+        {sources.length ? `${shortLabel(sources[0])}${sources.length > 1 ? ` +${sources.length - 1} more` : ''}` : 'No sources yet'}
+      </span>
+      <span className="text-right tabular-nums">{c.docCount}</span>
+      <span className="text-right tabular-nums mobile:hidden">{c.chunkCount}</span>
+      <span className={clsx('flex min-w-0 items-center gap-1.5 mobile:hidden', need ? 'text-warn' : 'text-ok')}>
         <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', need ? 'bg-warn' : 'bg-ok')} aria-hidden="true" />
-        {need ?? (c.embedding ? 'All embedded' : 'Keyword search')}
+        <span className="truncate">{need ? need[0].toUpperCase() + need.slice(1) : c.embedding ? 'All embedded' : 'Keyword search'}</span>
       </span>
-      <span className="mt-auto flex items-center gap-2 border-t border-line pt-2 text-caption text-dim">
-        <span className="min-w-0 truncate" translate="no">
-          {sources.length ? `${shortLabel(sources[0])}${sources.length > 1 ? ` +${sources.length - 1} more` : ''}` : 'No sources yet'}
-        </span>
-        {updated !== null && <span className="ml-auto shrink-0">updated {timeAgo(updated)}</span>}
-      </span>
+      <span className="text-right text-dim mobile:hidden">{updated !== null ? timeAgo(updated) : ''}</span>
     </button>
   )
 }
@@ -610,7 +625,7 @@ function SearchPanel({ collections, placeholder, suggest, names }: { collections
   return (
     <section aria-label={placeholder} className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3">
       <form
-        className="flex items-center gap-2 rounded-[12px] border border-crimson-line bg-elev px-3 py-2"
+        className="flex items-center gap-2 rounded-[12px] border border-line bg-elev px-3 py-2 transition-colors focus-within:border-crimson-line"
         onSubmit={(e) => {
           e.preventDefault()
           void run()
@@ -624,20 +639,22 @@ function SearchPanel({ collections, placeholder, suggest, names }: { collections
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        {query.trim() && !loading && (
+          <kbd className="shrink-0 rounded border border-line px-1.5 font-sans text-caption text-dim mobile:hidden" aria-hidden="true">
+            Enter
+          </kbd>
+        )}
         <Segmented
           value={how}
           onChange={setHow}
           items={[
-            { value: 'search', label: 'Search', title: 'Show matching passages' },
-            { value: 'ask', label: 'Ask', title: hasModel ? 'Answer with sources, as a chat would' : 'Set a default model to get answers' }
+            { value: 'search', label: <><span className="mobile:hidden">Find passages</span><span className="hidden mobile:inline">Find</span></>, title: 'Show the passages that match' },
+            { value: 'ask', label: <><span className="mobile:hidden">Ask with sources</span><span className="hidden mobile:inline">Ask</span></>, title: hasModel ? 'Answer with sources, as a chat would' : 'Set a default model to get answers' }
           ]}
         />
-        <IconButton title="Search options" aria-label="Search options" aria-expanded={options} onClick={() => setOptions(!options)}>
+        <IconButton type="button" title="Search options" aria-label="Search options" aria-expanded={options} onClick={() => setOptions(!options)}>
           <SlidersHorizontal size={14} />
         </IconButton>
-        <Button type="submit" variant="primary" size="sm" loading={loading} disabled={!query.trim()}>
-          {asking ? 'Ask' : 'Search'}
-        </Button>
       </form>
       {options && (
         <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-line bg-panel px-3 py-2 text-caption text-muted">
@@ -663,7 +680,7 @@ function SearchPanel({ collections, placeholder, suggest, names }: { collections
         </div>
       )}
       {how === 'ask' && !hasModel && <p className="text-caption text-warn">Set a default model under Models to get answers; until then Ask shows passages only.</p>}
-      <div aria-live="polite" className="min-h-[18px] text-caption text-dim">
+      <div aria-live="polite" className="min-h-[18px] text-caption text-dim empty:-mt-3 empty:min-h-0">
         {loading && <Spinner size={12} className="mr-1.5 inline text-muted" />}
         {status}
       </div>

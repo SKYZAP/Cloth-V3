@@ -13,7 +13,9 @@ an embedding model, vector search. The two are fused with reciprocal rank fusion
 | `src/main/rag/extract.ts` | File and URL extraction: PDF (`unpdf`), DOCX (`mammoth`), HTML (`@mozilla/readability` + `linkedom` → `turndown`), code and text; crawling; rendering pages that need JavaScript |
 | `src/main/rag/examples.ts` | Seeds the "Cloth examples" collection from bundled docs |
 | `src/main/agent/hub.ts` | `rag_index` (the agent adds files to a collection) |
-| `src/renderer/src/pages/Knowledge.tsx` | Knowledge page: collections, documents, chunks, search playground, ask |
+| `src/renderer/src/pages/Knowledge.tsx` | Knowledge page: a table of collections, documents, chunks, search playground, ask |
+| `src/renderer/src/pages/Memories.tsx` | Memories view: what Cloth remembers for every chat, a project, a repository or an agent; Forget asks first |
+| `src/renderer/src/components/KnowledgeHeader.tsx` | The section header both views share: title, a Collections / Memories switch with counts, the view's buttons |
 
 ## Storage (SQLite)
 

@@ -82,7 +82,17 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     win.webContents.reload()
     await wait(2500)
   }
-  const navPages = pages.filter((p) => p !== 'Plan')
+  if (pages.includes('Knowledge')) {
+    // The bundled examples, and a memory of each kind, so both views have rows.
+    await s.examples.load()
+    s.memories.save({ scope: 'global', scopeId: 'global', content: 'Stage files by name, and commit only when asked.', tags: [] })
+    s.memories.save({ scope: 'global', scopeId: 'global', content: 'Everything must work on macOS and Windows.', tags: ['auto-distilled'] })
+    s.memories.save({ scope: 'repo', scopeId: join(outDir, 'Cloth-v3'), content: 'Edit CRLF files with the Edit tool, not scripts.', tags: ['auto-distilled', 'editing'], sourceSession: 'probe' })
+    s.memories.save({ scope: 'agent', scopeId: 'builder', content: 'Run the smoke probe before sending screenshots.', tags: ['testing'] })
+    win.webContents.reload()
+    await wait(2500)
+  }
+  const navPages = pages.filter((p) => !['Plan', 'Squads', 'Folder'].includes(p))
   for (const label of navPages) {
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === ${JSON.stringify(label)})?.click()`)
     await wait(1200)
@@ -104,6 +114,69 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await wait(900)
     const wide = await js(`[...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > innerWidth + 2).length`)
     note(`${label}: captured, overflowing elements=${wide}`)
+  }
+  if (pages.includes('Knowledge')) {
+    await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Knowledge')?.click()`)
+    await wait(1200)
+    await js(`[...document.querySelectorAll('nav[aria-label=Knowledge] button')].find(b => b.textContent.startsWith('Memories'))?.click()`)
+    await wait(1500)
+    writeFileSync(join(outDir, 'knowledge-memories.png'), await shot(win))
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Forget…')?.click()`)
+    await wait(800)
+    writeFileSync(join(outDir, 'knowledge-forget.png'), await shot(win))
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel')?.click()`)
+    await js(`[...document.querySelectorAll('nav[aria-label=Knowledge] button')].find(b => b.textContent.startsWith('Collections'))?.click()`)
+    await wait(1200)
+    await js(`(() => { const i = document.querySelector('input[aria-label="Search all collections"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'undo the last commit'); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus() })()`)
+    await wait(400)
+    writeFileSync(join(outDir, 'knowledge-search-typed.png'), await shot(win))
+    note('memories in the header: ' + (await js(`document.querySelector('nav[aria-label=Knowledge]')?.textContent`)))
+  }
+  if (pages.includes('Squads')) {
+    await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Agents')?.click()`)
+    await wait(1500)
+    writeFileSync(join(outDir, 'agents-header.png'), await shot(win))
+    await js(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Squads')?.click()`)
+    await wait(1200)
+    writeFileSync(join(outDir, 'squads-modal.png'), await shot(win))
+    await js(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Make a squad')?.click()`)
+    await wait(800)
+    writeFileSync(join(outDir, 'squads-make.png'), await shot(win))
+    // Escape closes only the dialog on top.
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    await wait(400)
+    note('dialogs open after one Escape: ' + (await js(`document.querySelectorAll('[aria-modal="true"]').length`)))
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    await wait(400)
+  }
+  if (pages.includes('Folder')) {
+    // A chat that can change files, in a git repository: its first run moves it onto a branch of its own.
+    const { mkdirSync, rmSync } = await import('node:fs')
+    const { execFileSync } = await import('node:child_process')
+    const repo = join(outDir, 'folder-repo')
+    rmSync(repo, { recursive: true, force: true })
+    mkdirSync(repo, { recursive: true })
+    const g = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' })
+    g('init', '-b', 'main')
+    writeFileSync(join(repo, 'README.md'), '# Shop\n')
+    g('add', '-A')
+    g('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-m', 'first')
+    const chat = s.chat.create({ model: { providerId: a.id, modelId: 'mock-chat' }, workspace: repo, permissions: 'manual', knowledgeEnabled: false, skillsEnabled: false, webEnabled: false })
+    await s.chat.send(chat.id, 'Say hello.')
+    for (let i = 0; i < 50 && s.chat.isRunning(chat.id); i++) await wait(200)
+    note('folder chat worktree: ' + JSON.stringify(s.chat.get(chat.id).worktree?.branch ?? null))
+    await js(`localStorage.setItem('cloth.chat', ${JSON.stringify(chat.id)})`)
+    win.webContents.reload()
+    await wait(2500)
+    await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Chat')?.click()`)
+    await wait(1500)
+    await js(`document.querySelector('button[aria-label^="Folder:"]')?.click()`)
+    await wait(800)
+    writeFileSync(join(outDir, 'folder-menu.png'), await shot(win))
+    await js(`document.querySelector('button[aria-label^="Folder:"]')?.click()`)
+    await js(`[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Git' || b.title === 'Git')?.click()`)
+    await wait(1800)
+    writeFileSync(join(outDir, 'git-panel-branch.png'), await shot(win))
   }
   if (pages.includes('Plan')) {
     const { mkdirSync } = await import('node:fs')

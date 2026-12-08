@@ -66,6 +66,38 @@ describe('worktree chats', () => {
     await services.worktrees.finish(chat.id, 'discard')
   }, 30_000)
 
+  it('worktrees.auto_whenAChatCanChangeFilesInARepository_shouldMoveItOntoABranchOfItsOwn', async () => {
+    const { services } = makeServices()
+    const folder = repo()
+    const chat = services.chat.create({ workspace: folder, permissions: 'manual' } as never)
+    await services.worktrees.auto(chat.id)
+    const s = services.chat.get(chat.id)
+    expect(s.worktree).toMatchObject({ base: 'main', origin: folder })
+    expect(s.workspace).not.toBe(folder)
+    // Already on its own branch: running again keeps it there.
+    await services.worktrees.auto(chat.id)
+    expect(services.chat.get(chat.id).worktree?.branch).toBe(s.worktree!.branch)
+    await services.worktrees.finish(chat.id, 'discard')
+  }, 30_000)
+
+  it('worktrees.auto_whenTheChatOnlyReadsOrTheFolderIsNotARepository_shouldLeaveItInItsFolder', async () => {
+    const { services } = makeServices()
+    const planning = services.chat.create({ workspace: repo(), permissions: 'plan' } as never)
+    await services.worktrees.auto(planning.id)
+    expect(services.chat.get(planning.id).worktree ?? null).toBeNull()
+    const plain = mkdtempSync(join(tmpdir(), 'cloth-plain-'))
+    const writing = services.chat.create({ workspace: plain, permissions: 'manual' } as never)
+    await services.worktrees.auto(writing.id)
+    expect(services.chat.get(writing.id).workspace).toBe(plain)
+    expect(services.chat.get(writing.id).worktree ?? null).toBeNull()
+    // Changes not committed yet wouldn't be in a worktree, so the chat keeps working where they are.
+    const busy = repo()
+    writeFileSync(join(busy, 'a.txt'), 'edited\n')
+    const editing = services.chat.create({ workspace: busy, permissions: 'auto' } as never)
+    await services.worktrees.auto(editing.id)
+    expect(services.chat.get(editing.id).workspace).toBe(busy)
+  }, 30_000)
+
   it('keeps the branch, or discards it, and goes back to the folder', async () => {
     const { services } = makeServices()
     const folder = repo()

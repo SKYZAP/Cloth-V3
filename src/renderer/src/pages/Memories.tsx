@@ -1,24 +1,39 @@
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { Brain, MagnifyingGlass, Plus, Trash } from '@phosphor-icons/react'
+import { Brain, MagnifyingGlass, Plus } from '@phosphor-icons/react'
 import type { MemoryRecord, MemoryScopeKind } from '../../../main/agent/memory-store'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Input, Textarea } from '@/components/ui'
+import { timeAgo } from '@/lib/format'
+import { Button, Input, Segmented, Textarea, confirmAction } from '@/components/ui'
+import { KnowledgeHeader } from '@/components/KnowledgeHeader'
 
-const SCOPE_STYLES: Record<MemoryScopeKind, string> = {
-  global: 'border-info/35 bg-info/10 text-info',
-  project: 'border-warn/35 bg-warn/10 text-warn',
-  repo: 'border-ospec/35 bg-ospec-soft text-ospec',
-  agent: 'border-agent/35 bg-agent-soft text-agent'
+/** Where a memory applies, in words, and the colour that marks it. */
+const SCOPES: Record<MemoryScopeKind, { label: string; plural: string; tone: string }> = {
+  global: { label: 'Every chat', plural: 'Every chat', tone: 'text-info' },
+  project: { label: 'Project', plural: 'Projects', tone: 'text-warn' },
+  repo: { label: 'Repository', plural: 'Repositories', tone: 'text-ospec' },
+  agent: { label: 'Agent', plural: 'Agents', tone: 'text-agent' }
 }
 
+const DISTILLED = 'auto-distilled'
+
+/** Where a memory came from, in words. */
+const origin = (m: MemoryRecord) => (m.tags.includes(DISTILLED) ? 'Learned from a chat' : m.sourceSession ? 'Saved in a chat' : 'Added by you')
+
+/** The last part of a folder path, or the id as it is. */
+const shortTarget = (id: string) => id.split(/[\\/]/).filter(Boolean).pop() ?? id
+
+const COLS = 'grid grid-cols-[180px_minmax(0,1fr)_170px_90px] items-center gap-3.5 px-4 mobile:grid-cols-[minmax(0,1fr)_auto]'
+
+/** What Cloth remembers between chats, for every chat or for one project, repository or agent. */
 export function MemoriesPage() {
   const settings = useApp((s) => s.settings)
   const [filter, setFilter] = useState<'all' | MemoryScopeKind>('all')
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<MemoryRecord[]>([])
   const [loading, setLoading] = useState(false)
+  const [changes, setChanges] = useState(0)
 
   const [adding, setAdding] = useState(false)
   const [newScope, setNewScope] = useState<MemoryScopeKind>('global')
@@ -29,12 +44,7 @@ export function MemoriesPage() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const hits = await api.memories.search({
-        query: query.trim() || undefined,
-        scope: filter === 'all' ? undefined : filter,
-        limit: 100
-      })
-      setItems(hits)
+      setItems(await api.memories.search({ query: query.trim() || undefined, scope: filter === 'all' ? undefined : filter, limit: 100 }))
     } finally {
       setLoading(false)
     }
@@ -47,10 +57,7 @@ export function MemoriesPage() {
 
   const saveMemory = async () => {
     if (!newContent.trim()) return
-    const scopeId =
-      newScope === 'global'
-        ? 'global'
-        : newScopeId.trim() || (newScope === 'repo' ? settings?.defaultWorkspace || 'default' : 'default')
+    const scopeId = newScope === 'global' ? 'global' : newScopeId.trim() || (newScope === 'repo' ? settings?.defaultWorkspace || 'default' : 'default')
     const tags = newTags
       .split(',')
       .map((t) => t.trim())
@@ -60,136 +67,157 @@ export function MemoriesPage() {
       setNewContent('')
       setNewTags('')
       setAdding(false)
+      setChanges((n) => n + 1)
       void load()
     }
   }
 
-  const removeMemory = async (id: string) => {
-    const ok = await attempt(() => api.memories.delete(id), 'Memory forgotten')
-    if (ok) setItems((prev) => prev.filter((m) => m.id !== id))
+  const forget = async (m: MemoryRecord) => {
+    const ok = await confirmAction(`“${m.content.length > 140 ? `${m.content.slice(0, 140)}…` : m.content}”`, { title: 'Forget this memory?', confirmLabel: 'Forget', danger: true })
+    if (!ok) return
+    if (await attempt(() => api.memories.delete(m.id), 'Memory forgotten')) {
+      setItems((prev) => prev.filter((x) => x.id !== m.id))
+      setChanges((n) => n + 1)
+    }
   }
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
-      <div className="mx-auto max-w-[1040px] space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-title font-semibold tracking-tight text-fg">Memory Inspector</h1>
-            <p className="mt-0.5 text-ui text-dim">
-              Durable preferences, architectural facts, and auto-distilled directives across <span className="font-mono">global → project → repo → agent</span> scopes.
-            </p>
-          </div>
-          <Button variant="primary" size="sm" onClick={() => setAdding((v) => !v)}>
-            <Plus size={14} /> Add memory
-          </Button>
-        </div>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto grid w-[calc(100%-48px)] max-w-[2200px] gap-4 py-6 mobile:w-[calc(100%-24px)] mobile:py-4">
+        <KnowledgeHeader
+          page="memories"
+          refresh={changes}
+          actions={
+            <Button variant="primary" icon={<Plus size={13} />} aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
+              Add memory
+            </Button>
+          }
+        />
 
         {adding && (
-          <div className="rounded-[12px] border border-line bg-panel p-4 space-y-3">
+          <form
+            className="grid gap-3 rounded-[12px] border border-line bg-panel p-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void saveMemory()
+            }}
+          >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="grid gap-1 text-caption text-muted">
-                Scope
+                Applies to
                 <select
                   value={newScope}
                   onChange={(e) => setNewScope(e.target.value as MemoryScopeKind)}
                   className="rounded-[8px] border border-line bg-card px-2.5 py-1.5 text-ui text-fg outline-none focus:border-crimson-hi"
                 >
-                  <option value="global">Global (all chats)</option>
-                  <option value="project">Project</option>
-                  <option value="repo">Repository folder</option>
-                  <option value="agent">Agent</option>
+                  <option value="global">Every chat</option>
+                  <option value="project">One project</option>
+                  <option value="repo">One repository folder</option>
+                  <option value="agent">One agent</option>
                 </select>
               </label>
               {newScope !== 'global' && (
                 <label className="grid gap-1 text-caption text-muted sm:col-span-2">
-                  Scope target ({newScope === 'repo' ? 'folder path' : `${newScope} id`})
-                  <Input
-                    value={newScopeId}
-                    onChange={(e) => setNewScopeId(e.target.value)}
-                    placeholder={newScope === 'repo' ? settings?.defaultWorkspace || 'e:/path/to/repo' : 'default'}
-                    className="font-mono"
-                  />
+                  {newScope === 'repo' ? 'Folder' : newScope === 'project' ? 'Project id' : 'Agent id'}
+                  <Input value={newScopeId} onChange={(e) => setNewScopeId(e.target.value)} placeholder={newScope === 'repo' ? settings?.defaultWorkspace || 'E:/path/to/repo' : 'default'} className="font-mono" spellCheck={false} />
                 </label>
               )}
             </div>
-            <Textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} rows={2} placeholder="What should Cloth always remember in this scope?" />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Input value={newTags} onChange={(e) => setNewTags(e.target.value)} placeholder="Tags (comma-separated, e.g. style, testing)" className="max-w-sm" />
+            <label className="grid gap-1 text-caption text-muted">
+              Memory
+              <Textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} rows={2} placeholder="For example: run the tests before every commit…" />
+            </label>
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <label className="grid max-w-sm flex-1 gap-1 text-caption text-muted">
+                Tags, separated by commas
+                <Input value={newTags} onChange={(e) => setNewTags(e.target.value)} placeholder="style, testing…" />
+              </label>
               <div className="flex items-center gap-2">
-                <Button size="sm" onClick={() => setAdding(false)}>
+                <Button type="button" onClick={() => setAdding(false)}>
                   Cancel
                 </Button>
-                <Button variant="primary" size="sm" disabled={!newContent.trim()} onClick={saveMemory}>
+                <Button type="submit" variant="primary" disabled={!newContent.trim()}>
                   Save memory
                 </Button>
               </div>
             </div>
-          </div>
+          </form>
         )}
 
-        <div className="rounded-[12px] border border-line bg-panel p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'global', 'project', 'repo', 'agent'] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setFilter(s)}
-                  className={clsx(
-                    'rounded-[7px] border px-2.5 py-1 text-caption font-medium capitalize transition',
-                    filter === s ? 'border-crimson-line bg-crimson-soft text-crimson-text' : 'border-line bg-card text-muted hover:text-fg'
-                  )}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-            <div className="relative w-full max-w-xs">
-              <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="FTS5 search memories…" className="pl-8" />
-            </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[{ value: 'all' as const, label: 'All' }, ...(Object.keys(SCOPES) as MemoryScopeKind[]).map((s) => ({ value: s, label: SCOPES[s].plural }))]}
+          />
+          <div className="relative ml-auto w-full max-w-xs mobile:max-w-none">
+            <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search memories…" aria-label="Search memories" className="pl-8" />
           </div>
+        </div>
 
+        <section aria-label="Memories" aria-busy={loading} className="overflow-hidden rounded-[12px] border border-line bg-panel">
           {loading && items.length === 0 ? (
-            <div className="py-8 text-center text-caption text-dim">Searching memories…</div>
+            <p className="py-8 text-center text-caption text-dim">Searching memories…</p>
           ) : items.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-10 text-center">
-              <Brain size={24} className="text-dim" />
-              <div className="text-ui font-medium text-muted">No memories found</div>
+            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+              <Brain size={24} className="text-dim" aria-hidden="true" />
+              <h2 className="text-ui font-medium text-muted">{query.trim() || filter !== 'all' ? 'No memory matches' : 'Nothing remembered yet'}</h2>
               <p className="max-w-md text-caption text-dim">
-                Memories are added when an agent calls <span className="font-mono">memory_save</span>, automatically distilled from durable directives in your chats, or created here.
+                {query.trim() || filter !== 'all'
+                  ? 'Try other words, or show all memories.'
+                  : 'Cloth remembers what you ask it to keep in a chat, and the lasting rules it notices there. Add one yourself with Add memory.'}
               </p>
             </div>
           ) : (
-            <div className="space-y-2">
-              {items.map((m) => (
-                <div key={m.id} className="flex items-start justify-between gap-3 rounded-[10px] border border-line bg-card px-3.5 py-3">
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={clsx('rounded-full border px-2 py-0.5 font-mono text-micro font-medium', SCOPE_STYLES[m.scope])}>{m.scope}</span>
-                      {m.scope !== 'global' && <span className="truncate font-mono text-micro text-dim">{m.scopeId}</span>}
-                      {m.tags.map((t) => (
-                        <span
-                          key={t}
-                          className={clsx(
-                            'rounded-full border px-2 py-0.5 text-micro',
-                            t === 'auto-distilled' ? 'border-skill/30 bg-skill-soft text-skill' : 'border-line bg-elev text-muted'
-                          )}
-                        >
-                          {t}
+            <>
+              <div className={clsx(COLS, 'border-b border-line py-2 text-caption text-dim')}>
+                <span className="mobile:hidden">Applies to</span>
+                <span>Memory</span>
+                <span className="mobile:hidden">Added</span>
+                <span />
+              </div>
+              {items.map((m) => {
+                const scope = SCOPES[m.scope]
+                const extra = m.tags.filter((t) => t !== DISTILLED)
+                return (
+                  <div key={m.id} className={clsx(COLS, 'border-t border-line py-3 text-ui first-of-type:border-t-0')}>
+                    <span className="grid min-w-0 gap-0.5 mobile:hidden">
+                      <span className={scope.tone}>{scope.label}</span>
+                      {m.scope !== 'global' && (
+                        <span className="truncate text-caption text-dim" title={m.scopeId} translate="no">
+                          {shortTarget(m.scopeId)}
                         </span>
-                      ))}
-                    </div>
-                    <div className="text-ui text-fg">{m.content}</div>
+                      )}
+                    </span>
+                    <span className="grid min-w-0 gap-1">
+                      <span className="selectable break-words text-fg">{m.content}</span>
+                      {extra.length > 0 && (
+                        <span className="flex flex-wrap gap-1">
+                          {extra.map((t) => (
+                            <span key={t} className="rounded-full border border-line bg-elev px-2 py-0.5 text-micro text-muted">
+                              {t}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                      <span className="hidden text-caption text-dim mobile:block">
+                        <span className={scope.tone}>{scope.label}</span>, {origin(m).toLowerCase()} {timeAgo(m.updatedAt)}
+                      </span>
+                    </span>
+                    <span className="grid gap-0.5 text-caption mobile:hidden">
+                      <span className={m.tags.includes(DISTILLED) ? 'text-skill' : 'text-muted'}>{origin(m)}</span>
+                      <span className="text-dim">{timeAgo(m.updatedAt)}</span>
+                    </span>
+                    <Button size="sm" onClick={() => void forget(m)} className="justify-self-end">
+                      Forget…
+                    </Button>
                   </div>
-                  <Button size="sm" onClick={() => removeMemory(m.id)} aria-label="Forget memory" className="shrink-0 text-dim hover:text-danger-hi">
-                    <Trash size={13} /> Forget
-                  </Button>
-                </div>
-              ))}
-            </div>
+                )
+              })}
+            </>
           )}
-        </div>
+        </section>
       </div>
     </div>
   )

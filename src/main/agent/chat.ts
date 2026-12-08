@@ -1551,6 +1551,8 @@ export class ChatService {
   private compacting = new Set<string>()
   /** Summary to reattach when the message carrying it was rewound away. */
   private carry = new Map<string, string>()
+  /** Runs before each run of a chat gets ready: moves a chat that can change files into a worktree of its own. */
+  beforeRun?: (id: string) => Promise<void>
 
   constructor(
     private ctx: Ctx,
@@ -2731,6 +2733,7 @@ export class ChatService {
     let scope: ToolScope
     let systemPrompt: string
     try {
+      await this.beforeRun?.(id)
       scope = await this.runScope(id)
       // A message tagging an agent hands it the work with `task`, even in a chat that doesn't use subagents otherwise.
       if (typeof prepared.content !== 'string' && prepared.content.some((c) => c.type === 'text' && c.text.startsWith(AGENT_OPEN))) scope.subagents = true

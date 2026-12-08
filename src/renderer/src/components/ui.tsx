@@ -176,6 +176,7 @@ export function Segmented<T extends string>({ value, onChange, items }: { value:
       {items.map((it) => (
         <button
           key={it.value}
+          type="button"
           title={it.title}
           aria-pressed={value === it.value}
           onClick={() => onChange(it.value)}
@@ -205,6 +206,9 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
       ;(first ?? panel).focus()
     }
     const onKey = (e: KeyboardEvent) => {
+      // A dialog opened from this one is on top: Escape and Tab are its.
+      const dialogs = document.querySelectorAll('[aria-modal="true"]')
+      if (panel && dialogs.length > 1 && dialogs[dialogs.length - 1] !== panel) return
       if (e.key === 'Escape') {
         onCloseRef.current()
         return

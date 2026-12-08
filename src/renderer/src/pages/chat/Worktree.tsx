@@ -6,28 +6,19 @@ import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { confirmAction } from '@/components/ui'
 
-type Update = (p: Partial<ChatSession>) => Promise<void>
-
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** Start a worktree for the chat: a checkout of its folder's repository on a new branch. */
-export async function startWorktree(session: ChatSession, update: Update): Promise<void> {
-  const st = await attempt(() => api.worktrees.start(session.id))
-  // Reload the chat: its folder is now the worktree.
-  if (st) await update({})
-}
-
 /**
- * The chat's worktree in the Folder menu: its branch, how far it is from where it started, and the ways to end it.
+ * The chat's branch at the top of the Git panel: its branch, how far it is from where it started, and the ways to end it.
  * Open pull request keeps the worktree (later work is pushed to the same PR); the others take the chat back to its folder.
  */
-export function WorktreeOptions({ session, update }: { session: ChatSession; update: Update }) {
+export function WorktreeOptions({ session, refreshKey }: { session: ChatSession; refreshKey?: string }) {
   const w = session.worktree
   const [status, setStatus] = useState<WorktreeStatus | null>(null)
   const [busy, setBusy] = useState<WorktreeFinish['action'] | null>(null)
   useEffect(() => {
     if (w) void api.worktrees.status(session.id).then(setStatus, () => undefined)
-  }, [session.id, w?.branch, w?.prUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session.id, w?.branch, w?.prUrl, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!w) return null
 
   const finish = async (action: WorktreeFinish['action']) => {
@@ -36,8 +27,8 @@ export function WorktreeOptions({ session, update }: { session: ChatSession; upd
     const r = await attempt(() => api.worktrees.finish(session.id, action))
     setBusy(null)
     if (!r) return
+    // Finishing emits a setup event, so the chat reloads with its folder back (or still the worktree, for a pull request).
     useApp.getState().toast(r.message, r.ok ? 'ok' : 'error')
-    await update({})
   }
 
   const row = 'flex h-8 items-center gap-2 rounded-lg px-2 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg disabled:opacity-50'

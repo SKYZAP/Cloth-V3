@@ -51,6 +51,35 @@ export class ChatWorktrees {
     return this.status(id)
   }
 
+  /**
+   * Before a chat runs: a chat that can change files in a folder of a git repository moves into a worktree of its
+   * own, so its work stays apart from the folder and from other chats until it's merged. A chat that only reads, runs
+   * in a container, already has a worktree, or whose folder isn't in a repository on a branch,
+   * has changes not committed yet, or is ignored by git stays where it is.
+   * A background job's chat stays where `task` put it: the agent chose then whether it gets a worktree.
+   * A chat running Spec → Ship stays in its folder: the flow gives its workers copies of their own and commits there.
+   */
+  async auto(id: string): Promise<void> {
+    const cur = this.chat.get(id)
+    if (cur.worktree || cur.container || !cur.workspace || cur.fileAccess !== 'write' || cur.origin?.kind === 'job' || cur.workflow) return
+    try {
+      // A worktree starts from the last commit: with changes not committed yet the agent wouldn't see them, so the chat
+      // works in its folder. A folder git ignores has no copy in a checkout at all.
+      if ((await git(cur.workspace, ['check-ignore', '-q', '.'])).code === 0) return
+      const pending = await git(cur.workspace, ['status', '--porcelain'])
+      if (pending.code !== 0 || pending.stdout.trim()) return
+      const t = await createWorkerTree(cur.workspace, this.dir, { slug: 'chat', label: cur.title || 'chat', id: Date.now().toString(36), commitDocs: false })
+      if (!t) return
+      // The chat may have changed while the checkout was made.
+      const now = this.chat.get(id)
+      if (now.worktree || now.workspace !== cur.workspace) return void (await removeWorkerTree(t, true).catch(() => undefined))
+      this.chat.update(id, { workspace: t.workspace, worktree: { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: cur.workspace } })
+      this.changed(id)
+    } catch (err) {
+      this.ctx.log('worktree', `${cur.title}: couldn’t start a worktree, so it works in its folder: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
   async status(id: string): Promise<WorktreeStatus> {
     const w = this.chat.get(id).worktree
     if (!w) throw new Error('This chat isn’t in a worktree')

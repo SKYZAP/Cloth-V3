@@ -346,7 +346,8 @@ reviewer and release / DevOps.
 - **Make a squad** creates an agent per role (`ROLES`: a first name, a purpose, instructions, file access and shell,
   memory on, a look of its own). They are ordinary agents: rename them, change their look, model or instructions
   on their pages. Deleting a squad, or removing a role, keeps the agents.
-- **On the Agents page** each squad shows as its stages: Grill, Build, Review and Done, each with what it does,
+- **Squads**, a button beside New agent on the Agents page, opens them in a dialog (`SquadsModal`), with **Make a squad**
+  at its foot. Each squad shows as its stages: Grill, Build, Review and Done, each with what it does,
   who leads it (face, name, role; click to open the agent), the model it runs on, and buttons to add the optional
   roles that would join it. Under them, **Meet with the squad** has the ceremonies.
 - **Talk to squad** opens the pitch: the squad's faces (the product manager and analyst, who ask first, lit), the
