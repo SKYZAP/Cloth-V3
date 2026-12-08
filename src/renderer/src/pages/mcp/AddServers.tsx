@@ -160,7 +160,7 @@ function Registry({ servers, onAdded, seed }: { servers: ExternalServers; onAdde
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-col overflow-hidden rounded-[10px] border border-line bg-bg max-[760px]:hidden">
+      <div className="flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-bg max-[760px]:hidden">
         {preset ? (
           <PresetPreview key={preset.name} preset={preset} servers={servers} onAdded={onAdded} />
         ) : entry ? (
@@ -219,7 +219,7 @@ function RegistryPreview({ entry, added, servers, onAdded }: { entry: McpRegistr
           <fieldset className="grid gap-1.5">
             <legend className="mb-2 text-ui font-semibold">How it runs</legend>
             {entry.ways.map((w, i) => (
-              <label key={i} className={clsx('flex cursor-default items-start gap-2.5 rounded-[9px] border px-3 py-2.5', w === way ? 'border-line-strong bg-elev' : 'border-line hover:bg-elev')}>
+              <label key={i} className={clsx('flex cursor-default items-start gap-2.5 rounded-lg border px-3 py-2.5', w === way ? 'border-line-strong bg-elev' : 'border-line hover:bg-elev')}>
                 <input type="radio" name="way" checked={w === way} onChange={() => setWayIndex(i)} className="mt-0.5 accent-[var(--color-crimson)]" />
                 <span className="grid min-w-0 gap-0.5">
                   <span className="text-ui">{w.label}</span>
@@ -372,13 +372,13 @@ function Import({ items, servers, onAdded }: { items: ImportItem[] | null; serve
     <div className="flex h-[min(540px,62vh)] flex-col gap-3">
       <p className="text-ui text-muted">Servers set up in Claude Code, Claude Desktop, Cursor, Codex and GitHub Copilot on this computer.</p>
       {list.length ? (
-        <ul className="min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-line p-1">
+        <ul className="min-h-0 flex-1 overflow-y-auto rounded-card border border-line p-1">
           {list.map((i) => {
             const on = picked.has(i.key)
             const taken = i.imported || servers.configs.some((c) => c.name.toLowerCase() === i.name.toLowerCase())
             return (
               <li key={i.key}>
-                <label className={clsx('flex items-center gap-3 rounded-[8px] px-3 py-2.5', taken ? 'opacity-70' : 'hover:bg-elev')}>
+                <label className={clsx('flex items-center gap-3 rounded-lg px-3 py-2.5', taken ? 'opacity-70' : 'hover:bg-elev')}>
                   <input type="checkbox" disabled={taken} checked={on && !taken} onChange={() => setPicked((p) => (p.has(i.key) ? new Set([...p].filter((k) => k !== i.key)) : new Set([...p, i.key])))} className="h-4 w-4 shrink-0 accent-[var(--color-crimson)]" />
                   <span className="grid min-w-0 flex-1 gap-0.5">
                     <span className="text-ui">
@@ -468,7 +468,7 @@ function NewServerTab({ servers, onAdded }: { servers: ExternalServers; onAdded(
         className={clsx('min-h-[96px] font-mono text-caption', problem ? '!border-danger-line' : list.length ? '!border-crimson-line' : '')}
       />
       {list.length > 0 && (
-        <div className="grid gap-3 rounded-[12px] border border-line-strong p-4">
+        <div className="grid gap-3 rounded-xl border border-line-strong p-4">
           <p className="text-ui text-muted">{found && 'summary' in found ? found.summary : ''}</p>
           {named.map((s, i) => (
             <div key={i} className="grid grid-cols-[80px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-ui">

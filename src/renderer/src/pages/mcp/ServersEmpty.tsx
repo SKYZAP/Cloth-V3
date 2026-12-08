@@ -28,7 +28,7 @@ export function ServersEmpty({ servers, onOpen, onAdded, side }: { servers: Exte
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_360px] items-start gap-4 overflow-y-auto pb-6 max-[960px]:grid-cols-[minmax(0,1fr)]">
-      <section aria-labelledby="mcp-empty" className="grid gap-5 rounded-[12px] border border-line bg-elev p-6 mobile:p-4">
+      <section aria-labelledby="mcp-empty" className="grid gap-5 rounded-xl border border-line bg-elev p-6 mobile:p-4">
         <div className="grid max-w-[62ch] gap-1.5">
           <h2 id="mcp-empty" className="text-title font-semibold">
             Give Cloth’s chats more tools
@@ -65,7 +65,7 @@ export function ServersEmpty({ servers, onOpen, onAdded, side }: { servers: Exte
             <h3 className="text-ui font-semibold">Often added first</h3>
             <ul className="grid grid-cols-2 gap-2 max-[720px]:grid-cols-1">
               {first.map((p) => (
-                <li key={p.name} className="flex items-center gap-3 rounded-[10px] border border-line bg-panel px-3 py-2.5">
+                <li key={p.name} className="flex items-center gap-3 rounded-card border border-line bg-panel px-3 py-2.5">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-ui font-semibold" translate="no">
                       {p.name}

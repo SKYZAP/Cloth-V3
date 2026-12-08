@@ -2,7 +2,7 @@ import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ArrowLeft, PencilSimple, Trash } from '@phosphor-icons/react'
 import type { McpClientConfig } from '@shared/types'
-import { Button, Segmented, Switch } from '@/components/ui'
+import { Badge, Button, Segmented, Switch } from '@/components/ui'
 import { ServerForm, aboutOf, commandLine, type ExternalServers } from './ExternalServers'
 import { GuidedServerForm } from './GuidedServerForm'
 import { TONE, stateOf, toolsOf } from './ServerBoard'
@@ -43,7 +43,7 @@ export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; 
             <h2 className="truncate text-section font-semibold" translate="no">
               {editing ? `Edit ${c.name}` : c.name}
             </h2>
-            {!editing && <span className="shrink-0 rounded-md border border-line px-1.5 py-px text-micro text-dim">{c.transport === 'http' ? 'Web' : 'Local'}</span>}
+            {!editing && <Badge tone="dim" className="shrink-0">{c.transport === 'http' ? 'Web' : 'Local'}</Badge>}
           </div>
           {!editing && (
             <>
@@ -94,7 +94,7 @@ export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; 
             {state === 'auth' && c.enabled && <p className="text-caption text-dim">Sign in opens {c.name}’s sign-in page in your browser. Cloth keeps the sign-in, so you only do this once.</p>}
             {state === 'starting' && c.transport === 'http' && !st?.signedIn && <p className="text-caption text-dim">If your browser opened a sign-in page, finish signing in there.</p>}
             {st?.state === 'error' && st.error && (
-              <div role="alert" className="rounded-[10px] border border-danger-line bg-danger-soft px-3 py-2 text-caption">
+              <div role="alert" className="rounded-card border border-danger-line bg-danger-soft px-3 py-2 text-caption">
                 <div className="selectable whitespace-pre-wrap break-words font-mono text-caption text-danger-hi">{st.error}</div>
                 <div className="mt-1.5 text-muted">{c.transport === 'http' ? 'Check the address and token under Edit, then try again.' : 'Check the program and its arguments under Edit, then try again.'}</div>
               </div>
@@ -135,7 +135,7 @@ export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; 
                     <span className="truncate font-mono text-fg/90" translate="no" title={t.name}>
                       {t.name}
                     </span>
-                    {'readOnly' in t && t.readOnly && <span className="shrink-0 rounded-[5px] bg-ok/10 px-1.5 py-px text-micro text-ok">Reads only</span>}
+                    {'readOnly' in t && t.readOnly && <span className="shrink-0 rounded-md bg-ok/10 px-1.5 py-px text-micro text-ok">Reads only</span>}
                   </span>
                   {t.description && <span className="line-clamp-2 leading-snug text-dim">{t.description.split('\n')[0]}</span>}
                 </li>

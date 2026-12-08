@@ -100,7 +100,7 @@ export function ImagePlayground({ model, onClose }: { model: ModelRef | null; on
           </Button>
         </div>
         {image && <GeneratedImageCard image={image} onRetry={() => void run()} className="mx-auto max-w-[400px] pt-1" />}
-        {!image && <div className="rounded-[10px] border border-dashed border-line-strong p-6 text-center text-caption text-dim">Ctrl+Enter to generate.</div>}
+        {!image && <div className="rounded-card border border-dashed border-line-strong p-6 text-center text-caption text-dim">Ctrl+Enter to generate.</div>}
       </div>
     </Modal>
   )

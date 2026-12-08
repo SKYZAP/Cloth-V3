@@ -61,7 +61,7 @@ export function ServerBoard({ servers, selected, onSelect, top }: { servers: Ext
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6 pr-1 max-[960px]:flex-none max-[960px]:overflow-visible max-[960px]:pb-0">
         <div className="grid gap-4">
           {top}
-          <section aria-labelledby="mcp-servers" className="overflow-hidden rounded-[12px] border border-line bg-elev">
+          <section aria-labelledby="mcp-servers" className="overflow-hidden rounded-xl border border-line bg-elev">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5">
               <h2 id="mcp-servers" className="text-ui font-semibold">
                 Servers Cloth’s chats use <span className="font-normal tabular-nums text-dim">{all.length}</span>
@@ -106,7 +106,7 @@ export function ServerBoard({ servers, selected, onSelect, top }: { servers: Ext
       </div>
 
       {open && (
-        <aside aria-label={open.name} className="mb-6 flex w-[420px] shrink-0 flex-col overflow-hidden rounded-[14px] border border-line bg-elev max-[960px]:w-full max-[960px]:flex-none">
+        <aside aria-label={open.name} className="mb-6 flex w-[420px] shrink-0 flex-col overflow-hidden rounded-2xl border border-line bg-elev max-[960px]:w-full max-[960px]:flex-none">
           <ServerDrawer key={open.id} config={open} servers={servers} />
         </aside>
       )}

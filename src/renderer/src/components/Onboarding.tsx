@@ -18,7 +18,7 @@ import {
 } from '@shared/onboarding'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
-import { Button, Input, Select, Spinner, Switch, confirmAction } from './ui'
+import { Button, Chip, Input, Select, Spinner, Switch, confirmAction } from './ui'
 import { Logo } from './Logo'
 import { armSpecShip } from '@/pages/Chat'
 
@@ -261,19 +261,6 @@ function Note({ tone = 'neutral', icon, children }: { tone?: 'neutral' | 'info' 
       {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
       <span className="min-w-0">{children}</span>
     </div>
-  )
-}
-
-function Chip({ on, onClick, children }: { on: boolean; onClick(): void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={clsx('inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-ui', on ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-card text-muted hover:border-line-strong hover:text-fg')}
-    >
-      {children}
-    </button>
   )
 }
 

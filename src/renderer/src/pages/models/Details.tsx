@@ -38,7 +38,7 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
   return (
     <div className="grid content-start gap-4 p-5">
       <div className="min-w-0">
-        <div className="break-all font-mono text-[15px] font-medium" translate="no">
+        <div className="break-all font-mono text-section font-medium" translate="no">
           {row.id}
         </div>
         <div className="mt-1 text-ui text-muted">
@@ -46,7 +46,7 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
           {role.length > 0 && `, ${role.join(', ')}`}
         </div>
       </div>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[12.5px]">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-ui">
         <dt className="text-dim">Context</dt>
         <dd className="font-mono">{row.ctx ? `${ctxLabel(row.ctx)} tokens` : '—'}</dd>
         <dt className="text-dim">Price</dt>
@@ -78,7 +78,7 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
 
       {row.provider && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button type="button" onClick={() => setDialog('conn')} className="rounded py-1 text-left text-[12.5px] text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
+          <button type="button" onClick={() => setDialog('conn')} className="rounded py-1 text-left text-ui text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
             Edit {row.provider.name} connection
           </button>
           <RemoveFromList row={row} />
@@ -157,10 +157,10 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
   }
 
   return (
-    <div className="grid gap-3 rounded-[10px] border border-line bg-bg p-3">
+    <div className="grid gap-3 rounded-card border border-line bg-bg p-3">
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className={clsx('h-2 w-2 shrink-0 rounded-full', dot)} />
-        <span className="min-w-0 flex-1 text-[12.5px]" aria-live="polite">
+        <span className="min-w-0 flex-1 text-ui" aria-live="polite">
           {label}
         </span>
         {!runner.serverPath ? (
@@ -192,7 +192,7 @@ function RemoveFromList({ row }: { row: Row }) {
   return (
     <button
       type="button"
-      className="rounded py-1 text-[12.5px] text-dim hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+      className="rounded py-1 text-ui text-dim hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
       title="Hide it from model pickers until the list is fetched again"
       onClick={async () => {
         await attempt(() => api.providers.setModels(p.id, p.models.filter((m) => m.id !== row.model!.id)))
@@ -212,7 +212,7 @@ function DeleteRunner({ row }: { row: Row }) {
       type="button"
       disabled={isRunning(status)}
       title={isRunning(status) ? 'Stop it first' : undefined}
-      className="w-fit rounded py-1 text-[12.5px] text-dim hover:text-danger-hi disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+      className="w-fit rounded py-1 text-ui text-dim hover:text-danger-hi disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
       onClick={async () => {
         if (!(await confirmAction('Its settings and log go too. The model file stays on disk.', { title: `Delete ${runner.name}?`, confirmLabel: 'Delete', danger: true }))) return
         if (await attempt(() => api.runs.remove(runner.id).then(() => true))) {
@@ -341,9 +341,9 @@ function CompareDialog({ open, row, rows, onClose }: { open: boolean; row: Row; 
             const can = callable(r)
             return (
               <li key={r.key}>
-                <label className={clsx('flex items-center gap-2.5 rounded-[7px] px-2.5 py-2', on ? 'bg-elev-2' : 'hover:bg-elev', !can && 'opacity-60')}>
+                <label className={clsx('flex items-center gap-2.5 rounded-lg px-2.5 py-2', on ? 'bg-elev-2' : 'hover:bg-elev', !can && 'opacity-60')}>
                   <input type="checkbox" checked={on} disabled={!can || (!on && picked.length >= MAX_ARENA)} onChange={() => toggle(r.key)} className="h-4 w-4 accent-[var(--color-crimson)]" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]" translate="no">
+                  <span className="min-w-0 flex-1 truncate font-mono text-ui" translate="no">
                     {r.id}
                   </span>
                   <span className="shrink-0 text-caption text-dim">{can ? r.source : r.runner ? 'Start it first' : 'Provider is off'}</span>
@@ -406,7 +406,7 @@ function EvalDialog({ open, row, evals, onDone, onClose }: { open: boolean; row:
         {suites.map((s) => {
           const last = lastRun(s.name)
           return (
-            <label key={s.name} className={clsx('flex items-center gap-2.5 rounded-[10px] border px-3 py-2.5', suite === s.name ? 'border-line-strong' : 'border-line')}>
+            <label key={s.name} className={clsx('flex items-center gap-2.5 rounded-card border px-3 py-2.5', suite === s.name ? 'border-line-strong' : 'border-line')}>
               <input type="radio" name="suite" checked={suite === s.name} onChange={() => setSuite(s.name)} className="h-4 w-4 accent-[var(--color-crimson)]" />
               <span>
                 <span className="block text-ui">{s.name}</span>

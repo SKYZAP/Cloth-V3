@@ -21,6 +21,10 @@
   --text-title: 20px;
   --text-figure: 28px;
 
+  /* Radius scale: use these, not pixel radii. sm 4px: badges · md 6px: small chips · lg 8px: buttons, inputs, tab pills ·
+     card 10px: list rows, cards · xl 12px: panels and boards · 2xl 16px: dialogs and sheets · full: pills and dots. */
+  --radius-card: 10px;
+
   --color-bg: #09090c;
   --color-panel: #141518;
   /* The chat's side panel: a card on the frame, a step above the conversation's black. */
@@ -699,4 +703,13 @@ html.mobile .holo-full { width: 100%; aspect-ratio: auto; min-height: 280px; }
   .holo-foil { background-position: 0 0, 50% 0; }
   .holo-dot { animation: none !important; }
   .foil-in::before { transition: none; background-position: 50% 50%; }
+}
+
+/* Arena: the judge's ranking draws itself around a model's badge once, when the answers arrive. */
+@keyframes arena-draw {
+  from { stroke-dasharray: 0 100; }
+}
+.arena-ring { animation: arena-draw 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .arena-ring { animation: none; }
 }

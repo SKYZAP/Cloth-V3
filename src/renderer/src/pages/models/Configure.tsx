@@ -137,7 +137,7 @@ export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; ope
       }
     >
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 mobile:grid-cols-1">
-        <div className="col-span-full grid gap-2 rounded-[10px] border border-line bg-bg px-3.5 py-3">
+        <div className="col-span-full grid gap-2 rounded-card border border-line bg-bg px-3.5 py-3">
           <ContextSlider id={`cfg-ctx-${runner.id}`} label="Context" value={context} saved={runner.contextSize} max={meta?.trainedContext ?? null} onDraft={setContext} onCommit={(n) => setContext(n)}>
             {meta && hardware ? (
               <div className="grid gap-1.5">

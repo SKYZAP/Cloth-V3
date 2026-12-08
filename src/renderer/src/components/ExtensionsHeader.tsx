@@ -1,9 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import clsx from 'clsx'
 import { create } from 'zustand'
 import { api, useEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
-import { PageTitle } from '@/components/ui'
+import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 
 export type ExtensionsView = 'servers' | 'tools' | 'activity'
 
@@ -30,36 +29,11 @@ export function ExtensionsHeader({ view, action }: { view: ExtensionsView; actio
   useEffect(loadTools, [])
   useEvent('tools', loadTools)
 
-  const views: { id: ExtensionsView; label: string; count: number | null; open(): void }[] = [
-    { id: 'servers', label: 'MCP servers', count: servers, open: () => (setSection('servers'), setPage('mcp')) },
-    { id: 'tools', label: 'Tools', count: tools, open: () => setPage('tools') },
-    { id: 'activity', label: 'Activity', count: null, open: () => (setSection('activity'), setPage('mcp')) }
+  const tabs: SectionTab[] = [
+    { id: 'servers', label: 'MCP servers', count: servers || null, open: () => (setSection('servers'), setPage('mcp')) },
+    { id: 'tools', label: 'Tools', count: tools || null, open: () => setPage('tools') },
+    { id: 'activity', label: 'Activity', open: () => (setSection('activity'), setPage('mcp')) }
   ]
 
-  return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3">
-      <PageTitle>Extensions</PageTitle>
-      <nav aria-label="Extensions" className="flex gap-0.5 rounded-[9px] border border-line bg-panel p-[3px]">
-        {views.map((v) => {
-          const on = v.id === view
-          return (
-            <button
-              key={v.id}
-              type="button"
-              aria-current={on ? 'page' : undefined}
-              onClick={() => !on && v.open()}
-              className={clsx(
-                'flex h-8 items-center gap-2 rounded-[7px] px-3.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
-                on ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg'
-              )}
-            >
-              {v.label}
-              {v.count !== null && v.count > 0 && <span className="text-caption tabular-nums text-dim">{v.count}</span>}
-            </button>
-          )
-        })}
-      </nav>
-      {action && <div className="ml-auto flex flex-wrap items-center gap-2">{action}</div>}
-    </div>
-  )
+  return <SectionHeader title="Extensions" tabs={tabs} current={view} actions={action} />
 }

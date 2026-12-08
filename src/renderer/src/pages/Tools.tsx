@@ -6,7 +6,7 @@ import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Inspector, refocus } from '@/components/Inspector'
 import { duration, timeAgo } from '@/lib/format'
-import { Button, Field, IconButton, Input, Select, Textarea, confirmAction } from '@/components/ui'
+import { Badge, Button, Field, IconButton, Input, Select, Textarea, confirmAction } from '@/components/ui'
 import { ExtensionsHeader } from '@/components/ExtensionsHeader'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
@@ -158,7 +158,7 @@ export function ToolsPage() {
         title: `From ${c.name}`,
         items: list,
         note: offline ? (
-          <button onClick={() => setPage('mcp')} className="w-full rounded-[11px] px-3 py-2.5 text-left text-ui text-dim hover:bg-elev hover:text-muted">
+          <button onClick={() => setPage('mcp')} className="w-full rounded-card px-3 py-2.5 text-left text-ui text-dim hover:bg-elev hover:text-muted">
             {c.enabled ? (st?.state === 'error' ? `${c.name} couldn’t start. Check it on the MCP page.` : `Its tools are listed once ${c.name} is running.`) : `${c.name} is turned off. Turn it on on the MCP page to see its tools.`}
           </button>
         ) : undefined
@@ -299,7 +299,7 @@ export function ToolsPage() {
               </section>
             ))}
             {!shown.length && builtins.length > 0 && (
-              <div className="grid justify-items-center gap-2 rounded-[14px] border border-dashed border-line-strong px-4 py-7 text-center">
+              <div className="grid justify-items-center gap-2 rounded-2xl border border-dashed border-line-strong px-4 py-7 text-center">
                 <div className="text-body font-semibold">{q ? `No tool matches “${filter.trim()}”` : 'Nothing here yet'}</div>
                 <div className="text-ui text-dim">Make one: describe what it should do and Cloth drafts it.</div>
                 <Button size="sm" icon={<Plus size={12} />} onClick={() => setMaking({ id: null })}>
@@ -327,12 +327,12 @@ function ToolCard({ item: i, usage, selected, onOpen }: { item: Item; usage?: To
       onClick={onOpen}
       aria-pressed={selected}
       className={clsx(
-        'group flex flex-col overflow-hidden rounded-[12px] border text-left transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
+        'group flex flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
         selected ? 'border-crimson-line bg-elev ring-1 ring-crimson-line' : 'border-line bg-panel hover:border-line-strong'
       )}
     >
       <span className="flex gap-3 p-3.5">
-        <span aria-hidden="true" className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]', SOURCE_TILE[i.source])}>
+        <span aria-hidden="true" className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', SOURCE_TILE[i.source])}>
           <i.icon size={15} />
         </span>
         <span className="min-w-0 flex-1">
@@ -348,7 +348,7 @@ function ToolCard({ item: i, usage, selected, onOpen }: { item: Item; usage?: To
       <span className="mt-auto flex items-center gap-2 border-t border-line px-3.5 py-2 text-caption text-dim">
         <span className="min-w-0 truncate">{i.source === 'builtin' ? 'Built in' : i.source === 'mcp' ? i.server : i.kindLabel}</span>
         {pending ? (
-          <span className="ml-auto shrink-0 rounded-full bg-warn/15 px-2 py-0.5 text-caption text-warn">Needs your OK</span>
+          <Badge pill tone="warn" className="ml-auto shrink-0">Needs your OK</Badge>
         ) : usage ? (
           <>
             <span className="ml-auto shrink-0 tabular-nums">
@@ -406,7 +406,7 @@ function ToolDetails({
   return (
     <div className="grid gap-5 px-5 py-5">
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" className={clsx('flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[11px]', SOURCE_TILE[i.source])}>
+        <span aria-hidden="true" className={clsx('flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-card', SOURCE_TILE[i.source])}>
           <i.icon size={20} />
         </span>
         <div className="min-w-0 flex-1">
@@ -430,7 +430,7 @@ function ToolDetails({
       <p className="text-ui leading-relaxed text-fg/90">{i.description}</p>
 
       {t && waiting(t) && (
-        <div className="grid gap-2.5 rounded-[11px] border border-warn/35 bg-warn/5 p-3">
+        <div className="grid gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3">
           <div className="flex gap-2 text-ui leading-relaxed">
             <ShieldAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
             <span>
@@ -465,7 +465,7 @@ function ToolDetails({
         </h3>
         {usage ? (
           <div>
-            <div className="grid grid-cols-3 rounded-[10px] border border-line">
+            <div className="grid grid-cols-3 rounded-card border border-line">
               {[
                 [String(usage.calls), 'uses in 30 days'],
                 [usage.lastAt ? timeAgo(usage.lastAt) : '—', 'last used'],
@@ -501,7 +501,7 @@ function ToolDetails({
           Inputs
         </h3>
         {params.length ? (
-          <div className="rounded-[10px] border border-line">
+          <div className="rounded-card border border-line">
             {params.map((p, n) => (
               <div key={p.name} className={clsx('grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5', n > 0 && 'border-t border-line')}>
                 <span className="min-w-0 break-words font-mono text-caption" translate="no">
@@ -529,9 +529,9 @@ function ToolDetails({
         {users.length ? (
           <div className="flex flex-wrap gap-1.5">
             {users.map((u) => (
-              <span key={u} className="rounded-md border border-line px-2 py-0.5 text-caption">
+              <Badge key={u} tone="dim">
                 {u}
-              </span>
+              </Badge>
             ))}
           </div>
         ) : (
@@ -729,7 +729,7 @@ function ToolMaker({ tool, taken, onBack, onSaved, onDeleted }: { tool: CustomTo
         {!nameOk && <p className="-mt-3 text-caption text-warn">Name it in lowercase with underscores, like weather_for_city.</p>}
 
         {tool && waiting(tool) && (
-          <div className="flex items-start gap-2.5 rounded-[11px] border border-warn/35 bg-warn/5 p-3 text-ui">
+          <div className="flex items-start gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3 text-ui">
             <ShieldAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
             <span>A model made this tool. Read its settings and try it on the right; saving it allows agents to use it.</span>
           </div>
@@ -758,9 +758,9 @@ function ToolMaker({ tool, taken, onBack, onSaved, onDeleted }: { tool: CustomTo
                       role="radio"
                       aria-checked={on}
                       onClick={() => !on && setDraft((d) => ({ ...d, kind: k, config: { ...STARTER[k] } }))}
-                      className={clsx('flex min-h-[78px] gap-3 rounded-[12px] border p-3 text-left', on ? 'border-crimson-line bg-elev-2' : 'border-line hover:border-line-strong')}
+                      className={clsx('flex min-h-[78px] gap-3 rounded-xl border p-3 text-left', on ? 'border-crimson-line bg-elev-2' : 'border-line hover:border-line-strong')}
                     >
-                      <span aria-hidden="true" className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]', on ? 'bg-crimson text-white' : 'bg-elev-2 text-muted')}>
+                      <span aria-hidden="true" className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', on ? 'bg-crimson text-white' : 'bg-elev-2 text-muted')}>
                         <K.icon size={16} />
                       </span>
                       <span className="grid content-start gap-0.5">
@@ -789,10 +789,10 @@ function ToolMaker({ tool, taken, onBack, onSaved, onDeleted }: { tool: CustomTo
           </ol>
 
           <aside aria-label="Test" className="grid gap-3 min-[1000px]:sticky min-[1000px]:top-4">
-            <div className="rounded-[16px] border border-line bg-panel px-4 pb-4">
+            <div className="rounded-2xl border border-line bg-panel px-4 pb-4">
               <TryIt key={draft.params.map((p) => p.name).join()} fields={draft.params} run={(args) => api.tools.test({ kind: draft.kind, config: draft.config, params: draft.params }, args)} title="Test it" />
             </div>
-            <details className="rounded-[16px] border border-line bg-panel px-4 py-3">
+            <details className="rounded-2xl border border-line bg-panel px-4 py-3">
               <summary className="cursor-default text-ui font-medium">What the AI sees</summary>
               <pre className="selectable mt-2 overflow-x-auto whitespace-pre-wrap font-mono text-caption text-muted">
                 {[draft.name, draft.description || '(no description yet)', '', ...draft.params.map((p) => `${p.name}  ${PARAM_TYPES.find((x) => x.value === p.type)?.label.toLowerCase()}  ${p.required ? 'needed' : 'optional'}  ${p.description}`)].join('\n')}

@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import clsx from 'clsx'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
-import { PageTitle } from '@/components/ui'
+import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 
 type View = 'knowledge' | 'memories'
 
@@ -31,30 +30,7 @@ export function KnowledgeHeader({ page, actions, refresh = 0 }: { page: View; ac
   }, [refresh])
   const counts: Record<View, string | null> = { knowledge: String(collections), memories: memories === null ? null : memories >= 1000 ? '999+' : String(memories) }
 
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-      <PageTitle>Knowledge</PageTitle>
-      <nav aria-label="Knowledge" className="flex gap-0.5 rounded-[9px] border border-line bg-panel p-[3px]">
-        {VIEWS.map((v) => {
-          const on = v.page === page
-          return (
-            <button
-              key={v.page}
-              type="button"
-              aria-current={on ? 'page' : undefined}
-              onClick={() => !on && setPage(v.page)}
-              className={clsx(
-                'flex h-8 items-center gap-2 rounded-[7px] px-3.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
-                on ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg'
-              )}
-            >
-              {v.label}
-              {counts[v.page] !== null && <span className="text-caption tabular-nums text-dim">{counts[v.page]}</span>}
-            </button>
-          )
-        })}
-      </nav>
-      {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
-    </div>
-  )
+  const tabs: SectionTab[] = VIEWS.map((v) => ({ id: v.page, label: v.label, count: counts[v.page], open: () => setPage(v.page) }))
+
+  return <SectionHeader title="Knowledge" tabs={tabs} current={page} actions={actions} />
 }

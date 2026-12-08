@@ -105,8 +105,9 @@ export function matchesSource(row: Row, source: SourceFilter, starred: Set<strin
   }
 }
 
-export type Chip = 'any' | 'reasoning' | 'vision' | 'tools' | 'free'
-export const CHIPS: { id: Chip; label: string }[] = [
+/** A capability filter on the Library. */
+export type CapFilter = 'any' | 'reasoning' | 'vision' | 'tools' | 'free'
+export const CHIPS: { id: CapFilter; label: string }[] = [
   { id: 'any', label: 'Any' },
   { id: 'reasoning', label: 'Reasoning' },
   { id: 'vision', label: 'Vision' },
@@ -114,7 +115,7 @@ export const CHIPS: { id: Chip; label: string }[] = [
   { id: 'free', label: 'Free' }
 ]
 
-export function matchesChip(row: Row, chip: Chip): boolean {
+export function matchesChip(row: Row, chip: CapFilter): boolean {
   if (chip === 'any') return true
   if (chip === 'free') return row.free || (!!row.price && row.price.input === 0 && row.price.output === 0)
   return row.caps.includes(chip)

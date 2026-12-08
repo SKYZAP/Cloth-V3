@@ -98,7 +98,7 @@ export function McpPage() {
 /** Cloth's server couldn't start (often the port is taken): what happened and the fix, pinned to the bottom. */
 function PortProblem({ status, setStatus, onUsePort }: { status: McpStatus; setStatus(s: McpStatus): void; onUsePort(p: number): void }) {
   return (
-    <div role="alert" className="absolute inset-x-6 bottom-4 z-30 mx-auto flex max-w-[900px] flex-wrap items-center gap-3 rounded-[12px] border border-warn/40 bg-elev-2 px-4 py-2.5 text-ui shadow-lg shadow-black/40">
+    <div role="alert" className="absolute inset-x-6 bottom-4 z-30 mx-auto flex max-w-[900px] flex-wrap items-center gap-3 rounded-xl border border-warn/40 bg-elev-2 px-4 py-2.5 text-ui shadow-lg shadow-black/40">
       <span className="font-medium text-warn">{status.error}</span>
       <span className="min-w-[200px] flex-1 text-muted">{/in use/.test(status.error ?? '') ? 'Another program, often a second Cloth window, is using it, so other apps can’t reach this Cloth.' : 'Other apps can’t reach Cloth until it starts.'}</span>
       {status.suggestedPort ? (
@@ -119,7 +119,7 @@ function Activity({ calls }: { calls: McpCallLog[] }) {
   const [filter, setFilter] = useState<Filter>('all')
   const shown = calls.filter((c) => filter === 'all' || c.direction === filter)
   return (
-    <section aria-labelledby="mcp-activity" className="rounded-[12px] border border-line bg-elev">
+    <section aria-labelledby="mcp-activity" className="rounded-xl border border-line bg-elev">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5">
         <h2 id="mcp-activity" className="text-ui font-semibold">
           Tool calls

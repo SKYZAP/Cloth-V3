@@ -3,7 +3,8 @@ import clsx from 'clsx'
 import type { SystemUsage } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt, useApp, type Page } from '@/lib/store'
-import { Button, Modal, PageTitle } from '@/components/ui'
+import { Button, Modal } from '@/components/ui'
+import { SectionHeader } from '@/components/SectionHeader'
 import { AddModelModal } from '../run/AddModel'
 import { BACKEND, FLAVOUR, engineStatus, shortTag } from '../run/Engine'
 import { AddProvider } from './AddProvider'
@@ -47,7 +48,7 @@ function meters(u: SystemUsage | null) {
       detail: u?.gpu ? `about ${GiB(u.gpu.usedMiB)} / ${GiB(u.gpu.totalMiB)} GB` : 'No GPU found',
       color: 'bg-crimson'
     },
-    { label: 'CPU', name: u ? `CPU, ${u.cores} threads` : 'CPU', pct: u?.cpuPct ?? 0, detail: `${u?.cpuPct ?? 0}% busy`, color: 'bg-[#8a8aff]' },
+    { label: 'CPU', name: u ? `CPU, ${u.cores} threads` : 'CPU', pct: u?.cpuPct ?? 0, detail: `${u?.cpuPct ?? 0}% busy`, color: 'bg-series-7' },
     { label: 'RAM', name: 'Memory', pct: ramPct, detail: u ? `${GiB(u.ramUsedMiB)} / ${GiB(u.ramTotalMiB)} GB` : '', color: 'bg-ok' }
   ]
 }
@@ -75,55 +76,40 @@ export function ModelsHeader() {
   const m = meters(usage)
 
   return (
-    <header className="shrink-0 border-b border-line px-6 pt-5 mobile:px-3 mobile:pt-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageTitle>Models</PageTitle>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => open('pc')}
-            aria-label={`This PC: GPU ${m[0].pct}%, CPU ${m[1].pct}%, memory ${m[2].pct}%. Show details`}
-            className="flex h-[34px] items-center gap-3.5 rounded-[7px] border border-line bg-panel px-3 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:hidden"
-          >
-            {m.map((x) => (
-              <span key={x.label} aria-hidden="true" className="flex w-[84px] flex-col gap-1">
-                <span className="flex justify-between text-[11.5px]">
-                  <span className="text-muted">{x.label}</span>
-                  <span className="font-mono tabular-nums">{x.pct}%</span>
-                </span>
-                <span className="h-1 overflow-hidden rounded-sm bg-line">
-                  <span className={clsx('block h-full', x.color)} style={{ width: `${x.pct}%` }} />
-                </span>
-              </span>
-            ))}
-          </button>
-          <Button className="h-[34px]" onClick={() => open('addLocal')}>
-            Add local model
-          </Button>
-          <Button variant="primary" className="h-[34px]" onClick={() => open('addProvider')}>
-            Add provider
-          </Button>
-        </div>
-      </div>
-      <nav aria-label="Models" className="mt-4 flex gap-5">
-        {TABS.map((t) => {
-          const on = t.page === page || !!t.also?.includes(page)
-          return (
-            <button
-              key={t.page}
-              type="button"
-              aria-current={on ? 'page' : undefined}
-              onClick={() => !on && setPage(t.page)}
-              className={clsx(
-                '-mb-px border-b-2 pb-2.5 pt-2 text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                on ? 'border-crimson font-medium text-fg' : 'border-transparent text-muted hover:text-fg'
-              )}
-            >
-              {t.label}
-            </button>
-          )
-        })}
-      </nav>
+    <header className="shrink-0 border-b border-line px-6 py-5 mobile:px-3 mobile:py-3">
+      <SectionHeader
+        title="Models"
+        current={TABS.find((t) => t.page === page || t.also?.includes(page))?.page ?? 'providers'}
+        tabs={TABS.map((t) => ({ id: t.page, label: t.label, open: () => setPage(t.page) }))}
+        actions={
+          <>
+              <button
+                type="button"
+                onClick={() => open('pc')}
+                aria-label={`This PC: GPU ${m[0].pct}%, CPU ${m[1].pct}%, memory ${m[2].pct}%. Show details`}
+                className="flex h-[34px] items-center gap-3.5 rounded-lg border border-line bg-panel px-3 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:hidden"
+              >
+                {m.map((x) => (
+                  <span key={x.label} aria-hidden="true" className="flex w-[84px] flex-col gap-1">
+                    <span className="flex justify-between text-micro">
+                      <span className="text-muted">{x.label}</span>
+                      <span className="font-mono tabular-nums">{x.pct}%</span>
+                    </span>
+                    <span className="h-1 overflow-hidden rounded-sm bg-line">
+                      <span className={clsx('block h-full', x.color)} style={{ width: `${x.pct}%` }} />
+                    </span>
+                  </span>
+                ))}
+              </button>
+            <Button className="h-[34px]" onClick={() => open('addLocal')}>
+              Add local model
+            </Button>
+            <Button variant="primary" className="h-[34px]" onClick={() => open('addProvider')}>
+              Add provider
+            </Button>
+          </>
+        }
+      />
 
       <PcDialog open={dialog === 'pc'} usage={usage} onClose={close} />
       <EngineDialog open={dialog === 'engine'} onClose={close} />
@@ -194,7 +180,7 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
         {usage?.gpu && <p className="-mt-1.5 text-caption text-dim">GPU memory counts Cloth's own local models, worked out from their files and context.</p>}
 
         <div className="pt-1 text-caption text-dim">Engines</div>
-        <div className="flex items-center gap-2.5 rounded-[10px] border border-line px-3 py-2.5">
+        <div className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
           <span className="min-w-0 flex-1">
             <span className="block text-ui">llama.cpp</span>
             <span className="mt-0.5 block text-caption text-dim">
@@ -212,7 +198,7 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
             Manage
           </Button>
         </div>
-        <div className="flex items-center gap-2.5 rounded-[10px] border border-line px-3 py-2.5">
+        <div className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
           <span className="min-w-0 flex-1">
             <span className="block text-ui">Ollama</span>
             <span className="mt-0.5 block text-caption text-dim">
@@ -240,7 +226,7 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
         <div className="pt-1 text-caption text-dim">Loaded now</div>
         {usage?.loaded.length ? (
           usage.loaded.map((l) => (
-            <div key={l.id} className="flex items-center gap-2.5 rounded-[10px] border border-line px-3 py-2.5">
+            <div key={l.id} className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
               <span className="min-w-0 flex-1 truncate font-mono text-caption" translate="no">
                 {l.name}
               </span>
@@ -259,7 +245,7 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
             </div>
           ))
         ) : (
-          <p className="rounded-[10px] border border-dashed border-line px-3 py-3 text-caption text-dim">No local model is loaded.</p>
+          <p className="rounded-card border border-dashed border-line px-3 py-3 text-caption text-dim">No local model is loaded.</p>
         )}
         <p className="text-caption text-dim">Updates every 2 seconds while this window is open.</p>
       </div>

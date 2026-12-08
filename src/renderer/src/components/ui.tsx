@@ -119,17 +119,45 @@ const tones: Record<Tone, string> = {
   dim: 'bg-transparent text-dim border-line'
 }
 
-export function Badge({ tone = 'neutral', children, className, title }: { tone?: Tone; children: ReactNode; className?: string; title?: string }) {
+/** A short status or count label. `pill`: fully rounded, for values that sit in a row (timings, ranks, names). */
+export function Badge({ tone = 'neutral', pill, children, className, title }: { tone?: Tone; pill?: boolean; children: ReactNode; className?: string; title?: string }) {
   return (
-    <span title={title} className={clsx('inline-flex items-center gap-1 rounded border px-1.5 py-px text-micro font-medium leading-4 whitespace-nowrap', tones[tone], className)}>
+    <span title={title} className={clsx('inline-flex items-center gap-1 border px-1.5 py-px text-micro font-medium leading-4 whitespace-nowrap', pill ? 'rounded-full px-2' : 'rounded', tones[tone], className)}>
       {children}
     </span>
   )
 }
 
-export function Dot({ tone = 'neutral', pulse }: { tone?: Tone; pulse?: boolean }) {
+/** A toggle pill for filters and multi-choice picks; `on` marks it chosen. */
+export function Chip({ on, onClick, children, className }: { on: boolean; onClick(): void; children: ReactNode; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={clsx(
+        'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+        on ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-card text-muted hover:border-line-strong hover:text-fg',
+        className
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** A status dot. `label` names it for screen readers when nothing beside it says the same; `className` may set its own colour (a provider's). */
+export function Dot({ tone = 'neutral', pulse, label, className }: { tone?: Tone; pulse?: boolean; label?: string; className?: string }) {
   const color = { neutral: 'bg-dim', crimson: 'bg-crimson', danger: 'bg-danger', ok: 'bg-ok', warn: 'bg-warn', info: 'bg-info', dim: 'bg-line-strong' }[tone]
-  return <span className={clsx('inline-block h-2 w-2 shrink-0 rounded-full', color, pulse && 'pulse-crimson')} />
+  return (
+    <span
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      title={label}
+      className={clsx('inline-block h-2 w-2 shrink-0 rounded-full', className ?? color, pulse && 'pulse-crimson')}
+    />
+  )
 }
 
 export function Card({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {

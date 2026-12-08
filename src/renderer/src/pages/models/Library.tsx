@@ -4,14 +4,14 @@ import { Check, Copy, Cpu, GearSix, MagnifyingGlass, Star, X } from '@phosphor-i
 import type { EvalSuiteReport } from '../../../../main/evals'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Empty, Input, Select } from '@/components/ui'
+import { Button, Chip, Dot, Empty, Input, Select } from '@/components/ui'
 import { Inspector, InspectorHead } from '@/components/Inspector'
 import { engineStatus } from '../run/Engine'
 import { useNarrow } from '../run/shared'
 import { Details } from './Details'
 import { ModelsHeader } from './ModelsHeader'
 import { ensureLocal, useLocal } from './local'
-import { CHIPS, ago, buildRows, capsLabel, ctxLabel, fetchedTimes, isLocalUrl, isOllama, isRunning, markFetched, matchesChip, matchesSource, priceLabel, type Chip, type Row } from './rows'
+import { CHIPS, ago, buildRows, capsLabel, ctxLabel, fetchedTimes, isLocalUrl, isOllama, isRunning, markFetched, matchesChip, matchesSource, priceLabel, type CapFilter, type Row } from './rows'
 import { useModelsUi, type SourceFilter } from './ui'
 
 const COLS = 'grid grid-cols-[24px_minmax(170px,1.6fr)_minmax(120px,1fr)_64px_minmax(150px,1.3fr)_110px] items-center gap-x-3'
@@ -35,7 +35,7 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   const openDialog = useModelsUi((s) => s.open)
   const narrow = useNarrow()
   const [q, setQ] = useState('')
-  const [chip, setChip] = useState<Chip>('any')
+  const [chip, setChip] = useState<CapFilter>('any')
   const [refreshing, setRefreshing] = useState(false)
   const [fetched, setFetched] = useState(fetchedTimes)
   const [evals, setEvals] = useState<EvalSuiteReport[]>([])
@@ -164,7 +164,7 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
                         on ? 'bg-elev-2 text-fg' : 'text-muted hover:text-fg'
                       )}
                     >
-                      <span aria-hidden="true" className={clsx('h-[7px] w-[7px] shrink-0 rounded-full', s.dot)} />
+                      <Dot className={s.dot} />
                       <span className="min-w-0 flex-1 truncate">{s.name}</span>
                       <span className="font-mono text-caption tabular-nums text-dim">{s.onClick ? 'Connect' : s.count}</span>
                     </button>
@@ -176,11 +176,11 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
           <button
             type="button"
             onClick={() => openDialog('engine')}
-            className="mt-2 flex items-center gap-2 rounded-md px-2 py-[7px] text-left text-[12.5px] text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+            className="mt-2 flex items-center gap-2 rounded-md px-2 py-[7px] text-left text-ui text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
           >
             <GearSix size={14} aria-hidden="true" />
             Manage llama.cpp
-            {update && <span role="img" aria-label="Update available" className="ml-auto h-[7px] w-[7px] rounded-full bg-warn" />}
+            {update && <span className="ml-auto"><Dot tone="warn" label="Update available" /></span>}
           </button>
         </aside>
 
@@ -203,18 +203,9 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
               ))}
             </Select>
             {CHIPS.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={chip === c.id}
-                onClick={() => setChip(c.id)}
-                className={clsx(
-                  'h-7 rounded-full border px-[11px] text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                  chip === c.id ? 'border-crimson-line bg-crimson-soft text-crimson-text' : 'border-line text-muted hover:text-fg'
-                )}
-              >
+              <Chip key={c.id} on={chip === c.id} onClick={() => setChip(c.id)} className="text-caption">
                 {c.label}
-              </button>
+              </Chip>
             ))}
             <span className="flex-1" />
             <span className="text-caption text-dim">{fetchedLine}</span>
@@ -270,11 +261,11 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
                           type="button"
                           aria-current={on ? 'true' : undefined}
                           onClick={() => pick(r)}
-                          className="flex min-w-0 items-center gap-2 text-left font-mono text-[12.5px] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-crimson-line"
+                          className="flex min-w-0 items-center gap-2 text-left font-mono text-ui after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-crimson-line"
                           translate="no"
                         >
                           <span className="truncate">{r.id}</span>
-                          {live && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok" title="Running" />}
+                          {live && <Dot tone="ok" label="Running" />}
                         </button>
                         <span className="truncate text-muted">{r.source}</span>
                         <span className="text-right font-mono text-caption text-muted">{ctxLabel(r.ctx)}</span>
@@ -347,9 +338,9 @@ function LogPanel({ runnerId, title, port }: { runnerId: string; title: string; 
   }
   const tone = (l: string) => (/error|failed/i.test(l) ? 'text-danger-hi' : /listening on|server is listening/i.test(l) ? 'text-ok' : /print_timing|launch_slot|processing/i.test(l) ? 'text-muted' : 'text-dim')
   return (
-    <div role="region" aria-label={`Logs for ${title}`} className="flex h-[236px] shrink-0 flex-col border-t border-line-strong bg-[#09090b]">
+    <div role="region" aria-label={`Logs for ${title}`} className="flex h-[236px] shrink-0 flex-col border-t border-line-strong bg-bg">
       <div className="flex items-center gap-2.5 border-b border-line/60 px-4 py-2">
-        <span className="text-[12.5px] font-medium">Logs</span>
+        <span className="text-ui font-medium">Logs</span>
         <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted" translate="no">
           {title}, llama-server on port {port}
         </span>
@@ -371,7 +362,7 @@ function LogPanel({ runnerId, title, port }: { runnerId: string; title: string; 
           const el = e.currentTarget
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
         }}
-        className="selectable min-h-0 flex-1 overflow-auto px-4 py-2 font-mono text-[11.5px] leading-[1.7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+        className="selectable min-h-0 flex-1 overflow-auto px-4 py-2 font-mono text-micro leading-[1.7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
         translate="no"
       >
         {lines.map((l, i) => (

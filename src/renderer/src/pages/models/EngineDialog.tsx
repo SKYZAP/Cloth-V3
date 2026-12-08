@@ -134,13 +134,13 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
     >
       <div className="grid gap-4">
         {curDownload ? (
-          <div className="rounded-[10px] border border-line bg-elev px-3.5 py-3">
+          <div className="rounded-card border border-line bg-elev px-3.5 py-3">
             <ProgressBar p={curDownload} label={`Updating llama.cpp${update ? ` to ${shortTag(update.tag)}` : ''}`} onCancel={() => void attempt(() => api.runs.cancelDownload(curDownload.id))} />
           </div>
         ) : (
           update &&
           build && (
-            <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-warn/40 bg-warn/10 px-3.5 py-3">
+            <div className="flex flex-wrap items-center gap-3 rounded-card border border-warn/40 bg-warn/10 px-3.5 py-3">
               <span className="min-w-0 flex-1 text-ui">
                 <span translate="no">{shortTag(update.tag)}</span> is available. You're on <span translate="no">{shortTag(build.tag)}</span>.
               </span>
@@ -165,7 +165,7 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
               <label
                 key={b}
                 className={clsx(
-                  'flex cursor-default items-start gap-2.5 rounded-[10px] border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-crimson-line',
+                  'flex cursor-default items-start gap-2.5 rounded-card border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-crimson-line',
                   on ? 'border-crimson-line bg-crimson-soft/40' : 'border-line hover:bg-elev'
                 )}
               >
@@ -189,7 +189,7 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
               Check now
             </Button>
           </div>
-          <ul className="divide-y divide-line rounded-[10px] border border-line" aria-label="Versions">
+          <ul className="divide-y divide-line rounded-card border border-line" aria-label="Versions">
             {offerLatest && latest && (
               <li className="flex flex-wrap items-center gap-2.5 px-3 py-2">
                 <span className="w-[86px] font-mono text-caption" translate="no">

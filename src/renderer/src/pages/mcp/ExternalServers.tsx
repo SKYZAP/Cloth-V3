@@ -136,7 +136,7 @@ export function ServerForm({ initial, taken, onSave, onCancel }: { initial?: Mcp
   const kinds = parsed.servers.map((x) => `${x.name} (${x.transport === 'http' ? 'web address' : 'program'})`)
   return (
     <div className="grid gap-2">
-      <div className="h-[220px] overflow-hidden rounded-[10px] border border-line bg-bg focus-within:border-crimson-line" onBlur={tidy}>
+      <div className="h-[220px] overflow-hidden rounded-card border border-line bg-bg focus-within:border-crimson-line" onBlur={tidy}>
         <Editor value={text} onChange={setText} lang="json" placeholder={EXAMPLE} />
       </div>
       <div aria-live="polite" className="min-h-4 text-caption">
