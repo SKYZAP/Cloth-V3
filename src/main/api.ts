@@ -435,6 +435,10 @@ export function createApi(s: Services): ClothApi {
       installEngine: (flavour, backend) => s.runs.installEngine(flavour, backend),
       useEngine: async (flavour, backend) => s.runs.useEngine(flavour, backend),
       setEngineAutoCheck: async (on) => s.runs.setEngineAutoCheck(on),
+      removeEngine: (path) => s.runs.removeEngine(path),
+      usage: async () => s.runs.usage(),
+      localModelFiles: async () => s.runs.localModelFiles(),
+      saveLog: (id) => s.runs.saveLog(id),
       searchModels: (query) => s.runs.searchModels(query),
       hubFiles: (repo, params) => s.runs.hubFiles(repo, params),
       addHubModel: (input) => s.runs.addHubModel(input)

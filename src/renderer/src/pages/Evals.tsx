@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { CheckCircle, Flask, Play, Plus, Scales, Trash, Trophy, WarningCircle } from '@phosphor-icons/react'
+import { CheckCircle, Play, Plus, Trash, Trophy, WarningCircle } from '@phosphor-icons/react'
 import type { ModelRef } from '@shared/types'
 import type { ArenaComparison, EvalCase, EvalSuiteReport } from '../../../main/evals'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Spinner, Textarea } from '@/components/ui'
+import { ModelsHeader } from './models/ModelsHeader'
+import { useModelsUi } from './models/ui'
 
 interface ModelOption {
   key: string
@@ -15,12 +17,13 @@ interface ModelOption {
   local?: boolean
 }
 
-const DEFAULT_CASES: EvalCase[] = [
+export const DEFAULT_CASES: EvalCase[] = [
   { id: 'json-strict', prompt: 'Return a JSON object with keys "status" set to "ok" and "items" as an array of 3 numbers. Reply with JSON only.', jsonValid: true, contains: ['status', 'items'] },
   { id: 'complexity', prompt: 'In 2 sentences, state the time complexity of finding the top-k elements of N vectors using a min-heap.', contains: ['log'] }
 ]
 
-export function EvalsPage() {
+/** Models › Arena (`view` 'arena') and Models › Evals ('suite'). */
+export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   const providers = useApp((s) => s.providers)
   const settings = useApp((s) => s.settings)
 
@@ -42,7 +45,7 @@ export function EvalsPage() {
     return out
   }, [providers])
 
-  const [tab, setTab] = useState<'arena' | 'suite'>('arena')
+  const tab = view
   const [modelFilter, setModelFilter] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [judgeKey, setJudgeKey] = useState<string>('')
@@ -59,6 +62,15 @@ export function EvalsPage() {
   useEffect(() => {
     void api.evals.history().then(setHistory, () => undefined)
   }, [])
+
+  // Compare in Arena (the Library) hands over the models to start with, once.
+  useEffect(() => {
+    const seed = useModelsUi.getState().arenaSeed
+    if (!seed || !models.length) return
+    useModelsUi.getState().setArenaSeed(null)
+    const keys = seed.map((r) => `${r.providerId}::${r.modelId}`).filter((k) => models.some((m) => m.key === k))
+    if (keys.length) setSelectedKeys(keys)
+  }, [models])
 
   useEffect(() => {
     if (!selectedKeys.length && models.length) {
@@ -130,31 +142,10 @@ export function EvalsPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
+    <div className="flex h-full flex-col">
+      <ModelsHeader />
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <div className="mx-auto max-w-[1160px] space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-title font-semibold tracking-tight text-fg">Model Arena &amp; Eval Harness</h1>
-            <p className="mt-0.5 text-ui text-dim">Compare cloud and local models side-by-side or run deterministic &amp; LLM-judged assertion suites.</p>
-          </div>
-          <div className="inline-flex rounded-[9px] border border-line bg-panel p-0.5">
-            <button
-              type="button"
-              onClick={() => setTab('arena')}
-              className={clsx('flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-caption font-medium transition', tab === 'arena' ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg')}
-            >
-              <Scales size={14} /> Side-by-Side Arena
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('suite')}
-              className={clsx('flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-caption font-medium transition', tab === 'suite' ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg')}
-            >
-              <Flask size={14} /> Eval Suites ({history.length})
-            </button>
-          </div>
-        </div>
-
         {/* Model selection bar */}
         <div className="rounded-[12px] border border-line bg-panel p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -363,6 +354,7 @@ export function EvalsPage() {
           </div>
         )}
       </div>
+    </div>
     </div>
   )
 }

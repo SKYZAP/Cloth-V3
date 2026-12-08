@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { ArrowLeft, ArrowSquareOut, Brain, DownloadSimple, Heart, Lock, MagnifyingGlass, Monitor } from '@phosphor-icons/react'
-import type { Hardware, HubFiles, HubFit, HubModel, Runner } from '@shared/types'
+import { ArrowLeft, ArrowSquareOut, Brain, DownloadSimple, FolderOpen, Heart, Lock, MagnifyingGlass, Monitor, UploadSimple } from '@phosphor-icons/react'
+import type { EnginesState, Hardware, HubFiles, HubFit, HubModel, LocalModelFile, Runner } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
@@ -31,9 +31,34 @@ export function hardwareLine(hw: Hardware): string {
   return gpu ? `${gpu.name}, ${Math.round(gpu.totalMiB / 1024)} GB · ${ram}` : `No GPU found · ${ram}`
 }
 
-/** Search Hugging Face for GGUF models, see which sizes suit this PC, and add one as a runner. */
-export function AddModelModal({ open, hardware, onClose, onAdded }: { open: boolean; hardware: Hardware | null; onClose(): void; onAdded(r: Runner): void }) {
+/**
+ * Search Hugging Face for GGUF models, see which sizes suit this PC, and add one as a runner; or add a .gguf
+ * file already on disk (`fromDisk` opens on that side).
+ */
+export function AddModelModal({
+  open,
+  hardware,
+  onClose,
+  onAdded,
+  fromDisk = false,
+  runners = [],
+  engines = null
+}: {
+  open: boolean
+  hardware: Hardware | null
+  onClose(): void
+  onAdded(r: Runner): void
+  fromDisk?: boolean
+  /** Runners there are already, to pick a free port for a file from disk. */
+  runners?: Runner[]
+  /** The llama.cpp build a file from disk runs on. */
+  engines?: EnginesState | null
+}) {
   const narrow = useNarrow()
+  const [disk, setDisk] = useState(fromDisk)
+  useEffect(() => {
+    if (open) setDisk(fromDisk)
+  }, [open, fromDisk])
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<HubModel[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -106,11 +131,14 @@ export function AddModelModal({ open, hardware, onClose, onAdded }: { open: bool
               <li key={m.id}>
                 <button
                   type="button"
-                  onClick={() => setPicked(m)}
-                  aria-current={picked?.id === m.id ? 'true' : undefined}
+                  onClick={() => {
+                    setPicked(m)
+                    setDisk(false)
+                  }}
+                  aria-current={!disk && picked?.id === m.id ? 'true' : undefined}
                   className={clsx(
                     'grid w-full gap-1 rounded-[10px] px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                    picked?.id === m.id ? 'bg-elev-2' : 'hover:bg-elev'
+                    !disk && picked?.id === m.id ? 'bg-elev-2' : 'hover:bg-elev'
                   )}
                 >
                   <span className="flex min-w-0 items-center gap-2">
@@ -179,6 +207,9 @@ export function AddModelModal({ open, hardware, onClose, onAdded }: { open: bool
               className="w-full pl-8"
             />
           </label>
+          <Button icon={<FolderOpen size={14} />} aria-pressed={disk} className={clsx(disk && '!border-crimson-line !bg-crimson-soft')} onClick={() => setDisk(true)}>
+            Add from disk
+          </Button>
           {hardware && (
             <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
               <Monitor size={14} className="shrink-0 text-dim" aria-hidden="true" />
@@ -188,12 +219,22 @@ export function AddModelModal({ open, hardware, onClose, onAdded }: { open: bool
         </div>
 
         {narrow ? (
-          <div className="flex h-[60vh] min-h-0 flex-col">{picked ? <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} /> : list}</div>
+          <div className="flex h-[60vh] min-h-0 flex-col">
+            {disk ? (
+              <DiskPane hardware={hardware} runners={runners} engines={engines} onBack={() => setDisk(false)} onAdded={onAdded} />
+            ) : picked ? (
+              <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} />
+            ) : (
+              list
+            )}
+          </div>
         ) : (
           <div className="grid h-[min(760px,68vh)] min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4">
             {list}
             <div className="flex min-h-0 flex-col rounded-[12px] border border-line bg-elev">
-              {picked ? (
+              {disk ? (
+                <DiskPane hardware={hardware} runners={runners} engines={engines} onAdded={onAdded} />
+              ) : picked ? (
                 <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} />
               ) : (
                 <p className="m-auto max-w-[260px] text-center text-ui text-dim">Choose a model to see its sizes and how each fits this PC.</p>
@@ -348,6 +389,148 @@ function MemoryPreview({ need, hardware }: { need: number; hardware: Hardware })
         <div className={clsx('h-full rounded-full', spill > 0 ? 'bg-warn' : 'bg-ok')} style={{ width: `${pct}%` }} />
       </div>
       {spill > 0 && <p className="text-caption text-warn">About {(spill / GB).toFixed(1)} GB goes to system memory, which is several times slower.</p>}
+    </div>
+  )
+}
+
+const FIRST_PORT = 8091
+const GGUF = [{ name: 'GGUF model', extensions: ['gguf'] }]
+
+/** A model a file this size needs with an 8K context, roughly (same rule as the Hugging Face sizes). */
+const needFor = (bytes: number) => bytes + 0.6 * GB + Math.min(bytes / (5 * GB), 6) * 0.5 * GB
+
+function fitFor(bytes: number, hw: Hardware | null): HubFit | null {
+  if (!hw) return null
+  const need = needFor(bytes)
+  const vram = (hw.gpus[0]?.totalMiB ?? 0) * MiB
+  if (vram && need <= vram * 0.95) return 'gpu'
+  if (hw.gpus[0]?.vendor === 'apple') return 'too-big'
+  return need <= vram + hw.ramMiB * MiB * 0.6 ? 'ram' : 'too-big'
+}
+
+/** Add a .gguf already on this PC: Cloth runs it where it is, without copying it. */
+function DiskPane({ hardware, runners, engines, onBack, onAdded }: { hardware: Hardware | null; runners: Runner[]; engines: EnginesState | null; onBack?(): void; onAdded(r: Runner): void }) {
+  const [files, setFiles] = useState<LocalModelFile[] | null>(null)
+  const [chosen, setChosen] = useState<{ path: string; size: number | null } | null>(null)
+  const [mmproj, setMmproj] = useState('')
+  const [adding, setAdding] = useState(false)
+  useEffect(() => {
+    void api.runs.localModelFiles().then(
+      (list) => {
+        setFiles(list)
+        const first = list.find((f) => !f.projector)
+        if (first) setChosen((c) => c ?? { path: first.path, size: first.size })
+      },
+      () => setFiles([])
+    )
+  }, [])
+  const models = files?.filter((f) => !f.projector) ?? []
+  const projectors = files?.filter((f) => f.projector) ?? []
+  const pick = async (title: string) => (await attempt(() => api.app.pickPaths({ title, filters: GGUF })))?.[0] ?? null
+  const choose = async () => {
+    const path = await pick('Choose a model')
+    if (path) setChosen({ path, size: files?.find((f) => f.path === path)?.size ?? null })
+  }
+  const add = async () => {
+    if (!chosen) return
+    setAdding(true)
+    const taken = new Set(runners.map((r) => r.port))
+    let port = FIRST_PORT
+    while (taken.has(port)) port++
+    const name = (chosen.path.split(/[\\/]/).pop() ?? 'Model').replace(/\.gguf$/i, '').replace(/[-_]+/g, ' ')
+    const serverPath = engines?.installed.find((b) => b.flavour === engines.current?.flavour && b.backend === engines.current.backend)?.path ?? null
+    const r = await attempt(() =>
+      api.runs.create({ name, modelPath: chosen.path, mmprojPath: mmproj.trim() || null, serverPath, port, gpuLayers: 99, contextSize: 8192, flashAttention: true, useInChats: true })
+    )
+    setAdding(false)
+    if (r) onAdded(r)
+  }
+  const outside = chosen && !models.some((f) => f.path === chosen.path)
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-start gap-2 border-b border-line px-4 py-3">
+        {onBack && <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} />} onClick={onBack} aria-label="Back to results" />}
+        <div className="min-w-0 flex-1">
+          <div className="text-body font-semibold">Add from disk</div>
+          <p className="mt-0.5 text-caption text-dim">Use a GGUF file you already have. Cloth reads it in place and doesn't copy it.</p>
+        </div>
+      </div>
+      <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto overscroll-contain px-4 py-3">
+        <button
+          type="button"
+          onClick={() => void choose()}
+          className="flex h-[120px] flex-col items-center justify-center gap-2 rounded-[10px] border border-dashed border-line-strong bg-bg text-ui text-muted transition-colors hover:border-crimson-line hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+        >
+          <UploadSimple size={20} aria-hidden="true" />
+          Choose a .gguf file
+        </button>
+        {outside && chosen && (
+          <div className="grid gap-0.5 rounded-[10px] border border-crimson-line bg-elev-2 px-3 py-2">
+            <span className="truncate font-mono text-caption font-medium" translate="no" title={chosen.path}>
+              {chosen.path.split(/[\\/]/).pop()}
+            </span>
+            <span className="truncate text-caption text-dim" title={chosen.path}>
+              {chosen.path}
+            </span>
+          </div>
+        )}
+        <div className="text-caption text-dim">Found in your models folder</div>
+        {files === null ? (
+          <p className="flex items-center gap-2 text-caption text-dim">
+            <Spinner size={12} /> Looking…
+          </p>
+        ) : !models.length ? (
+          <p className="text-caption text-dim">No .gguf files there yet. Models you download from Hugging Face land there too.</p>
+        ) : (
+          <fieldset className="grid gap-1">
+            <legend className="sr-only">Models folder</legend>
+            {models.map((f) => {
+              const fit = fitFor(f.size, hardware)
+              const on = chosen?.path === f.path
+              return (
+                <label
+                  key={f.path}
+                  className={clsx(
+                    'grid cursor-default grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-[10px] border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-crimson-line',
+                    on ? 'border-crimson-line bg-elev-2' : 'border-line hover:bg-elev-2'
+                  )}
+                >
+                  <input type="radio" name="disk-file" checked={on} onChange={() => setChosen({ path: f.path, size: f.size })} className="accent-[var(--color-crimson)]" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-mono text-caption font-medium" translate="no">
+                      {f.name}
+                    </span>
+                    <span className="block truncate text-caption text-dim" title={f.path}>
+                      {fileSize(f.size)}
+                    </span>
+                  </span>
+                  {fit && <FitPill fit={fit} />}
+                </label>
+              )
+            })}
+          </fieldset>
+        )}
+        <label className="grid gap-1.5 text-caption text-dim">
+          Vision file (optional)
+          <div className="flex gap-2">
+            <Input className="min-w-0 flex-1 font-mono" placeholder="mmproj-*.gguf" list="mmproj-found" value={mmproj} onChange={(e) => setMmproj(e.target.value)} spellCheck={false} />
+            <Button onClick={() => void pick('Choose a vision file (mmproj)').then((p) => p && setMmproj(p))}>Choose…</Button>
+          </div>
+          <datalist id="mmproj-found">
+            {projectors.map((p) => (
+              <option key={p.path} value={p.path} />
+            ))}
+          </datalist>
+        </label>
+      </div>
+      <div className="grid gap-3 border-t border-line px-4 py-3">
+        {hardware && chosen?.size ? <MemoryPreview need={needFor(chosen.size)} hardware={hardware} /> : null}
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="primary" loading={adding} disabled={!chosen} onClick={() => void add()}>
+            Add model
+          </Button>
+        </div>
+      </div>
     </div>
   )
 }

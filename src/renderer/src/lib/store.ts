@@ -3,15 +3,19 @@ import type { Collection, ModelRef, Provider, Settings } from '@shared/types'
 import { api } from './api'
 import type { OnboardingStep } from '@shared/onboarding'
 
-export type Page = 'dashboard' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'tools' | 'workflows' | 'providers' | 'run' | 'evals' | 'mcp' | 'design' | 'settings' | 'swatches'
+export type Page = 'dashboard' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'tools' | 'workflows' | 'providers' | 'run' | 'arena' | 'evals' | 'mcp' | 'design' | 'settings' | 'swatches'
 
-interface Toast {
+export interface Toast {
   id: number
   kind: 'ok' | 'error' | 'info'
   text: string
   at: number
   /** A button on the toast (it stays until dismissed). */
   action?: { label: string; run(): void }
+  /** A notification's heading, above `text`. */
+  title?: string
+  /** Several buttons, for a notification that needs a choice (the first is the main one). */
+  actions?: { label: string; run(): void; primary?: boolean }[]
 }
 
 /** What the design page opens on: a project's design system, or the list with that project in mind. */
@@ -52,6 +56,12 @@ interface AppState {
   setNotificationsOpen(open: boolean): void
   notifications: Toast[]
   clearNotifications(): void
+  /** Notifications posted with notify() since the log was last opened: the bell shows how many. */
+  unread: number
+  /** Post to the notification log only (no toast), with a heading and buttons; `key` replaces an earlier one. */
+  notify(n: { title: string; text: string; kind?: Toast['kind']; actions?: Toast['actions']; key?: string }): void
+  /** Take a notification out of the log (its buttons are done with). */
+  dismissNotification(id: number): void
   /** Currently open chat id (used by Ctrl+K model switcher). */
   activeChatId: string | null
   setActiveChatId(id: string | null): void
@@ -116,9 +126,17 @@ export const useApp = create<AppState>((set, get) => ({
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   notificationsOpen: false,
-  setNotificationsOpen: (notificationsOpen) => set({ notificationsOpen }),
+  setNotificationsOpen: (notificationsOpen) => set(notificationsOpen ? { notificationsOpen, unread: 0 } : { notificationsOpen }),
   notifications: [],
   clearNotifications: () => set({ notifications: [] }),
+  unread: 0,
+  notify: ({ title, text, kind = 'info', actions, key }) => {
+    const id = ++toastSeq
+    const entry: Toast & { key?: string } = { id, kind, title, text, at: Date.now(), ...(actions ? { actions } : {}), ...(key ? { key } : {}) }
+    const rest = key ? get().notifications.filter((n) => (n as Toast & { key?: string }).key !== key) : get().notifications
+    set({ notifications: [entry, ...rest].slice(0, 50), unread: get().unread + 1 })
+  },
+  dismissNotification: (id) => set({ notifications: get().notifications.filter((n) => n.id !== id) }),
   activeChatId: localStorage.getItem('cloth.chat') || null,
   setActiveChatId: (activeChatId) => set({ activeChatId }),
   reconnectTick: 0,

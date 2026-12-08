@@ -31,11 +31,11 @@ const BACKEND_ABOUT: Record<EngineBackend, string> = {
 /** The builds this computer can run: Metal on a Mac, the Windows builds elsewhere. */
 export const PLATFORM_BACKENDS: EngineBackend[] = window.cloth.platform === 'darwin' ? ['metal'] : ['vulkan', 'rocm', 'cuda', 'cpu']
 
-const buildNumber = (tag: string) => Number(/b(\d+)/.exec(tag)?.[1] ?? 0)
+export const buildNumber = (tag: string) => Number(/b(\d+)/.exec(tag)?.[1] ?? 0)
 /** A tag as shown: "your own build" for one found on disk rather than installed by Cloth. */
 export const tagLabel = (tag: string) => (tag === 'local' ? 'your own build' : tag)
 /** "prism-b10787-73bfe6c" → "b10787", for buttons. */
-const shortTag = (tag: string) => tag.replace(/^prism-/, '').replace(/-[0-9a-f]{7}$/, '')
+export const shortTag = (tag: string) => tag.replace(/^prism-/, '').replace(/-[0-9a-f]{7}$/, '')
 const DAY = 24 * 60 * 60 * 1000
 
 /** The installed build of a kind, newest first. */

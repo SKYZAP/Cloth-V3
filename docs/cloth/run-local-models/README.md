@@ -1,7 +1,8 @@
 # Run local models
 
-The Run page downloads llama.cpp builds and GGUF models, starts `llama-server` processes ("runners"), and makes
-each running model available to chats as a free, local provider.
+Cloth downloads llama.cpp builds and GGUF models, starts `llama-server` processes ("runners"), and makes each
+running model available to chats as a free, local provider. In the UI, runners are rows in **Models › Library**
+(source "llama.cpp, this PC"); see [models-and-providers](../models-and-providers/README.md#the-models-section).
 
 ## Code map
 
@@ -13,7 +14,12 @@ each running model available to chats as a free, local provider.
 | `src/main/run/hub.ts` | Hugging Face search, quantisation parsing, grouping GGUF files and judging how they fit |
 | `src/main/run/gguf.ts` | Reads a GGUF header (metadata only): trained context, layer shape, chat template, reasoning kind |
 | `src/main/run/download.ts`, `zip.ts`, `untar.ts` | Resumable downloads, archive extraction |
-| `src/renderer/src/pages/Run.tsx`, `pages/run/*` | Run page: runner list, editor, Add model (search Hugging Face), Engine picker, live logs |
+| `src/renderer/src/pages/models/local.ts` | `useLocal`: runners, their status and downloads, engines and hardware, one copy for the Models section, kept current by `runs` events |
+| `src/renderer/src/pages/models/Configure.tsx` | Configure a runner: context slider with the memory it needs, Thinking, and llama-server's options |
+| `src/renderer/src/pages/models/EngineDialog.tsx` | The llama.cpp engine dialog |
+| `src/renderer/src/pages/models/engineUpdates.tsx` | The weekly update check, its notification, `updateEngine()` and the progress toast |
+| `src/renderer/src/pages/run/AddModel.tsx` | Add a model: search Hugging Face, or Add from disk |
+| `src/renderer/src/pages/run/Engine.tsx`, `RunnerView.tsx`, `shared.tsx` | Shared pieces: engine status and labels, the memory estimate (`usage`), progress bars, devices |
 
 ## Concepts
 
@@ -45,7 +51,7 @@ Settings › Reset can keep both, because they're gigabytes (`MODEL_DIRS`).
    ```
    llama-server -m <model> [--mmproj <proj>] [--device ROCm0] -ngl <layers> -fa on|off -c <ctx>
      --host 127.0.0.1 --port <port> --alias <alias> [--temp/--top-p/--top-k/--min-p]
-     <reasoning args> <extra args>
+     [-t <threads>] [-b <batch>] [--reasoning-budget <n>] <reasoning args> <extra args>
    ```
 
    - `cwd` is the server's folder, so its DLLs load.
@@ -74,10 +80,33 @@ event.
 | `installEngine(flavour, backend)` | Download the asset for this platform (`assetPatterns`: Windows zip per backend; macOS tar.gz per chip), extract, record the build |
 | `useEngine(flavour, backend)` | Make that build current; runners without their own server path use it |
 | `installedEngines()` | Also finds older PrismML downloads and `~/llama-prism` |
+| `removeEngine(path)` | Delete a build Cloth downloaded (its `<tag>-<backend>` folder). Refused for the build in use and one a running model uses; models that pointed at it move to the current build |
 | `runtimeOptions()` / `downloadRuntime(id, backend)` | The older per-runner runtime download, for Bonsai (`RUNTIME_BACKENDS`: hip-radeon, vulkan, cuda-12.4, cpu) |
 
 The recommended backend (`recommendedBackend`): Metal on a Mac, CUDA for NVIDIA, Vulkan for any other GPU, CPU
 with no GPU.
+
+## In the Models section
+
+- **A runner's box** in the Library's details: its state (running with about how much memory, starting, stopped,
+  an error, downloading, or what it still needs), Start/Stop, **Configure** and **Show logs**.
+- **Configure** (`Configure.tsx`): a context **slider** (`ContextSlider`, up to the trained context) with the memory
+  it needs and whether it fits on the GPU (`usage` in `RunnerView.tsx`); Thinking; GPU layers (blank is all),
+  CPU threads, batch size, temperature, reasoning budget, port, GPU and extra arguments. **Save and restart**
+  restarts a running model; **Change engine** opens the engine dialog. Runner fields `threads`, `batchSize` and
+  `reasoningBudget` are new (all optional).
+- **llama.cpp engine** (`EngineDialog.tsx`): an update banner, PrismML or Official, the build (Vulkan, ROCm, CUDA,
+  CPU, or Metal on a Mac) with a hint for this PC's GPU, the **versions** of that build (the latest release with
+  Install; installed ones with Use or In use, and Remove), Check now, **Check for new builds every week**, and **Use
+  your own llama-server**. Use and your own server move every model that ran on one of Cloth's builds to it and
+  restart the running ones; Bonsai stays on a PrismML build.
+- **Updates** (`engineUpdates.tsx`, mounted by the app): with the weekly check on, `checkEngines` runs when the
+  last check is a week old. A newer release of the build in use is posted once to the notification log (the bell
+  shows an unread count) with **Update now**, **See versions** and **Later**. Updating shows a progress toast; when
+  it's done, models that were running on the old build restart on the new one.
+- **This PC** (`runs.usage`): CPU load since the last call, memory in use, and the GPU memory Cloth's running
+  models take, estimated from their files and context.
+- Older versions can't be installed: Install always fetches the newest release.
 
 ## Hardware
 
@@ -118,9 +147,11 @@ vocabulary) are skipped. `modelMeta(id)` exposes:
   - **default**: from `reasoning_effort|default('xhigh')` or `set reasoning_effort = 'medium'`;
   - **off**: the template reads `enable_thinking`.
 
-### Reasoning on the Run page
+### Reasoning
 
-The Reasoning section offers exactly that: Default (named when the template says, "Default is Max for this model"),
+Configure (Models › Library › a runner) has a **Thinking** switch: off is `off`, on goes back to the runner's
+level (or `default`). A built-in model with fixed levels can't turn it off. A **reasoning budget** caps the tokens
+spent thinking (`--reasoning-budget`, only while thinking is on). The older per-runner Reasoning section offered: Default (named when the template says, "Default is Max for this model"),
 Off when thinking can be turned off, then the template's levels (xhigh shows as Max). Bonsai 2.5 gets Default, Off,
 Low, Medium and Max. The built-in Bonsai 2 keeps its fixed levels (`RUNNER_LEVELS`) with no Default.
 

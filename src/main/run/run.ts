@@ -1,8 +1,8 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { homedir } from 'node:os'
+import { cpus, freemem, homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Readable } from 'node:stream'
 import type {
@@ -28,7 +28,9 @@ import type {
   RunnerReasoning,
   RunnerStatus,
   RuntimeBackend,
-  RuntimeOptions
+  RuntimeOptions,
+  LocalModelFile,
+  SystemUsage
 } from '@shared/types'
 import { REASONING_LEVELS, RUNNER_LEVELS } from '@shared/types'
 import { json } from '../core/db'
@@ -194,6 +196,10 @@ export function buildCommand(runner: Runner, server: string, info: ReasoningInfo
   if (s.topP !== undefined && s.topP !== null) args.push('--top-p', String(s.topP))
   if (s.topK !== undefined && s.topK !== null) args.push('--top-k', String(s.topK))
   if (s.minP !== undefined && s.minP !== null) args.push('--min-p', String(s.minP))
+  if (runner.threads && runner.threads > 0) args.push('-t', String(runner.threads))
+  if (runner.batchSize && runner.batchSize > 0) args.push('-b', String(runner.batchSize))
+  // Off already sends a budget of 0; a set budget only applies while thinking is on.
+  if (runner.reasoning !== 'off' && runner.reasoningBudget !== undefined && runner.reasoningBudget !== null && runner.reasoningBudget >= 0) args.push('--reasoning-budget', String(runner.reasoningBudget))
   // A built-in with its own levels takes an effort level whatever its header says.
   const builtinLevels = runner.builtin ? RUNNER_LEVELS[runner.builtin] : undefined
   args.push(...reasoningArgs(runner.reasoning, builtinLevels ? 'levels' : kind, builtinLevels ? { reasoningLevels: [...builtinLevels], thinkingOff: meta.thinkingOff } : meta))
@@ -1068,6 +1074,91 @@ export class RunService {
   /** This computer, for picking downloads. */
   private target(): EngineTarget {
     return { platform: this.deps.platform, arch: this.deps.arch }
+  }
+
+  /**
+   * Delete a build Cloth downloaded: its whole `<tag>-<backend>` folder. Refused for the build in use, for one a
+   * running model uses, and for anything outside Cloth's runtimes folder (your own builds stay yours).
+   */
+  async removeEngine(path: string): Promise<EnginesState> {
+    const build = this.installedEngines().find((b) => b.path === path)
+    if (!build) throw new Error('That llama.cpp build is not installed')
+    const root = this.enginesDir(build.flavour)
+    if (!path.startsWith(root)) throw new Error('Only builds Cloth downloaded can be removed here')
+    if (this.currentBuild()?.path === path) throw new Error('This build is in use. Use another one first.')
+    const busy = this.list().filter((r) => r.serverPath === path && this.live.has(r.id))
+    if (busy.length) throw new Error(`${busy.map((r) => r.name).join(', ')} ${busy.length === 1 ? 'runs' : 'run'} on this build. Stop ${busy.length === 1 ? 'it' : 'them'} first.`)
+    const top = path.slice(root.length).split(/[\\/]/).filter(Boolean)[0]
+    if (!top) throw new Error('Could not find the build folder')
+    await rm(join(root, top), { recursive: true, force: true })
+    // Models that pointed at it move to the build in use.
+    const next = this.currentBuild()?.path ?? null
+    for (const r of this.list()) if (r.serverPath === path) this.update(r.id, { serverPath: next })
+    return this.engines()
+  }
+
+  private cpuSample: { idle: number; total: number } | null = null
+
+  /** CPU load since the last call, memory in use, and about how much GPU memory the running models take. */
+  async usage(): Promise<SystemUsage> {
+    const all = cpus()
+    const idle = all.reduce((n, c) => n + c.times.idle, 0)
+    const total = all.reduce((n, c) => n + c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq, 0)
+    const prev = this.cpuSample
+    this.cpuSample = { idle, total }
+    const cpuPct = prev && total > prev.total ? Math.round((1 - (idle - prev.idle) / (total - prev.total)) * 100) : 0
+    const hw = await this.hardware()
+    const loaded = this.list()
+      .filter((r) => this.live.has(r.id))
+      .map((r) => {
+        const meta = this.metaOf(r)
+        const bytes = meta ? meta.fileBytes + meta.projectorBytes + (meta.kvBytesPerToken ?? 0) * r.contextSize + 0.45 * 1024 ** 3 : 0
+        return { id: r.id, name: r.name, aboutMiB: Math.round(bytes / 1024 / 1024), onGpu: r.gpuLayers > 0 }
+      })
+    const gpu = hw.gpus[0]
+    return {
+      cpuPct: Math.max(0, Math.min(100, cpuPct)),
+      cores: all.length,
+      ramUsedMiB: Math.round((totalmem() - freemem()) / 1024 / 1024),
+      ramTotalMiB: Math.round(totalmem() / 1024 / 1024),
+      gpu: gpu ? { name: gpu.name, totalMiB: gpu.totalMiB, usedMiB: Math.min(gpu.totalMiB, loaded.filter((l) => l.onGpu).reduce((n, l) => n + l.aboutMiB, 0)) } : null,
+      loaded: loaded.map(({ id, name, aboutMiB }) => ({ id, name, aboutMiB }))
+    }
+  }
+
+  /** A runner's output so far, written to `<data>/logs/llama-<name>.log`. */
+  async saveLog(id: string): Promise<string> {
+    const r = this.get(id)
+    const dir = join(this.ctx.dataDir, 'logs')
+    await mkdir(dir, { recursive: true })
+    const file = join(dir, `llama-${safeName(r.name)}.log`)
+    await writeFile(file, this.logsOf(id).join('\n') + '\n', 'utf8')
+    return file
+  }
+
+  /** .gguf files under Cloth's models folder, by name, a few folders deep. */
+  localModelFiles(): LocalModelFile[] {
+    const out: LocalModelFile[] = []
+    const walk = (dir: string, depth: number) => {
+      for (const name of safeReaddir(dir)) {
+        const path = join(dir, name)
+        let st
+        try {
+          st = statSync(path)
+        } catch {
+          continue
+        }
+        if (st.isDirectory()) {
+          if (depth > 0) walk(path, depth - 1)
+        } else if (/\.gguf$/i.test(name) && !/\.part$/i.test(name)) {
+          // Only the first shard of a split model is opened.
+          if (/-0*(?:[2-9]|\d{2,})-of-\d+\.gguf$/i.test(name)) continue
+          out.push({ path, name, size: st.size, projector: /mmproj/i.test(name) })
+        }
+      }
+    }
+    walk(this.modelsDir(), 3)
+    return out.sort((a, b) => a.name.localeCompare(b.name))
   }
 
   /** Make an installed build the one new models use. */

@@ -451,6 +451,14 @@ export interface ClothApi {
     installEngine(flavour: import('./types').EngineFlavour, backend: import('./types').EngineBackend): Promise<import('./types').EnginesState>
     useEngine(flavour: import('./types').EngineFlavour, backend: import('./types').EngineBackend): Promise<import('./types').EnginesState>
     setEngineAutoCheck(on: boolean): Promise<import('./types').EnginesState>
+    /** Delete an installed build Cloth downloaded (not the one in use, nor one a running model uses). */
+    removeEngine(path: string): Promise<import('./types').EnginesState>
+    /** CPU, memory and GPU memory in use now, with the local models that are loaded. */
+    usage(): Promise<import('./types').SystemUsage>
+    /** .gguf files in Cloth's models folder (Hugging Face downloads and files put there by hand). */
+    localModelFiles(): Promise<import('./types').LocalModelFile[]>
+    /** Write a runner's output so far to a file in Cloth's logs folder and return its path (to open it). */
+    saveLog(id: string): Promise<string>
     /** GGUF models on Hugging Face. */
     searchModels(query: string): Promise<import('./types').HubModel[]>
     /** A repo's sizes, each checked against this PC, one recommended. */

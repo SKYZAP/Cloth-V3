@@ -257,7 +257,7 @@ function Setup({
 }
 
 /** Memory a runner would use: what each part takes, against the GPU (or system memory without one). */
-function usage(meta: ModelMeta | null, hardware: Hardware | null, runner: Runner, context: number) {
+export function usage(meta: ModelMeta | null, hardware: Hardware | null, runner: Runner, context: number) {
   const gpu = runner.gpuLayers > 0 ? hardware?.gpus[0] : undefined
   const cap = gpu ? gpu.totalMiB * MiB : (hardware?.ramMiB ?? 0) * MiB
   const weights = meta?.fileBytes ?? 0
@@ -270,7 +270,7 @@ function usage(meta: ModelMeta | null, hardware: Hardware | null, runner: Runner
   return { gpu, cap, weights, vision, cache, total, maxFit }
 }
 
-function MemoryMeter({ meta, hardware, runner, context }: { meta: ModelMeta | null; hardware: Hardware | null; runner: Runner; context: number }) {
+export function MemoryMeter({ meta, hardware, runner, context }: { meta: ModelMeta | null; hardware: Hardware | null; runner: Runner; context: number }) {
   if (!meta || !hardware) {
     return (
       <p className="flex items-center gap-2 text-caption text-dim">
@@ -358,7 +358,7 @@ const LEVEL_LABEL: Record<ReasoningLevel, string> = { low: 'Low', medium: 'Mediu
  * Off when the template can turn thinking off; Default for the template's own choice, named when it says.
  * `only`: a built-in model with fixed levels (Bonsai 2), with no Default to fall back on.
  */
-function Reasoning({ meta, only, value, locked, onChange }: { meta: Pick<ModelMeta, 'reasoning' | 'reasoningLevels' | 'reasoningDefault' | 'thinkingOff'>; only?: ReasoningLevel[]; value: RunnerReasoning; locked: boolean; onChange(v: RunnerReasoning): void }) {
+export function Reasoning({ meta, only, value, locked, onChange }: { meta: Pick<ModelMeta, 'reasoning' | 'reasoningLevels' | 'reasoningDefault' | 'thinkingOff'>; only?: ReasoningLevel[]; value: RunnerReasoning; locked: boolean; onChange(v: RunnerReasoning): void }) {
   const levels: ReasoningLevel[] = only ?? meta.reasoningLevels ?? (meta.reasoning === 'levels' ? ['low', 'medium', 'high'] : [])
   const def = meta.reasoningDefault
   const items: { value: RunnerReasoning; label: string; title?: string }[] = [

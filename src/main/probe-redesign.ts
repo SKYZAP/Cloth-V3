@@ -1,4 +1,5 @@
 // Dev-only: screenshots of the redesigned card pages (Models, Automations, Agents) at desktop and phone widths.
+import type { McpClientConfig } from '@shared/types'
 import type { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -68,6 +69,8 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
   const old = s.workflows.createAutomation({ name: 'Lint on save', automation: { ...base, prompt: 'Run the linter on files that changed and fix what it finds.' }, cronEnabled: false })
   s.ctx.db.prepare('UPDATE workflows SET graph = ? WHERE id = ?').run(JSON.stringify({ nodes: [], edges: [], workspace: null, automation: { ...base, prompt: 'Run the linter on files that changed.', watch: { kind: 'files' } } }), old.id)
   s.workflows.retireFileWatches()
+  const probePages = (process.env.CLOTH_PROBE_PAGES ?? 'Models').split(',')
+  if (probePages.includes('Models')) await seedLocalModels(s)
   win.webContents.reload()
   await wait(2500)
   const js = (code: string) => win.webContents.executeJavaScript(code)
@@ -92,7 +95,7 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     win.webContents.reload()
     await wait(2500)
   }
-  const navPages = pages.filter((p) => !['Plan', 'Squads', 'Folder', 'Setup', 'Export'].includes(p))
+  const navPages = pages.filter((p) => !['Plan', 'Squads', 'Folder', 'Setup', 'Export', 'Extensions'].includes(p))
   for (const label of navPages) {
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === ${JSON.stringify(label)})?.click()`)
     await wait(1200)
@@ -115,6 +118,7 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     const wide = await js(`[...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > innerWidth + 2).length`)
     note(`${label}: captured, overflowing elements=${wide}`)
   }
+  if (pages.includes('Models')) await probeModels(win, outDir, note)
   if (pages.includes('Knowledge')) {
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Knowledge')?.click()`)
     await wait(1200)
@@ -199,6 +203,72 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     writeFileSync(join(outDir, 'setup-agent-narrow.png'), await shot(win))
     note('setup overflow at 1024: ' + (await js(measure)))
     await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
+  }
+  if (pages.includes('Extensions')) {
+    // Layout C: the starting page with no servers, then servers in each state with the sidebar, Tools and Activity.
+    const click = (label: string, sel = 'nav button') => js(`[...document.querySelectorAll(${JSON.stringify(sel)})].find(b => (b.getAttribute('aria-label') || b.textContent).trim().startsWith(${JSON.stringify(label)}))?.click()`)
+    const size = async (width: number, height: number) => {
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await wait(900)
+    }
+    const overflow = `JSON.stringify([...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > innerWidth + 2).map(e => e.tagName + '.' + String(e.className).slice(0, 50)).slice(0, 5))`
+    await click('Extensions')
+    await wait(1500)
+    writeFileSync(join(outDir, 'extensions-empty.png'), await shot(win))
+    note('empty: ' + (await js(`document.querySelector('#mcp-empty')?.textContent ?? 'no heading'`)))
+    const mk = (name: string, more: Partial<McpClientConfig>): McpClientConfig => ({ id: `probe-${name.toLowerCase()}`, name, transport: 'stdio', command: 'npx', args: ['-y', `@probe/${name.toLowerCase()}`], env: {}, enabled: true, defaultOn: false, approval: 'ask', ...more })
+    const list = [
+      mk('Playwright', { args: ['-y', '@playwright/mcp@latest'] }),
+      mk('GitHub', { transport: 'http', command: '', args: [], url: 'https://api.githubcopilot.com/mcp/' }),
+      mk('Broken', { command: 'cloth-probe-no-such-program', args: [] }),
+      mk('Postgres', { enabled: false, args: ['-y', '@modelcontextprotocol/server-postgres', 'postgresql://localhost/shop'] })
+    ]
+    s.settings.update({ mcpClients: list })
+    s.ctx.kv.set('mcp.knownTools.probe-playwright', [
+      { name: 'browser_navigate', description: 'Open a page in the browser.' },
+      { name: 'browser_snapshot', description: 'Read the page as an accessibility tree.', readOnly: true },
+      { name: 'browser_click', description: 'Click an element on the page.' },
+      { name: 'browser_take_screenshot', description: 'Take a screenshot of the page.', readOnly: true }
+    ])
+    s.ctx.kv.set('mcp.knownTools.probe-github', [
+      { name: 'list_issues', description: 'List the issues of a repository.', readOnly: true },
+      { name: 'create_pull_request', description: 'Open a pull request.' }
+    ])
+    await s.mcpClients.start('probe-broken').catch(() => undefined)
+    win.webContents.reload()
+    await wait(2500)
+    await click('Extensions')
+    await wait(1500)
+    writeFileSync(join(outDir, 'extensions-servers.png'), await shot(win))
+    note('rows: ' + (await js(`[...document.querySelectorAll('section[aria-labelledby=mcp-servers] li button')].map(b => b.getAttribute('aria-label')).join(' | ')`)))
+    note('sidebar: ' + (await js(`document.querySelector('aside h2')?.textContent ?? 'no sidebar'`)))
+    await click('Playwright', 'section[aria-labelledby=mcp-servers] li button')
+    await wait(600)
+    writeFileSync(join(outDir, 'extensions-server-picked.png'), await shot(win))
+    note('reads only: ' + (await js(`[...document.querySelectorAll('aside li')].filter(l => l.textContent.includes('Reads only')).length`)))
+    await js(`document.querySelector('section button[aria-expanded]')?.click()`)
+    await wait(600)
+    writeFileSync(join(outDir, 'extensions-share-open.png'), await shot(win))
+    await size(1024, 800)
+    writeFileSync(join(outDir, 'extensions-servers-narrow.png'), await shot(win))
+    note('servers overflow at 1024: ' + (await js(overflow)))
+    await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride')
+    await wait(600)
+    await click('Tools', 'nav[aria-label=Extensions] button')
+    await wait(1500)
+    writeFileSync(join(outDir, 'extensions-tools.png'), await shot(win))
+    note('tools header: ' + (await js(`[...document.querySelectorAll('main button')].map(b => b.textContent.trim()).filter(t => /Add (tool|server)/.test(t)).join(' | ')`)))
+    await click('Activity', 'nav[aria-label=Extensions] button')
+    await wait(1200)
+    writeFileSync(join(outDir, 'extensions-activity.png'), await shot(win))
+    note('activity: ' + (await js(`document.querySelector('#mcp-activity')?.textContent ?? 'no activity'`)))
+    // Ctrl+K reaches Activity too.
+    await click('MCP servers', 'nav[aria-label=Extensions] button')
+    await wait(800)
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`)
+    await wait(800)
+    note('palette: ' + (await js(`[...document.querySelectorAll('[role=dialog] *')].filter(e => !e.children.length && e.textContent.startsWith('Extensions ·')).map(e => e.textContent).join(' | ') || 'palette closed'`)))
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   }
   if (pages.includes('Export')) {
     // Both right-click menus offer an export: a chat's, and a project's (all its chats).
@@ -429,4 +499,84 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     writeFileSync(join(outDir, `models-provider.png`), await shot(win))
     note('provider inspector captured')
   }
+}
+
+/**
+ * Models › Library needs local models too: two runners (one with a model file in the models folder), a
+ * llama.cpp build on disk and a newer release "found" by the weekly check, so the update banner, the rail's
+ * dot and the notification all show.
+ */
+async function seedLocalModels(s: Services): Promise<void> {
+  const { mkdirSync } = await import('node:fs')
+  const models = join(s.ctx.dataDir, 'models', 'unsloth__Qwen3-14B-GGUF')
+  mkdirSync(models, { recursive: true })
+  for (const f of ['Qwen3-14B-Q4_K_M.gguf', 'gemma-3-12b-it-Q5_K_M.gguf', 'mmproj-gemma-3-12b-f16.gguf']) writeFileSync(join(models, f), 'GGUF')
+  const build = join(s.ctx.dataDir, 'runtimes', 'prism', 'prism-b10787-73bfe6c-vulkan')
+  mkdirSync(build, { recursive: true })
+  const exe = join(build, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server')
+  writeFileSync(exe, '')
+  s.ctx.kv.set('run.engine', { flavour: 'prism', backend: 'vulkan' })
+  s.ctx.kv.set('run.engineLatest', {
+    latest: { prism: { flavour: 'prism', tag: 'prism-b10912-0a1b2c3', publishedAt: new Date(Date.now() - 2 * 86400_000).toISOString(), url: 'https://github.com/PrismML-Eng/llama.cpp/releases', sizes: { vulkan: 31_000_000, rocm: 160_000_000, cpu: 18_000_000 } } },
+    checkedAt: Date.now()
+  })
+  s.runs.create({ name: 'Qwen3 14B', alias: 'qwen3-14b-q4_k_m', modelPath: join(models, 'Qwen3-14B-Q4_K_M.gguf'), serverPath: exe, port: 8091, contextSize: 32768, gpuLayers: 99, useInChats: true })
+  s.runs.create({ name: 'Llama 3.3 8B', alias: 'llama-3.3-8b-instruct', modelPath: join(models, 'Llama-3.3-8B-Q4_K_M.gguf'), serverPath: exe, port: 8092, contextSize: 131072, gpuLayers: 99, useInChats: true })
+}
+
+/** The Library's selections and every dialog it opens, then Arena and Evals. */
+async function probeModels(win: BrowserWindow, outDir: string, note: (m: string) => void): Promise<void> {
+  const js = (code: string) => win.webContents.executeJavaScript(code)
+  const click = (selector: string, text: string) => js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find(b => b.textContent.trim().startsWith(${JSON.stringify(text)})); b?.click(); return !!b })()`)
+  const snap = async (name: string, ms = 900) => {
+    await wait(ms)
+    writeFileSync(join(outDir, `models-${name}.png`), await shot(win))
+  }
+  const escape = async () => {
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+    await wait(400)
+  }
+  await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Models')?.click()`)
+  await wait(1500)
+  note('models tabs: ' + (await js(`[...document.querySelectorAll('nav[aria-label=Models] button')].map(b => b.textContent).join(', ')`)))
+  note('models rail: ' + (await js(`document.querySelector('aside[aria-label="Filter by source"]')?.innerText.split(String.fromCharCode(10)).filter(Boolean).join(' | ')`)))
+  note('models rows: ' + (await js(`document.querySelectorAll('ul[aria-label=Models] > li').length`)))
+  await click('ul[aria-label=Models] li button', 'qwen3-14b')
+  await snap('local-details')
+  await click('aside[aria-label="Model details"] button', 'Show logs')
+  await snap('logs')
+  await click('aside[aria-label="Model details"] button', 'Configure')
+  await snap('configure', 1400)
+  await escape()
+  await js(`document.querySelector('button[aria-label^="This PC"]')?.click()`)
+  await snap('pc', 1500)
+  await escape()
+  await click('header button', 'Add local model')
+  await snap('add-local', 2000)
+  await click('[role=dialog] button', 'Add from disk')
+  await snap('add-disk', 1200)
+  await escape()
+  await click('aside[aria-label="Filter by source"] button', 'Manage llama.cpp')
+  await snap('engine', 1200)
+  await escape()
+  await click('ul[aria-label=Models] li button', 'mock-chat')
+  await wait(500)
+  await click('aside[aria-label="Model details"] button', 'Edit ')
+  await snap('connection')
+  await escape()
+  await click('aside[aria-label="Model details"] button', 'Compare in Arena')
+  await snap('compare')
+  await click('[role=dialog] button', 'Open Arena with')
+  await snap('arena', 1500)
+  await click('nav[aria-label=Models] button', 'Evals')
+  await snap('evals', 1500)
+  await click('nav[aria-label=Models] button', 'Library')
+  await wait(800)
+  await click('header button', 'Add provider')
+  await snap('add-provider', 1200)
+  await escape()
+  await js(`document.querySelector('button[aria-label^="Notifications,"], button[aria-label="Notification and error log"]')?.click()`)
+  await snap('notifications')
+  note('notification log: ' + (await js(`document.querySelector('[role=dialog]')?.innerText.split(String.fromCharCode(10)).filter(Boolean).join(' | ').slice(0, 400)`)))
+  await escape()
 }

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Bell, CaretLeft, CaretRight, Cpu, Flask, GearSix, MagnifyingGlass, Palette, Play, PlugsConnected, Swatches as SwatchesIcon, Wrench, X } from '@phosphor-icons/react'
+import { Bell, CaretLeft, CaretRight, Cpu, GearSix, MagnifyingGlass, Palette, Swatches as SwatchesIcon, X } from '@phosphor-icons/react'
 import { NAV } from './lib/nav'
 import { MotionConfig } from 'motion/react'
 import { useApp, type Page } from './lib/store'
@@ -29,9 +29,11 @@ const SkillsPage = lazy(() => import('./pages/Skills').then((m) => ({ default: m
 const AgentsPage = lazy(() => import('./pages/Agents').then((m) => ({ default: m.AgentsPage })))
 const ToolsPage = lazy(() => import('./pages/Tools').then((m) => ({ default: m.ToolsPage })))
 const WorkflowsPage = lazy(() => import('./pages/Workflows').then((m) => ({ default: m.WorkflowsPage })))
-const ProvidersPage = lazy(() => import('./pages/Providers').then((m) => ({ default: m.ProvidersPage })))
+const LibraryPage = lazy(() => import('./pages/models/Library').then((m) => ({ default: m.LibraryPage })))
 const McpPage = lazy(() => import('./pages/Mcp').then((m) => ({ default: m.McpPage })))
-const RunPage = lazy(() => import('./pages/Run').then((m) => ({ default: m.RunPage })))
+// The llama.cpp update check and its notification, and the toast while it updates: loaded after the first screen.
+const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
+const EngineUpdateToast = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateToast })))
 const BoardsPage = lazy(() => import('./pages/Boards').then((m) => ({ default: m.BoardsPage })))
 const SwatchesPage = lazy(() => import('./pages/Swatches').then((m) => ({ default: m.SwatchesPage })))
 const DesignPage = lazy(() => import('./pages/Design').then((m) => ({ default: m.DesignPage })))
@@ -65,7 +67,7 @@ const SIDEBAR_GROUPS: { title: string; items: SidebarEntry[] }[] = [
   {
     title: 'System',
     items: [
-      { ...navEntry('providers'), label: 'Models', matches: ['providers', 'run', 'evals'] },
+      { ...navEntry('providers'), label: 'Models', matches: ['providers', 'run', 'arena', 'evals'] },
       { ...navEntry('mcp'), label: 'Extensions', matches: ['mcp', 'tools'] },
       navEntry('dashboard')
     ]
@@ -73,45 +75,8 @@ const SIDEBAR_GROUPS: { title: string; items: SidebarEntry[] }[] = [
 ]
 
 /** Unified hub top tab bars (styled with Cloth's hairline surface grammar; deep links still work identically). */
+/** Models has its own header (ModelsHeader: Library, Arena, Evals) with its actions beside the tabs. */
 const HUB_TABS: Partial<Record<Page, { title: string; tabs: { page: Page; label: string; icon: typeof Cpu }[] }>> = {
-  providers: {
-    title: 'Models',
-    tabs: [
-      { page: 'providers', label: 'Cloud providers', icon: Cpu },
-      { page: 'run', label: 'Local models', icon: Play },
-      { page: 'evals', label: 'Arena & Evals', icon: Flask }
-    ]
-  },
-  run: {
-    title: 'Models',
-    tabs: [
-      { page: 'providers', label: 'Cloud providers', icon: Cpu },
-      { page: 'run', label: 'Local models', icon: Play },
-      { page: 'evals', label: 'Arena & Evals', icon: Flask }
-    ]
-  },
-  evals: {
-    title: 'Models',
-    tabs: [
-      { page: 'providers', label: 'Cloud providers', icon: Cpu },
-      { page: 'run', label: 'Local models', icon: Play },
-      { page: 'evals', label: 'Arena & Evals', icon: Flask }
-    ]
-  },
-  mcp: {
-    title: 'Extensions',
-    tabs: [
-      { page: 'mcp', label: 'MCP servers', icon: PlugsConnected },
-      { page: 'tools', label: 'Custom tools', icon: Wrench }
-    ]
-  },
-  tools: {
-    title: 'Extensions',
-    tabs: [
-      { page: 'mcp', label: 'MCP servers', icon: PlugsConnected },
-      { page: 'tools', label: 'Custom tools', icon: Wrench }
-    ]
-  },
   swatches: {
     title: 'Swatches',
     tabs: [
@@ -197,13 +162,14 @@ export function PageContent({ page }: { page: Page }) {
               {page === 'swatches' && <SwatchesPage />}
               {page === 'knowledge' && <KnowledgePage />}
               {page === 'memories' && <MemoriesPage />}
-              {page === 'evals' && <EvalsPage />}
+              {page === 'arena' && <EvalsPage view="arena" />}
+              {page === 'evals' && <EvalsPage view="suite" />}
               {page === 'skills' && <SkillsPage />}
               {page === 'agents' && <AgentsPage />}
               {page === 'tools' && <ToolsPage />}
               {page === 'workflows' && <WorkflowsPage />}
-              {page === 'providers' && <ProvidersPage />}
-              {page === 'run' && <RunPage />}
+              {page === 'providers' && <LibraryPage />}
+              {page === 'run' && <LibraryPage llama />}
               {page === 'mcp' && <McpPage />}
               {page === 'design' && <DesignPage />}
               {page === 'settings' && <SettingsPage />}
@@ -226,6 +192,7 @@ function DesktopApp() {
   const setShortcutsOpen = useApp((s) => s.setShortcutsOpen)
   const setNotificationsOpen = useApp((s) => s.setNotificationsOpen)
   const notifications = useApp((s) => s.notifications)
+  const unread = useApp((s) => s.unread)
   const loadProviders = useApp((s) => s.loadProviders)
   const loadCollections = useApp((s) => s.loadCollections)
   const loadSettings = useApp((s) => s.loadSettings)
@@ -363,7 +330,11 @@ function DesktopApp() {
                   className="relative flex h-7 w-10 items-center justify-center rounded-md text-dim hover:bg-elev hover:text-fg"
                 >
                   <Bell size={15} />
-                  {notifications.some((n) => n.kind === 'error') && <span className="absolute right-2.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" />}
+                  {unread > 0 ? (
+                    <span className="absolute right-1 top-0 min-w-[15px] rounded-full bg-crimson px-1 text-center text-[10px] font-semibold leading-[15px] text-white">{unread}</span>
+                  ) : (
+                    notifications.some((n) => n.kind === 'error') && <span className="absolute right-2.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" />
+                  )}
                 </button>
               </Tooltip>
               <Tooltip content={mcpLabel} side="right">
@@ -386,11 +357,15 @@ function DesktopApp() {
                 <button
                   type="button"
                   onClick={() => setNotificationsOpen(true)}
-                  aria-label="Notification and error log"
+                  aria-label={unread ? `Notifications, ${unread} unread` : 'Notification and error log'}
                   className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim hover:bg-elev hover:text-fg"
                 >
                   <Bell size={14} />
-                  {notifications.some((n) => n.kind === 'error') && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" />}
+                  {unread > 0 ? (
+                    <span className="absolute -right-1 -top-1 min-w-[15px] rounded-full bg-crimson px-1 text-center text-[10px] font-semibold leading-[15px] text-white">{unread}</span>
+                  ) : (
+                    notifications.some((n) => n.kind === 'error') && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" />
+                  )}
                 </button>
               </Tooltip>
             </div>
@@ -427,6 +402,9 @@ function DesktopApp() {
       <CommandPalette />
       <ShortcutsModal />
       <NotificationLogModal />
+      <Suspense fallback={null}>
+        <EngineUpdateWatcher />
+      </Suspense>
       {onboardingOpen && (
         <Suspense fallback={null}>
           <Onboarding />
@@ -510,6 +488,11 @@ export function Toasts() {
   const dismiss = useApp((s) => s.dismissToast)
   return (
     <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-[80] flex w-96 flex-col gap-2 mobile:inset-x-3 mobile:bottom-[calc(var(--safe-bottom)+76px)] mobile:w-auto">
+      {!isMobile && (
+        <Suspense fallback={null}>
+          <EngineUpdateToast />
+        </Suspense>
+      )}
       {toasts.map((t) => (
         <div
           key={t.id}
