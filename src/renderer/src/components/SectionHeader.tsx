@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
+import { motion } from 'motion/react'
 import { PageTitle } from '@/components/ui'
 
 export interface SectionTab {
@@ -9,6 +10,8 @@ export interface SectionTab {
   count?: string | number | null
   open(): void
 }
+
+const TAB_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
 
 /**
  * The header of a section with several pages (Knowledge, Extensions, Models): its title, a switch between its pages,
@@ -41,12 +44,22 @@ export function SectionHeader({
               aria-current={on ? 'page' : undefined}
               onClick={() => !on && t.open()}
               className={clsx(
-                'flex h-8 items-center gap-2 rounded-lg px-3.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
-                on ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg'
+                'relative flex h-8 items-center gap-2 rounded-lg px-3.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
+                on ? 'font-medium text-fg' : 'text-muted hover:text-fg'
               )}
             >
-              {t.label}
-              {t.count !== null && t.count !== undefined && <span className="text-caption tabular-nums text-dim">{t.count}</span>}
+              {on && (
+                <motion.span
+                  layoutId={`section-tab-${title}`}
+                  transition={TAB_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-lg bg-elev-2"
+                />
+              )}
+              <span className="relative z-[1] flex items-center gap-2">
+                {t.label}
+                {t.count !== null && t.count !== undefined && <span className="text-caption tabular-nums text-dim">{t.count}</span>}
+              </span>
             </button>
           )
         })}

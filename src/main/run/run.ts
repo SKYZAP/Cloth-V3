@@ -578,6 +578,7 @@ export class RunService {
     for (const l of lines) {
       const tps = parseTokensPerSecond(l)
       if (tps !== null) {
+        this.touch(id)
         live.status.lastTokensPerSecond = tps
         if (this.live.get(id) === live) this.emitStatus(id)
       }

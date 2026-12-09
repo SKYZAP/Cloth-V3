@@ -212,10 +212,15 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
     let focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true
-    const animated = () => !still?.matches && themeRef.current.speed > 0 && document.visibilityState === 'visible' && focused
+    const visibleOnScreen = () => canvas.offsetWidth > 0 && canvas.offsetHeight > 0
+    const animated = () => !still?.matches && themeRef.current.speed > 0 && document.visibilityState === 'visible' && focused && visibleOnScreen()
     const frame = (now: number) => {
       raf = 0
       if (disposed) return
+      if (!visibleOnScreen()) {
+        prevNow = null
+        return
+      }
       if (prevNow !== null) time += (Math.min(now - prevNow, 100) / 1000) * themeRef.current.speed
       prevNow = now
       if (now - last >= FRAME_MS - 1) {
@@ -226,7 +231,7 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
       else prevNow = null
     }
     const kick = () => {
-      if (disposed) return
+      if (disposed || !visibleOnScreen()) return
       if (animated()) {
         if (!raf) raf = requestAnimationFrame(frame)
       } else draw()

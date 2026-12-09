@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Bell, CaretLeft, CaretRight, Cpu, GearSix, MagnifyingGlass, Palette, Swatches as SwatchesIcon, X } from '@phosphor-icons/react'
 import { NAV } from './lib/nav'
-import { MotionConfig } from 'motion/react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useApp, type Page } from './lib/store'
 import { useEvent } from './lib/api'
 import { attentionCountFor, useChatRuntime, useChatRuntimeBridge } from './lib/chatRuntime'
@@ -19,26 +19,56 @@ import { Tooltip } from './components/Tooltip'
 const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: m.MobileShell })))
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
 
-// Every page loads on demand so startup parses only the active screen.
-const ChatPage = lazy(() => import('./pages/Chat').then((m) => ({ default: m.ChatPage })))
-const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })))
-const KnowledgePage = lazy(() => import('./pages/Knowledge').then((m) => ({ default: m.KnowledgePage })))
-const MemoriesPage = lazy(() => import('./pages/Memories').then((m) => ({ default: m.MemoriesPage })))
-const EvalsPage = lazy(() => import('./pages/Evals').then((m) => ({ default: m.EvalsPage })))
-const SkillsPage = lazy(() => import('./pages/Skills').then((m) => ({ default: m.SkillsPage })))
-const AgentsPage = lazy(() => import('./pages/Agents').then((m) => ({ default: m.AgentsPage })))
-const ToolsPage = lazy(() => import('./pages/Tools').then((m) => ({ default: m.ToolsPage })))
-const WorkflowsPage = lazy(() => import('./pages/Workflows').then((m) => ({ default: m.WorkflowsPage })))
-const LibraryPage = lazy(() => import('./pages/models/Library').then((m) => ({ default: m.LibraryPage })))
-const LocalPage = lazy(() => import('./pages/models/LocalModels').then((m) => ({ default: m.LocalPage })))
-const McpPage = lazy(() => import('./pages/Mcp').then((m) => ({ default: m.McpPage })))
+// Every page loads on demand so startup parses only the active screen; hovering a nav item prefetches its chunk.
+const LOADERS = {
+  chat: () => import('./pages/Chat'),
+  dashboard: () => import('./pages/Dashboard'),
+  knowledge: () => import('./pages/Knowledge'),
+  memories: () => import('./pages/Memories'),
+  arena: () => import('./pages/Evals'),
+  evals: () => import('./pages/Evals'),
+  skills: () => import('./pages/Skills'),
+  agents: () => import('./pages/Agents'),
+  tools: () => import('./pages/Tools'),
+  workflows: () => import('./pages/Workflows'),
+  providers: () => import('./pages/models/Library'),
+  run: () => import('./pages/models/LocalModels'),
+  mcp: () => import('./pages/Mcp'),
+  boards: () => import('./pages/Boards'),
+  swatches: () => import('./pages/Swatches'),
+  design: () => import('./pages/Design'),
+  settings: () => import('./pages/Settings')
+} satisfies Record<Page, () => Promise<unknown>>
+
+const preloaded = new Set<Page>()
+function preloadPage(page: Page) {
+  if (preloaded.has(page)) return
+  preloaded.add(page)
+  void LOADERS[page]().catch(() => preloaded.delete(page))
+}
+
+const ChatPage = lazy(() => LOADERS.chat().then((m) => ({ default: m.ChatPage })))
+const DashboardPage = lazy(() => LOADERS.dashboard().then((m) => ({ default: m.DashboardPage })))
+const KnowledgePage = lazy(() => LOADERS.knowledge().then((m) => ({ default: m.KnowledgePage })))
+const MemoriesPage = lazy(() => LOADERS.memories().then((m) => ({ default: m.MemoriesPage })))
+const EvalsPage = lazy(() => LOADERS.evals().then((m) => ({ default: m.EvalsPage })))
+const SkillsPage = lazy(() => LOADERS.skills().then((m) => ({ default: m.SkillsPage })))
+const AgentsPage = lazy(() => LOADERS.agents().then((m) => ({ default: m.AgentsPage })))
+const ToolsPage = lazy(() => LOADERS.tools().then((m) => ({ default: m.ToolsPage })))
+const WorkflowsPage = lazy(() => LOADERS.workflows().then((m) => ({ default: m.WorkflowsPage })))
+const LibraryPage = lazy(() => LOADERS.providers().then((m) => ({ default: m.LibraryPage })))
+const LocalPage = lazy(() => LOADERS.run().then((m) => ({ default: m.LocalPage })))
+const McpPage = lazy(() => LOADERS.mcp().then((m) => ({ default: m.McpPage })))
 // The llama.cpp update check and its notification, and the toast while it updates: loaded after the first screen.
 const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
 const EngineUpdateToast = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateToast })))
-const BoardsPage = lazy(() => import('./pages/Boards').then((m) => ({ default: m.BoardsPage })))
-const SwatchesPage = lazy(() => import('./pages/Swatches').then((m) => ({ default: m.SwatchesPage })))
-const DesignPage = lazy(() => import('./pages/Design').then((m) => ({ default: m.DesignPage })))
-const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })))
+const BoardsPage = lazy(() => LOADERS.boards().then((m) => ({ default: m.BoardsPage })))
+const SwatchesPage = lazy(() => LOADERS.swatches().then((m) => ({ default: m.SwatchesPage })))
+const DesignPage = lazy(() => LOADERS.design().then((m) => ({ default: m.DesignPage })))
+const SettingsPage = lazy(() => LOADERS.settings().then((m) => ({ default: m.SettingsPage })))
+
+const NAV_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
+const PAGE_EASE = [0.16, 1, 0.3, 1] as const
 
 const navEntry = (page: Page) => NAV.find((n) => n.page === page)!
 
@@ -118,14 +148,17 @@ function HubStrip({ page }: { page: Page }) {
             key={t.page}
             type="button"
             onClick={() => setPage(t.page)}
+            onPointerEnter={() => preloadPage(t.page)}
+            onFocus={() => preloadPage(t.page)}
             aria-current={active ? 'page' : undefined}
             className={clsx(
-              'flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-caption font-medium transition-colors',
-              active ? 'bg-elev-2 text-fg' : 'text-muted hover:bg-elev hover:text-fg'
+              'relative flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-caption font-medium transition-colors',
+              active ? 'text-fg' : 'text-muted hover:bg-elev hover:text-fg'
             )}
           >
-            <Icon size={13} weight={active ? 'fill' : 'regular'} />
-            <span>{t.label}</span>
+            {active && <motion.span layoutId="hub-strip-pill" transition={NAV_SPRING} aria-hidden="true" className="absolute inset-0 rounded-lg bg-elev-2" />}
+            <Icon size={13} weight={active ? 'fill' : 'regular'} className="relative z-[1]" />
+            <span className="relative z-[1]">{t.label}</span>
           </button>
         )
       })}
@@ -157,23 +190,31 @@ export function PageContent({ page }: { page: Page }) {
         )}
         {page !== 'chat' && (
           <ErrorBoundary resetKey={page} label="page">
-            <Suspense fallback={null}>
-              {page === 'dashboard' && <DashboardPage />}
-              {page === 'boards' && <BoardsPage />}
-              {page === 'swatches' && <SwatchesPage />}
-              {page === 'knowledge' && <KnowledgePage />}
-              {page === 'memories' && <MemoriesPage />}
-              {page === 'arena' && <EvalsPage view="arena" />}
-              {page === 'evals' && <EvalsPage view="suite" />}
-              {page === 'skills' && <SkillsPage />}
-              {page === 'agents' && <AgentsPage />}
-              {page === 'tools' && <ToolsPage />}
-              {page === 'workflows' && <WorkflowsPage />}
-              {page === 'providers' && <LibraryPage />}
-              {page === 'run' && <LocalPage />}
-              {page === 'mcp' && <McpPage />}
-              {page === 'design' && <DesignPage />}
-              {page === 'settings' && <SettingsPage />}
+            <Suspense fallback={<PageSkeleton />}>
+              <motion.div
+                key={page}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.14, ease: PAGE_EASE }}
+                className="h-full w-full"
+              >
+                {page === 'dashboard' && <DashboardPage />}
+                {page === 'boards' && <BoardsPage />}
+                {page === 'swatches' && <SwatchesPage />}
+                {page === 'knowledge' && <KnowledgePage />}
+                {page === 'memories' && <MemoriesPage />}
+                {page === 'arena' && <EvalsPage view="arena" />}
+                {page === 'evals' && <EvalsPage view="suite" />}
+                {page === 'skills' && <SkillsPage />}
+                {page === 'agents' && <AgentsPage />}
+                {page === 'tools' && <ToolsPage />}
+                {page === 'workflows' && <WorkflowsPage />}
+                {page === 'providers' && <LibraryPage />}
+                {page === 'run' && <LocalPage />}
+                {page === 'mcp' && <McpPage />}
+                {page === 'design' && <DesignPage />}
+                {page === 'settings' && <SettingsPage />}
+              </motion.div>
             </Suspense>
           </ErrorBoundary>
         )}
@@ -309,6 +350,7 @@ function DesktopApp() {
                     folded={folded}
                     active={active}
                     onClick={() => setPage(p)}
+                    onPrefetch={() => preloadPage(p)}
                     label={label}
                     icon={<Icon size={18} weight={active ? 'fill' : 'regular'} />}
                     attention={isChat ? attentionCount : 0}
@@ -320,7 +362,7 @@ function DesktopApp() {
           ))}
         </div>
         <div className="shrink-0 px-2 pb-2">
-          <NavItem folded={folded} active={page === 'settings'} onClick={() => setPage('settings')} label="Settings" icon={<GearSix size={18} weight={page === 'settings' ? 'fill' : 'regular'} />} />
+          <NavItem folded={folded} active={page === 'settings'} onClick={() => setPage('settings')} onPrefetch={() => preloadPage('settings')} label="Settings" icon={<GearSix size={18} weight={page === 'settings' ? 'fill' : 'regular'} />} />
           {folded ? (
             <div className="mt-2 flex flex-col items-center gap-1 border-t border-line pt-2">
               <Tooltip content={notifications.length ? `Notifications (${notifications.length})` : 'Notification log'} side="right">
@@ -429,9 +471,26 @@ function Rail({ folded, label, children }: { folded: boolean; label: string; chi
   )
 }
 
+function PageSkeleton() {
+  return (
+    <div aria-hidden="true" className="flex h-full flex-col gap-5 p-6">
+      <div className="flex items-center gap-3">
+        <div className="h-7 w-32 animate-pulse rounded-lg bg-elev" />
+        <div className="h-7 w-48 animate-pulse rounded-lg bg-panel" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="h-28 animate-pulse rounded-xl border border-line bg-panel" />
+        <div className="h-28 animate-pulse rounded-xl border border-line bg-panel" />
+        <div className="h-28 animate-pulse rounded-xl border border-line bg-panel" />
+      </div>
+    </div>
+  )
+}
+
 function NavItem({
   active,
   onClick,
+  onPrefetch,
   label,
   icon,
   folded,
@@ -440,6 +499,7 @@ function NavItem({
 }: {
   active: boolean
   onClick(): void
+  onPrefetch?(): void
   label: string
   icon: React.ReactNode
   folded: boolean
@@ -450,16 +510,19 @@ function NavItem({
     <Rail folded={folded} label={attention > 0 ? `${label} · ${attention} waiting` : label}>
       <button
         onClick={onClick}
+        onPointerEnter={onPrefetch}
+        onFocus={onPrefetch}
         aria-current={active ? 'page' : undefined}
         aria-label={folded ? label : undefined}
         className={clsx(
           'relative flex h-8 items-center rounded-md text-left text-ui transition-colors',
           folded ? 'w-10 justify-center' : 'w-full gap-2.5 px-2.5',
-          active ? 'bg-elev-2 font-semibold text-fg' : 'font-medium text-muted hover:bg-elev hover:text-fg'
+          active ? 'font-semibold text-fg' : 'font-medium text-muted hover:bg-elev hover:text-fg'
         )}
       >
-        {active && <span className="absolute -left-2 top-[7px] bottom-[7px] w-0.5 rounded-r bg-crimson" />}
-        <span className="relative shrink-0">
+        {active && <motion.span layoutId="sidebar-pill" transition={NAV_SPRING} aria-hidden="true" className="absolute inset-0 rounded-md bg-elev-2" />}
+        {active && <motion.span layoutId="sidebar-indicator" transition={NAV_SPRING} aria-hidden="true" className="absolute -left-2 top-[7px] bottom-[7px] w-0.5 rounded-r bg-crimson" />}
+        <span className="relative z-[1] shrink-0">
           {icon}
           {folded && (attention > 0 || working) && (
             <span
@@ -468,9 +531,9 @@ function NavItem({
             />
           )}
         </span>
-        {!folded && <span className="min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>}
+        {!folded && <span className="relative z-[1] min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>}
         {!folded && (attention > 0 || working) && (
-          <span className="flex shrink-0 items-center gap-1.5">
+          <span className="relative z-[1] flex shrink-0 items-center gap-1.5">
             {attention > 0 && (
               <span title={`${attention} waiting for your input`} className="rounded-full bg-warn/15 px-1.5 py-px font-mono text-micro font-semibold text-warn">
                 {attention}
@@ -494,35 +557,42 @@ export function Toasts() {
           <EngineUpdateToast />
         </Suspense>
       )}
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          role={t.kind === 'error' ? 'alert' : 'status'}
-          className={clsx(
-            'pointer-events-auto flex items-start gap-2 rounded-lg border bg-elev px-3 py-2.5 text-ui shadow-xl shadow-black/50',
-            t.kind === 'error' ? 'border-danger-line' : t.kind === 'ok' ? 'border-ok/30' : 'border-line-strong'
-          )}
-        >
-          <span className={clsx('mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', t.kind === 'error' ? 'bg-danger' : t.kind === 'ok' ? 'bg-ok' : 'bg-info')} />
-          <span className="selectable flex-1 break-words">
-            {t.text}
-            {t.action && (
-              <button
-                onClick={() => {
-                  t.action!.run()
-                  dismiss(t.id)
-                }}
-                className="mt-1.5 block font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
-              >
-                {t.action.label}
-              </button>
+      <AnimatePresence initial={false}>
+        {toasts.map((t) => (
+          <motion.div
+            key={t.id}
+            layout
+            initial={{ opacity: 0, y: 10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: PAGE_EASE }}
+            role={t.kind === 'error' ? 'alert' : 'status'}
+            className={clsx(
+              'pointer-events-auto flex items-start gap-2 rounded-lg border bg-elev px-3 py-2.5 text-ui shadow-xl shadow-black/50',
+              t.kind === 'error' ? 'border-danger-line' : t.kind === 'ok' ? 'border-ok/30' : 'border-line-strong'
             )}
-          </span>
-          <button onClick={() => dismiss(t.id)} className="text-dim hover:text-fg">
-            <X size={13} />
-          </button>
-        </div>
-      ))}
+          >
+            <span className={clsx('mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', t.kind === 'error' ? 'bg-danger' : t.kind === 'ok' ? 'bg-ok' : 'bg-info')} />
+            <span className="selectable flex-1 break-words">
+              {t.text}
+              {t.action && (
+                <button
+                  onClick={() => {
+                    t.action!.run()
+                    dismiss(t.id)
+                  }}
+                  className="mt-1.5 block font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+                >
+                  {t.action.label}
+                </button>
+              )}
+            </span>
+            <button onClick={() => dismiss(t.id)} className="text-dim hover:text-fg">
+              <X size={13} />
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   )
 }

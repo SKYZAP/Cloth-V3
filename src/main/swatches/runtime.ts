@@ -235,6 +235,136 @@ try {
 </script></body></html>`
 }
 
+/** Render an interactive Three.js OrbitControls 3D viewer backed by a Sculta-compiled .glb endpoint. */
+export function model3dPage(title: string, modelUrl: string, swatchId: string, storageUrl: string | null, compileError?: string | null): string {
+  const bridge = swatchBridgeScript(swatchId, storageUrl)
+  const fileBase = safeScriptJson(title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'model')
+  if (compileError) {
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>${bridge}<style>
+body{margin:0;background:#0e0e11;color:#f1f1f4;font:14px/1.6 system-ui,-apple-system,sans-serif;padding:24px}
+.box{max-width:680px;margin:24px auto;border:1px solid #5c2630;background:#1d1216;border-radius:12px;padding:18px 20px}
+h1{margin:0 0 8px;font-size:15px;color:#ff8ea0}pre{margin:0;white-space:pre-wrap;font:12.5px/1.55 ui-monospace,monospace;color:#f5c2ca}
+</style></head><body><div class="box"><h1>3D Sculta script failed to build</h1><pre>${escapeHtml(compileError)}</pre></div>
+<script>window.__clothReportError&&window.__clothReportError(${safeScriptJson(`Sculta 3D build error: ${compileError}`)});</script></body></html>`
+  }
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
+${bridge}
+<script type="importmap">{"imports":{"three":"https://esm.sh/three@0.176.0","three/addons/":"https://esm.sh/three@0.176.0/examples/jsm/"}}</script>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:#0b0b0e;color:#f1f1f4;font:12px/1.4 system-ui,-apple-system,sans-serif}
+#view{position:fixed;inset:0}
+.hud{position:fixed;top:10px;left:10px;right:10px;display:flex;align-items:center;gap:6px;pointer-events:none;z-index:10}
+.hud button,.hud a{pointer-events:auto;height:28px;padding:0 10px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:rgba(20,21,24,.82);backdrop-filter:blur(8px);color:#e4e4ea;font:12px system-ui,sans-serif;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer}
+.hud button:hover,.hud a:hover{border-color:rgba(255,255,255,.28);color:#fff}
+.hud button.on{border-color:rgba(207,40,69,.6);background:rgba(207,40,69,.22);color:#ffd5dc}
+.hud .sp{flex:1}
+.hint{position:fixed;bottom:10px;left:12px;color:#8e8e98;font-size:11px;pointer-events:none;background:rgba(11,11,14,.65);padding:4px 8px;border-radius:6px}
+</style></head><body>
+<div id="view"></div>
+<div class="hud">
+  <button id="wire" type="button">Wireframe</button>
+  <button id="spin" type="button" class="on">Auto-rotate</button>
+  <button id="grid" type="button" class="on">Grid</button>
+  <button id="reset" type="button">Reset view</button>
+  <span class="sp"></span>
+  <a id="dl" href="${escapeHtml(modelUrl)}" download>Download .glb</a>
+</div>
+<div class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+document.getElementById('dl').setAttribute('download', ${fileBase} + '.glb');
+const container = document.getElementById('view');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b0e);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.001, 1000);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 1.6;
+
+scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x22222c, 1.35));
+const key = new THREE.DirectionalLight(0xffffff, 2.2);
+key.position.set(5, 8, 6);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x8bb8ff, 1.0);
+rim.position.set(-6, 3, -5);
+scene.add(rim);
+
+const grid = new THREE.GridHelper(10, 20, 0x36363c, 0x1e1e22);
+scene.add(grid);
+
+let modelRoot = null;
+let defaultCam = new THREE.Vector3(3, 2.2, 3);
+let defaultTarget = new THREE.Vector3(0, 0, 0);
+
+function frameObject(obj) {
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  obj.position.sub(center);
+  obj.position.y += size.y / 2;
+  const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+  grid.scale.setScalar(Math.max(maxDim * 0.35, 0.05));
+  const dist = maxDim * 1.9;
+  defaultTarget.set(0, size.y / 2, 0);
+  defaultCam.set(dist * 0.85, size.y * 0.7 + dist * 0.55, dist * 0.95);
+  camera.near = Math.max(maxDim * 0.001, 0.0001);
+  camera.far = Math.max(maxDim * 80, 100);
+  camera.updateProjectionMatrix();
+  camera.position.copy(defaultCam);
+  controls.target.copy(defaultTarget);
+  controls.update();
+}
+
+const loader = new GLTFLoader();
+loader.load(${safeScriptJson(modelUrl)}, (gltf) => {
+  modelRoot = gltf.scene;
+  scene.add(modelRoot);
+  frameObject(modelRoot);
+}, undefined, (err) => {
+  window.__clothReportError && window.__clothReportError('Failed to load 3D model: ' + (err?.message || String(err)));
+});
+
+let wireframe = false;
+document.getElementById('wire').onclick = (e) => {
+  wireframe = !wireframe;
+  e.currentTarget.classList.toggle('on', wireframe);
+  modelRoot && modelRoot.traverse((n) => { if (n.isMesh && n.material) { const mats = Array.isArray(n.material) ? n.material : [n.material]; mats.forEach((m) => { m.wireframe = wireframe; }); } });
+};
+document.getElementById('spin').onclick = (e) => {
+  controls.autoRotate = !controls.autoRotate;
+  e.currentTarget.classList.toggle('on', controls.autoRotate);
+};
+document.getElementById('grid').onclick = (e) => {
+  grid.visible = !grid.visible;
+  e.currentTarget.classList.toggle('on', grid.visible);
+};
+document.getElementById('reset').onclick = () => {
+  camera.position.copy(defaultCam);
+  controls.target.copy(defaultTarget);
+  controls.update();
+};
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); }
+loop();
+</script></body></html>`
+}
+
 /** Apply targeted find-and-replace patches to an existing swatch's source. */
 export function applySwatchPatches(source: string, patches: SwatchPatch[]): string {
   if (!patches.length) throw new Error('Provide at least one patch ({ old, new }) or pass full content')

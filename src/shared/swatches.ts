@@ -7,11 +7,12 @@
  * - html: self-contained interactive page
  * - react: JSX/TSX React component compiled on serve with Tailwind + Lucide/Recharts/ESM importmap
  * - mermaid: Mermaid diagram rendered with zoom/pan controls
+ * - 3d: interactive 3D CAD/mesh model authored in Sculta-Pipe, compiled to .glb and rendered with Three.js orbit controls
  * - markdown: formatted document
  * - svg: vector graphic
  * - mockup: a set of boards (screens) shown on a canvas with Play, Tweaks and PNG export
  */
-export type SwatchFormat = 'html' | 'react' | 'mermaid' | 'markdown' | 'svg' | 'mockup'
+export type SwatchFormat = 'html' | 'react' | 'mermaid' | '3d' | 'markdown' | 'svg' | 'mockup'
 
 export interface SwatchPatch {
   old: string
@@ -123,6 +124,8 @@ export function swatchFileName(s: Pick<Swatch, 'title' | 'format'>): string {
           ? 'tsx'
           : s.format === 'mermaid'
             ? 'mmd'
-            : s.format
+            : s.format === '3d'
+              ? 'sculta'
+              : s.format
   return `${base}.${ext}`
 }

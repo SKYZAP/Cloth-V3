@@ -135,4 +135,33 @@ export default function App() {
     const bad = await fetch(storageUrl.replace(/\/[\w-]+\/storage$/, '/' + 'z'.repeat(24) + '/storage'))
     expect(bad.status).toBe(404)
   })
+
+  it('compiles 3D Sculta swatches to binary GLB and serves an interactive Three.js viewer', async () => {
+    const sw = await started()
+    const m3d = sw.publish({
+      title: 'Steel Flange',
+      format: '3d',
+      content: `
+units("mm")
+flange = box(30, 20, 4, z0=0) | bevel(vertical, 2, segs=3) | cut(cyl(4, 10))
+  | mat("steel", color=(0.6, 0.7, 0.8), metallic=0.9, roughness=0.25)
+`
+    })
+    expect(m3d.format).toBe('3d')
+    expect(swatchFileName({ title: 'Steel Flange', format: '3d' })).toBe('steel-flange.sculta')
+
+    const url = sw.links(m3d.id)[0].url
+    const html = await (await fetch(url)).text()
+    expect(html).toContain('OrbitControls')
+    expect(html).toContain('GLTFLoader')
+    expect(html).toContain('/model.glb?v=1')
+
+    const glbRes = await fetch(`${url}/model.glb?v=1`)
+    expect(glbRes.status).toBe(200)
+    expect(glbRes.headers.get('content-type')).toBe('model/gltf-binary')
+    const glbBytes = new Uint8Array(await glbRes.arrayBuffer())
+    // Binary glTF magic header: "glTF" (0x67 0x6C 0x54 0x46)
+    expect(Buffer.from(glbBytes.slice(0, 4)).toString('ascii')).toBe('glTF')
+    expect(glbBytes.byteLength).toBeGreaterThan(200)
+  })
 })

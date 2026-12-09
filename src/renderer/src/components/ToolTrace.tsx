@@ -606,7 +606,7 @@ function ChangedPath({ path, undone }: { path: string; undone: boolean }) {
   )
 }
 
-const SWATCH_KIND: Record<SwatchTrace['format'], string> = { html: 'Page', react: 'App', mermaid: 'Diagram', markdown: 'Document', svg: 'Image', mockup: 'Mockup' }
+const SWATCH_KIND: Record<SwatchTrace['format'], string> = { html: 'Page', react: 'App', mermaid: 'Diagram', '3d': '3D model', markdown: 'Document', svg: 'Image', mockup: 'Mockup' }
 
 /** A swatch inside a tool card (agent runs): shows it in the side panel, or opens it on the Swatches page. In the chat itself it shows as a SwatchBlock. */
 function SwatchCard({ swatch }: { swatch: SwatchTrace }) {

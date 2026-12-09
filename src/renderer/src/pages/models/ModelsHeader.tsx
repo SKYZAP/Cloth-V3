@@ -97,7 +97,7 @@ export function ModelsHeader() {
                       <span className="font-mono tabular-nums">{x.pct}%</span>
                     </span>
                     <span className="h-1 overflow-hidden rounded-sm bg-line">
-                      <span className={clsx('block h-full', x.color)} style={{ width: `${x.pct}%` }} />
+                      <span className={clsx('block h-full transition-[width] duration-300 ease-out motion-reduce:transition-none', x.color)} style={{ width: `${x.pct}%` }} />
                     </span>
                   </span>
                 ))}

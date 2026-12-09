@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { Check, Code, Copy, Eye, Sparkle, WarningCircle, WifiSlash, X } from '@phosphor-icons/react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Check, Code, Copy, Eye, FloppyDisk, ImageSquare, PencilSimple, Sparkle, WarningCircle, WifiSlash, X } from '@phosphor-icons/react'
 import type { Swatch, SwatchLink } from '@shared/swatches'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
@@ -12,6 +13,8 @@ interface RuntimeError {
   stack?: string
 }
 
+const PILL_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
+
 function editorLang(format: Swatch['format']): 'tsx' | 'markdown' | 'json' | 'text' {
   if (format === 'react') return 'tsx'
   if (format === 'markdown') return 'markdown'
@@ -20,9 +23,9 @@ function editorLang(format: Swatch['format']): 'tsx' | 'markdown' | 'json' | 'te
 }
 
 /**
- * Shared Preview ↔ Code viewer for HTML, React, Mermaid, Markdown, and SVG swatches.
- * Supports version switching, syntax-highlighted source + 1-click Copy, and iframe
- * runtime/compile error capture with a 1-click "Fix in chat" action.
+ * Shared Preview ↔ Code viewer for HTML, React, Mermaid, 3D, Markdown, and SVG swatches.
+ * Supports version switching, syntax-highlighted editable source ("Save as vN+1"),
+ * 1-click Copy & Export PNG, and iframe runtime/compile error capture with "Fix in chat".
  */
 export function SwatchViewer({
   swatch,
@@ -50,15 +53,20 @@ export function SwatchViewer({
   const [version, setVersion] = useState<number | null>(null)
   const [code, setCode] = useState<string | null>(null)
   const [codeError, setCodeError] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [exportingPng, setExportingPng] = useState(false)
   const [copied, setCopied] = useState(false)
   const [runtimeErr, setRuntimeErr] = useState<RuntimeError | null>(null)
   const [fixing, setFixing] = useState(false)
 
-  // Reset version selection when switching to a different swatch.
+  // Reset version selection and edit state when switching to a different swatch.
   useEffect(() => {
     setVersion(null)
     onVersionChange?.(null)
     setMode('preview')
+    setEditing(false)
     setRuntimeErr(null)
   }, [swatch.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -98,9 +106,14 @@ export function SwatchViewer({
     let live = true
     setCode(null)
     setCodeError(null)
+    setEditing(false)
     void api.swatches
       .content(swatch.id, version ?? undefined)
-      .then((text) => live && setCode(text))
+      .then((text) => {
+        if (!live) return
+        setCode(text)
+        setDraft(text)
+      })
       .catch((err: unknown) => live && setCodeError(err instanceof Error ? err.message : String(err)))
     return () => {
       live = false
@@ -110,14 +123,38 @@ export function SwatchViewer({
   const activeVersion = version ?? swatch.version
   const iframeUrl = preview ? (version ? `${preview.url}${preview.url.includes('?') ? '&' : '?'}v=${version}` : preview.url) : null
   const targetSession = sessionId ?? swatch.sessionId
+  const canEdit = swatch.format !== 'mockup'
 
   const copySource = async () => {
-    const text = code ?? (await attempt(() => api.swatches.content(swatch.id, version ?? undefined)))
+    const text = (editing ? draft : code) ?? (await attempt(() => api.swatches.content(swatch.id, version ?? undefined)))
     if (typeof text !== 'string') return
     await navigator.clipboard.writeText(text)
     setCopied(true)
     useApp.getState().toast('Source copied', 'ok')
     setTimeout(() => setCopied(false), 1400)
+  }
+
+  const saveEdit = async () => {
+    if (saving || !draft.trim()) return
+    setSaving(true)
+    const updated = await attempt(() => api.swatches.updateContent(swatch.id, draft))
+    setSaving(false)
+    if (updated) {
+      setCode(draft)
+      setEditing(false)
+      setVersion(null)
+      onVersionChange?.(null)
+      setMode('preview')
+      useApp.getState().toast(`Saved as v${updated.version}`, 'ok')
+    }
+  }
+
+  const exportPng = async () => {
+    if (exportingPng) return
+    setExportingPng(true)
+    const ok = await attempt(() => api.swatches.exportPng(swatch.id, version ?? undefined))
+    setExportingPng(false)
+    if (ok) useApp.getState().toast('PNG exported', 'ok')
   }
 
   const fixInChat = async () => {
@@ -135,9 +172,7 @@ export function SwatchViewer({
     setFixing(false)
     if (ok !== undefined) {
       setRuntimeErr(null)
-      if (navigateToChat) {
-        useApp.getState().setPage('chat')
-      }
+      if (navigateToChat) useApp.getState().setPage('chat')
     }
   }
 
@@ -149,35 +184,34 @@ export function SwatchViewer({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Toolbar: Preview / Code toggle + Version picker + Copy source */}
-      <div className={clsx('flex shrink-0 items-center gap-2 border-b border-line bg-panel', compact ? 'h-9 px-2.5' : 'h-10 px-3.5')}>
+      {/* Toolbar: Preview / Code toggle + Version picker + Edit / Export PNG / Copy */}
+      <div className={clsx('flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel', compact ? 'min-h-9 px-2.5 py-1' : 'min-h-10 px-3.5 py-1')}>
         <div role="tablist" aria-label="Swatch view" className="inline-flex rounded-lg border border-line bg-bg p-0.5">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'preview'}
-            onClick={() => setMode('preview')}
-            className={clsx(
-              'inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-caption font-medium transition-colors',
-              mode === 'preview' ? 'bg-elev-2 text-fg' : 'text-dim hover:text-muted'
-            )}
-          >
-            <Eye size={13} aria-hidden="true" />
-            Preview
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'code'}
-            onClick={() => setMode('code')}
-            className={clsx(
-              'inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-caption font-medium transition-colors',
-              mode === 'code' ? 'bg-elev-2 text-fg' : 'text-dim hover:text-muted'
-            )}
-          >
-            <Code size={13} aria-hidden="true" />
-            Code
-          </button>
+          {(
+            [
+              ['preview', 'Preview', Eye],
+              ['code', 'Code', Code]
+            ] as const
+          ).map(([id, label, Icon]) => {
+            const on = mode === id
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setMode(id)}
+                className={clsx(
+                  'relative inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-caption font-medium transition-colors',
+                  on ? 'text-fg' : 'text-dim hover:text-muted'
+                )}
+              >
+                {on && <motion.span layoutId={`swatch-mode-${swatch.id}-${compact ? 'c' : 'f'}`} transition={PILL_SPRING} aria-hidden="true" className="absolute inset-0 rounded-md bg-elev-2" />}
+                <Icon size={13} aria-hidden="true" className="relative z-[1]" />
+                <span className="relative z-[1]">{label}</span>
+              </button>
+            )
+          })}
         </div>
 
         {versions.length > 1 && (
@@ -201,6 +235,29 @@ export function SwatchViewer({
 
         <div className="flex-1" />
 
+        {mode === 'code' && canEdit && code !== null && (
+          editing ? (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => { setDraft(code); setEditing(false) }} className="h-7 px-2 text-caption">
+                Cancel
+              </Button>
+              <Button size="sm" variant="primary" loading={saving} disabled={draft === code || !draft.trim()} icon={<FloppyDisk size={13} />} onClick={() => void saveEdit()} className="h-7 px-2.5 text-caption">
+                Save v{swatch.version + 1}
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" icon={<PencilSimple size={13} />} onClick={() => { setDraft(code); setEditing(true) }} className="h-7 px-2 text-caption">
+              Edit
+            </Button>
+          )
+        )}
+
+        {!isMobile && mode === 'preview' && preview && (
+          <Button size="sm" variant="ghost" loading={exportingPng} icon={<ImageSquare size={13} />} onClick={() => void exportPng()} className="h-7 px-2 text-caption" title="Export rendered PNG">
+            PNG
+          </Button>
+        )}
+
         <Button
           size="sm"
           variant="ghost"
@@ -208,33 +265,44 @@ export function SwatchViewer({
           onClick={() => void copySource()}
           className="h-7 px-2 text-caption"
         >
-          {copied ? 'Copied' : 'Copy code'}
+          {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
 
       {/* Captured runtime / compile error banner with 1-click Fix in chat */}
-      {runtimeErr && (
-        <div role="alert" className="flex shrink-0 items-start gap-2.5 border-b border-danger/30 bg-danger/10 px-3 py-2 text-caption">
-          <WarningCircle size={15} className="mt-0.5 shrink-0 text-danger-hi" aria-hidden="true" />
-          <div className="min-w-0 flex-1">
-            <div className="font-medium text-danger-hi">Runtime error in swatch</div>
-            <div className="mt-0.5 line-clamp-2 font-mono text-micro text-muted" title={runtimeErr.message}>
-              {runtimeErr.message}
+      <AnimatePresence initial={false}>
+        {runtimeErr && (
+          <motion.div
+            key="swatch-error"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="shrink-0 overflow-hidden"
+          >
+            <div role="alert" className="flex items-start gap-2.5 border-b border-danger/30 bg-danger/10 px-3 py-2 text-caption">
+              <WarningCircle size={15} className="mt-0.5 shrink-0 text-danger-hi" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="font-medium text-danger-hi">Runtime error in swatch</div>
+                <div className="mt-0.5 line-clamp-2 font-mono text-micro text-muted" title={runtimeErr.message}>
+                  {runtimeErr.message}
+                </div>
+              </div>
+              {targetSession && (
+                <Button size="sm" variant="primary" loading={fixing} icon={<Sparkle size={12} />} onClick={() => void fixInChat()} className="h-7 shrink-0">
+                  Fix in chat
+                </Button>
+              )}
+              <IconButton className="h-6 w-6 shrink-0" title="Dismiss error" aria-label="Dismiss error" onClick={() => setRuntimeErr(null)}>
+                <X size={12} />
+              </IconButton>
             </div>
-          </div>
-          {targetSession && (
-            <Button size="sm" variant="primary" loading={fixing} icon={<Sparkle size={12} />} onClick={() => void fixInChat()} className="h-7 shrink-0">
-              Fix in chat
-            </Button>
-          )}
-          <IconButton className="h-6 w-6 shrink-0" title="Dismiss error" aria-label="Dismiss error" onClick={() => setRuntimeErr(null)}>
-            <X size={12} />
-          </IconButton>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Body: Live preview iframe or syntax-highlighted CodeMirror source */}
-      <div className={clsx('min-h-0 flex-1', mode === 'code' ? 'bg-bg' : 'bg-white')}>
+      <div className={clsx('min-h-0 flex-1', mode === 'code' || swatch.format === '3d' ? 'bg-bg' : 'bg-white')}>
         {mode === 'code' ? (
           codeError ? (
             <div className="p-4 text-caption text-danger-hi">{codeError}</div>
@@ -242,7 +310,7 @@ export function SwatchViewer({
             <div className="p-4 text-caption text-dim">Loading source…</div>
           ) : (
             <div className="h-full overflow-auto">
-              <Editor value={code} readOnly lang={editorLang(swatch.format)} height="100%" />
+              <Editor value={editing ? draft : code} onChange={editing ? setDraft : undefined} readOnly={!editing} lang={editorLang(swatch.format)} height="100%" />
             </div>
           )
         ) : iframeUrl ? (

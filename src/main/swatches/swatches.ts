@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { marked } from 'marked'
 import type { MockupInfo, Swatch, SwatchFormat, SwatchLink, SwatchPatch, SwatchServerStatus } from '@shared/swatches'
 import { boardPage, mergeBoards, overviewPage, type BoardInput, type MockupVersion, type StoredBoard } from './mockups'
-import { applySwatchPatches, injectHtmlBridge, mermaidPage, reactPage } from './runtime'
+import { applySwatchPatches, injectHtmlBridge, mermaidPage, model3dPage, reactPage } from './runtime'
 import { renderPage, shrinkPng, type RenderPage } from './render'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
@@ -19,8 +19,8 @@ interface Stored extends Swatch {
 export const SWATCH_LIMIT = 5 * 1024 * 1024
 export const SWATCH_STORAGE_LIMIT = 512 * 1024
 /** Formats publish takes; a mockup comes from publishMockup. */
-const FORMATS: SwatchFormat[] = ['html', 'react', 'mermaid', 'markdown', 'svg']
-const EXT: Record<SwatchFormat, string> = { html: 'html', react: 'tsx', mermaid: 'mmd', markdown: 'md', svg: 'svg', mockup: 'json' }
+const FORMATS: SwatchFormat[] = ['html', 'react', 'mermaid', '3d', 'markdown', 'svg']
+const EXT: Record<SwatchFormat, string> = { html: 'html', react: 'tsx', mermaid: 'mmd', '3d': 'sculta', markdown: 'md', svg: 'svg', mockup: 'json' }
 /** Versions kept on disk per swatch or mockup (older ones are pruned). */
 const MOCKUP_VERSIONS = 20
 const SWATCH_VERSIONS = 20
@@ -41,6 +41,7 @@ const CSP: Record<SwatchFormat, string> = {
   html: SCRIPTED_CSP,
   react: SCRIPTED_CSP,
   mermaid: SCRIPTED_CSP,
+  '3d': SCRIPTED_CSP,
   markdown: "sandbox allow-popups; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'",
   svg: "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
   // The overview a mockup's link opens: its boards in frames, each a board page with the html policy.
@@ -90,6 +91,8 @@ export class SwatchService {
   private thumbsTried = new Set<string>()
   /** The design system a chat's mockups follow (its project's), set once the services are built. */
   designFor: (sessionId: string | null) => MockupVersion['design'] = () => null
+  /** Write-through in-memory index of swatch metadata so list()/read() avoid synchronous disk scans on every event. */
+  private index: Map<string, Stored> | null = null
   /** Scales a rendered page down for its card (Electron's image tools; swapped out in tests). */
   private shrink = shrinkPng
 
@@ -103,10 +106,31 @@ export class SwatchService {
     return join(this.ctx.dataDir, 'swatches')
   }
 
+  private ensureIndex(): Map<string, Stored> {
+    if (this.index) return this.index
+    const map = new Map<string, Stored>()
+    if (existsSync(this.dir)) {
+      for (const id of readdirSync(this.dir)) {
+        if (!/^sw[a-f0-9]{16}$/.test(id)) continue
+        try {
+          map.set(id, JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as Stored)
+        } catch {
+          // Ignore corrupt or incomplete directories.
+        }
+      }
+    }
+    this.index = map
+    return map
+  }
+
   private read(id: string): Stored | null {
     if (!/^sw[a-f0-9]{16}$/.test(id)) return null
+    const cached = this.ensureIndex().get(id)
+    if (cached) return { ...cached }
     try {
-      return JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as Stored
+      const s = JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as Stored
+      this.ensureIndex().set(id, s)
+      return { ...s }
     } catch {
       return null
     }
@@ -120,6 +144,7 @@ export class SwatchService {
       writeFileSync(join(dir, `content.${EXT[s.format]}`), content)
     }
     writeFileSync(join(dir, 'meta.json'), JSON.stringify(s))
+    this.ensureIndex().set(s.id, { ...s })
   }
 
   private public(s: Stored): Swatch {
@@ -128,10 +153,7 @@ export class SwatchService {
   }
 
   list(): Swatch[] {
-    if (!existsSync(this.dir)) return []
-    return readdirSync(this.dir)
-      .map((id) => this.read(id))
-      .filter((s): s is Stored => !!s)
+    return [...this.ensureIndex().values()]
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map((s) => this.public(s))
   }
@@ -347,6 +369,45 @@ export class SwatchService {
     return { png: opts.maxSide ? await this.shrink(png, opts.maxSide) : png, width, height }
   }
 
+  /** Render a regular swatch page to a full desktop PNG (1280x800) using Cloth's headless renderer. */
+  async renderSwatchPng(id: string, version?: number): Promise<Buffer> {
+    const s = this.read(id)
+    if (!s) throw new Error('That swatch no longer exists')
+    if (s.format === 'mockup') throw new Error('Use board export for mockups')
+    if (!this.server) throw new Error(this.error ?? 'The swatch server is not running')
+    const at = version ?? s.version
+    const url = `http://127.0.0.1:${this.boundPort}/s/${s.id}/${s.key}?v=${at}`
+    return this.render(url, COVER_W, COVER_H)
+  }
+
+  /** Compile a Sculta-Pipe 3D swatch to binary .glb bytes (cached per version on disk). */
+  private async compile3dGlb(s: Stored, v: number, source: string): Promise<Uint8Array> {
+    const cacheDir = join(this.dir, s.id, 'glb')
+    const cacheFile = join(cacheDir, `v${v}.glb`)
+    try {
+      return new Uint8Array(readFileSync(cacheFile))
+    } catch {
+      // Compile on first request for this version.
+    }
+    const { loadSculta } = await import('sculta-3d')
+    const engine = await loadSculta()
+    const session = engine.createSession()
+    try {
+      session.eval(source, { strict: true })
+      const parts = Object.keys(session.inspect().parts ?? {})
+      const bytes = parts.length > 1 ? session.exportSceneBytes('glb') : session.exportBytes('glb')
+      mkdirSync(cacheDir, { recursive: true })
+      writeFileSync(cacheFile, bytes)
+      return bytes
+    } finally {
+      try {
+        session.free()
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+  }
+
   /**
    * A picture of the swatch for its card in the library, as a data URL: a mockup's first board, or the page as it
    * renders at a desktop size. Null until made: it's made in the background, then a 'thumbs' event says to ask again.
@@ -467,6 +528,7 @@ export class SwatchService {
 
   remove(id: string): void {
     if (!this.read(id)) return
+    this.index?.delete(id)
     rmSync(join(this.dir, id), { recursive: true, force: true })
     this.ctx.emit('swatches', { type: 'changed', id })
   }
@@ -602,7 +664,7 @@ export class SwatchService {
     const notFound = () => void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end('This swatch link is not valid, or the swatch was deleted.')
     const url = new URL(req.url ?? '/', 'http://x')
     if (url.pathname === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true,"name":"cloth-swatches"}')
-    const m = /^\/s\/(sw[a-f0-9]{16})\/([\w-]{16,64})(\/source|\/storage|\/b\/[a-z0-9][a-z0-9-]{0,39})?$/.exec(url.pathname)
+    const m = /^\/s\/(sw[a-f0-9]{16})\/([\w-]{16,64})(\/source|\/storage|\/model\.glb|\/b\/[a-z0-9][a-z0-9-]{0,39})?$/.exec(url.pathname)
     const s = m ? this.read(m[1]) : null
     if (!m || !s || !sameKey(m[2], s.key)) return notFound()
     // Network sharing turned off since the server started: only this PC.
@@ -622,12 +684,46 @@ export class SwatchService {
     } catch {
       return notFound()
     }
+    if (m[3] === '/model.glb') {
+      if (format !== '3d') return notFound()
+      const at = reqVersion ?? s.version
+      void this.compile3dGlb(s, at, content)
+        .then((bytes) => {
+          res
+            .writeHead(200, {
+              ...common,
+              'access-control-allow-origin': '*',
+              'content-type': 'model/gltf-binary',
+              'content-length': String(bytes.byteLength)
+            })
+            .end(req.method === 'HEAD' ? undefined : Buffer.from(bytes))
+        })
+        .catch((err) => {
+          res.writeHead(422, { ...common, 'content-type': 'text/plain; charset=utf-8' }).end(errorMessage(err))
+        })
+      return
+    }
     if (m[3] === '/source') {
       const name = `${s.title.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'swatch'}.${EXT[format]}`
       return void res.writeHead(200, { ...common, 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `inline; filename="${name}"` }).end(req.method === 'HEAD' ? undefined : content)
     }
     const host = req.headers.host || `127.0.0.1:${this.boundPort || this.settings.get().swatchPort}`
     const storageUrl = `http://${host}/s/${s.id}/${s.key}/storage`
+    if (format === '3d') {
+      const at = reqVersion ?? s.version
+      const modelUrl = `http://${host}/s/${s.id}/${s.key}/model.glb?v=${at}`
+      // Pre-validate script so compile errors render cleanly and trigger Fix in chat.
+      void this.compile3dGlb(s, at, content)
+        .then(() => {
+          const html = model3dPage(s.title, modelUrl, s.id, storageUrl, null)
+          res.writeHead(200, { ...common, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP['3d'] }).end(req.method === 'HEAD' ? undefined : html)
+        })
+        .catch((err) => {
+          const html = model3dPage(s.title, modelUrl, s.id, storageUrl, errorMessage(err))
+          res.writeHead(200, { ...common, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP['3d'] }).end(req.method === 'HEAD' ? undefined : html)
+        })
+      return
+    }
     const type = format === 'svg' ? 'image/svg+xml; charset=utf-8' : 'text/html; charset=utf-8'
     const body =
       format === 'markdown'

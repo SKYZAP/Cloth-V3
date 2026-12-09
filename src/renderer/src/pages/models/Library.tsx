@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Check, Copy, Cpu, MagnifyingGlass, Star, X } from '@phosphor-icons/react'
 import type { EvalSuiteReport } from '../../../../main/evals'
@@ -52,8 +52,12 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   const cloud = providers.filter((p) => !isLocalUrl(p.baseUrl))
   const servers = providers.filter((p) => isLocalUrl(p.baseUrl))
   const rows = useMemo(() => buildRows(all, runners), [all, runners])
-  const query = q.trim().toLowerCase()
-  const shown = rows.filter((r) => matchesSource(r, source, starred) && matchesChip(r, chip) && (!query || `${r.id} ${r.source}`.toLowerCase().includes(query)))
+  const deferredQ = useDeferredValue(q)
+  const query = deferredQ.trim().toLowerCase()
+  const shown = useMemo(
+    () => rows.filter((r) => matchesSource(r, source, starred) && matchesChip(r, chip) && (!query || `${r.id} ${r.source}`.toLowerCase().includes(query))),
+    [rows, source, starred, chip, query]
+  )
   const current = rows.find((r) => r.key === selected) ?? shown[0] ?? null
 
   // A source that's gone (provider removed) goes back to all models.

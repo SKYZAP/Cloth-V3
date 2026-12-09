@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { ArrowClockwise, ArrowUpRight, Code, FileHtml, FileText, ImageSquare, SquaresFour, LinkSimple, Swatches as SwatchesIcon, TreeStructure, X } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowUpRight, Code, Cube, FileHtml, FileText, ImageSquare, SquaresFour, LinkSimple, Swatches as SwatchesIcon, TreeStructure, X } from '@phosphor-icons/react'
 import type { Swatch, SwatchLink } from '@shared/swatches'
 import { api, useEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
@@ -14,6 +14,7 @@ const FORMAT: Record<Swatch['format'], { label: string; icon: typeof FileHtml }>
   html: { label: 'Page', icon: FileHtml },
   react: { label: 'App', icon: Code },
   mermaid: { label: 'Diagram', icon: TreeStructure },
+  '3d': { label: '3D model', icon: Cube },
   markdown: { label: 'Document', icon: FileText },
   svg: { label: 'Image', icon: ImageSquare },
   mockup: { label: 'Mockup', icon: SquaresFour }

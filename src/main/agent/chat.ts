@@ -1025,7 +1025,7 @@ export class AgentRuntime {
       name: 'publish_swatch',
       label: 'Publish swatch',
       description:
-        'Publish a swatch: a self-contained interactive app, page, diagram, document or SVG that opens live in Cloth (chat side panel + Swatches library) and on LAN devices when network sharing is on. Formats: "react" (JSX/TSX component with Tailwind CSS + React 19, lucide-react, recharts, framer-motion, d3, three, lodash via ESM importmap — export default a component), "html" (complete HTML/CSS/JS page), "mermaid" (Mermaid diagram with zoom/pan & SVG export), "markdown" (clean formatted document), or "svg" (vector graphic). Interactive "html"/"react" swatches can persist per-swatch state across reloads with `await window.clothStorage.get(key)` / `set(key, val)` / `remove(key)` / `keys()` / `clear()`. Make it responsive for mobile too. To update an existing swatch, pass its `id` with either full `content` OR surgical `patches` (`[{ old, new }]`) to edit without rewriting the whole file. Do not paste the content into your reply; the user sees a card for it.',
+        'Publish a swatch: a self-contained interactive app, page, 3D model, diagram, document or SVG that opens live in Cloth (chat side panel + Swatches library) and on LAN devices when network sharing is on. Formats: "react" (JSX/TSX component with Tailwind CSS + React 19, lucide-react, recharts, framer-motion, d3, three, lodash via ESM importmap — export default a component), "html" (complete HTML/CSS/JS page), "3d" (Sculta-Pipe 3D script compiled to .glb and shown in an interactive Three.js OrbitControls studio viewer with wireframe/reset/.glb download), "mermaid" (Mermaid diagram with zoom/pan & SVG export), "markdown" (clean formatted document), or "svg" (vector graphic). Interactive "html"/"react" swatches can persist per-swatch state across reloads with `await window.clothStorage.get(key)` / `set(key, val)` / `remove(key)` / `keys()` / `clear()`. Make it responsive for mobile too. To update an existing swatch, pass its `id` with either full `content` OR surgical `patches` (`[{ old, new }]`) to edit without rewriting the whole file. Do not paste the content into your reply; the user sees a card for it.',
       parameters: Type.Object({
         title: Type.Optional(Type.String({ description: 'Short name, 2 to 6 words, sentence case (required for a new swatch; optional when updating by id)' })),
         content: Type.Optional(Type.String({ description: 'Full source for a new swatch or complete rewrite (omit when using patches with id)' })),
@@ -1038,7 +1038,7 @@ export class AgentRuntime {
             { description: 'Incremental find-and-replace edits applied to an existing swatch (requires id)' }
           )
         ),
-        format: Type.Optional(Type.Union([Type.Literal('html'), Type.Literal('react'), Type.Literal('mermaid'), Type.Literal('markdown'), Type.Literal('svg')], { description: 'Default: inferred automatically from content' })),
+        format: Type.Optional(Type.Union([Type.Literal('html'), Type.Literal('react'), Type.Literal('3d'), Type.Literal('mermaid'), Type.Literal('markdown'), Type.Literal('svg')], { description: 'Default: inferred automatically from content' })),
         id: Type.Optional(Type.String({ description: 'An existing swatch id to update (creates a new saved version)' }))
       }),
       execute: async (_id, params) => {

@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 const SWATCH_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const COVER_CACHE_MAX = 64;
 const coverCache = new Map<string, string | null>();
+function cacheCover(key: string, val: string | null) {
+  if (coverCache.has(key)) coverCache.delete(key);
+  coverCache.set(key, val);
+  if (coverCache.size > COVER_CACHE_MAX) {
+    const oldest = coverCache.keys().next().value;
+    if (oldest !== undefined) coverCache.delete(oldest);
+  }
+}
 import {
   ArrowLeft,
   ArrowSquareOut,
@@ -9,6 +18,7 @@ import {
   ChatCircleDots,
   Code,
   Copy,
+  Cube,
   DotsThree,
   DownloadSimple,
   FileHtml,
@@ -66,6 +76,11 @@ const FORMAT: Record<Swatch["format"], FormatInfo> = {
     icon: TreeStructure,
     cover: "from-elev via-panel to-ok/15",
   },
+  "3d": {
+    label: "3D model",
+    icon: Cube,
+    cover: "from-panel via-elev to-series-7/20",
+  },
   markdown: { label: "Document", icon: FileText, cover: "from-elev to-panel" },
   svg: {
     label: "Image",
@@ -84,6 +99,7 @@ const FORMAT_FILTERS: { value: FilterFormat; label: string }[] = [
   { value: "html", label: "Pages" },
   { value: "react", label: "Apps" },
   { value: "mermaid", label: "Diagrams" },
+  { value: "3d", label: "3D" },
   { value: "markdown", label: "Documents" },
   { value: "svg", label: "Images" },
   { value: "mockup", label: "Mockups" },
@@ -145,9 +161,10 @@ export function SwatchesPage() {
       );
   });
 
+  const deferredSearch = useDeferredValue(search);
   const active = items?.find((swatch) => swatch.id === selected);
   const visibleItems = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
+    const query = deferredSearch.trim().toLocaleLowerCase();
     return [...(items ?? [])]
       .filter(
         (swatch) =>
@@ -159,7 +176,7 @@ export function SwatchesPage() {
         if (sortOrder === "created") return b.createdAt - a.createdAt;
         return b.updatedAt - a.updatedAt;
       });
-  }, [items, search, formatFilter, sortOrder]);
+  }, [items, deferredSearch, formatFilter, sortOrder]);
 
   const setShared = async (enabled: boolean) => {
     if (networkBusy || enabled === network) return;
@@ -281,6 +298,7 @@ function SwatchLibrary({
       html: 0,
       react: 0,
       mermaid: 0,
+      "3d": 0,
       markdown: 0,
       svg: 0,
       mockup: 0,
@@ -774,7 +792,7 @@ function useCover(swatch: Swatch, elRef: React.RefObject<Element | null>): strin
     }
     void api.swatches.cover(swatch.id).then(
       (next) => {
-        if (next) coverCache.set(cacheKey, next);
+        if (next) cacheCover(cacheKey, next);
         setCover(next);
       },
       () => setCover(null),

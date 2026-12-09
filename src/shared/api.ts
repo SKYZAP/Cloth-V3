@@ -620,6 +620,8 @@ export interface ClothApi {
   swatches: {
     list(): Promise<import('./swatches').Swatch[]>
     content(id: string, version?: number): Promise<string>
+    /** Save edited source as a new version (vN+1) of an existing swatch. */
+    updateContent(id: string, content: string): Promise<import('./swatches').Swatch>
     /** Saved version numbers for a swatch or mockup, oldest first. */
     versions(id: string): Promise<number[]>
     links(id: string): Promise<import('./swatches').SwatchLink[]>
@@ -630,6 +632,8 @@ export interface ClothApi {
     status(): Promise<import('./swatches').SwatchServerStatus>
     /** Save it as a file where the person picks; false when they cancelled. */
     saveAs(id: string, version?: number): Promise<boolean>
+    /** Render a non-mockup swatch to PNG and save where the user picks; false when cancelled. */
+    exportPng(id: string, version?: number): Promise<boolean>
     /** A mockup at a version (default: the latest): its boards without their markup. */
     mockup(id: string, version?: number): Promise<import('./swatches').MockupInfo>
     /** The picture on its library card (a mockup's first board, or the page rendered) as a data URL, null until made (a 'thumbs' event follows). */

@@ -591,6 +591,7 @@ export function createApi(s: Services): ClothApi {
     swatches: {
       list: async () => s.swatches.list(),
       content: async (id, version) => s.swatches.content(id, version),
+      updateContent: async (id, content) => s.swatches.publish({ id, content }),
       versions: async (id) => s.swatches.listVersions(id),
       links: async (id) => s.swatches.links(id),
       newLink: async (id) => s.swatches.newLink(id),
@@ -604,6 +605,17 @@ export function createApi(s: Services): ClothApi {
         const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
         if (res.canceled || !res.filePath) return false
         await writeFile(res.filePath, s.swatches.content(id, version))
+        return true
+      },
+      exportPng: async (id, version) => {
+        const sw = s.swatches.get(id)
+        const win = BrowserWindow.getFocusedWindow()
+        const base = swatchFileName({ title: sw.title, format: 'html' }).replace(/\.html$/, '')
+        const opts = { title: 'Export swatch as PNG', defaultPath: `${base}.png`, filters: [{ name: 'PNG Image', extensions: ['png'] }] }
+        const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+        if (res.canceled || !res.filePath) return false
+        const png = await s.swatches.renderSwatchPng(id, version)
+        await writeFile(res.filePath, png)
         return true
       },
       mockup: async (id, version) => s.swatches.mockup(id, version),
