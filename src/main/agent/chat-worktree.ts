@@ -52,32 +52,47 @@ export class ChatWorktrees {
   }
 
   /**
-   * Before a chat runs: a chat that can change files in a folder of a git repository moves into a worktree of its
-   * own, so its work stays apart from the folder and from other chats until it's merged. A chat that only reads, runs
-   * in a container, already has a worktree, or whose folder isn't in a repository on a branch,
-   * has changes not committed yet, or is ignored by git stays where it is.
-   * A background job's chat stays where `task` put it: the agent chose then whether it gets a worktree.
-   * A chat running Spec → Ship stays in its folder: the flow gives its workers copies of their own and commits there.
+   * Whether a chat's agent is offered `work_in_worktree`: it can change files in a folder of its own (not a container,
+   * a worktree already, a background job's chat or one running Spec → Ship). Whether the folder has changes waiting
+   * is checked when the agent asks, since it changes while the chat runs.
    */
-  async auto(id: string): Promise<void> {
-    const cur = this.chat.get(id)
-    if (cur.worktree || cur.container || !cur.workspace || cur.fileAccess !== 'write' || cur.origin?.kind === 'job' || cur.workflow) return
+  offered(id: string): boolean {
+    let cur
     try {
-      // A worktree starts from the last commit: with changes not committed yet the agent wouldn't see them, so the chat
-      // works in its folder. A folder git ignores has no copy in a checkout at all.
-      if ((await git(cur.workspace, ['check-ignore', '-q', '.'])).code === 0) return
-      const pending = await git(cur.workspace, ['status', '--porcelain'])
-      if (pending.code !== 0 || pending.stdout.trim()) return
-      const t = await createWorkerTree(cur.workspace, this.dir, { slug: 'chat', label: cur.title || 'chat', id: Date.now().toString(36), commitDocs: false })
-      if (!t) return
-      // The chat may have changed while the checkout was made.
-      const now = this.chat.get(id)
-      if (now.worktree || now.workspace !== cur.workspace) return void (await removeWorkerTree(t, true).catch(() => undefined))
-      this.chat.update(id, { workspace: t.workspace, worktree: { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: cur.workspace } })
-      this.changed(id)
-    } catch (err) {
-      this.ctx.log('worktree', `${cur.title}: couldn’t start a worktree, so it works in its folder: ${err instanceof Error ? err.message : String(err)}`)
+      cur = this.chat.get(id)
+    } catch {
+      return false
     }
+    return !cur.worktree && !cur.container && !!cur.workspace && cur.fileAccess === 'write' && cur.origin?.kind !== 'job' && !cur.workflow
+  }
+
+  /**
+   * The agent asked to work apart: the folder's branch already has changes not committed yet (the user's, or another
+   * chat's), so this chat moves into a worktree of the repository on a new branch from the last commit, and its own
+   * changes stay apart until they're merged back. A folder with nothing waiting stays as it is: the agent works there.
+   */
+  async isolate(id: string): Promise<{ workspace: string; branch: string; base: string; pending: number }> {
+    const cur = this.chat.get(id)
+    if (!this.offered(id)) throw new Error(cur.worktree ? `This chat already works on branch ${cur.worktree.branch}` : 'This chat can’t have a worktree')
+    const folder = cur.workspace!
+    // A folder git ignores has no copy in a checkout at all.
+    if ((await git(folder, ['check-ignore', '-q', '.'])).code === 0) throw new Error('Git ignores this folder, so a worktree wouldn’t contain it. Work in the folder.')
+    const pending = await git(folder, ['status', '--porcelain'])
+    if (pending.code !== 0) throw new Error('The folder isn’t in a git repository, so it can’t have a worktree. Work in the folder.')
+    const waiting = pending.stdout.split('\n').filter((l) => l.trim()).length
+    if (!waiting) throw new Error('The branch has no changes waiting, so there’s nothing to keep apart from. Work in the folder.')
+    const t = await createWorkerTree(folder, this.dir, { slug: 'chat', label: cur.title || 'chat', id: Date.now().toString(36), commitDocs: false })
+    if (!t) throw new Error('The folder isn’t in a git repository on a branch, so it can’t have a worktree. Work in the folder.')
+    // The chat may have changed while the checkout was made.
+    const now = this.chat.get(id)
+    if (now.worktree || now.workspace !== folder) {
+      await removeWorkerTree(t, true).catch(() => undefined)
+      throw new Error('The chat’s folder changed meanwhile. Work in its folder.')
+    }
+    this.chat.update(id, { workspace: t.workspace, worktree: { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: folder } })
+    this.changed(id)
+    this.ctx.log('worktree', `${cur.title}: works on ${t.branch}, apart from ${waiting} change${waiting === 1 ? '' : 's'} waiting in ${folder}`)
+    return { workspace: t.workspace, branch: t.branch, base: t.base, pending: waiting }
   }
 
   async status(id: string): Promise<WorktreeStatus> {

@@ -192,14 +192,13 @@ describe('jobs in a worktree of their own', () => {
     await settle(env)
     const call = traces(env, env.session.id).find((t) => t.id === 't')!
     expect(call.status).toBe('ok')
-    // The chat itself works on a branch of its own (it can change files in a repository): the job merges into that.
+    // The chat itself stays in its folder (nothing moves it onto a branch of its own): the job merges into the folder's branch.
     const chat = env.services.chat.get(env.session.id)
-    expect(chat.worktree?.branch).toMatch(/^cloth\/chat\//)
-    expect(call.result).toContain(`merged into ${chat.worktree!.branch} (1 file)`)
-    expect(readFileSync(join(chat.workspace!, 'notes.txt'), 'utf8')).toBe('from the job\n')
+    expect(chat.worktree ?? null).toBeNull()
+    expect(call.result).toContain('merged into main (1 file)')
+    expect(readFileSync(join(root, 'notes.txt'), 'utf8').replace(/\r/g, '')).toBe('from the job\n')
     const branches = (await git(root, ['branch', '--format=%(refname:short)'])).stdout.trim().split('\n')
-    expect(branches.sort()).toEqual([chat.worktree!.branch, 'main'].sort())
-    await env.services.worktrees.finish(env.session.id, 'discard')
+    expect(branches).toEqual(['main'])
   }, 60_000)
 
   it('task_whenABackgroundJobUsesAWorktree_shouldGiveItsChatItsOwnBranch', async () => {
@@ -215,7 +214,7 @@ describe('jobs in a worktree of their own', () => {
     await settle(env)
     const job = env.services.chat.list().find((c) => c.origin?.kind === 'job')!
     expect(job.worktree?.branch).toMatch(/^cloth\/job\/try-a-fix-/)
-    // Its branch starts from the chat's own (the chat works on a branch of its own in a repository).
+    // Its branch starts from the chat's folder.
     expect(job.worktree?.origin).toBe(env.services.chat.get(env.session.id).workspace)
     expect(existsSync(job.workspace!)).toBe(true)
     expect(job.workspace).not.toBe(root)

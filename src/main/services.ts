@@ -293,6 +293,7 @@ ${files['components.css'] ?? ''}` }
 
   const updates = new UpdateService(ctx, { version: opts.updates?.version ?? '0.0.0', updater: opts.updates?.updater ?? null, channelFile: opts.updates?.channelFile, fetch: opts.updates?.fetch ?? ((...a) => fetch(...a)) })
   const worktrees = new ChatWorktrees(ctx, chat)
-  chat.beforeRun = (id) => worktrees.auto(id)
+  // A chat stays in its folder; its agent moves it into a worktree only when the branch already has other changes waiting.
+  runtime.attachWorktrees({ offered: (id) => worktrees.offered(id), start: (id) => worktrees.isolate(id) })
   return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

@@ -1273,7 +1273,7 @@ export const BUILTINS: BuiltinSpec[] = [
   })
 ]
 
-export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'publish_mockup', 'look_at_mockup', 'chat_theme']
+export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree']
 
 const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): ToolWhere => ({ chats, subagents, flows, apps })
 /**
@@ -1330,7 +1330,8 @@ const WHERE: Record<string, ToolWhere> = {
   shell_output: W(true, true, false, false),
   shell_stop: W(true, true, false, false),
   terminal_read: W(true, true, false, false),
-  task: W(true, false, false, false)
+  task: W(true, false, false, false),
+  work_in_worktree: W(true, false, false, false)
 }
 
 export function describeBuiltins(): BuiltinToolInfo[] {
@@ -1352,6 +1353,15 @@ export function describeBuiltins(): BuiltinToolInfo[] {
       availability: 'Chats with subagents on',
       where: WHERE.task,
       schema: { type: 'object', required: ['description', 'prompt'], properties: { description: { type: 'string' }, prompt: { type: 'string' }, role: { type: 'string', enum: ['scout', 'worker'] } } }
+    })
+    .concat({
+      name: 'work_in_worktree',
+      label: 'Work in a worktree',
+      description: "Move the chat into a git worktree of its own, on a new branch from the folder's last commit, so its changes stay apart from changes already waiting on the folder's branch. Refused when nothing is waiting.",
+      group: 'planning',
+      availability: 'Chats that can change files in a git repository',
+      where: WHERE.work_in_worktree,
+      schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } }
     })
 }
 

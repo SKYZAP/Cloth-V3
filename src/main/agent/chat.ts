@@ -88,6 +88,13 @@ export interface JobLauncher {
   running(parentId: string): number
 }
 
+/** Moves a chat into a worktree of its own when its agent asks (see ChatWorktrees.isolate). */
+export interface WorktreeLauncher {
+  /** The chat could move: it changes files in a folder of its own and isn't in a worktree yet. */
+  offered(chatId: string): boolean
+  start(chatId: string, reason: string): Promise<{ workspace: string; branch: string; base: string; pending: number }>
+}
+
 /** What a background job is told: it has a chat of its own, and its report goes back to the agent that started it. */
 const JOB_INSTRUCTIONS = (role: SubagentRun['role']) =>
   [
@@ -516,6 +523,12 @@ export class AgentRuntime {
   }
   private jobs: JobLauncher | null = null
 
+  /** Chats moving into a worktree of their own when the agent asks, for `work_in_worktree` (set by the app's services). */
+  attachWorktrees(worktrees: WorktreeLauncher): void {
+    this.worktrees = worktrees
+  }
+  private worktrees: WorktreeLauncher | null = null
+
   /** The chats' terminals, for terminal_read (set once the side panel's terminals exist). */
   attachTerminals(terminals: ChatTerminals): void {
     this.ws.terminals = terminals
@@ -814,6 +827,7 @@ export class AgentRuntime {
       ...(this.swatchesAvailable(scope) ? [this.swatchTool(scope)] : []),
       ...(this.mockupsAvailable(scope) ? [this.mockupTool(scope), this.lookTool()] : []),
       ...(this.themesAvailable(scope) ? [this.themeTool()] : []),
+      ...(this.worktreeAvailable(scope) ? [this.worktreeTool(scope)] : []),
       ...(this.computerAvailable(parent) ? [this.computerTool(scope)] : []),
       ...(this.ws.mcp?.tools(scope) ?? [])
     ]
@@ -909,6 +923,39 @@ export class AgentRuntime {
   }
 
   /** generate_image: create an image with the configured image model; the UI shows it inline. */
+  private worktreeAvailable(scope: ToolScope): boolean {
+    return !!this.worktrees && !!scope.sessionId && !scope.depth && scope.fileAccess === 'write' && !scope.container && !!scope.workspace && this.worktrees.offered(scope.sessionId)
+  }
+
+  /** Move this chat into a worktree of its own, when its branch already has changes waiting that aren't its own. */
+  private worktreeTool(scope: ToolScope): AgentTool<any, ToolDetails> {
+    const worktrees = this.worktrees!
+    return {
+      name: 'work_in_worktree',
+      label: 'Work in a worktree',
+      description:
+        "Move this chat into a git worktree of its own: a separate checkout on a new branch from the folder's last commit, so your changes stay apart until the user merges them back or opens a pull request. Use it only when `git status` shows changes on the current branch that aren't yours (the user's work in progress, or another chat's) and you're about to change files, so the two don't mix. It's refused when the branch has no changes waiting: then work in the folder. The changes waiting are NOT in the worktree. Call it before you edit anything; don't use it to switch branches.",
+      parameters: Type.Object({
+        reason: Type.String({ description: 'One sentence for the user: which changes you are keeping apart from, and why' })
+      }),
+      execute: async (_id, params) => {
+        const p = params as { reason: string }
+        const r = await worktrees.start(scope.sessionId!, p.reason)
+        // Every later tool call this run reads the folder from the scope.
+        scope.workspace = r.workspace
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `This chat now works in a worktree on branch \`${r.branch}\` (from \`${r.base}\`), at ${r.workspace}. The ${r.pending} change${r.pending === 1 ? '' : 's'} waiting in the folder stay there and aren't in this checkout. Tool paths are still relative to the workspace root. Don't switch branches or merge into ${r.base}: the user does that from the chat.`
+            }
+          ],
+          details: {} as ToolDetails
+        }
+      }
+    }
+  }
+
   private imageTool(): AgentTool<any, ToolDetails> {
     const images = this.ws.images!
     return {
@@ -1551,7 +1598,7 @@ export class ChatService {
   private compacting = new Set<string>()
   /** Summary to reattach when the message carrying it was rewound away. */
   private carry = new Map<string, string>()
-  /** Runs before each run of a chat gets ready: moves a chat that can change files into a worktree of its own. */
+  /** Runs before each run of a chat gets ready (nothing by default). */
   beforeRun?: (id: string) => Promise<void>
 
   constructor(

@@ -66,36 +66,45 @@ describe('worktree chats', () => {
     await services.worktrees.finish(chat.id, 'discard')
   }, 30_000)
 
-  it('worktrees.auto_whenAChatCanChangeFilesInARepository_shouldMoveItOntoABranchOfItsOwn', async () => {
+  it('chats stay in their folder: nothing moves them into a worktree before a run', async () => {
     const { services } = makeServices()
     const folder = repo()
     const chat = services.chat.create({ workspace: folder, permissions: 'manual' } as never)
-    await services.worktrees.auto(chat.id)
-    const s = services.chat.get(chat.id)
-    expect(s.worktree).toMatchObject({ base: 'main', origin: folder })
-    expect(s.workspace).not.toBe(folder)
-    // Already on its own branch: running again keeps it there.
-    await services.worktrees.auto(chat.id)
-    expect(services.chat.get(chat.id).worktree?.branch).toBe(s.worktree!.branch)
-    await services.worktrees.finish(chat.id, 'discard')
+    expect(services.worktrees.offered(chat.id)).toBe(true)
+    expect(services.chat.get(chat.id).workspace).toBe(folder)
+    expect(services.chat.get(chat.id).worktree ?? null).toBeNull()
+    // A chat that only reads isn't offered one.
+    const planning = services.chat.create({ workspace: repo(), permissions: 'plan' } as never)
+    expect(services.worktrees.offered(planning.id)).toBe(false)
   }, 30_000)
 
-  it('worktrees.auto_whenTheChatOnlyReadsOrTheFolderIsNotARepository_shouldLeaveItInItsFolder', async () => {
+  it('worktrees.isolate_whenTheBranchHasNoChangesWaiting_shouldRefuseAndKeepTheChatInItsFolder', async () => {
     const { services } = makeServices()
-    const planning = services.chat.create({ workspace: repo(), permissions: 'plan' } as never)
-    await services.worktrees.auto(planning.id)
-    expect(services.chat.get(planning.id).worktree ?? null).toBeNull()
+    const folder = repo()
+    const chat = services.chat.create({ workspace: folder, permissions: 'manual' } as never)
+    await expect(services.worktrees.isolate(chat.id)).rejects.toThrow(/no changes waiting/)
+    expect(services.chat.get(chat.id).workspace).toBe(folder)
     const plain = mkdtempSync(join(tmpdir(), 'cloth-plain-'))
-    const writing = services.chat.create({ workspace: plain, permissions: 'manual' } as never)
-    await services.worktrees.auto(writing.id)
-    expect(services.chat.get(writing.id).workspace).toBe(plain)
-    expect(services.chat.get(writing.id).worktree ?? null).toBeNull()
-    // Changes not committed yet wouldn't be in a worktree, so the chat keeps working where they are.
-    const busy = repo()
-    writeFileSync(join(busy, 'a.txt'), 'edited\n')
-    const editing = services.chat.create({ workspace: busy, permissions: 'auto' } as never)
-    await services.worktrees.auto(editing.id)
-    expect(services.chat.get(editing.id).workspace).toBe(busy)
+    const outside = services.chat.create({ workspace: plain, permissions: 'manual' } as never)
+    await expect(services.worktrees.isolate(outside.id)).rejects.toThrow()
+    expect(services.chat.get(outside.id).worktree ?? null).toBeNull()
+  }, 30_000)
+
+  it('worktrees.isolate_whenTheBranchHasOtherChangesWaiting_shouldMoveTheChatOntoABranchOfItsOwn', async () => {
+    const { services } = makeServices()
+    const folder = repo()
+    writeFileSync(join(folder, 'a.txt'), 'someone else is editing\n')
+    const chat = services.chat.create({ workspace: folder, permissions: 'auto' } as never)
+    const r = await services.worktrees.isolate(chat.id)
+    expect(r.pending).toBe(1)
+    const s = services.chat.get(chat.id)
+    expect(s.worktree).toMatchObject({ base: 'main', origin: folder })
+    expect(s.workspace).toBe(r.workspace)
+    // The waiting change stays in the folder; the worktree starts from the last commit.
+    expect(readFileSync(join(r.workspace, 'a.txt'), 'utf8').replace(/\r/g, '')).toBe('one\n')
+    expect(readFileSync(join(folder, 'a.txt'), 'utf8')).toBe('someone else is editing\n')
+    expect(services.worktrees.offered(chat.id)).toBe(false)
+    await services.worktrees.finish(chat.id, 'discard')
   }, 30_000)
 
   it('keeps the branch, or discards it, and goes back to the folder', async () => {

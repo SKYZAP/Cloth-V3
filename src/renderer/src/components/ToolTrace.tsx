@@ -95,6 +95,7 @@ function summarize(t: Trace): string {
     return `${todos.filter((x) => x.status === 'completed').length}/${todos.length} done${current ? ` · ${current.content}` : ''}`
   }
   if (t.name === 'task') return String(a.description ?? '')
+  if (t.name === 'work_in_worktree') return String(a.reason ?? '')
   if (t.name === 'agent_mention') return String(a.name ?? '')
   if (t.name === 'generate_image') return String(a.prompt ?? '')
   if (t.name === 'look_at_mockup') return `${a.board ?? ''}${a.width ? ` at ${a.width} px` : ''}`
