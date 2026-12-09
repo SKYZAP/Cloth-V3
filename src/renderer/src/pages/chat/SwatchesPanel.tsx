@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { ArrowClockwise, ArrowUpRight, FileHtml, FileText, ImageSquare, SquaresFour, LinkSimple, Swatches as SwatchesIcon, X } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowUpRight, Code, Cube, FileHtml, FileText, ImageSquare, SquaresFour, LinkSimple, Swatches as SwatchesIcon, TreeStructure, X } from '@phosphor-icons/react'
 import type { Swatch, SwatchLink } from '@shared/swatches'
 import { api, useEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
@@ -8,9 +8,13 @@ import { isMobile } from '@/lib/platform'
 import { closePanelSwatch, openSwatch, pickPanelSwatch, useSwatchNav } from '@/lib/swatchNav'
 import { IconButton } from '@/components/ui'
 import { MockupCanvas } from '@/components/MockupCanvas'
+import { SwatchViewer } from '@/components/SwatchViewer'
 
 const FORMAT: Record<Swatch['format'], { label: string; icon: typeof FileHtml }> = {
   html: { label: 'Page', icon: FileHtml },
+  react: { label: 'App', icon: Code },
+  mermaid: { label: 'Diagram', icon: TreeStructure },
+  '3d': { label: '3D model', icon: Cube },
   markdown: { label: 'Document', icon: FileText },
   svg: { label: 'Image', icon: ImageSquare },
   mockup: { label: 'Mockup', icon: SquaresFour }
@@ -60,10 +64,10 @@ export function SwatchesPanel({ sessionId, visible }: { sessionId: string; visib
         </div>
       </div>
     )
-  return <SwatchView swatch={shown} others={mine} network={network} />
+  return <SwatchView swatch={shown} others={mine} network={network} sessionId={sessionId} />
 }
 
-function SwatchView({ swatch, others, network }: { swatch: Swatch; others: Swatch[]; network: boolean }) {
+function SwatchView({ swatch, others, network, sessionId }: { swatch: Swatch; others: Swatch[]; network: boolean; sessionId: string }) {
   const [links, setLinks] = useState<SwatchLink[]>([])
   const [reload, setReload] = useState(0)
   useEffect(() => {
@@ -107,19 +111,11 @@ function SwatchView({ swatch, others, network }: { swatch: Swatch; others: Swatc
           <X size={14} />
         </IconButton>
       </div>
-      <div className={clsx('min-h-0 flex-1', swatch.format === 'mockup' ? 'bg-bg' : 'bg-white')}>
+      <div className={clsx('min-h-0 flex-1', swatch.format === 'mockup' ? 'bg-bg' : 'bg-bg')}>
         {preview && swatch.format === 'mockup' ? (
           <MockupCanvas swatch={swatch} base={preview.url} compact />
-        ) : preview ? (
-          <iframe
-            key={`${swatch.id}:${swatch.version}:${preview.url}:${reload}`}
-            src={preview.url}
-            title={swatch.title}
-            sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-            className="h-full w-full border-0"
-          />
         ) : (
-          <div className="grid h-full place-items-center bg-bg p-6 text-center text-caption text-dim">{isMobile ? 'Turn on “Share on your network” on the computer running Cloth to open swatches here.' : 'Starting the swatch server…'}</div>
+          <SwatchViewer swatch={swatch} preview={preview} isMobile={isMobile} reload={reload} sessionId={sessionId} compact />
         )}
       </div>
       {others.length > 1 && (

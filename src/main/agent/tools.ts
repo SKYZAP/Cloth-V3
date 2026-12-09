@@ -16,6 +16,7 @@ import { searchCodeIndex } from './repomap'
 import type { McpClientService } from '../mcp/client'
 import type { SwarmBlackboard } from './blackboard'
 import type { MemoryScopeKind, MemoryScopeRef, MemoryStore, SessionSearchIndex } from './memory-store'
+import { SCULTA_TOPICS, SCULTA_TX_ACTIONS, SCULTA_UNITS, SCULTA_VIEWS, scultaManager, type ScultaIoOpts } from './sculta'
 
 const execFileAsync = promisify(execFile)
 let rgBin: string | null | undefined
@@ -122,6 +123,8 @@ export interface ToolScope {
   images?: boolean
   /** Offer the computer tool (top-level agents on a model that sees images). */
   computerUse?: boolean
+  /** Whether the active model accepts image blocks in tool results (e.g. inline 3D PNG renders). */
+  vision?: boolean
   /** The chat behind computer use: its consent, and stopping its run. Without it the tool refuses to start. */
   computer?: { granted(): boolean; grant(): void; stop(): void }
   /** Who holds the computer during this run (defaults to the chat). */
@@ -204,7 +207,7 @@ interface BuiltinSpec<P extends TSchema = TSchema> {
   parameters: P
   description(ctx: Ctx | null): string
   when(ctx: Ctx): boolean
-  run(params: Static<P>, ctx: Ctx, signal: AbortSignal | undefined, toolCallId: string): Promise<{ text: string; details?: ToolDetails; terminate?: boolean }>
+  run(params: Static<P>, ctx: Ctx, signal: AbortSignal | undefined, toolCallId: string): Promise<{ text: string; images?: { data: string; mimeType: string }[]; details?: ToolDetails; terminate?: boolean }>
 }
 
 const spec = <P extends TSchema>(s: BuiltinSpec<P>): BuiltinSpec => s as unknown as BuiltinSpec
@@ -1270,10 +1273,122 @@ export const BUILTINS: BuiltinSpec[] = [
       if (result !== undefined) parts.push(typeof result === 'string' ? result : JSON.stringify(result, null, 2))
       return { text: (parts.join('\n\n') || '(completed with no return value)').slice(0, 60_000) }
     }
+  }),
+  spec({
+    name: 'sculta_eval',
+    label: '3D model eval',
+    group: 'modeling',
+    availability: 'Everywhere (bundled pure-Rust Sculta WASM engine)',
+    parameters: Type.Object({
+      code: Type.String({ description: 'Sculta-Pipe 3D modeling script (e.g. "units(\\"mm\\")\\npart = box(40, 20, 4) | bevel(vertical, 2) | cut(cyl(4, 10))"). Scalars, macros, and named parts persist across calls in this chat.' }),
+      strict: Type.Optional(Type.Boolean({ description: 'Auto-roll back if watertight/manifold invariants fail (default true).' })),
+      unit: Type.Optional(Type.Union(SCULTA_UNITS.map((u) => Type.Literal(u)), { description: 'Optional unit override before eval (m|cm|mm|um|in|ft).' })),
+      out: Type.Optional(Type.Array(Type.String(), { description: 'Optional paths to export/render in the same turn (e.g. ["preview.png", "model.glb", "part.step"]). .png returns an inline preview image when the model supports vision.' })),
+      part: Type.Optional(Type.String({ description: 'Specific named part to export when out[] is given (defaults to last modified part unless scene=true).' })),
+      scene: Type.Optional(Type.Boolean({ description: 'Export/render ALL named scene parts together when out[] is given (default false).' })),
+      size: Type.Optional(Type.Number({ description: 'PNG preview resolution in px (128–2048, default 512).' })),
+      view: Type.Optional(Type.Union(SCULTA_VIEWS.map((v) => Type.Literal(v)), { description: 'Camera view for PNG previews: quad (default 4-view), front, back, right, left, top, or iso.' }))
+    }),
+    description: () =>
+      'Evaluate declarative Sculta-Pipe 3D modeling code into watertight manifold solid geometry in milliseconds (persists named parts & scalars across turns in this chat). Automatically enforces watertightness (strict=true rolls back errors), runs zero-token craftsmanship linting, and can export/render out[] (.glb, .step, .3mf, .stl, .obj, .svg, .png) in the same turn. Load the 3d-modeling skill or call sculta_inspect({ spec: true }) if you need the Sculta-Pipe reference.',
+    when: () => true,
+    async run(p, ctx) {
+      const res = await scultaManager.eval(
+        scultaSessionKey(ctx),
+        {
+          code: p.code,
+          strict: p.strict,
+          unit: p.unit as (typeof SCULTA_UNITS)[number] | undefined,
+          out: p.out,
+          part: p.part,
+          scene: p.scene,
+          size: p.size,
+          view: p.view as (typeof SCULTA_VIEWS)[number] | undefined
+        },
+        scultaIo(ctx)
+      )
+      return { text: res.text, images: res.images }
+    }
+  }),
+  spec({
+    name: 'sculta_inspect',
+    label: '3D model inspect',
+    group: 'modeling',
+    availability: 'Everywhere',
+    parameters: Type.Object({
+      part: Type.Optional(Type.String({ description: 'Named part to inspect in detail (invariants, tags, planar faces, cylindrical bores/bosses, symmetry, wall thickness).' })),
+      lint: Type.Optional(Type.Boolean({ description: 'Run deterministic Layer A geometric craftsmanship lint and pairwise assembly contact graph (Intersecting, FlushContact, NearGap, Disjoint).' })),
+      spec: Type.Optional(Type.Boolean({ description: 'Return the compact core Sculta-Pipe language reference (~485 tokens).' })),
+      topic: Type.Optional(Type.Union(SCULTA_TOPICS.map((t) => Type.Literal(t)), { description: 'Load an advanced Sculta-Pipe topic reference: deform, curves, uv, normals, remesh, or scene.' }))
+    }),
+    description: () =>
+      'Inspect the current 3D modeling scene without mutating state: list part invariants, extract single-part CAD features (planes, bores/bosses, wall thickness, symmetry), run craftsmanship lint + assembly contact graph (lint=true), or fetch Sculta-Pipe syntax/topic docs (spec=true or topic).',
+    when: () => true,
+    async run(p, ctx) {
+      const res = await scultaManager.inspect(scultaSessionKey(ctx), {
+        part: p.part,
+        lint: p.lint,
+        spec: p.spec,
+        topic: p.topic as (typeof SCULTA_TOPICS)[number] | undefined
+      })
+      return { text: res.text }
+    }
+  }),
+  spec({
+    name: 'sculta_tx',
+    label: '3D model snapshot',
+    group: 'modeling',
+    availability: 'Everywhere',
+    parameters: Type.Object({
+      action: Type.Union(SCULTA_TX_ACTIONS.map((a) => Type.Literal(a)), { description: 'Snapshot action: checkpoint, rollback, undo, or reset (clears the scene).' }),
+      tag: Type.Optional(Type.String({ description: 'Optional checkpoint tag name for checkpoint/rollback (default "default").' }))
+    }),
+    description: () =>
+      'Instant copy-on-write snapshot control for the current 3D modeling session: checkpoint before risky/exploratory geometry changes, rollback to a tag, undo the last eval, or reset to start a fresh scene. (Note: sculta_eval with strict=true already auto-rolls back errors.)',
+    when: () => true,
+    async run(p, ctx) {
+      const res = await scultaManager.tx(scultaSessionKey(ctx), {
+        action: p.action as (typeof SCULTA_TX_ACTIONS)[number],
+        tag: p.tag
+      })
+      return { text: res.text }
+    }
+  }),
+  spec({
+    name: 'sculta_export',
+    label: '3D model export',
+    group: 'modeling',
+    availability: 'Everywhere',
+    parameters: Type.Object({
+      path: Type.Optional(Type.String({ description: 'Single output file path (.glb, .step/.stp, .3mf, .stl, .obj, .svg blueprint, or .png studio render).' })),
+      paths: Type.Optional(Type.Array(Type.String(), { description: 'Multiple output paths to write in one batched call (e.g. ["preview.png", "assembly.glb", "assembly.step"]).' })),
+      part: Type.Optional(Type.String({ description: 'Named part to export (defaults to last modified part unless scene=true).' })),
+      scene: Type.Optional(Type.Boolean({ description: 'Export/render ALL named scene parts together with their materials intact (default false).' })),
+      size: Type.Optional(Type.Number({ description: 'PNG render resolution in px (128–2048, default 512).' })),
+      view: Type.Optional(Type.Union(SCULTA_VIEWS.map((v) => Type.Literal(v)), { description: 'Camera view for PNG renders: quad (default 4-view), front, back, right, left, top, or iso.' }))
+    }),
+    description: () =>
+      'Export the 3D model or multi-part assembly (scene=true) to .glb (PBR glTF), analytic B-rep .step, .3mf, .stl, .obj, dimensioned .svg blueprint, or studio .png preview (~3 ms, zero GPU; returns inline image to vision models).',
+    when: () => true,
+    async run(p, ctx) {
+      const res = await scultaManager.export(
+        scultaSessionKey(ctx),
+        {
+          path: p.path,
+          paths: p.paths,
+          part: p.part,
+          scene: p.scene,
+          size: p.size,
+          view: p.view as (typeof SCULTA_VIEWS)[number] | undefined
+        },
+        scultaIo(ctx)
+      )
+      return { text: res.text, images: res.images }
+    }
   })
 ]
 
-export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree']
+export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'look_at_swatch', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree']
 
 const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): ToolWhere => ({ chats, subagents, flows, apps })
 /**
@@ -1292,6 +1407,10 @@ const WHERE: Record<string, ToolWhere> = {
   memory_recall: W(true, true, true, false),
   session_search: W(true, true, false, false),
   run_script: W(true, true, true, false),
+  sculta_eval: W(true, true, true, false),
+  sculta_inspect: W(true, true, true, false),
+  sculta_tx: W(true, true, true, false),
+  sculta_export: W(true, true, true, false),
   todo_write: W(true, false, false, false),
   present_plan: W(true, false, false, false),
   ask_questions: W(true, false, false, false),
@@ -1365,6 +1484,21 @@ export function describeBuiltins(): BuiltinToolInfo[] {
     })
 }
 
+function scultaSessionKey(ctx: Ctx): string {
+  return ctx.scope.sessionId || (ctx.scope.workspace ? `ws:${ctx.scope.workspace}` : 'default')
+}
+
+function scultaIo(ctx: Ctx): ScultaIoOpts {
+  const autoEdits = !!ctx.scope.autoApprove && ctx.scope.autoApprove() !== 'none'
+  const writable = !inPlanMode(ctx.scope) && ctx.scope.fileAccess === 'write' && (!!ctx.scope.sessionId || autoEdits)
+  return {
+    workspace: ctx.scope.workspace,
+    writable,
+    includeImages: ctx.scope.vision === true,
+    onFile: ctx.scope.onFile
+  }
+}
+
 function instantiate(b: BuiltinSpec, ctx: Ctx): AgentTool<TSchema, ToolDetails> {
   return {
     name: b.name,
@@ -1374,7 +1508,11 @@ function instantiate(b: BuiltinSpec, ctx: Ctx): AgentTool<TSchema, ToolDetails> 
     async execute(id, params, signal): Promise<AgentToolResult<ToolDetails>> {
       const started = performance.now()
       const out = await b.run(params, ctx, signal, id)
-      return { content: [{ type: 'text', text: out.text }], details: { ...(out.details ?? {}), durationMs: Math.round(performance.now() - started) }, ...(out.terminate ? { terminate: true } : {}) }
+      const content: AgentToolResult<ToolDetails>['content'] = [
+        { type: 'text', text: out.text },
+        ...(out.images ?? []).map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+      ]
+      return { content, details: { ...(out.details ?? {}), durationMs: Math.round(performance.now() - started) }, ...(out.terminate ? { terminate: true } : {}) }
     }
   }
 }

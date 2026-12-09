@@ -1,13 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 const SWATCH_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const COVER_CACHE_MAX = 64;
 const coverCache = new Map<string, string | null>();
+function cacheCover(key: string, val: string | null) {
+  if (coverCache.has(key)) coverCache.delete(key);
+  coverCache.set(key, val);
+  if (coverCache.size > COVER_CACHE_MAX) {
+    const oldest = coverCache.keys().next().value;
+    if (oldest !== undefined) coverCache.delete(oldest);
+  }
+}
 import {
   ArrowLeft,
   ArrowSquareOut,
   CaretRight,
   ChatCircleDots,
+  Code,
   Copy,
+  Cube,
   DotsThree,
   DownloadSimple,
   FileHtml,
@@ -19,6 +30,7 @@ import {
   SquaresFour,
   Swatches as SwatchesIcon,
   Trash,
+  TreeStructure,
   WarningCircle,
   WifiHigh,
   WifiSlash,
@@ -40,6 +52,7 @@ import {
 } from "@/components/ui";
 import { SplitDetail, SplitRoot } from "@/components/SplitView";
 import { MockupCanvas } from "@/components/MockupCanvas";
+import { SwatchViewer } from "@/components/SwatchViewer";
 import { openSettingsSection } from "./Settings";
 
 type FilterFormat = "all" | Swatch["format"];
@@ -52,6 +65,21 @@ const FORMAT: Record<Swatch["format"], FormatInfo> = {
     label: "Page",
     icon: FileHtml,
     cover: "from-panel via-elev to-crimson/15",
+  },
+  react: {
+    label: "App",
+    icon: Code,
+    cover: "from-panel via-elev to-info/15",
+  },
+  mermaid: {
+    label: "Diagram",
+    icon: TreeStructure,
+    cover: "from-elev via-panel to-ok/15",
+  },
+  "3d": {
+    label: "3D model",
+    icon: Cube,
+    cover: "from-panel via-elev to-series-7/20",
   },
   markdown: { label: "Document", icon: FileText, cover: "from-elev to-panel" },
   svg: {
@@ -69,6 +97,9 @@ const FORMAT: Record<Swatch["format"], FormatInfo> = {
 const FORMAT_FILTERS: { value: FilterFormat; label: string }[] = [
   { value: "all", label: "All" },
   { value: "html", label: "Pages" },
+  { value: "react", label: "Apps" },
+  { value: "mermaid", label: "Diagrams" },
+  { value: "3d", label: "3D" },
   { value: "markdown", label: "Documents" },
   { value: "svg", label: "Images" },
   { value: "mockup", label: "Mockups" },
@@ -130,9 +161,10 @@ export function SwatchesPage() {
       );
   });
 
+  const deferredSearch = useDeferredValue(search);
   const active = items?.find((swatch) => swatch.id === selected);
   const visibleItems = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
+    const query = deferredSearch.trim().toLocaleLowerCase();
     return [...(items ?? [])]
       .filter(
         (swatch) =>
@@ -144,7 +176,7 @@ export function SwatchesPage() {
         if (sortOrder === "created") return b.createdAt - a.createdAt;
         return b.updatedAt - a.updatedAt;
       });
-  }, [items, search, formatFilter, sortOrder]);
+  }, [items, deferredSearch, formatFilter, sortOrder]);
 
   const setShared = async (enabled: boolean) => {
     if (networkBusy || enabled === network) return;
@@ -264,6 +296,9 @@ function SwatchLibrary({
     const out: Record<FilterFormat, number> = {
       all: items?.length ?? 0,
       html: 0,
+      react: 0,
+      mermaid: 0,
+      "3d": 0,
       markdown: 0,
       svg: 0,
       mockup: 0,
@@ -757,7 +792,7 @@ function useCover(swatch: Swatch, elRef: React.RefObject<Element | null>): strin
     }
     void api.swatches.cover(swatch.id).then(
       (next) => {
-        if (next) coverCache.set(cacheKey, next);
+        if (next) cacheCover(cacheKey, next);
         setCover(next);
       },
       () => setCover(null),
@@ -992,6 +1027,7 @@ function SwatchDetail({
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(swatch.title);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [viewVersion, setViewVersion] = useState<number | null>(null);
   const localLink = links.find((link) => link.kind === "local");
   const sharedLink = links.find((link) => link.kind !== "local");
   const copyLink = sharedLink ?? localLink;
@@ -1082,7 +1118,7 @@ function SwatchDetail({
   };
 
   const saveAs = async () => {
-    const saved = await attempt(() => api.swatches.saveAs(swatch.id));
+    const saved = await attempt(() => api.swatches.saveAs(swatch.id, viewVersion ?? undefined));
     if (saved) useApp.getState().toast("Swatch saved", "ok");
   };
 
@@ -1343,6 +1379,7 @@ function SwatchDetail({
               swatch={swatch}
               preview={preview}
               isMobile={isMobile}
+              onVersionChange={setViewVersion}
             />
           )}
         </div>
@@ -1449,55 +1486,25 @@ function PreviewPanel({
   swatch,
   preview,
   isMobile,
+  onVersionChange,
 }: {
   swatch: Swatch;
   preview: SwatchLink | undefined;
   isMobile: boolean;
+  onVersionChange?(v: number | null): void;
 }) {
   return (
     <section
       className="flex h-[80vh] min-h-[480px] min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-panel lg:h-full"
       aria-label="Swatch preview"
     >
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3.5">
-        <span
-          className={clsx("h-2 w-2 rounded-full", preview ? "bg-ok" : "bg-dim")}
-          aria-hidden="true"
-        />
-        <h2 className="text-caption font-medium text-muted">Live preview</h2>
-        <span className="ml-auto text-micro text-dim">
-          {preview ? "Latest version" : "Not available"}
-        </span>
-      </div>
-      <div className="min-h-0 flex-1 bg-white">
-        {preview ? (
-          <iframe
-            key={`${swatch.id}:${swatch.version}:${preview.url}`}
-            src={preview.url}
-            title={swatch.title}
-            sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-            className="h-full w-full border-0"
-          />
-        ) : (
-          <div className="grid h-full place-items-center bg-bg p-6 text-center">
-            <div className="max-w-xs">
-              <WifiSlash
-                size={24}
-                className="mx-auto mb-3 text-dim"
-                aria-hidden="true"
-              />
-              <p className="text-ui font-medium text-fg">
-                This swatch is not reachable here
-              </p>
-              <p className="mt-1.5 text-caption leading-relaxed text-dim">
-                {isMobile
-                  ? "Turn on network sharing on the computer running Cloth to open this swatch on your phone."
-                  : "The swatch server is starting. The preview will appear when it is ready."}
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
+      <SwatchViewer
+        swatch={swatch}
+        preview={preview}
+        isMobile={isMobile}
+        navigateToChat
+        onVersionChange={onVersionChange}
+      />
     </section>
   );
 }

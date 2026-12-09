@@ -40,6 +40,8 @@ import {
 import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, ContextUsage, PendingApproval, PendingNudge, PendingQuestion, PlanProposal, RagHit, Skill, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
+import { openSwatchInPanel } from '@/lib/swatchNav'
+import { useSecondTick } from '@/lib/since'
 import { forgetUnsent, loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
 import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
 import { Button, Empty, Input, ListPane, chooseAction, confirmAction } from '@/components/ui'
@@ -1479,6 +1481,24 @@ function ChatView({
     refreshUsage()
     useApp.getState().toast(out.count ? `Removed ${out.count} tool result${out.count === 1 ? '' : 's'} from the context` : 'No tool results big enough to remove', out.count ? 'ok' : 'info')
   }
+
+  // Auto-open the Swatches side panel on desktop when the active running chat publishes a swatch (Claude Artifacts ergonomics).
+  const openedSwatches = useRef<Set<string>>(new Set())
+  useEvent('swatches', (e) => {
+    if (isMobile || !running || e.type !== 'changed' || !e.id) return
+    const id = e.id
+    if (openedSwatches.current.has(id)) return
+    void api.swatches
+      .list()
+      .then((list) => {
+        const hit = list.find((sw) => sw.id === id)
+        if (hit && hit.sessionId === session.id) {
+          openedSwatches.current.add(id)
+          openSwatchInPanel(id)
+        }
+      })
+      .catch(() => undefined)
+  })
   // Spec → Ship hands each stage over with a fresh context, archiving the stages before it: those stay in place in the chat,
   // from the chat's first workflow on (a chat may run several, one after another).
   const flowStart = useMemo(() => (session.workflow ? messages.findIndex((m) => m.workflowStage === 'grill') : -1), [messages, session.workflow])
@@ -1808,7 +1828,7 @@ function ChatView({
           </AnimatePresence>
           <AnimatePresence>
             {waiting && (
-              <motion.div key="thinking" initial={{ opacity: 0, y: 10, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} exit={{ opacity: 0 }} transition={ENTER} className="mb-9 grid grid-cols-[28px_1fr] gap-4">
+              <motion.div key="thinking" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ENTER} className="mb-9 grid grid-cols-[28px_1fr] gap-4">
                 <Logo size={28} />
                 <div className="flex items-center gap-2 pt-1 text-ui text-dim">
                   <Brain size={14} />
@@ -2469,19 +2489,20 @@ function Welcome({ onPick, session, project, agent, hasKnowledge }: { onPick(t: 
 }
 
 const enterProps = (fresh: boolean) =>
-  fresh ? { initial: { opacity: 0, y: 14, filter: 'blur(6px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' }, transition: ENTER } : { initial: false as const }
+  fresh ? { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: ENTER } : { initial: false as const }
 
-const UserBubble = memo(function UserBubble({
-  message,
-  fresh,
-  onEdit,
-  onFork
-}: {
-  message: UiMessage
-  fresh: boolean
-  onEdit?(): void
-  onFork?(): void
-}) {
+const UserBubble = memo(
+  function UserBubble({
+    message,
+    fresh,
+    onEdit,
+    onFork
+  }: {
+    message: UiMessage
+    fresh: boolean
+    onEdit?(): void
+    onFork?(): void
+  }) {
   const text = useMemo(() => message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''), [message.blocks])
   const used = useMemo(() => new Set(message.skills ?? []), [message.skills])
   const agents = useMemo(() => new Map((message.agents ?? []).map((n) => [agentSlug(n), n] as const)), [message.agents])
@@ -2549,7 +2570,9 @@ const UserBubble = memo(function UserBubble({
       )}
     </motion.div>
   )
-})
+},
+  (a, b) => a.message === b.message && a.fresh === b.fresh && !!a.onEdit === !!b.onEdit && !!a.onFork === !!b.onFork
+)
 
 /**
  * A turn re-renders only when what it shows changes: its handlers come from the chat's stable turn actions (onRegenerate
@@ -2836,13 +2859,9 @@ function SummaryDivider({ summary }: { summary: string }) {
 
 /** Live elapsed time, active phase, and token/cost ticker mounted only while a reply streams. */
 function StreamingTelemetry({ tail, usageCost }: { tail: UiMessage | undefined; usageCost: number }) {
-  const [elapsed, setElapsed] = useState(0)
-  useEffect(() => {
-    const start = Date.now()
-    setElapsed(0)
-    const id = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000)
-    return () => clearInterval(id)
-  }, [])
+  const startRef = useRef(Date.now())
+  const now = useSecondTick(true)
+  const elapsed = Math.max(0, Math.floor((now - startRef.current) / 1000))
   const lastBlock = tail?.role === 'assistant' ? tail.blocks.at(-1) : undefined
   const phase =
     !lastBlock

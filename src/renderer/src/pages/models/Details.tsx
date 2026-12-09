@@ -7,8 +7,7 @@ import { api } from '@/lib/api'
 import { attempt, sameRef, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal, Switch, Textarea, confirmAction } from '@/components/ui'
 import { DEFAULT_CASES } from '../Evals'
-import { GB, ProgressBar, active, message, progressKey } from '../run/shared'
-import { usage as memoryOf } from '../run/RunnerView'
+import { ProgressBar, active, message, progressKey } from '../run/shared'
 import { ConfigureDialog } from './Configure'
 import { ImagePlayground, PriceCell } from './extras'
 import { useLocal } from './local'
@@ -57,7 +56,15 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
         <dd>{lastEval}</dd>
       </dl>
 
-      {row.runner && <RunBox row={row} onConfigure={() => setDialog('configure')} />}
+      {row.runner && (
+        <RunBox
+          row={row}
+          onConfigure={() => {
+            useModelsUi.getState().select(`r:${row.runner!.id}`)
+            useApp.getState().setPage('run')
+          }}
+        />
+      )}
 
       <div className="grid gap-2">
         <Button className="h-[34px]" onClick={() => setDialog('default')} disabled={role.length > 0}>
@@ -118,7 +125,6 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
   const runner = row.runner!
   const status = useLocal((s) => s.statuses[runner.id])
   const download = useLocal((s) => active(s.progress[progressKey('model', runner.id)]))
-  const hardware = useLocal((s) => s.hardware)
   const logsFor = useModelsUi((s) => s.logsFor)
   const setLogsFor = useModelsUi((s) => s.setLogsFor)
   const openDialog = useModelsUi((s) => s.open)
@@ -129,19 +135,10 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
   const logs = logsFor === runner.id
   const canDownloadNow = !!runner.builtin && !runner.modelPath && !download
 
-  // About how much it takes, from its file size (the header read on demand is too slow for a status line).
-  const [aboutGB, setAboutGB] = useState<number | null>(null)
-  useEffect(() => {
-    setAboutGB(null)
-    if (status?.state !== 'running' || !runner.modelPath) return
-    void api.runs.modelMeta(runner.id).then((m) => m && setAboutGB(memoryOf(m, hardware, runner, runner.contextSize).total / GB), () => undefined)
-  }, [status?.state, runner.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const where = runner.gpuLayers > 0 && hardware?.gpus[0] ? 'on the GPU' : 'in memory'
   const { dot, label } = download
     ? { dot: 'bg-info', label: `Downloading, ${download.total ? Math.floor((download.received / download.total) * 100) : 0}%` }
     : status?.state === 'running'
-      ? { dot: 'bg-ok', label: aboutGB ? `Running, about ${aboutGB.toFixed(1)} GB ${where}` : 'Running' }
+      ? { dot: 'bg-ok', label: 'Running' }
       : status?.state === 'starting'
         ? { dot: 'bg-warn animate-pulse motion-reduce:animate-none', label: 'Starting' }
         : status?.state === 'error'

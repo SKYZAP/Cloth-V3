@@ -1,17 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Check, Copy, Cpu, GearSix, MagnifyingGlass, Star, X } from '@phosphor-icons/react'
+import { Check, Copy, Cpu, MagnifyingGlass, Star, X } from '@phosphor-icons/react'
 import type { EvalSuiteReport } from '../../../../main/evals'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Chip, Dot, Empty, Input, Select } from '@/components/ui'
 import { Inspector, InspectorHead } from '@/components/Inspector'
-import { engineStatus } from '../run/Engine'
 import { useNarrow } from '../run/shared'
 import { Details } from './Details'
 import { ModelsHeader } from './ModelsHeader'
 import { ensureLocal, useLocal } from './local'
-import { CHIPS, ago, buildRows, capsLabel, ctxLabel, fetchedTimes, isLocalUrl, isOllama, isRunning, markFetched, matchesChip, matchesSource, priceLabel, type CapFilter, type Row } from './rows'
+import { CHIPS, ago, buildRows, capsLabel, ctxLabel, fetchedTimes, isLocalUrl, isRunning, markFetched, matchesChip, matchesSource, priceLabel, type CapFilter, type Row } from './rows'
 import { useModelsUi, type SourceFilter } from './ui'
 
 const COLS = 'grid grid-cols-[24px_minmax(170px,1.6fr)_minmax(120px,1fr)_64px_minmax(150px,1.3fr)_110px] items-center gap-x-3'
@@ -26,7 +25,6 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   const updateSettings = useApp((s) => s.updateSettings)
   const runners = useLocal((s) => s.runners)
   const statuses = useLocal((s) => s.statuses)
-  const engines = useLocal((s) => s.engines)
   const source = useModelsUi((s) => s.source)
   const setSource = useModelsUi((s) => s.setSource)
   const selected = useModelsUi((s) => s.selected)
@@ -54,8 +52,12 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   const cloud = providers.filter((p) => !isLocalUrl(p.baseUrl))
   const servers = providers.filter((p) => isLocalUrl(p.baseUrl))
   const rows = useMemo(() => buildRows(all, runners), [all, runners])
-  const query = q.trim().toLowerCase()
-  const shown = rows.filter((r) => matchesSource(r, source, starred) && matchesChip(r, chip) && (!query || `${r.id} ${r.source}`.toLowerCase().includes(query)))
+  const deferredQ = useDeferredValue(q)
+  const query = deferredQ.trim().toLowerCase()
+  const shown = useMemo(
+    () => rows.filter((r) => matchesSource(r, source, starred) && matchesChip(r, chip) && (!query || `${r.id} ${r.source}`.toLowerCase().includes(query))),
+    [rows, source, starred, chip, query]
+  )
   const current = rows.find((r) => r.key === selected) ?? shown[0] ?? null
 
   // A source that's gone (provider removed) goes back to all models.
@@ -104,8 +106,6 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
 
   const runnerCount = runners?.length ?? 0
   const llamaLive = runners?.some((r) => isRunning(statuses[r.id])) ?? false
-  const { update } = engineStatus(engines)
-  const ollamaServer = servers.find(isOllama)
   const sources: { label: string; items: { filter: SourceFilter; name: string; count: number; dot: string; onClick?(): void }[] }[] = [
     {
       label: 'Library',
@@ -122,8 +122,7 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
       label: 'On this PC',
       items: [
         { filter: { kind: 'llama' }, name: 'llama.cpp', count: runnerCount, dot: llamaLive ? 'bg-ok' : 'bg-line-strong' },
-        ...servers.map((p) => ({ filter: { kind: 'server', id: p.id } as SourceFilter, name: p.name, count: p.models.length, dot: p.enabled && p.models.length ? 'bg-ok' : 'bg-line-strong' })),
-        ...(ollamaServer ? [] : [{ filter: { kind: 'server', id: '::ollama' } as SourceFilter, name: 'Ollama', count: 0, dot: 'bg-line-strong', onClick: () => openDialog('addProvider', { preset: 'ollama' }) }])
+        ...servers.map((p) => ({ filter: { kind: 'server', id: p.id } as SourceFilter, name: p.name, count: p.models.length, dot: p.enabled && p.models.length ? 'bg-ok' : 'bg-line-strong' }))
       ]
     }
   ]
@@ -173,15 +172,6 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
               </div>
             ) : null
           )}
-          <button
-            type="button"
-            onClick={() => openDialog('engine')}
-            className="mt-2 flex items-center gap-2 rounded-md px-2 py-[7px] text-left text-ui text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-          >
-            <GearSix size={14} aria-hidden="true" />
-            Manage llama.cpp
-            {update && <span className="ml-auto"><Dot tone="warn" label="Update available" /></span>}
-          </button>
         </aside>
 
         <section aria-label="Models" className="flex min-w-0 flex-1 flex-col">

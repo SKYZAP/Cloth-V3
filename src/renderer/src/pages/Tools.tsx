@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, ArrowLeft, BookOpen, ChevronDown, ChevronUp, Code2, FileText, Globe, Link2, ListChecks, MessageSquareText, Play, Plug, Plus, Search, ShieldAlert, Sparkles, SquareTerminal, Trash2, Wrench, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, BookOpen, Box, ChevronDown, ChevronUp, Code2, FileText, Globe, Link2, ListChecks, MessageSquareText, Play, Plug, Plus, Search, ShieldAlert, Sparkles, SquareTerminal, Trash2, Wrench, X } from 'lucide-react'
 import { mcpToolName, type BuiltinToolInfo, type CustomTool, type CustomToolInput, type CustomToolKind, type McpClientStatus, type ModelRef, type ToolParam, type ToolParamType, type ToolRunResult, type ToolUsage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
@@ -43,6 +43,7 @@ const GROUPS: { id: BuiltinToolInfo['group']; label: string; icon: Icon }[] = [
   { id: 'web', label: 'Web', icon: Globe },
   { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
   { id: 'planning', label: 'Planning', icon: ListChecks },
+  { id: 'modeling', label: '3D modeling', icon: Box },
   { id: 'skills', label: 'Skills', icon: Sparkles },
   { id: 'tools', label: 'Making tools', icon: Wrench },
   { id: 'hub', label: 'Cloth', icon: Plug }

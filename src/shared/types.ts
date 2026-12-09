@@ -1568,7 +1568,7 @@ export interface BuiltinToolInfo {
   name: string
   label: string
   description: string
-  group: 'knowledge' | 'skills' | 'web' | 'workspace' | 'planning' | 'tools' | 'hub'
+  group: 'knowledge' | 'skills' | 'web' | 'workspace' | 'planning' | 'modeling' | 'tools' | 'hub'
   availability: string
   /** Where an agent can call it: chats, subagents, flow Agent steps, and apps connected to Cloth over MCP. */
   where: ToolWhere

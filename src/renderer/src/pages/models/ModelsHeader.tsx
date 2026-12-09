@@ -13,8 +13,9 @@ import { ensureLocal, useLocal } from './local'
 import { isOllama } from './rows'
 import { useModelsUi } from './ui'
 
-const TABS: { page: Page; label: string; also?: Page[] }[] = [
-  { page: 'providers', label: 'Library', also: ['run'] },
+const TABS: { page: Page; label: string }[] = [
+  { page: 'providers', label: 'Library' },
+  { page: 'run', label: 'Local' },
   { page: 'arena', label: 'Arena' },
   { page: 'evals', label: 'Evals' }
 ]
@@ -79,7 +80,7 @@ export function ModelsHeader() {
     <header className="shrink-0 border-b border-line px-6 py-5 mobile:px-3 mobile:py-3">
       <SectionHeader
         title="Models"
-        current={TABS.find((t) => t.page === page || t.also?.includes(page))?.page ?? 'providers'}
+        current={TABS.find((t) => t.page === page)?.page ?? 'providers'}
         tabs={TABS.map((t) => ({ id: t.page, label: t.label, open: () => setPage(t.page) }))}
         actions={
           <>
@@ -96,7 +97,7 @@ export function ModelsHeader() {
                       <span className="font-mono tabular-nums">{x.pct}%</span>
                     </span>
                     <span className="h-1 overflow-hidden rounded-sm bg-line">
-                      <span className={clsx('block h-full', x.color)} style={{ width: `${x.pct}%` }} />
+                      <span className={clsx('block h-full transition-[width] duration-300 ease-out motion-reduce:transition-none', x.color)} style={{ width: `${x.pct}%` }} />
                     </span>
                   </span>
                 ))}
@@ -123,9 +124,8 @@ export function ModelsHeader() {
         onAdded={(r) => {
           close()
           useLocal.getState().add(r)
-          if (page !== 'providers' && page !== 'run') setPage('providers')
-          setSource({ kind: 'all' })
           select(`r:${r.id}`)
+          setPage('run')
         }}
       />
       <AddProvider

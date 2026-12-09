@@ -14,6 +14,9 @@ import { useThumbs } from "./MockupCanvas";
 
 const KIND: Record<SwatchTrace["format"], string> = {
   html: "Page",
+  react: "App",
+  mermaid: "Diagram",
+  "3d": "3D model",
   markdown: "Document",
   svg: "Image",
   mockup: "Mockup",
