@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { guessFormat } from '../src/main/swatches/swatches'
+import { guessFormat, SwatchService } from '../src/main/swatches/swatches'
 import { swatchFileName } from '../src/shared/swatches'
 import { makeServices } from './helpers'
 
@@ -163,5 +166,49 @@ flange = box(30, 20, 4, z0=0) | bevel(vertical, 2, segs=3) | cut(cyl(4, 10))
     // Binary glTF magic header: "glTF" (0x67 0x6C 0x54 0x46)
     expect(Buffer.from(glbBytes.slice(0, 4)).toString('ascii')).toBe('glTF')
     expect(glbBytes.byteLength).toBeGreaterThan(200)
+  })
+
+  it('snapshots published swatches and workspace HTML files over a confined local server with console errors', async () => {
+    const { services } = makeServices()
+    const seenUrls: string[] = []
+    const fakePng = Buffer.from('fake-png-bytes')
+    const sw = new SwatchService(
+      services.ctx,
+      services.settings,
+      async () => fakePng,
+      async (url, _w, _h) => {
+        seenUrls.push(url)
+        // Verify the served URL actually returns HTTP 200 HTML from the local/ephemeral server!
+        const res = await fetch(url)
+        expect(res.status).toBe(200)
+        expect(await res.text()).toContain('hello-3d')
+        return { png: fakePng, errors: ['WebGL warning: shader test'] }
+      }
+    )
+    // Stop the default SwatchService started by settings.onChange before binding our test instance.
+    services.settings.update({ swatchPort: 24000 + Math.floor(Math.random() * 14000), swatchNetwork: false })
+    await services.swatches.stop()
+    await sw.restart()
+    stop = () => sw.stop()
+
+    const s = sw.publish({ title: 'Scene', content: '<!doctype html><p>hello-3d</p>' })
+    const shot1 = await sw.snapshotSwatch(s.id, { query: 'preview=1&seed=7', width: 1280, height: 720 })
+    expect(shot1.png.equals(fakePng)).toBe(true)
+    expect(shot1.errors).toEqual(['WebGL warning: shader test'])
+    expect(seenUrls[0]).toContain('preview=1&seed=7')
+
+    const ws = mkdtempSync(join(tmpdir(), 'cloth-ws-html-'))
+    try {
+      writeFileSync(join(ws, 'scene.html'), '<!doctype html><div>hello-3d</div>')
+      const shot2 = await sw.snapshotWorkspaceHtml(ws, 'scene.html', { query: 'preview=1' })
+      expect(shot2.png.equals(fakePng)).toBe(true)
+      expect(shot2.errors).toEqual(['WebGL warning: shader test'])
+      expect(seenUrls[1]).toContain('/scene.html?preview=1')
+
+      // Path traversal outside workspace is rejected.
+      await expect(sw.snapshotWorkspaceHtml(ws, '../outside.html')).rejects.toThrow()
+    } finally {
+      rmSync(ws, { recursive: true, force: true })
+    }
   })
 })

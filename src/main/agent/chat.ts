@@ -48,7 +48,7 @@ import { allowedSkill, buildTools, inPlanMode, type ToolDetails, type ToolScope 
 import { scultaManager } from './sculta'
 import { runAsCall } from './workspace'
 import { Type } from 'typebox'
-import type { AgentTool } from '@earendil-works/pi-agent-core'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { computerOffered, type ComputerController } from '../computer/tool'
 import { pruneScreenshots } from '../computer/prune'
 import { budget, compactedHistory, cutOffEmpty, datedSummaries, estimateHistory, fitToolResults, latestResults, planCompaction, splitSummary, summarize, SUMMARY_OPEN, withSummary } from './compaction'
@@ -822,6 +822,7 @@ export class AgentRuntime {
       ...(scope.subagents && (scope.depth ?? 0) < 2 ? [this.taskTool(parent)] : []),
       ...(this.imagesAvailable(scope) ? [this.imageTool()] : []),
       ...(this.swatchesAvailable(scope) ? [this.swatchTool(scope)] : []),
+      ...(this.lookSwatchAvailable(scope) ? [this.lookSwatchTool(scope)] : []),
       ...(this.mockupsAvailable(scope) ? [this.mockupTool(scope), this.lookTool()] : []),
       ...(this.themesAvailable(scope) ? [this.themeTool()] : []),
       ...(this.computerAvailable(parent) ? [this.computerTool(scope)] : []),
@@ -1018,6 +1019,10 @@ export class AgentRuntime {
     return !!this.ws.swatches && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes('publish_swatch') && (!scope.onlyTools || scope.onlyTools.includes('publish_swatch'))
   }
 
+  private lookSwatchAvailable(scope: ToolScope): boolean {
+    return !!this.ws.swatches && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes('look_at_swatch') && (!scope.onlyTools || scope.onlyTools.includes('look_at_swatch'))
+  }
+
   /** publish_swatch: save a page the user can open in Cloth and, with network sharing on, on their other devices. */
   private swatchTool(scope: ToolScope): AgentTool<any, ToolDetails> {
     const swatches = this.ws.swatches!
@@ -1025,7 +1030,7 @@ export class AgentRuntime {
       name: 'publish_swatch',
       label: 'Publish swatch',
       description:
-        'Publish a swatch: a self-contained interactive app, page, 3D model, diagram, document or SVG that opens live in Cloth (chat side panel + Swatches library) and on LAN devices when network sharing is on. Formats: "react" (JSX/TSX component with Tailwind CSS + React 19, lucide-react, recharts, framer-motion, d3, three, lodash via ESM importmap — export default a component), "html" (complete HTML/CSS/JS page), "3d" (Sculta-Pipe 3D script compiled to .glb and shown in an interactive Three.js OrbitControls studio viewer with wireframe/reset/.glb download), "mermaid" (Mermaid diagram with zoom/pan & SVG export), "markdown" (clean formatted document), or "svg" (vector graphic). Interactive "html"/"react" swatches can persist per-swatch state across reloads with `await window.clothStorage.get(key)` / `set(key, val)` / `remove(key)` / `keys()` / `clear()`. Make it responsive for mobile too. To update an existing swatch, pass its `id` with either full `content` OR surgical `patches` (`[{ old, new }]`) to edit without rewriting the whole file. Do not paste the content into your reply; the user sees a card for it.',
+        'Publish a swatch: a self-contained interactive app, page, 3D model, diagram, document or SVG that opens live in Cloth (chat side panel + Swatches library) and on LAN devices when network sharing is on. Formats: "react" (JSX/TSX component with Tailwind CSS + React 19, lucide-react, recharts, framer-motion, d3, three, lodash via ESM importmap — export default a component), "html" (complete HTML/CSS/JS page), "3d" (Sculta-Pipe 3D script compiled to .glb and shown in an interactive Three.js OrbitControls studio viewer with wireframe/reset/.glb download), "mermaid" (Mermaid diagram with zoom/pan & SVG export), "markdown" (clean formatted document), or "svg" (vector graphic). Interactive "html"/"react" swatches can persist per-swatch state across reloads with `await window.clothStorage.get(key)` / `set(key, val)` / `remove(key)` / `keys()` / `clear()`. Make it responsive for mobile too. To update an existing swatch, pass its `id` with either full `content` OR surgical `patches` (`[{ old, new }]`) to edit without rewriting the whole file. For visual/3D swatches, call `look_at_swatch` after publishing to inspect the live render and fix any lighting, layout, or console issues. Do not paste the content into your reply; the user sees a card for it.',
       parameters: Type.Object({
         title: Type.Optional(Type.String({ description: 'Short name, 2 to 6 words, sentence case (required for a new swatch; optional when updating by id)' })),
         content: Type.Optional(Type.String({ description: 'Full source for a new swatch or complete rewrite (omit when using patches with id)' })),
@@ -1051,6 +1056,54 @@ export class AgentRuntime {
           content: [{ type: 'text', text: `Published "${sw.title}" (id ${sw.id}, version ${sw.version}, ${sw.format}). The user sees a card to open it.${where}` }],
           details: { swatch: { id: sw.id, title: sw.title, version: sw.version, format: sw.format } } as unknown as ToolDetails
         }
+      }
+    }
+  }
+
+  /** look_at_swatch: render a published swatch or workspace HTML/Three.js scene in a hidden WebGL/WebGPU window and return PNG + console errors. */
+  private lookSwatchTool(scope: ToolScope): AgentTool<any, ToolDetails> {
+    const swatches = this.ws.swatches!
+    return {
+      name: 'look_at_swatch',
+      label: 'Look at swatch / 3D render',
+      description:
+        'Render a published swatch (by id) OR a workspace HTML/Three.js/WebGL/WebGPU file (by relative path) in a hidden browser window and return the live screenshot image plus any browser console/shader errors. Use this to visually self-critique 3D environments, interactive pages, React apps, and diagrams — comparing lighting, materials, ambient occlusion, proportions, and layout against the user’s reference image before finishing. Pass query (e.g. "preview=1&seed=42") or click (CSS selector like "#enter-floor") to bypass title overlays and inspect specific camera angles.',
+      parameters: Type.Object({
+        id: Type.Optional(Type.String({ description: 'Published swatch id (from publish_swatch)' })),
+        path: Type.Optional(Type.String({ description: 'Relative path to an HTML file inside the workspace (e.g. "artifacts/backrooms/index.html")' })),
+        version: Type.Optional(Type.Number({ description: 'Optional swatch version (defaults to latest; only used with id)' })),
+        width: Type.Optional(Type.Number({ description: 'Viewport width in CSS px (320–2560, default 1280)' })),
+        height: Type.Optional(Type.Number({ description: 'Viewport height in CSS px (240–2560, default 720)' })),
+        query: Type.Optional(Type.String({ description: 'Optional URL query string (e.g. "preview=1&seed=42")' })),
+        click: Type.Optional(Type.String({ description: 'Optional CSS selector to click after load (e.g. "#enter-floor") before capturing' })),
+        settleMs: Type.Optional(Type.Number({ description: 'Wait time in ms after load for WebGL/WebGPU shaders & CDN scripts (100–6000, default 1600–1800)' }))
+      }),
+      execute: async (_id, params) => {
+        const p = params as { id?: string; path?: string; version?: number; width?: number; height?: number; query?: string; click?: string; settleMs?: number }
+        if (!p.id && !p.path) throw new Error('Provide either a swatch id or a workspace HTML path')
+        const common = { width: p.width, height: p.height, query: p.query, click: p.click, settleMs: p.settleMs, maxSide: 1568 }
+        let png: Buffer
+        let errors: string[]
+        let header: string
+        if (p.id) {
+          const shot = await swatches.snapshotSwatch(p.id, { ...common, version: p.version })
+          png = shot.png
+          errors = shot.errors
+          header = `Swatch "${shot.title}" (${shot.format}, v${shot.version}) at ${shot.width}×${shot.height}:`
+        } else {
+          if (!scope.workspace) throw new Error('No workspace is open in this chat — pass a swatch id or open a workspace folder first')
+          const shot = await swatches.snapshotWorkspaceHtml(scope.workspace, p.path!, common)
+          png = shot.png
+          errors = shot.errors
+          header = `Workspace HTML "${shot.path}" at ${shot.width}×${shot.height}:`
+        }
+        const errBlock = errors.length ? `\n\nConsole errors (${errors.length}):\n${errors.map((e) => `- ${e}`).join('\n')}` : '\n\nConsole errors: none.'
+        const visionNote = scope.vision ? '' : '\n(Active model does not accept images; inspect console diagnostics above.)'
+        const content: AgentToolResult<ToolDetails>['content'] = [
+          { type: 'text', text: `${header}${errBlock}${visionNote}` },
+          ...(scope.vision ? [{ type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' }] : [])
+        ]
+        return { content, details: {} as ToolDetails }
       }
     }
   }

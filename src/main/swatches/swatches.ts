@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { marked } from 'marked'
 import type { MockupInfo, Swatch, SwatchFormat, SwatchLink, SwatchPatch, SwatchServerStatus } from '@shared/swatches'
 import { boardPage, mergeBoards, overviewPage, type BoardInput, type MockupVersion, type StoredBoard } from './mockups'
 import { applySwatchPatches, injectHtmlBridge, mermaidPage, model3dPage, reactPage } from './runtime'
-import { renderPage, shrinkPng, type RenderPage } from './render'
+import { renderPage, renderPageDetailed, shrinkPng, type RenderDetailedOptions, type RenderPage, type RenderPageDetailed } from './render'
+import { confine } from '../agent/workspace'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
 import { hostAddresses } from '../remote/server'
@@ -99,7 +100,8 @@ export class SwatchService {
   constructor(
     private ctx: Ctx,
     private settings: SettingsService,
-    private render: RenderPage = renderPage
+    private render: RenderPage = renderPage,
+    private renderDetailed: RenderPageDetailed = renderPageDetailed
   ) {}
 
   private get dir(): string {
@@ -378,6 +380,129 @@ export class SwatchService {
     const at = version ?? s.version
     const url = `http://127.0.0.1:${this.boundPort}/s/${s.id}/${s.key}?v=${at}`
     return this.render(url, COVER_W, COVER_H)
+  }
+
+  /**
+   * Render any published swatch (html, react, 3d, mermaid, markdown, svg) to a PNG + console errors
+   * so vision models can visually inspect & critique live Three.js/WebGL/React/HTML pages.
+   */
+  async snapshotSwatch(
+    id: string,
+    opts: { width?: number; height?: number; version?: number; query?: string; click?: string; settleMs?: number; maxSide?: number } = {}
+  ): Promise<{ png: Buffer; width: number; height: number; errors: string[]; title: string; format: SwatchFormat; version: number }> {
+    const s = this.read(id)
+    if (!s) throw new Error(`There's no swatch ${id}`)
+    if (s.format === 'mockup') throw new Error(`${id} is a mockup: use look_at_mockup with a board name instead`)
+    if (!this.server) throw new Error(this.error ?? 'The swatch server is not running')
+    const at = opts.version ?? s.version
+    const width = Math.max(320, Math.min(2560, Math.round(opts.width ?? 1280)))
+    const height = Math.max(240, Math.min(2560, Math.round(opts.height ?? 720)))
+    const extra = opts.query?.trim().replace(/^\?/, '')
+    const url = `http://127.0.0.1:${this.boundPort}/s/${s.id}/${s.key}?v=${at}${extra ? `&${extra}` : ''}`
+    const renderOpts: RenderDetailedOptions = { settleMs: opts.settleMs ?? (s.format === '3d' || s.format === 'react' || s.format === 'html' ? 1600 : 800), click: opts.click }
+    const { png, errors } = await this.renderDetailed(url, width, height, renderOpts)
+    return {
+      png: opts.maxSide ? await this.shrink(png, opts.maxSide) : png,
+      width,
+      height,
+      errors,
+      title: s.title,
+      format: s.format,
+      version: at
+    }
+  }
+
+  /**
+   * Render a local HTML file inside the chat's workspace (e.g. a standalone Three.js/WebGL artifact)
+   * over an ephemeral 127.0.0.1 static server confined strictly to the workspace root, returning PNG + console errors.
+   */
+  async snapshotWorkspaceHtml(
+    workspace: string,
+    relPath: string,
+    opts: { width?: number; height?: number; query?: string; click?: string; settleMs?: number; maxSide?: number } = {}
+  ): Promise<{ png: Buffer; width: number; height: number; errors: string[]; path: string }> {
+    const abs = await confine(workspace, relPath)
+    if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`File not found: ${relPath}`)
+    const rootDir = dirname(abs)
+    const entryName = basename(abs)
+    const width = Math.max(320, Math.min(2560, Math.round(opts.width ?? 1280)))
+    const height = Math.max(240, Math.min(2560, Math.round(opts.height ?? 720)))
+
+    const mimeFor = (p: string): string => {
+      switch (extname(p).toLowerCase()) {
+        case '.html':
+        case '.htm':
+          return 'text/html; charset=utf-8'
+        case '.js':
+        case '.mjs':
+          return 'text/javascript; charset=utf-8'
+        case '.css':
+          return 'text/css; charset=utf-8'
+        case '.json':
+          return 'application/json; charset=utf-8'
+        case '.svg':
+          return 'image/svg+xml'
+        case '.png':
+          return 'image/png'
+        case '.jpg':
+        case '.jpeg':
+          return 'image/jpeg'
+        case '.webp':
+          return 'image/webp'
+        case '.glb':
+          return 'model/gltf-binary'
+        case '.gltf':
+          return 'model/gltf+json'
+        case '.wasm':
+          return 'application/wasm'
+        case '.hdr':
+        case '.exr':
+        case '.bin':
+          return 'application/octet-stream'
+        default:
+          return 'application/octet-stream'
+      }
+    }
+
+    const tmpSrv = createServer((req, res) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
+      if (!local(req)) return void res.writeHead(403).end()
+      const u = new URL(req.url ?? '/', 'http://127.0.0.1')
+      const reqRel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || entryName
+      void confine(workspace, join(rootDir, reqRel))
+        .then((fileAbs) => {
+          if (!existsSync(fileAbs) || !statSync(fileAbs).isFile()) return void res.writeHead(404).end('Not found')
+          const data = readFileSync(fileAbs)
+          res.writeHead(200, { 'content-type': mimeFor(fileAbs), 'cache-control': 'no-store' }).end(req.method === 'HEAD' ? undefined : data)
+        })
+        .catch(() => void res.writeHead(403).end('Forbidden'))
+    })
+
+    const port = await new Promise<number>((resolve, reject) => {
+      tmpSrv.once('error', reject)
+      tmpSrv.listen(0, '127.0.0.1', () => {
+        const addr = tmpSrv.address()
+        resolve(typeof addr === 'object' && addr ? addr.port : 0)
+      })
+    })
+
+    try {
+      const extra = opts.query?.trim().replace(/^\?/, '')
+      const url = `http://127.0.0.1:${port}/${encodeURIComponent(entryName)}${extra ? `?${extra}` : ''}`
+      const { png, errors } = await this.renderDetailed(url, width, height, {
+        settleMs: opts.settleMs ?? 1800,
+        click: opts.click
+      })
+      return {
+        png: opts.maxSide ? await this.shrink(png, opts.maxSide) : png,
+        width,
+        height,
+        errors,
+        path: relPath
+      }
+    } finally {
+      await new Promise<void>((r) => tmpSrv.close(() => r()))
+    }
   }
 
   /** Compile a Sculta-Pipe 3D swatch to binary .glb bytes (cached per version on disk). */

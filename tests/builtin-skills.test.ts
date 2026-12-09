@@ -49,4 +49,13 @@ describe('built-in skills', () => {
     expect(modeling.description).toContain('sculta_eval')
     for (const part of ['sculta_eval', 'sculta_inspect', 'sculta_tx', 'sculta_export', 'Sculta-Pipe']) expect(modeling.body).toContain(part)
   })
+
+  it('ships a threejs-environments photorealism skill wired to look_at_swatch', () => {
+    const env = BUILTIN_SKILLS.find((s) => s.name === 'threejs-environments')!
+    expect(env).toBeDefined()
+    expect(env.description).toContain('look_at_swatch')
+    for (const part of ['look_at_swatch', 'GTAOPass', 'heightToNormalCanvas', 'createWorldUVBox', 'applyMacroRealism']) {
+      expect(env.body).toContain(part)
+    }
+  })
 })
