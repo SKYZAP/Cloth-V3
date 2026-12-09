@@ -22,6 +22,7 @@ const EXTENSIONS = {
   markdown: [EditorView.lineWrapping, theme, markdown()],
   json: [EditorView.lineWrapping, theme, json()],
   javascript: [EditorView.lineWrapping, theme, javascript()],
+  tsx: [EditorView.lineWrapping, theme, javascript({ jsx: true, typescript: true })],
   text: [EditorView.lineWrapping, theme]
 }
 
@@ -30,7 +31,7 @@ const BASIC_SETUP = { foldGutter: false, highlightActiveLineGutter: true, lineNu
 export interface EditorProps {
   value: string
   onChange?(v: string): void
-  lang?: 'markdown' | 'json' | 'javascript' | 'text'
+  lang?: 'markdown' | 'json' | 'javascript' | 'tsx' | 'text'
   height?: string
   readOnly?: boolean
   placeholder?: string

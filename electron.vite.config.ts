@@ -28,8 +28,8 @@ export default defineConfig(({ command }) => {
         externalizeDeps: { exclude: ['@earendil-works/pi-coding-agent'] },
         rollupOptions: {
           input: { index: resolve('src/main/index.ts') },
-          // Its image library reads a .wasm file from beside itself, so it stays in node_modules.
-          external: ['@silvia-odwyer/photon-node']
+          // Native/WASM libraries that read .wasm files beside themselves stay in node_modules.
+          external: ['@silvia-odwyer/photon-node', 'sculta-3d']
         }
       }
     },

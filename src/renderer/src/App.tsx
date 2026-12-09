@@ -30,6 +30,7 @@ const AgentsPage = lazy(() => import('./pages/Agents').then((m) => ({ default: m
 const ToolsPage = lazy(() => import('./pages/Tools').then((m) => ({ default: m.ToolsPage })))
 const WorkflowsPage = lazy(() => import('./pages/Workflows').then((m) => ({ default: m.WorkflowsPage })))
 const LibraryPage = lazy(() => import('./pages/models/Library').then((m) => ({ default: m.LibraryPage })))
+const LocalPage = lazy(() => import('./pages/models/LocalModels').then((m) => ({ default: m.LocalPage })))
 const McpPage = lazy(() => import('./pages/Mcp').then((m) => ({ default: m.McpPage })))
 // The llama.cpp update check and its notification, and the toast while it updates: loaded after the first screen.
 const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
@@ -169,7 +170,7 @@ export function PageContent({ page }: { page: Page }) {
               {page === 'tools' && <ToolsPage />}
               {page === 'workflows' && <WorkflowsPage />}
               {page === 'providers' && <LibraryPage />}
-              {page === 'run' && <LibraryPage llama />}
+              {page === 'run' && <LocalPage />}
               {page === 'mcp' && <McpPage />}
               {page === 'design' && <DesignPage />}
               {page === 'settings' && <SettingsPage />}

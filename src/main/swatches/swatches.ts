@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { marked } from 'marked'
-import type { MockupInfo, Swatch, SwatchFormat, SwatchLink, SwatchServerStatus } from '@shared/swatches'
+import type { MockupInfo, Swatch, SwatchFormat, SwatchLink, SwatchPatch, SwatchServerStatus } from '@shared/swatches'
 import { boardPage, mergeBoards, overviewPage, type BoardInput, type MockupVersion, type StoredBoard } from './mockups'
+import { applySwatchPatches, injectHtmlBridge, mermaidPage, reactPage } from './runtime'
 import { renderPage, shrinkPng, type RenderPage } from './render'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
@@ -16,11 +17,13 @@ interface Stored extends Swatch {
 }
 
 export const SWATCH_LIMIT = 5 * 1024 * 1024
+export const SWATCH_STORAGE_LIMIT = 512 * 1024
 /** Formats publish takes; a mockup comes from publishMockup. */
-const FORMATS: SwatchFormat[] = ['html', 'markdown', 'svg']
-const EXT: Record<SwatchFormat, string> = { html: 'html', markdown: 'md', svg: 'svg', mockup: 'json' }
-/** Versions of a mockup kept on disk (older ones are deleted). */
+const FORMATS: SwatchFormat[] = ['html', 'react', 'mermaid', 'markdown', 'svg']
+const EXT: Record<SwatchFormat, string> = { html: 'html', react: 'tsx', mermaid: 'mmd', markdown: 'md', svg: 'svg', mockup: 'json' }
+/** Versions kept on disk per swatch or mockup (older ones are pruned). */
 const MOCKUP_VERSIONS = 20
+const SWATCH_VERSIONS = 20
 const THUMB_PX = 560
 /** The size a page is rendered at for its card: a desktop window. */
 const COVER_W = 1280
@@ -28,12 +31,16 @@ const COVER_H = 800
 
 /**
  * Every swatch page runs sandboxed: an opaque origin, so it can't read Cloth's or another swatch's data, and
- * markdown and SVG can't run scripts at all. HTML may load libraries from the web (charts, maps), as a page would.
+ * markdown and SVG can't run scripts at all. HTML/React/Mermaid may load libraries from the web (charts, maps,
+ * esm.sh) and talk to their own secret-keyed `/storage` endpoint via `connect-src`.
  * No frame-ancestors: `frame-ancestors *` doesn't match the installed app's file:// page, which then can't show
  * swatches at all. Any page may frame one; the link's key is what keeps it private.
  */
+const SCRIPTED_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' http: https: data: blob:"
 const CSP: Record<SwatchFormat, string> = {
-  html: "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'",
+  html: SCRIPTED_CSP,
+  react: SCRIPTED_CSP,
+  mermaid: SCRIPTED_CSP,
   markdown: "sandbox allow-popups; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'",
   svg: "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
   // The overview a mockup's link opens: its boards in frames, each a board page with the html policy.
@@ -135,28 +142,111 @@ export class SwatchService {
     return this.public(s)
   }
 
-  content(id: string): string {
-    const s = this.read(id)
-    if (!s) throw new Error('That swatch no longer exists')
-    if (s.format === 'mockup') return JSON.stringify(this.version(s), null, 2)
-    return readFileSync(join(this.dir, id, `content.${EXT[s.format]}`), 'utf8')
+  private contentVersionDir(id: string): string {
+    return join(this.dir, id, 'versions')
   }
 
-  /** Make a swatch, or a new version of one (by id). */
-  publish(input: { title?: string; content: string; format?: string; sessionId?: string | null; id?: string | null }): Swatch {
-    const bytes = Buffer.byteLength(input.content)
-    if (!input.content.trim()) throw new Error('The swatch is empty: pass its full content')
-    if (bytes > SWATCH_LIMIT) throw new Error(`The swatch is ${Math.round(bytes / 1024)} KB; the limit is ${SWATCH_LIMIT / 1024 / 1024} MB`)
-    const format = (FORMATS as string[]).includes(String(input.format)) ? (input.format as SwatchFormat) : guessFormat(input.content)
-    const now = Date.now()
+  private contentVersionFile(id: string, v: number, format: SwatchFormat): string {
+    return join(this.contentVersionDir(id), `v${v}.${EXT[format]}`)
+  }
+
+  private findVersionFile(id: string, v: number): { path: string; format: SwatchFormat } | null {
+    const dir = this.contentVersionDir(id)
+    for (const f of FORMATS) {
+      const p = join(dir, `v${v}.${EXT[f]}`)
+      if (existsSync(p)) return { path: p, format: f }
+    }
+    return null
+  }
+
+  /** Every saved version number for a swatch or mockup, oldest first. */
+  listVersions(id: string): number[] {
+    const s = this.read(id)
+    if (!s) throw new Error('That swatch no longer exists')
+    if (s.format === 'mockup') return this.versions(id)
+    try {
+      const found = readdirSync(this.contentVersionDir(id))
+        .map((f) => /^v(\d+)\.[a-z]+$/.exec(f)?.[1])
+        .filter((v): v is string => !!v)
+        .map(Number)
+      const uniq = [...new Set([...found, s.version])].sort((a, b) => a - b)
+      return uniq
+    } catch {
+      return [s.version]
+    }
+  }
+
+  private readContentVersion(s: Stored, v?: number): { content: string; format: SwatchFormat } {
+    if (v && v !== s.version) {
+      const hit = this.findVersionFile(s.id, v)
+      if (!hit) throw new Error(`Version ${v} of that swatch is no longer kept`)
+      return { content: readFileSync(hit.path, 'utf8'), format: hit.format }
+    }
+    const latestFile = join(this.dir, s.id, `content.${EXT[s.format]}`)
+    if (existsSync(latestFile)) return { content: readFileSync(latestFile, 'utf8'), format: s.format }
+    const hit = this.findVersionFile(s.id, s.version)
+    if (hit) return { content: readFileSync(hit.path, 'utf8'), format: hit.format }
+    throw new Error('That swatch content is missing')
+  }
+
+  content(id: string, version?: number): string {
+    const s = this.read(id)
+    if (!s) throw new Error('That swatch no longer exists')
+    if (s.format === 'mockup') return JSON.stringify(this.version(s, version), null, 2)
+    return this.readContentVersion(s, version).content
+  }
+
+  /** Make a swatch, or a new version of one (by id, with full content or incremental patches). */
+  publish(input: { title?: string; content?: string; patches?: SwatchPatch[]; format?: string; sessionId?: string | null; id?: string | null }): Swatch {
     const prev = input.id ? this.read(input.id) : null
     if (input.id && !prev) throw new Error(`There's no swatch ${input.id}. Leave id out to make a new one.`)
     if (prev?.format === 'mockup') throw new Error(`${input.id} is a mockup: change it with publish_mockup`)
+
+    let nextContent: string
+    if (Array.isArray(input.patches) && input.patches.length > 0) {
+      if (!prev) throw new Error('patches require an existing swatch id')
+      const base = this.readContentVersion(prev).content
+      nextContent = applySwatchPatches(base, input.patches)
+    } else {
+      nextContent = String(input.content ?? '')
+    }
+
+    const bytes = Buffer.byteLength(nextContent)
+    if (!nextContent.trim()) throw new Error('The swatch is empty: pass its full content or patches')
+    if (bytes > SWATCH_LIMIT) throw new Error(`The swatch is ${Math.round(bytes / 1024)} KB; the limit is ${SWATCH_LIMIT / 1024 / 1024} MB`)
+    const format = (FORMATS as string[]).includes(String(input.format))
+      ? (input.format as SwatchFormat)
+      : prev && Array.isArray(input.patches) && input.patches.length > 0
+        ? prev.format
+        : guessFormat(nextContent)
+    const now = Date.now()
     const title = (input.title ?? '').trim().slice(0, 120) || prev?.title || 'Untitled swatch'
     const s: Stored = prev
       ? { ...prev, title, format, updatedAt: now, version: prev.version + 1, bytes }
       : { id: newId('sw'), key: randomBytes(18).toString('base64url'), title, format, sessionId: input.sessionId ?? null, createdAt: now, updatedAt: now, version: 1, bytes }
-    this.write(s, input.content)
+
+    // Preserve previous version on disk before updating if it predates versioned storage.
+    const vDir = this.contentVersionDir(s.id)
+    mkdirSync(vDir, { recursive: true })
+    if (prev && !this.findVersionFile(s.id, prev.version)) {
+      try {
+        const oldContent = readFileSync(join(this.dir, s.id, `content.${EXT[prev.format]}`), 'utf8')
+        writeFileSync(this.contentVersionFile(s.id, prev.version, prev.format), oldContent)
+      } catch {
+        // Ignore if legacy file wasn't present.
+      }
+    }
+
+    this.write(s, nextContent)
+    writeFileSync(this.contentVersionFile(s.id, s.version, s.format), nextContent)
+
+    // Prune older versions beyond SWATCH_VERSIONS.
+    const allVers = this.listVersions(s.id)
+    for (const old of allVers.slice(0, -SWATCH_VERSIONS)) {
+      const hit = this.findVersionFile(s.id, old)
+      if (hit) rmSync(hit.path, { force: true })
+    }
+
     this.ctx.emit('swatches', { type: 'changed', id: s.id })
     return this.public(s)
   }
@@ -438,39 +528,137 @@ export class SwatchService {
     this.ctx.emit('swatches', { type: 'status', status: this.status() })
   }
 
+  private storagePath(id: string): string {
+    return join(this.dir, id, 'storage.json')
+  }
+
+  private readStorage(id: string): Record<string, unknown> {
+    try {
+      const parsed = JSON.parse(readFileSync(this.storagePath(id), 'utf8'))
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  private writeStorage(id: string, data: Record<string, unknown>): void {
+    const raw = JSON.stringify(data)
+    if (Buffer.byteLength(raw) > SWATCH_STORAGE_LIMIT) throw new Error(`Swatch storage exceeds ${SWATCH_STORAGE_LIMIT / 1024} KB limit`)
+    mkdirSync(join(this.dir, id), { recursive: true })
+    writeFileSync(this.storagePath(id), raw)
+  }
+
+  private handleStorage(req: IncomingMessage, res: ServerResponse, s: Stored, url: URL): void {
+    const cors = {
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, PUT, DELETE, OPTIONS',
+      'access-control-allow-headers': 'content-type',
+      'content-type': 'application/json; charset=utf-8'
+    }
+    if (req.method === 'OPTIONS') return void res.writeHead(204, cors).end()
+    const key = url.searchParams.get('key')
+    if (req.method === 'GET') {
+      const store = this.readStorage(s.id)
+      if (key !== null) return void res.writeHead(200, cors).end(JSON.stringify({ value: key in store ? store[key] : null }))
+      return void res.writeHead(200, cors).end(JSON.stringify({ keys: Object.keys(store) }))
+    }
+    if (req.method === 'DELETE') {
+      const store = this.readStorage(s.id)
+      if (key !== null) {
+        delete store[key]
+        this.writeStorage(s.id, store)
+      } else {
+        rmSync(this.storagePath(s.id), { force: true })
+      }
+      return void res.writeHead(204, cors).end()
+    }
+    if (req.method === 'PUT') {
+      const chunks: Buffer[] = []
+      let total = 0
+      req.on('data', (c: Buffer) => {
+        total += c.length
+        if (total <= SWATCH_STORAGE_LIMIT + 4096) chunks.push(c)
+      })
+      req.on('end', () => {
+        if (total > SWATCH_STORAGE_LIMIT + 4096) return void res.writeHead(413, cors).end(JSON.stringify({ error: 'Payload too large' }))
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { key?: unknown; value?: unknown }
+          if (typeof body?.key !== 'string' || !body.key) return void res.writeHead(400, cors).end(JSON.stringify({ error: 'key required' }))
+          const store = this.readStorage(s.id)
+          store[body.key] = body.value ?? null
+          this.writeStorage(s.id, store)
+          res.writeHead(200, cors).end(JSON.stringify({ ok: true }))
+        } catch (err) {
+          res.writeHead(400, cors).end(JSON.stringify({ error: errorMessage(err) }))
+        }
+      })
+      return
+    }
+    res.writeHead(405, cors).end()
+  }
+
   private handle(req: IncomingMessage, res: ServerResponse): void {
     const notFound = () => void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end('This swatch link is not valid, or the swatch was deleted.')
-    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
     const url = new URL(req.url ?? '/', 'http://x')
     if (url.pathname === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true,"name":"cloth-swatches"}')
-    const m = /^\/s\/(sw[a-f0-9]{16})\/([\w-]{16,64})(\/source|\/b\/[a-z0-9][a-z0-9-]{0,39})?$/.exec(url.pathname)
+    const m = /^\/s\/(sw[a-f0-9]{16})\/([\w-]{16,64})(\/source|\/storage|\/b\/[a-z0-9][a-z0-9-]{0,39})?$/.exec(url.pathname)
     const s = m ? this.read(m[1]) : null
     if (!m || !s || !sameKey(m[2], s.key)) return notFound()
     // Network sharing turned off since the server started: only this PC.
     if (!local(req) && !this.settings.get().swatchNetwork) return notFound()
+    if (m[3] === '/storage') return this.handleStorage(req, res, s, url)
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
     const common = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
     if (s.format === 'mockup') return this.serveMockup(req, res, s, m[3] ?? '', url, common, notFound)
     if (m[3]?.startsWith('/b/')) return notFound()
+    const reqVersion = Number(url.searchParams.get('v')) || undefined
     let content: string
+    let format: SwatchFormat
     try {
-      content = readFileSync(join(this.dir, s.id, `content.${EXT[s.format]}`), 'utf8')
+      const loaded = this.readContentVersion(s, reqVersion)
+      content = loaded.content
+      format = loaded.format
     } catch {
       return notFound()
     }
-    if (m[3]) {
-      const name = `${s.title.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'swatch'}.${EXT[s.format]}`
+    if (m[3] === '/source') {
+      const name = `${s.title.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'swatch'}.${EXT[format]}`
       return void res.writeHead(200, { ...common, 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `inline; filename="${name}"` }).end(req.method === 'HEAD' ? undefined : content)
     }
-    const type = s.format === 'svg' ? 'image/svg+xml; charset=utf-8' : 'text/html; charset=utf-8'
-    const body = s.format === 'markdown' ? markdownPage(s.title, content) : content
-    res.writeHead(200, { ...common, 'content-type': type, 'content-security-policy': CSP[s.format] }).end(req.method === 'HEAD' ? undefined : body)
+    const host = req.headers.host || `127.0.0.1:${this.boundPort || this.settings.get().swatchPort}`
+    const storageUrl = `http://${host}/s/${s.id}/${s.key}/storage`
+    const type = format === 'svg' ? 'image/svg+xml; charset=utf-8' : 'text/html; charset=utf-8'
+    const body =
+      format === 'markdown'
+        ? markdownPage(s.title, content)
+        : format === 'react'
+          ? reactPage(s.title, content, s.id, storageUrl)
+          : format === 'mermaid'
+            ? mermaidPage(s.title, content, s.id, storageUrl)
+            : format === 'html'
+              ? injectHtmlBridge(content, s.id, storageUrl)
+              : content
+    res.writeHead(200, { ...common, 'content-type': type, 'content-security-policy': CSP[format] }).end(req.method === 'HEAD' ? undefined : body)
   }
 }
 
-/** The format of content given without one: an <svg> document, an HTML page, else markdown. */
+const MERMAID_RE = /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|pie|mindmap|timeline|gitGraph|quadrantChart|xychart-beta|journey|requirementDiagram|C4Context|C4Container|C4Component|sankey-beta|block-beta)\b/
+
+/** The format of content given without one: svg, html, mermaid, react JSX/TSX, else markdown. */
 export function guessFormat(content: string): SwatchFormat {
-  const head = content.trimStart().slice(0, 400).toLowerCase()
-  if (head.startsWith('<svg') || (head.startsWith('<?xml') && head.includes('<svg'))) return 'svg'
-  if (head.startsWith('<!doctype html') || head.startsWith('<html') || /^<(head|body|div|main|section|style|script)\b/.test(head)) return 'html'
+  const trimmed = content.trimStart()
+  const head = trimmed.slice(0, 500)
+  const lower = head.toLowerCase()
+  if (lower.startsWith('<svg') || (lower.startsWith('<?xml') && lower.includes('<svg'))) return 'svg'
+  if (lower.startsWith('<!doctype html') || lower.startsWith('<html') || /^<(head|body|div|main|section|style|script)\b/.test(lower)) return 'html'
+  if (MERMAID_RE.test(trimmed)) return 'mermaid'
+  if (
+    /\bfrom\s+['"](react|lucide-react|recharts|framer-motion|motion\/react)['"]/.test(head) ||
+    /\bexport\s+default\s+function\b/.test(head) ||
+    (/\bfunction\s+[A-Z]\w*\s*\(/.test(head) && /<[A-Za-z][\w.-]*[\s/>]/.test(content))
+  ) {
+    return 'react'
+  }
   return 'markdown'
 }

@@ -619,7 +619,9 @@ export interface ClothApi {
   /** Swatches: pages chats publish, opened in Cloth and (with network sharing on) on other devices. */
   swatches: {
     list(): Promise<import('./swatches').Swatch[]>
-    content(id: string): Promise<string>
+    content(id: string, version?: number): Promise<string>
+    /** Saved version numbers for a swatch or mockup, oldest first. */
+    versions(id: string): Promise<number[]>
     links(id: string): Promise<import('./swatches').SwatchLink[]>
     /** A new secret in its link: the old links stop working. */
     newLink(id: string): Promise<import('./swatches').SwatchLink[]>
@@ -627,7 +629,7 @@ export interface ClothApi {
     remove(id: string): Promise<void>
     status(): Promise<import('./swatches').SwatchServerStatus>
     /** Save it as a file where the person picks; false when they cancelled. */
-    saveAs(id: string): Promise<boolean>
+    saveAs(id: string, version?: number): Promise<boolean>
     /** A mockup at a version (default: the latest): its boards without their markup. */
     mockup(id: string, version?: number): Promise<import('./swatches').MockupInfo>
     /** The picture on its library card (a mockup's first board, or the page rendered) as a data URL, null until made (a 'thumbs' event follows). */

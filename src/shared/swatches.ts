@@ -2,8 +2,21 @@
  * Swatches: pages a chat makes (a report, a dashboard, a diagram, a small app) that open in Cloth and, when you
  * turn on network sharing, on any phone or computer on the same network, by a link nobody can guess.
  */
-/** mockup: a set of boards (screens) the agent designs, shown on a canvas with Play, Tweaks and PNG export. */
-export type SwatchFormat = 'html' | 'markdown' | 'svg' | 'mockup'
+/**
+ * Swatch formats:
+ * - html: self-contained interactive page
+ * - react: JSX/TSX React component compiled on serve with Tailwind + Lucide/Recharts/ESM importmap
+ * - mermaid: Mermaid diagram rendered with zoom/pan controls
+ * - markdown: formatted document
+ * - svg: vector graphic
+ * - mockup: a set of boards (screens) shown on a canvas with Play, Tweaks and PNG export
+ */
+export type SwatchFormat = 'html' | 'react' | 'mermaid' | 'markdown' | 'svg' | 'mockup'
+
+export interface SwatchPatch {
+  old: string
+  new: string
+}
 
 export interface Swatch {
   id: string
@@ -101,5 +114,15 @@ export type SwatchEvent = { type: 'changed'; id: string | null } | { type: 'stat
 /** A short, safe file name for downloading a swatch. */
 export function swatchFileName(s: Pick<Swatch, 'title' | 'format'>): string {
   const base = s.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'swatch'
-  return `${base}.${s.format === 'markdown' ? 'md' : s.format === 'mockup' ? 'json' : s.format}`
+  const ext =
+    s.format === 'markdown'
+      ? 'md'
+      : s.format === 'mockup'
+        ? 'json'
+        : s.format === 'react'
+          ? 'tsx'
+          : s.format === 'mermaid'
+            ? 'mmd'
+            : s.format
+  return `${base}.${ext}`
 }

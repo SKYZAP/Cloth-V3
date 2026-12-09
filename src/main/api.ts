@@ -590,19 +590,20 @@ export function createApi(s: Services): ClothApi {
     },
     swatches: {
       list: async () => s.swatches.list(),
-      content: async (id) => s.swatches.content(id),
+      content: async (id, version) => s.swatches.content(id, version),
+      versions: async (id) => s.swatches.listVersions(id),
       links: async (id) => s.swatches.links(id),
       newLink: async (id) => s.swatches.newLink(id),
       rename: async (id, title) => s.swatches.rename(id, title),
       remove: async (id) => s.swatches.remove(id),
       status: async () => s.swatches.status(),
-      saveAs: async (id) => {
+      saveAs: async (id, version) => {
         const sw = s.swatches.get(id)
         const win = BrowserWindow.getFocusedWindow()
         const opts = { title: 'Save swatch', defaultPath: swatchFileName(sw) }
         const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
         if (res.canceled || !res.filePath) return false
-        await writeFile(res.filePath, s.swatches.content(id))
+        await writeFile(res.filePath, s.swatches.content(id, version))
         return true
       },
       mockup: async (id, version) => s.swatches.mockup(id, version),
