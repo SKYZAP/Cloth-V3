@@ -899,6 +899,8 @@ export interface ToolTrace {
   writing?: boolean
   /** When the reply that made this call began (ms): where live timers count from, so they survive a redraw. */
   startedAt?: number
+  /** When its result came back (ms): with `startedAt`, the wall-clock span a finished stretch of steps took. */
+  endedAt?: number
   result: string
   durationMs: number | null
   references: RagHit[]

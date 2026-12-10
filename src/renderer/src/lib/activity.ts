@@ -132,10 +132,27 @@ export function changedFiles(traces: ToolTrace[]): { files: ChangedFile[]; added
 }
 
 /** Line counts, total time and failures of a group's tool calls. */
+/**
+ * How long a finished stretch of steps took: from when its first step's reply began (where the live timer counts
+ * from) to when its last result came back, so the summary matches what the timer showed. Older traces without
+ * those times fall back to the tools' own run times added up.
+ */
+export function spanMs(traces: Pick<ToolTrace, 'startedAt' | 'endedAt' | 'durationMs'>[]): number {
+  let start = Infinity
+  let end = -Infinity
+  for (const t of traces) {
+    if (t.startedAt) start = Math.min(start, t.startedAt)
+    const done = t.endedAt ?? (t.startedAt && t.durationMs != null ? t.startedAt + t.durationMs : undefined)
+    if (done) end = Math.max(end, done)
+  }
+  const tools = traces.reduce((n, t) => n + (t.durationMs ?? 0), 0)
+  return end > start ? Math.max(end - start, tools) : tools
+}
+
 export function activityStats(traces: ToolTrace[]): { ms: number; added: number; removed: number; changed: boolean; failed: number } {
   const changes = traces.flatMap((t) => t.changes ?? [])
   return {
-    ms: traces.reduce((n, t) => n + (t.durationMs ?? 0), 0),
+    ms: spanMs(traces),
     added: changes.reduce((n, c) => n + c.added, 0),
     removed: changes.reduce((n, c) => n + c.removed, 0),
     changed: changes.length > 0,

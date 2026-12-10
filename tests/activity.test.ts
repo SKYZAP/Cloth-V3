@@ -96,6 +96,16 @@ describe('activityStats', () => {
     const s = activityStats([trace('a', { durationMs: 400, changes: [change('a', 2, 1)] }), trace('b', { durationMs: 1000, status: 'error' }), trace('c')])
     expect(s).toEqual({ ms: 1400, added: 2, removed: 1, changed: true, failed: 1 })
   })
+
+  it('times a finished stretch like its live timer: first reply began to last result back, model time included', () => {
+    // Three steps a few seconds apart, each tool quick: the tools alone add up to 2.5s, the stretch took 40s.
+    const s = activityStats([
+      trace('a', { startedAt: 10_000, endedAt: 10_500, durationMs: 500 }),
+      trace('b', { startedAt: 20_000, endedAt: 21_800, durationMs: 1800 }),
+      trace('c', { startedAt: 49_000, endedAt: 50_000, durationMs: 200 })
+    ])
+    expect(s.ms).toBe(40_000)
+  })
 })
 
 describe('elapsed', () => {
