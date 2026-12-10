@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Bell, CaretLeft, CaretRight, Cpu, GearSix, MagnifyingGlass, Palette, Swatches as SwatchesIcon, X } from '@phosphor-icons/react'
+import { Bell, CaretLeft, CaretRight, GearSix, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { NAV } from './lib/nav'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useApp, type Page } from './lib/store'
@@ -105,25 +105,6 @@ const SIDEBAR_GROUPS: { title: string; items: SidebarEntry[] }[] = [
   }
 ]
 
-/** Unified hub top tab bars (styled with Cloth's hairline surface grammar; deep links still work identically). */
-/** Models has its own header (ModelsHeader: Library, Arena, Evals) with its actions beside the tabs. */
-const HUB_TABS: Partial<Record<Page, { title: string; tabs: { page: Page; label: string; icon: typeof Cpu }[] }>> = {
-  swatches: {
-    title: 'Swatches',
-    tabs: [
-      { page: 'swatches', label: 'Swatches', icon: SwatchesIcon },
-      { page: 'design', label: 'Design systems', icon: Palette }
-    ]
-  },
-  design: {
-    title: 'Swatches',
-    tabs: [
-      { page: 'swatches', label: 'Swatches', icon: SwatchesIcon },
-      { page: 'design', label: 'Design systems', icon: Palette }
-    ]
-  }
-}
-
 export function App() {
   return isMobile ? (
     <Suspense fallback={null}>
@@ -134,38 +115,6 @@ export function App() {
   )
 }
 
-function HubStrip({ page }: { page: Page }) {
-  const setPage = useApp((s) => s.setPage)
-  const hub = HUB_TABS[page]
-  if (!hub) return null
-  return (
-    <div className="flex shrink-0 items-center gap-1 border-b border-line bg-bg/90 px-6 py-2 mobile:px-3">
-      {hub.tabs.map((t) => {
-        const active = t.page === page
-        const Icon = t.icon
-        return (
-          <button
-            key={t.page}
-            type="button"
-            onClick={() => setPage(t.page)}
-            onPointerEnter={() => preloadPage(t.page)}
-            onFocus={() => preloadPage(t.page)}
-            aria-current={active ? 'page' : undefined}
-            className={clsx(
-              'relative flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-caption font-medium transition-colors',
-              active ? 'text-fg' : 'text-muted hover:bg-elev hover:text-fg'
-            )}
-          >
-            {active && <motion.span layoutId="hub-strip-pill" transition={NAV_SPRING} aria-hidden="true" className="absolute inset-0 rounded-lg bg-elev-2" />}
-            <Icon size={13} weight={active ? 'fill' : 'regular'} className="relative z-[1]" />
-            <span className="relative z-[1]">{t.label}</span>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 /** Renders one page of the app — shared by the desktop window and the phone shell. Chat stays mounted once visited. */
 export function PageContent({ page }: { page: Page }) {
   const [chatMounted, setChatMounted] = useState(page === 'chat')
@@ -173,10 +122,8 @@ export function PageContent({ page }: { page: Page }) {
     if (page === 'chat' && !chatMounted) setChatMounted(true)
   }, [page, chatMounted])
 
-  const hub = HUB_TABS[page]
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {hub && <HubStrip page={page} />}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {/* Keep ChatPage persistently mounted after first open so switching pages preserves scroll, files, traces, and terminals. */}
         {chatMounted && (

@@ -53,6 +53,7 @@ import {
 import { SplitDetail, SplitRoot } from "@/components/SplitView";
 import { MockupCanvas } from "@/components/MockupCanvas";
 import { SwatchViewer } from "@/components/SwatchViewer";
+import { SwatchesHeader } from "@/components/SwatchesHeader";
 import { openSettingsSection } from "./Settings";
 
 type FilterFormat = "all" | Swatch["format"];
@@ -307,55 +308,52 @@ function SwatchLibrary({
     return out;
   }, [items]);
 
-  return (
-    <main
-      className={clsx(
-        "flex h-full min-h-0 flex-col bg-bg",
-        compact ? "overflow-y-auto" : "overflow-hidden",
-      )}
-    >
-      <div
-        className={clsx(
-          "shrink-0",
-          compact ? "px-4 pb-4 pt-5" : "px-5 pb-5 pt-7 lg:px-8",
-        )}
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="truncate text-title font-semibold tracking-tight">
-              Swatches
-            </h1>
-          </div>
-          {compact ? (
-            <IconButton
-              aria-label="Ask a chat to make a swatch"
-              title="Ask a chat to make a swatch"
-              onClick={onOpenChat}
-              className="h-10 w-10 border border-line text-muted"
-            >
-              <ChatCircleDots size={17} />
-            </IconButton>
-          ) : (
-            <Button
-              variant="primary"
-              icon={<ChatCircleDots size={15} />}
-              onClick={onOpenChat}
-            >
-              Ask a chat to make one
-            </Button>
-          )}
-        </div>
+  // Only the formats the library holds, so the row reads as a table of contents rather than a list of zeros.
+  const shownFilters = FORMAT_FILTERS.filter(
+    ({ value }) => value === "all" || counts[value] > 0 || value === formatFilter,
+  );
+  const narrowed = !!items && visibleItems.length !== items.length;
 
-        <ShareBanner
-          status={status}
-          network={network}
-          busy={networkBusy}
-          compact={compact}
-          onChange={onNetworkChange}
+  return (
+    <main className="h-full min-h-0 overflow-y-auto bg-bg">
+      <div className="mx-auto grid w-[calc(100%-48px)] max-w-[2200px] gap-4 py-6 mobile:w-[calc(100%-24px)] mobile:py-4">
+        <SwatchesHeader
+          page="swatches"
+          count={items?.length ?? null}
+          actions={
+            <>
+              <ShareToggle
+                status={status}
+                network={network}
+                busy={networkBusy}
+                compact={compact}
+                onChange={onNetworkChange}
+              />
+              {compact ? (
+                <IconButton
+                  aria-label="Ask a chat to make a swatch"
+                  title="Ask a chat to make a swatch"
+                  onClick={onOpenChat}
+                  className="h-8 w-8 border border-line text-muted"
+                >
+                  <ChatCircleDots size={16} />
+                </IconButton>
+              ) : (
+                <Button
+                  variant="primary"
+                  icon={<ChatCircleDots size={14} />}
+                  onClick={onOpenChat}
+                >
+                  Ask a chat to make one
+                </Button>
+              )}
+            </>
+          }
         />
+
         {status?.error && (
           <div
-            className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi"
+            className="flex flex-wrap items-center gap-2 rounded-[12px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi"
             role="alert"
           >
             <WarningCircle size={15} aria-hidden="true" />
@@ -373,90 +371,79 @@ function SwatchLibrary({
           </div>
         )}
 
-        <div
-          className={clsx(
-            "mt-4 flex flex-wrap items-center gap-3",
-            compact && "mt-4",
-          )}
-        >
-          <div
-            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            role="group"
-            aria-label="Filter swatches by format"
-          >
-            {FORMAT_FILTERS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={formatFilter === value}
-                onClick={() => onFilter(value)}
-                className={clsx(
-                  "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line",
-                  formatFilter === value
-                    ? "bg-elev-2 font-semibold text-fg"
-                    : "text-dim hover:bg-elev hover:text-muted",
-                )}
-              >
-                {label}
-                <span
-                  className={clsx(
-                    "font-mono text-micro tabular-nums",
-                    formatFilter === value ? "text-muted" : "text-dim",
-                  )}
+        {!!items?.length && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div
+              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              role="group"
+              aria-label="Filter swatches by format"
+            >
+              {shownFilters.map(({ value, label }) => {
+                const on = formatFilter === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => onFilter(value)}
+                    className={clsx(
+                      "flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line",
+                      on
+                        ? "border-line-strong bg-elev-2 font-medium text-fg"
+                        : "border-transparent text-muted hover:bg-elev hover:text-fg",
+                    )}
+                  >
+                    {label}
+                    <span className="text-caption tabular-nums text-dim">
+                      {counts[value]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              className={clsx(
+                "flex min-w-0 items-center gap-2",
+                compact && "w-full",
+              )}
+            >
+              <label className="relative min-w-0 flex-1 sm:flex-none">
+                <span className="sr-only">Search swatches</span>
+                <MagnifyingGlass
+                  size={14}
+                  className="pointer-events-none absolute left-2.5 top-2 text-dim"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="swatch-search"
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label="Search swatches"
+                  placeholder="Search by title…"
+                  value={search}
+                  onChange={(event) => onSearch(event.target.value)}
+                  className="h-8 pl-8 sm:w-56"
+                />
+              </label>
+              {!compact && (
+                <Select
+                  aria-label="Sort swatches"
+                  value={sortOrder}
+                  onChange={(event) => onSort(event.target.value as SortOrder)}
+                  className="w-40"
                 >
-                  {counts[value]}
-                </span>
-              </button>
-            ))}
+                  <option value="updated">Recently updated</option>
+                  <option value="name">Name</option>
+                  <option value="created">Recently created</option>
+                </Select>
+              )}
+            </div>
           </div>
-          <div
-            className={clsx(
-              "flex min-w-0 items-center gap-2",
-              compact && "w-full",
-            )}
-          >
-            <label className="relative min-w-0 flex-1 sm:flex-none">
-              <span className="sr-only">Search swatches</span>
-              <MagnifyingGlass
-                size={14}
-                className="pointer-events-none absolute left-2.5 top-2 text-dim"
-                aria-hidden="true"
-              />
-              <Input
-                id="swatch-search"
-                aria-label="Search swatches"
-                placeholder="Search swatches"
-                value={search}
-                onChange={(event) => onSearch(event.target.value)}
-                className="h-8 pl-8 sm:w-52"
-              />
-            </label>
-            {!compact && (
-              <Select
-                aria-label="Sort swatches"
-                value={sortOrder}
-                onChange={(event) => onSort(event.target.value as SortOrder)}
-                className="w-40"
-              >
-                <option value="updated">Recently updated</option>
-                <option value="name">Name</option>
-                <option value="created">Recently created</option>
-              </Select>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div
-        className={clsx(
-          "min-h-0 flex-1",
-          compact
-            ? "overflow-visible px-4 pb-5"
-            : "overflow-y-auto px-5 pb-6 lg:px-8",
         )}
-      >
+
         {loadError && items === null ? (
-          <div className="grid min-h-56 place-items-center rounded-xl border border-line bg-panel p-6 text-center">
+          <div className="grid min-h-56 place-items-center rounded-[12px] border border-line bg-panel p-6 text-center">
             <div>
               <WarningCircle
                 size={22}
@@ -477,15 +464,10 @@ function SwatchLibrary({
         ) : items.length === 0 ? (
           <EmptyLibrary compact={compact} onOpenChat={onOpenChat} />
         ) : visibleItems.length === 0 ? (
-          <div className="grid min-h-52 place-items-center rounded-xl border border-line bg-panel p-6 text-center">
+          <div className="grid min-h-52 place-items-center rounded-[12px] border border-dashed border-line-strong p-6 text-center">
             <div>
-              <MagnifyingGlass
-                size={22}
-                className="mx-auto mb-3 text-dim"
-                aria-hidden="true"
-              />
               <p className="text-body font-medium text-fg">
-                No swatches match that search
+                No swatches match
               </p>
               <p className="mt-1 text-caption text-dim">
                 Try another title or format.
@@ -513,7 +495,10 @@ function SwatchLibrary({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+            <div
+              aria-label="Swatches"
+              className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4"
+            >
               {visibleItems.map((swatch) => (
                 <SwatchCard
                   key={swatch.id}
@@ -522,14 +507,11 @@ function SwatchLibrary({
                 />
               ))}
             </div>
-            <div className="flex items-center justify-between py-4 text-micro text-dim">
-              <span>
-                Showing {visibleItems.length} of {items.length} swatches
-              </span>
-              <span className="font-mono tabular-nums">
-                {items.length} total
-              </span>
-            </div>
+            {narrowed && (
+              <p className="text-caption text-dim" aria-live="polite">
+                Showing {visibleItems.length} of {items.length}
+              </p>
+            )}
           </>
         )}
       </div>
@@ -537,7 +519,11 @@ function SwatchLibrary({
   );
 }
 
-function ShareBanner({
+/**
+ * Who can open swatch links, as one compact switch beside the page's main button.
+ * The longer explanation sits in its tooltip; the label says the state in two words.
+ */
+function ShareToggle({
   status,
   network,
   busy,
@@ -551,75 +537,55 @@ function ShareBanner({
   onChange(value: boolean): void;
 }) {
   const active = network && !!status?.running && status.network;
-  const title = status?.error
-    ? "Swatch server is unavailable"
+  const label = status?.error
+    ? "Server unavailable"
     : network
       ? active
-        ? "Network sharing is on"
-        : "Starting network sharing"
-      : "Network sharing is off";
+        ? "On your network"
+        : "Starting sharing…"
+      : "This computer only";
   const description = status?.error
     ? "Fix the server setting before sharing links."
     : network
       ? active
-        ? "People on your network can open a swatch link or scan its QR code."
+        ? "People on your network can open a swatch link or scan its QR code. Click to stop sharing."
         : "Swatches will be available on your network when the server starts."
-      : "Links open on this computer only.";
+      : "Links open on this computer only. Click to share them on your network.";
   const StatusIcon = network ? WifiHigh : WifiSlash;
 
   return (
-    <section
+    <button
+      type="button"
+      role="switch"
+      aria-checked={network}
+      aria-label="Share swatches on your network"
+      title={description}
+      disabled={busy || !!status?.error}
+      onClick={() => onChange(!network)}
       className={clsx(
-        "flex items-center gap-3 rounded-xl border border-line bg-panel",
-        compact ? "mt-4 px-3 py-2.5" : "mt-5 px-4 py-3",
+        "flex h-8 shrink-0 items-center gap-2 rounded-lg border px-2.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line disabled:opacity-50",
+        active
+          ? "border-ok/35 bg-ok/10 text-ok"
+          : "border-line text-muted hover:border-line-strong hover:text-fg",
       )}
-      aria-label="Network sharing"
     >
+      <StatusIcon size={14} aria-hidden="true" />
+      {!compact && <span>{label}</span>}
       <span
+        aria-hidden="true"
         className={clsx(
-          "grid h-9 w-9 shrink-0 place-items-center rounded-lg border",
-          active
-            ? "border-ok/30 bg-ok/10 text-ok"
-            : "border-line bg-elev text-dim",
+          "relative h-4 w-7 rounded-full transition-colors",
+          network ? "bg-crimson" : "bg-line-strong",
         )}
-      >
-        <StatusIcon size={17} aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-ui font-semibold text-fg">{title}</span>
-        <span className="mt-0.5 block text-caption text-dim">
-          {description}
-        </span>
-      </span>
-      {!compact && active && (
-        <Badge tone="ok" className="hidden sm:inline-flex">
-          Available on your network
-        </Badge>
-      )}
-      <button
-        type="button"
-        role="switch"
-        aria-checked={network}
-        aria-label="Share swatches on your network"
-        disabled={busy}
-        onClick={() => onChange(!network)}
-        className="group flex h-11 w-14 shrink-0 items-center justify-center rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-crimson disabled:opacity-50"
       >
         <span
           className={clsx(
-            "relative h-5 w-9 rounded-full transition-colors",
-            network ? "bg-crimson" : "bg-line-strong",
+            "absolute top-[2px] h-3 w-3 rounded-full bg-white transition-[left]",
+            network ? "left-[14px]" : "left-[2px]",
           )}
-        >
-          <span
-            className={clsx(
-              "absolute top-[2px] h-4 w-4 rounded-full bg-white transition-all",
-              network ? "left-[18px]" : "left-[2px]",
-            )}
-          />
-        </span>
-      </button>
-    </section>
+        />
+      </span>
+    </button>
   );
 }
 
@@ -644,20 +610,21 @@ function SwatchSkeleton({ compact }: { compact: boolean }) {
   }
   return (
     <div
-      className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3"
+      className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4"
       aria-label="Loading swatches"
     >
       {Array.from({ length: 6 }, (_, index) => (
         <div
           key={index}
-          className="animate-pulse overflow-hidden rounded-xl border border-line bg-panel"
+          className="animate-pulse overflow-hidden rounded-[14px] border border-line bg-panel"
         >
-          <div className="h-[168px] bg-elev" />
-          <div className="space-y-3 p-3.5">
-            <div className="h-3 w-2/3 rounded bg-elev-2" />
-            <div className="h-2.5 w-1/2 rounded bg-elev" />
-            <div className="h-px bg-elev-2" />
-            <div className="h-2 w-1/3 rounded bg-elev" />
+          <div className="h-[188px] bg-elev" />
+          <div className="flex items-center gap-3 border-t border-line px-4 py-3">
+            <div className="flex-1 space-y-2">
+              <div className="h-3 w-2/3 rounded bg-elev-2" />
+              <div className="h-2.5 w-1/2 rounded bg-elev" />
+            </div>
+            <div className="h-2.5 w-8 rounded bg-elev" />
           </div>
         </div>
       ))}
@@ -665,45 +632,33 @@ function SwatchSkeleton({ compact }: { compact: boolean }) {
   );
 }
 
+/** A swatch in the library, shaped like a design system's card: the swatch's own picture, then a footer with what it is. */
 function SwatchCard({ swatch, onOpen }: { swatch: Swatch; onOpen(): void }) {
-  const { label, icon: FormatIcon } = FORMAT[swatch.format];
+  const { label } = FORMAT[swatch.format];
+  const size =
+    swatch.format === "mockup"
+      ? `${swatch.boards ?? 0} screens`
+      : formatBytes(swatch.bytes);
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-label={`Open ${swatch.title}, ${label.toLowerCase()}`}
-      className="group min-w-0 overflow-hidden rounded-xl border border-line bg-panel text-left outline-offset-2 transition-[transform,border-color,background-color] hover:-translate-y-0.5 hover:border-line-strong hover:bg-elev focus-visible:outline-2 focus-visible:outline-crimson"
+      className="group flex min-w-0 flex-col overflow-hidden rounded-[14px] border border-line bg-panel text-left outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-crimson-line"
     >
       <SwatchArt swatch={swatch} />
-      <span className="block p-3.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-ui font-semibold text-fg">
+      <span className="flex items-center gap-2 border-t border-line px-4 py-3">
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="truncate text-ui font-semibold text-fg">
             {swatch.title}
           </span>
-          <Badge className="shrink-0 font-mono tabular-nums">
-            v{swatch.version}
-          </Badge>
-        </span>
-        <span className="mt-1.5 flex items-center gap-2 text-caption text-dim">
-          <span>{label}</span>
-          <span
-            aria-hidden="true"
-            className="h-0.5 w-0.5 rounded-full bg-dim"
-          />
-          <span>Updated {timeAgo(swatch.updatedAt)}</span>
-        </span>
-        <span className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-caption text-dim">
-          <span className="flex min-w-0 items-center gap-1.5 truncate">
-            <FormatIcon size={13} aria-hidden="true" />
-            {swatch.format === "mockup"
-              ? `${swatch.boards ?? 0} screens`
-              : formatBytes(swatch.bytes)}
+          <span className="truncate text-caption text-dim">
+            {label}, {size}
           </span>
-          <CaretRight
-            size={14}
-            className="shrink-0 text-dim transition-transform group-hover:translate-x-0.5 group-hover:text-fg"
-            aria-hidden="true"
-          />
+        </span>
+        <span className="grid shrink-0 justify-items-end gap-0.5 text-caption tabular-nums">
+          <span className="text-muted">v{swatch.version}</span>
+          <span className="text-dim">{timeAgo(swatch.updatedAt)}</span>
         </span>
       </span>
     </button>
@@ -818,32 +773,23 @@ function useCover(swatch: Swatch, elRef: React.RefObject<Element | null>): strin
 }
 
 function SwatchArt({ swatch }: { swatch: Swatch }) {
-  const { label, icon: FormatIcon, cover } = FORMAT[swatch.format];
+  const { cover } = FORMAT[swatch.format];
   const artRef = useRef<HTMLSpanElement>(null);
   const image = useCover(swatch, artRef);
   return (
     <span
       ref={artRef}
       className={clsx(
-        "relative block h-[168px] overflow-hidden border-b border-line bg-gradient-to-br",
+        "relative block h-[188px] overflow-hidden bg-gradient-to-br",
         cover,
       )}
     >
-      <span className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-bg/90 px-1.5 py-1 text-micro font-medium text-fg">
-        <FormatIcon size={12} aria-hidden="true" />
-        {label.toUpperCase()}
-        {swatch.format === "svg"
-          ? " · SVG"
-          : swatch.format === "mockup"
-            ? ` · ${swatch.boards ?? 0} SCREENS`
-            : ""}
-      </span>
       {image ? (
         <img
           src={image}
           alt=""
           draggable={false}
-          className="absolute inset-0 h-full w-full bg-white object-cover object-top transition-transform duration-300 group-hover:scale-[1.02]"
+          className="absolute inset-0 h-full w-full bg-white object-cover object-top"
         />
       ) : (
         <SwatchPlaceholder swatch={swatch} />
@@ -966,10 +912,7 @@ function EmptyLibrary({
         </div>
       </div>
       <div>
-        <p className="text-micro font-semibold uppercase tracking-[0.1em] text-crimson-text">
-          Your library is ready
-        </p>
-        <h2 className="mt-2 text-section font-semibold tracking-tight text-fg">
+        <h2 className="text-section font-semibold tracking-tight text-fg">
           No swatches yet
         </h2>
         <p className="mt-2 max-w-md text-ui leading-relaxed text-muted">
