@@ -8,6 +8,23 @@ export const isOllama = (p: Provider) => /ollama/i.test(p.name) || /:11434\b/.te
 
 export type Cap = 'reasoning' | 'vision' | 'tools' | 'embedding' | 'image'
 export const CAP_LABEL: Record<Cap, string> = { reasoning: 'Reasoning', vision: 'Vision', tools: 'Tools', embedding: 'Embeddings', image: 'Images' }
+export const CAPS: Cap[] = ['reasoning', 'vision', 'tools', 'image', 'embedding']
+/** What each capability means, in the details sidebar. */
+export const CAP_HINT: Record<Cap, string> = {
+  reasoning: 'Thinks before it answers.',
+  vision: 'Reads images you attach.',
+  tools: "Gets Cloth's tools in chats.",
+  embedding: 'Indexes knowledge collections.',
+  image: 'Makes pictures.'
+}
+/** Each capability's tag colours, the same everywhere it shows. */
+export const CAP_TONE: Record<Cap, string> = {
+  reasoning: 'text-[#dac1f8] bg-[#dac1f8]/10',
+  vision: 'text-[#9fdbf4] bg-[#9fdbf4]/10',
+  tools: 'text-[#7dd3c0] bg-[#7dd3c0]/10',
+  image: 'text-warn bg-warn/10',
+  embedding: 'text-[#c9a3f5] bg-[#c9a3f5]/12'
+}
 
 /** One model in the library: a cloud provider's, a server's on this PC, or a llama.cpp runner. */
 export interface Row {

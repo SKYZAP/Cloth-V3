@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { DownloadSimple, WarningCircle } from '@phosphor-icons/react'
-import type { Provider, ProviderTestResult } from '@shared/types'
+import { contextIsGuess, type Provider, type ProviderTestResult } from '@shared/types'
 import type { EvalSuiteReport } from '../../../../main/evals'
 import { api } from '@/lib/api'
 import { attempt, sameRef, useApp } from '@/lib/store'
@@ -11,7 +11,7 @@ import { ProgressBar, active, message, progressKey } from '../run/shared'
 import { ConfigureDialog } from './Configure'
 import { ImagePlayground, PriceCell } from './extras'
 import { useLocal } from './local'
-import { capsLabel, ctxLabel, isRunning, priceLabel, type Row } from './rows'
+import { CAPS, CAP_HINT, CAP_LABEL, CAP_TONE, capsLabel, ctxLabel, isRunning, priceLabel, type Row } from './rows'
 import { useModelsUi } from './ui'
 
 type DetailDialog = 'default' | 'compare' | 'eval' | 'conn' | 'configure' | null
@@ -33,28 +33,43 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
     sameRef(settings?.embeddingModel, row.ref) && 'default for embeddings',
     sameRef(settings?.imageModel, row.ref) && 'default for images'
   ].filter(Boolean)
+  const missing = CAPS.filter((c) => !row.caps.includes(c))
 
   return (
-    <div className="grid content-start gap-4 p-5">
+    <div className="grid content-start gap-5 p-5">
       <div className="min-w-0">
-        <div className="break-all font-mono text-section font-medium" translate="no">
+        <div className="break-all font-mono text-title font-medium" translate="no">
           {row.id}
         </div>
-        <div className="mt-1 text-ui text-muted">
-          {row.source}
-          {role.length > 0 && `, ${role.join(', ')}`}
-        </div>
+        {role.length > 0 && <div className="mt-1 text-ui text-crimson-text">{role.join(', ').replace(/^./, (c) => c.toUpperCase())}</div>}
       </div>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-ui">
-        <dt className="text-dim">Context</dt>
-        <dd className="font-mono">{row.ctx ? `${ctxLabel(row.ctx)} tokens` : '—'}</dd>
-        <dt className="text-dim">Price</dt>
-        <dd className="font-mono">{row.kind === 'cloud' && row.provider && row.model ? <PriceEdit row={row} /> : priceLabel(row)}</dd>
-        <dt className="text-dim">Can do</dt>
-        <dd>{capsLabel(row.caps)}</dd>
-        <dt className="text-dim">Last eval</dt>
-        <dd>{lastEval}</dd>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line">
+        <div className="bg-card p-3">
+          <dt className="text-caption text-dim">Context</dt>
+          <dd className="mt-1 font-mono text-section tabular-nums">{row.ctx ? (row.model && contextIsGuess(row.model) ? 'Not reported' : ctxLabel(row.ctx)) : '—'}</dd>
+        </div>
+        <div className="bg-card p-3">
+          <dt className="text-caption text-dim">{row.price ? 'Per 1M, in / out' : 'Price'}</dt>
+          <dd className={clsx('mt-1 tabular-nums', row.price ? 'font-mono text-section' : 'text-ui')}>{row.kind === 'cloud' && row.provider && row.model ? <PriceEdit row={row} /> : priceLabel(row)}</dd>
+        </div>
       </dl>
+      <div>
+        <h3 className="mb-1 text-ui font-medium text-muted">Capabilities</h3>
+        <ul>
+          {row.caps.map((c) => (
+            <li key={c} className="flex items-center gap-2.5 border-b border-line/60 py-2.5">
+              <span className={clsx('shrink-0 rounded-[5px] px-1.5 text-micro leading-5', CAP_TONE[c])}>{CAP_LABEL[c]}</span>
+              <span className="text-ui text-muted">{CAP_HINT[c]}</span>
+            </li>
+          ))}
+          {missing.length > 0 && (
+            <li className="flex items-center gap-2.5 py-2.5 text-ui text-dim">
+              <span className="shrink-0 rounded-[5px] border border-line px-1.5 text-micro leading-5">Not included</span>
+              {capsLabel(missing)}
+            </li>
+          )}
+        </ul>
+      </div>
 
       {row.runner && (
         <RunBox
@@ -83,13 +98,12 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
         )}
       </div>
 
+      <p className="text-caption text-dim">Last eval: {lastEval}</p>
+
       {row.provider && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button type="button" onClick={() => setDialog('conn')} className="rounded py-1 text-left text-ui text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
-            Edit {row.provider.name} connection
-          </button>
-          <RemoveFromList row={row} />
-        </div>
+        <button type="button" onClick={() => setDialog('conn')} className="w-fit rounded py-1 text-left text-ui text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
+          Edit {row.provider.name} connection
+        </button>
       )}
       {row.runner && !row.runner.builtin && <DeleteRunner row={row} />}
 
@@ -217,24 +231,6 @@ function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
         </Button>
       </div>
     </div>
-  )
-}
-
-function RemoveFromList({ row }: { row: Row }) {
-  const loadProviders = useApp((s) => s.loadProviders)
-  const p = row.provider!
-  return (
-    <button
-      type="button"
-      className="rounded py-1 text-ui text-dim hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-      title="Hide it from model pickers until the list is fetched again"
-      onClick={async () => {
-        await attempt(() => api.providers.setModels(p.id, p.models.filter((m) => m.id !== row.model!.id)))
-        await loadProviders()
-      }}
-    >
-      Remove from list
-    </button>
   )
 }
 
