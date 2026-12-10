@@ -41,14 +41,14 @@ import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, Cont
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { openSwatchInPanel } from '@/lib/swatchNav'
-import { useSecondTick } from '@/lib/since'
 import { forgetUnsent, loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
 import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
 import { Button, Empty, Input, ListPane, chooseAction, confirmAction } from '@/components/ui'
 import { Markdown } from '@/components/Markdown'
 import { ReferenceCard, ToolTraceCard } from '@/components/ToolTrace'
 import { SwatchBlock } from '@/components/SwatchBlock'
-import { ActivityGroup, ChangedFiles } from '@/components/Activity'
+import { ActivityGroup, ChangedFiles, LiveUsage, PhaseDot, UsageNote } from '@/components/Activity'
+import { useSince } from '@/lib/since'
 import { AgentRunLine } from '@/components/AgentRun'
 import { BackgroundJobLine, JobBranchPanel, JobBriefNote, JobReportsLine } from '@/components/JobLine'
 import { groupTurn, planRun } from '@/lib/activity'
@@ -86,6 +86,7 @@ import { drain, enqueue, promote, requeue, setNudges, unqueue, useQueue, type Qu
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
 import { agentSlug, invokedSkills, mentionAt, mentionedAgents, SkillText, SkillToken, slashAt, unknownSkills } from './chat/slash'
 import { AgentFace } from '@/components/AgentFace'
+import { CLOTH_LOOK } from '@shared/agent-look'
 
 const SPRING_PRESS = { type: 'spring', stiffness: 700, damping: 14 } as const
 /** A citation in a reply: [n], not a Markdown link [n](…). The same pattern Markdown turns into chips. */
@@ -1755,6 +1756,7 @@ function ChatView({
               )}
             </div>
           )}
+          <LiveUsage.Provider value={running ? liveUsage(live.at(-1), usage?.cost ?? 0) : null}>
           {live.map((m, i) => {
             const fresh = !!initialIds.current && !initialIds.current.has(m.id)
             const isTail = i === live.length - 1
@@ -1829,7 +1831,7 @@ function ChatView({
           <AnimatePresence>
             {waiting && (
               <motion.div key="thinking" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ENTER} className="mb-9 grid grid-cols-[28px_1fr] gap-4">
-                <Logo size={28} />
+                <AgentFace look={CLOTH_LOOK} size={28} mood="working" />
                 <div className="flex items-center gap-2 pt-1 text-ui text-dim">
                   <Brain size={14} />
                   <span className="shimmer-text">Thinking</span>
@@ -1837,7 +1839,8 @@ function ChatView({
               </motion.div>
             )}
           </AnimatePresence>
-          {running && <StreamingTelemetry tail={live.at(-1)} usageCost={usage?.cost ?? 0} />}
+          {running && <WritingLine tail={live.at(-1)} />}
+          </LiveUsage.Provider>
         </div>
       </div>
 
@@ -2677,7 +2680,7 @@ function AssistantTurnView({
   return (
     <motion.div {...enterProps(fresh)} className="group mb-9 grid grid-cols-[28px_1fr] gap-4 mobile:mb-7 mobile:grid-cols-1">
       <div className="mt-0.5 mobile:hidden">
-        <Logo size={28} />
+        <AgentFace look={CLOTH_LOOK} size={28} mood={streaming ? 'working' : 'idle'} />
       </div>
       <div className="min-w-0">
         {items.map((item, n) => {
@@ -2857,47 +2860,26 @@ function SummaryDivider({ summary }: { summary: string }) {
   )
 }
 
-/** Live elapsed time, active phase, and token/cost ticker mounted only while a reply streams. */
-function StreamingTelemetry({ tail, usageCost }: { tail: UiMessage | undefined; usageCost: number }) {
-  const startRef = useRef(Date.now())
-  const now = useSecondTick(true)
-  const elapsed = Math.max(0, Math.floor((now - startRef.current) / 1000))
-  const lastBlock = tail?.role === 'assistant' ? tail.blocks.at(-1) : undefined
-  const phase =
-    !lastBlock
-      ? 'Waiting for model'
-      : lastBlock.type === 'thinking'
-        ? 'Reasoning'
-        : lastBlock.type === 'tool'
-          ? lastBlock.trace.status === 'running'
-            ? `Running ${lastBlock.trace.name}`
-            : 'Processing tool result'
-          : 'Writing'
-  const toks = tail?.role === 'assistant' && tail.usage ? tail.usage.input + tail.usage.output : 0
-  const turnCost = (tail?.role === 'assistant' ? (tail.usage?.cost ?? 0) + agentCost(tail) : 0) || usageCost
-  const mins = Math.floor(elapsed / 60)
-  const secs = elapsed % 60
-  const clock = mins > 0 ? `${mins}m ${String(secs).padStart(2, '0')}s` : `${secs}s`
+/** The reply's tokens and cost so far (its own, plus agents it handed work to), for its status line. */
+function liveUsage(tail: UiMessage | undefined, usageCost: number): { tokens: number; cost: number } {
+  const tokens = tail?.role === 'assistant' && tail.usage ? tail.usage.input + tail.usage.output : 0
+  const cost = (tail?.role === 'assistant' ? (tail.usage?.cost ?? 0) + agentCost(tail) : 0) || usageCost
+  return { tokens, cost }
+}
+
+/**
+ * The status line while the reply writes its answer: the steps before it have folded into their summary, so the
+ * phase, tokens, cost and time since the reply started show here, in the same shape as the steps' live line.
+ */
+function WritingLine({ tail }: { tail: UiMessage | undefined }) {
+  const timer = useSince(tail?.createdAt, tail?.id ?? 'reply')
+  if (tail?.role !== 'assistant' || tail.blocks.at(-1)?.type !== 'text') return null
   return (
-    <div className="mb-6 ml-11 flex flex-wrap items-center gap-2 text-caption text-dim mobile:ml-0" aria-live="off">
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-0.5 font-mono text-micro tabular-nums">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-info" />
-        <span className="text-muted">{phase}</span>
-        <span>·</span>
-        <span>{clock}</span>
-        {toks > 0 && (
-          <>
-            <span>·</span>
-            <span>{formatTokens(toks)} tok</span>
-          </>
-        )}
-        {turnCost > 0 && (
-          <>
-            <span>·</span>
-            <span>{formatCost(turnCost)}</span>
-          </>
-        )}
-      </span>
+    <div className="mb-6 ml-11 flex items-center gap-[9px] text-ui text-muted mobile:ml-0" aria-live="off">
+      <PhaseDot phase="writing" />
+      <span className="text-fg">Writing</span>
+      <UsageNote />
+      <span className="ml-auto shrink-0 font-mono text-caption text-dim">{timer}</span>
     </div>
   )
 }

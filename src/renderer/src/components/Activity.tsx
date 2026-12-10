@@ -1,14 +1,38 @@
-import { memo, useMemo, useState } from 'react'
+import { createContext, memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowCounterClockwise, Brain, CaretRight, CircleNotch, Wrench } from '@phosphor-icons/react'
 import type { ToolTrace, UiBlock } from '@shared/types'
-import { duration } from '@/lib/format'
+import { duration, formatCost, formatTokens } from '@/lib/format'
 import { activityStats, changedFiles } from '@/lib/activity'
 import { blocksKey, startOf, useSince } from '@/lib/since'
 import { describeTools, ICONS, liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
+
+/** The streaming reply's tokens and cost so far, for its status line. Null when nothing streams. */
+export const LiveUsage = createContext<{ tokens: number; cost: number } | null>(null)
+
+/** The pulsing dot that leads a live status line: its colour says what the reply is doing. */
+export function PhaseDot({ phase }: { phase: 'tool' | 'thinking' | 'writing' }) {
+  return (
+    <span
+      aria-hidden
+      className={clsx(
+        'h-[7px] w-[7px] shrink-0 animate-pulse rounded-full motion-reduce:animate-none',
+        phase === 'tool' ? 'bg-crimson-hi' : phase === 'thinking' ? 'bg-info' : 'bg-ok'
+      )}
+    />
+  )
+}
+
+/** "74k tokens, $0.13": quiet, after the step. */
+export function UsageNote({ className }: { className?: string }) {
+  const u = useContext(LiveUsage)
+  if (!u || (!u.tokens && !u.cost)) return null
+  const parts = [u.tokens > 0 && `${formatTokens(u.tokens)} tokens`, u.cost > 0 && formatCost(u.cost)].filter(Boolean)
+  return <span className={clsx('shrink-0 whitespace-nowrap text-caption tabular-nums text-dim', className)}>{parts.join(', ')}</span>
+}
 
 const lowerFirst = (s: string) => s && s[0].toLowerCase() + s.slice(1)
 
@@ -111,17 +135,18 @@ function LiveLine({ blocks, start, open, onToggle }: { blocks: UiBlock[]; start:
   const step = last?.type === 'tool' && last.trace.status === 'running' ? liveStep(last.trace) : null
   return (
     <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-[9px] text-left text-ui text-muted">
-      <span aria-hidden className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-line-strong border-t-crimson-hi motion-reduce:animate-none" />
+      <PhaseDot phase={step ? 'tool' : last?.type === 'thinking' ? 'thinking' : 'tool'} />
       <span aria-live="polite" className="flex min-w-0 items-center gap-[9px]">
         {step ? (
           <>
-            <span className="shrink-0">{step.verb}</span>
+            <span className="shrink-0 text-fg">{step.verb}</span>
             <span className="min-w-0 truncate font-mono text-caption text-dim">{step.target}</span>
           </>
         ) : (
-          <span className="shimmer-text">{last?.type === 'thinking' ? 'Thinking' : 'Working'}</span>
+          <span className="text-fg">{last?.type === 'thinking' ? 'Reasoning' : 'Reading the results'}</span>
         )}
       </span>
+      <UsageNote />
       <span className="ml-auto shrink-0 font-mono text-caption text-dim">{timer}</span>
     </button>
   )
