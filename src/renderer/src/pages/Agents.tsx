@@ -20,6 +20,7 @@ import { Tile } from './agents/Tile'
 import { useTeamLive, type Live } from './agents/Orbit'
 import { CompareTable, WeekStrip, alwaysSkills } from './agents/Compare'
 import { SquadsModal } from './agents/Squads'
+import { AgentHistory } from './agents/History'
 
 export { initials } from './agents/Tile'
 
@@ -57,7 +58,7 @@ export function AgentsPage() {
     void load()
   }, [])
   // A finished job changes this week's counts; a started one only changes who is working.
-  useEvent('agents', (e) => (e.type === 'changed' || e.state !== 'start') && void load())
+  useEvent('agents', (e) => (e.type === 'changed' || (e.type === 'job' && e.state !== 'start')) && void load())
   const team = useTeamLive(activity)
 
   const q = filter.trim().toLowerCase()
@@ -431,6 +432,10 @@ function AgentDetail({
             <span>{activity?.lastAt ? `Last job ${new Date(activity.lastAt).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No jobs yet'}</span>
           </div>
         </div>
+      </Section>
+
+      <Section title="History" hint="Every change, here, from a chat or from an app through Cloth's MCP server">
+        <AgentHistory agent={agent} onRolledBack={onSaved} />
       </Section>
 
       <div className="mt-[30px] flex flex-wrap items-center gap-2.5 border-t border-line pt-4 text-caption text-dim">

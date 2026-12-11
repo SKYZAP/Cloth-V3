@@ -1,4 +1,4 @@
-import { AGENT_TEMPLATES, DEFAULT_AGENT_SETUP, DESIGNER_SKILLS, type Agent, type AgentActivity, type AgentBuiltin, type AgentJobEvent, type AgentInput, type ModelRef, type ThinkingLevel } from '@shared/types'
+import { AGENT_TEMPLATES, DEFAULT_AGENT_SETUP, DESIGNER_SKILLS, type Agent, type AgentChangeOrigin, type AgentSnapshot, type AgentVersion, type AgentActivity, type AgentBuiltin, type AgentJobEvent, type AgentInput, type ModelRef, type ThinkingLevel } from '@shared/types'
 import { normalizeEffortOrNull } from '@shared/effort'
 import { cleanLook, randomLook, type AgentLook } from '@shared/agent-look'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -291,7 +291,7 @@ export class AgentService {
     return this.list().find((a) => a.builtin === kind)!
   }
 
-  create(input: AgentInput & { template?: string } = {}): Agent {
+  create(input: AgentInput & { template?: string } = {}, origin: AgentChangeOrigin = { source: 'app' }): Agent {
     const template = input.template ? AGENT_TEMPLATES.find((t) => t.id === input.template) : undefined
     const { template: _t, ...rest } = input
     const merged: AgentInput = { ...(template?.agent ?? {}), ...rest }
@@ -300,12 +300,15 @@ export class AgentService {
     // Every new agent gets its own look; a duplicate or an import keeps the one it came with.
     const config: AgentConfig = { ...DEFAULTS, look: randomLook(), ...pickConfig(merged) }
     this.write({ id, name, builtin: null, config })
+    const made = this.get(id)
+    this.record(made.id, 'created', origin, snapshotOf(made))
     this.changed()
-    return this.get(id)
+    return made
   }
 
-  update(id: string, patch: AgentInput): Agent {
+  update(id: string, patch: AgentInput, origin: AgentChangeOrigin = { source: 'app' }): Agent {
     const cur = this.get(id)
+    this.syncHistory(cur)
     const name = patch.name === undefined ? cur.name : patch.name.trim()
     if (!name) throw new Error('Give the agent a name')
     if (name.toLowerCase() !== cur.name.toLowerCase() && this.list().some((a) => a.id !== id && a.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already an agent called ${name}`)
@@ -313,8 +316,10 @@ export class AgentService {
     // A built-in keeps its name and the access its role depends on.
     const fixed = cur.builtin ? BUILTINS[cur.builtin].fixed : {}
     this.write({ id, name: cur.builtin ? cur.name : name, builtin: cur.builtin, config: { ...config, ...fixed } })
+    const next = this.get(id)
+    this.record(id, 'edited', origin, snapshotOf(next))
     this.changed()
-    return this.get(id)
+    return next
   }
 
   duplicate(id: string): Agent {
@@ -323,14 +328,99 @@ export class AgentService {
     return this.create({ ...rest, name: `${cur.name} copy` })
   }
 
-  remove(id: string): void {
+  remove(id: string, origin: AgentChangeOrigin = { source: 'app' }): void {
     const cur = this.get(id)
     if (cur.builtin) throw new Error(`${cur.name} is built in; you can edit it but not delete it`)
+    this.syncHistory(cur)
+    // Kept as it was, so it can be brought back from its history.
+    this.record(id, 'deleted', origin, snapshotOf(cur), { changes: [] })
     const file = this.files().find((f) => f.id === id)!.file
     this.settings.files.remove(`${AGENTS_DIR}/${file}`)
     rmSync(this.memoryFile(id), { force: true })
     this.cache = null
     this.changed()
+  }
+
+  /** An agent's history, newest first. Changes made to its file by hand since the last version are recorded first. */
+  history(id: string): AgentVersion[] {
+    const cur = this.find(id)
+    if (cur) this.syncHistory(cur)
+    const rows = this.ctx.db.prepare('SELECT * FROM agent_versions WHERE agent_id = ? ORDER BY version DESC').all(id) as unknown as VersionRow[]
+    return rows.map(fromRow)
+  }
+
+  /** Agents deleted since history was kept, as their last version left them (newest first), so they can be restored. */
+  deleted(): AgentVersion[] {
+    const rows = this.ctx.db
+      .prepare(`SELECT v.* FROM agent_versions v JOIN (SELECT agent_id, MAX(version) AS top FROM agent_versions GROUP BY agent_id) t ON v.agent_id = t.agent_id AND v.version = t.top WHERE v.action = 'deleted' ORDER BY v.created_at DESC`)
+      .all() as unknown as VersionRow[]
+    const live = new Set(this.files().map((f) => f.id))
+    return rows.map(fromRow).filter((v) => !live.has(v.agentId))
+  }
+
+  /**
+   * Puts an agent back as `version` left it, as a new version (nothing in its history is lost). A deleted agent comes
+   * back under its old id; a built-in keeps its name and the access its role needs.
+   */
+  rollback(id: string, version: number, origin: AgentChangeOrigin = { source: 'app' }): Agent {
+    const row = this.ctx.db.prepare('SELECT * FROM agent_versions WHERE agent_id = ? AND version = ?').get(id, version) as unknown as VersionRow | undefined
+    if (!row) throw new Error(`The agent has no version ${version}. Its history lists the versions there are.`)
+    const target = fromRow(row)
+    const note = origin.note ?? `Rolled back to version ${version}`
+    const { name, builtin: _b, ...snap } = target.snapshot
+    const cur = this.find(id)
+    if (cur) {
+      this.syncHistory(cur)
+      if (sameSnapshot(snapshotOf(cur), { ...target.snapshot, builtin: cur.builtin })) throw new Error(`${cur.name} already matches version ${version}.`)
+      const { builtin: _cb, name: _cn, ...want } = target.snapshot
+      // Settings added since that version keep their current values.
+      const before = this.topVersion(id)
+      this.update(id, { ...want, name }, { ...origin, note })
+      if (this.topVersion(id) === before) throw new Error(`${cur.name} already matches version ${version} in everything that can change.`)
+      return this.relabel(id, 'rolled back')
+    }
+    const clash = this.byName(name)
+    const restoredName = clash ? this.uniqueName(name) : name
+    const fixed = target.snapshot.builtin ? BUILTINS[target.snapshot.builtin].fixed : {}
+    this.write({ id, name: restoredName, builtin: target.snapshot.builtin && !this.list().some((a) => a.builtin === target.snapshot.builtin) ? target.snapshot.builtin : null, config: { ...DEFAULTS, ...pickConfig(snap), ...fixed } })
+    const back = this.get(id)
+    this.record(id, 'restored', { ...origin, note: origin.note ?? `Restored from version ${version}${clash ? `, as ${restoredName} (${name} was taken)` : ''}` }, snapshotOf(back))
+    this.changed()
+    return back
+  }
+
+  private topVersion(id: string): number {
+    return (this.ctx.db.prepare('SELECT MAX(version) AS v FROM agent_versions WHERE agent_id = ?').get(id) as { v: number | null }).v ?? 0
+  }
+
+  /** The latest version was recorded as an edit by `update`; a rollback calls it what it is. */
+  private relabel(id: string, action: AgentVersion['action']): Agent {
+    this.ctx.db.prepare('UPDATE agent_versions SET action = ? WHERE agent_id = ? AND version = (SELECT MAX(version) FROM agent_versions WHERE agent_id = ?)').run(action, id, id)
+    return this.get(id)
+  }
+
+  /**
+   * Make sure the history ends with the agent as it is now: an agent made before history was kept gets its current
+   * state as version 1 ('saved'), and one whose file was changed by hand since gets that as a version of its own.
+   */
+  private syncHistory(cur: Agent): void {
+    const last = this.ctx.db.prepare('SELECT snapshot, action FROM agent_versions WHERE agent_id = ? ORDER BY version DESC LIMIT 1').get(cur.id) as { snapshot: string; action: string } | undefined
+    const now = snapshotOf(cur)
+    if (!last) return void this.record(cur.id, 'saved', { source: 'cloth', note: 'History starts here' }, now, { changes: [] })
+    if (last.action === 'deleted') return
+    if (sameSnapshot(json<AgentSnapshot>(last.snapshot, now), now)) return
+    this.record(cur.id, 'edited', { source: 'file', note: 'Changed outside Cloth (its file was edited)' }, now)
+  }
+
+  private record(agentId: string, action: AgentVersion['action'], origin: AgentChangeOrigin, snapshot: AgentSnapshot, opts: { changes?: string[] } = {}): void {
+    const prev = this.ctx.db.prepare('SELECT version, snapshot FROM agent_versions WHERE agent_id = ? ORDER BY version DESC LIMIT 1').get(agentId) as { version: number; snapshot: string } | undefined
+    const changes = opts.changes ?? (prev ? changedKeys(json<AgentSnapshot>(prev.snapshot, snapshot), snapshot) : [])
+    // An edit that changed nothing isn't a version.
+    if (action === 'edited' && prev && !changes.length) return
+    this.ctx.db
+      .prepare('INSERT INTO agent_versions (id, agent_id, version, action, source, by, changes, note, snapshot, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(newId('agv_'), agentId, (prev?.version ?? 0) + 1, action, origin.source, origin.by?.trim().slice(0, 80) || null, JSON.stringify(changes), origin.note?.trim().slice(0, 500) || null, JSON.stringify(snapshot), Date.now())
+    this.ctx.emit('agents', { type: 'history', agentId })
   }
 
   /** A name and purpose from a description, for the user to check before generating the agent. */
@@ -503,6 +593,50 @@ export function weekDayStarts(now: number): number[] {
   }
   return out
 }
+
+interface VersionRow {
+  id: string
+  agent_id: string
+  version: number
+  action: string
+  source: string
+  by: string | null
+  changes: string
+  note: string | null
+  snapshot: string
+  created_at: number
+}
+
+const fromRow = (r: VersionRow): AgentVersion => ({
+  id: r.id,
+  agentId: r.agent_id,
+  version: r.version,
+  at: r.created_at,
+  action: r.action as AgentVersion['action'],
+  source: r.source as AgentVersion['source'],
+  by: r.by,
+  changes: json<string[]>(r.changes, []),
+  note: r.note,
+  snapshot: json<AgentSnapshot>(r.snapshot, {} as AgentSnapshot)
+})
+
+/** Everything that defines an agent, in a fixed key order. */
+export function snapshotOf(a: Agent): AgentSnapshot {
+  const { id: _i, createdAt: _c, updatedAt: _u, ...rest } = a
+  return Object.fromEntries(Object.keys(rest).sort().map((k) => [k, rest[k as keyof typeof rest]])) as AgentSnapshot
+}
+
+const stable = (v: unknown): string => JSON.stringify(v ?? null)
+
+/** The settings that differ between two versions, in the order people read an agent: name, purpose, instructions, then the rest. */
+export function changedKeys(a: Partial<AgentSnapshot>, b: Partial<AgentSnapshot>): string[] {
+  const first = ['name', 'purpose', 'instructions', 'model', 'thinking', 'tier']
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'builtin')
+  const differ = keys.filter((k) => stable(a[k as keyof AgentSnapshot]) !== stable(b[k as keyof AgentSnapshot]))
+  return [...first.filter((k) => differ.includes(k)), ...differ.filter((k) => !first.includes(k)).sort()]
+}
+
+const sameSnapshot = (a: Partial<AgentSnapshot>, b: Partial<AgentSnapshot>): boolean => changedKeys(a, b).length === 0
 
 function pickConfig(input: AgentInput): Partial<AgentConfig> {
   const out: Partial<AgentConfig> = {}

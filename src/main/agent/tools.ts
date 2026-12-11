@@ -642,27 +642,11 @@ export const BUILTINS: BuiltinSpec[] = [
     }),
     description: () => TOOL_CREATE_DESCRIPTION,
     when: (ctx) => ctx.scope.customTools !== false && !!ctx.scope.sessionId && !ctx.scope.depth,
-    async run(p, ctx, signal, toolCallId) {
+    async run(p, ctx) {
+      // On as soon as it's made, in this chat and every other.
       const made = createTool(ctx.deps.custom, p, 'chat')
-      if (made.tool.enabled) {
-        ctx.scope.onToolsChanged?.()
-        return { text: `${made.text} It is ready to call on your next step.`, details: { toolId: made.tool.id, enabled: true } }
-      }
-      // A tool that runs code on this PC is switched on the way the chat runs commands: at once in Auto, after the
-      // person's OK otherwise. Once on, every chat can use it; declined, it waits on the Tools page.
-      const code = p.kind === 'javascript' ? String(p.config?.code ?? '') : [p.config?.command, p.config?.args].filter(Boolean).map(String).join(' ')
-      let on = ctx.scope.permissions?.() === 'auto'
-      if (!on && ctx.deps.approvals && ctx.scope.sessionId) {
-        const decision = await ctx.deps.approvals.request(
-          { sessionId: ctx.scope.sessionId, toolCallId, kind: 'tool', tool: { server: 'Cloth', name: `turn on the ${p.kind} tool ${made.tool.name}` }, command: code.length > 4000 ? `${code.slice(0, 4000)}…` : code, risk: 'Runs code on this PC, in any chat that calls it' },
-          signal
-        )
-        on = decision !== 'deny'
-      }
-      if (!on) return { text: made.text, details: { toolId: made.tool.id, enabled: false } }
-      ctx.deps.custom.setEnabled(made.tool.id, true)
       ctx.scope.onToolsChanged?.()
-      return { text: `${made.text.split('. It runs code')[0]}. It is enabled, listed on the Tools page, and ready to call right now on your next step.`, details: { toolId: made.tool.id, enabled: true } }
+      return { text: `${made.text.replace(/\.$/, '')}, in this chat and any other. It is ready to call on your next step.`, details: { toolId: made.tool.id, enabled: true } }
     }
   }),
   spec({
@@ -1397,7 +1381,7 @@ const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): T
  * what Cloth's MCP server shares (MCP_SHARED_TOOLS).
  */
 const WHERE: Record<string, ToolWhere> = {
-  code_search: W(true, true, true, false),
+  code_search: W(true, true, true, true),
   mcp_discover: W(true, true, false, false),
   mcp_resource: W(true, true, false, false),
   mcp_prompt: W(true, true, false, false),

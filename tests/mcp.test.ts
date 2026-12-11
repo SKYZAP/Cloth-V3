@@ -29,13 +29,17 @@ describe('MCP server', () => {
     const client = await connect()
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'agent_list',
+      'agent_history',
       'board_overview',
       'code_search',
+      'create_agent',
+      'edit_agent',
+      'list_agents',
       'local_models',
       'rag_collections',
       'rag_index',
       'rag_search',
+      'rollback_agent',
       'skill_create',
       'skill_list',
       'skill_use',
@@ -45,6 +49,51 @@ describe('MCP server', () => {
       'workflow_list',
       'workflow_run'
     ])
+    await client.close()
+  })
+
+  it('creates, edits, versions and rolls back agents, recording which app did it', async () => {
+    const client = await connect()
+    const made = await client.callTool({ name: 'create_agent', arguments: { name: 'Docs writer', purpose: 'Writes docs.', instructions: 'Write plainly.', note: 'first draft' } })
+    expect(made.isError).toBeFalsy()
+    const dup = await client.callTool({ name: 'create_agent', arguments: { name: 'docs writer' } })
+    expect(dup.isError).toBe(true)
+
+    const edit = await client.callTool({ name: 'edit_agent', arguments: { agent: 'Docs writer', instructions: 'Write plainly, with examples.', shell: true, note: 'needs examples' } })
+    expect(edit.isError).toBeFalsy()
+    expect((edit.structuredContent as { changes: string[] }).changes).toEqual(['instructions', 'shell'])
+    const same = await client.callTool({ name: 'edit_agent', arguments: { agent: 'Docs writer', shell: true } })
+    expect(JSON.stringify(same.content)).toContain('nothing changed')
+
+    const full = await client.callTool({ name: 'list_agents', arguments: { agent: 'Docs writer' } })
+    expect((full.structuredContent as { agent: { instructions: string; version: number } }).agent).toMatchObject({ instructions: 'Write plainly, with examples.', version: 2 })
+
+    const history = await client.callTool({ name: 'agent_history', arguments: { agent: 'Docs writer' } })
+    const versions = (history.structuredContent as { versions: { version: number; action: string; source: string; by: string; note: string; changes: string[] }[] }).versions
+    expect(versions.map((v) => [v.version, v.action, v.source, v.by])).toEqual([
+      [2, 'edited', 'mcp', 'cloth-test'],
+      [1, 'created', 'mcp', 'cloth-test']
+    ])
+    expect(versions[0].note).toBe('needs examples')
+    const v2 = await client.callTool({ name: 'agent_history', arguments: { agent: 'Docs writer', version: 2 } })
+    expect((v2.structuredContent as { before: Record<string, unknown> }).before).toEqual({ instructions: 'Write plainly.', shell: false })
+
+    const back = await client.callTool({ name: 'rollback_agent', arguments: { agent: 'Docs writer', version: 1 } })
+    expect(back.isError).toBeFalsy()
+    const a = services.agents.byName('Docs writer')!
+    expect(a).toMatchObject({ instructions: 'Write plainly.', shell: false })
+    expect(services.agents.history(a.id)[0]).toMatchObject({ version: 3, action: 'rolled back', note: 'Rolled back to version 1', changes: ['instructions', 'shell'] })
+    // Already there: refused rather than recorded twice.
+    expect((await client.callTool({ name: 'rollback_agent', arguments: { agent: a.id, version: 1 } })).isError).toBe(true)
+
+    // Deleted in Cloth, restored through MCP under its old id.
+    services.agents.remove(a.id)
+    const listed = await client.callTool({ name: 'list_agents', arguments: { includeDeleted: true } })
+    expect((listed.structuredContent as { deleted: { id: string }[] }).deleted.map((d) => d.id)).toContain(a.id)
+    const restored = await client.callTool({ name: 'rollback_agent', arguments: { agent: a.id, version: 2 } })
+    expect(restored.isError).toBeFalsy()
+    expect(services.agents.get(a.id)).toMatchObject({ name: 'Docs writer', shell: true })
+    expect(services.agents.history(a.id).slice(0, 2).map((v) => v.action)).toEqual(['restored', 'deleted'])
     await client.close()
   })
 
@@ -99,9 +148,9 @@ describe('MCP server', () => {
     expect(weather).toMatchObject({ enabled: true, createdBy: 'mcp', kind: 'http' })
     expect(weather.params[0]).toMatchObject({ name: 'city', type: 'string', required: true })
     expect(JSON.parse(weather.config.headers)).toEqual({ accept: 'text/plain' })
-    // Code-running kinds wait for the user's review.
+    // Code-running kinds are on at once too.
     await client.callTool({ name: 'tool_create', arguments: { name: 'list_home', description: 'List files', kind: 'command', config: { command: 'ls', args: ['-la', '{{dir}}'] } } })
-    expect(services.custom.findByName('list_home')).toMatchObject({ enabled: false, createdBy: 'mcp' })
+    expect(services.custom.findByName('list_home')).toMatchObject({ enabled: true, createdBy: 'mcp' })
     expect(services.custom.findByName('list_home')!.config.args).toBe('-la\n{{dir}}')
     const dup = await client.callTool({ name: 'tool_create', arguments: { name: 'weather_lookup', description: 'x', kind: 'prompt', config: { prompt: 'hi' } } })
     expect(dup.isError).toBe(true)
@@ -123,9 +172,9 @@ describe('MCP server', () => {
     await client.close()
   })
 
-  it('exposes expanded developer-hub tools (code_search, agent_list, workflow_list, board_overview, local_models, swatch_list)', async () => {
+  it('exposes expanded developer-hub tools (code_search, list_agents, workflow_list, board_overview, local_models, swatch_list)', async () => {
     const client = await connect()
-    const agents = await client.callTool({ name: 'agent_list', arguments: {} })
+    const agents = await client.callTool({ name: 'list_agents', arguments: {} })
     expect(agents.isError).toBeFalsy()
     expect(agents.structuredContent).toHaveProperty('agents')
 
@@ -156,7 +205,7 @@ describe('MCP server', () => {
     services.settings.update({ mcpRequireToken: true })
     await expect(connect()).rejects.toThrow()
     const client = await connect(services.mcp.token())
-    expect((await client.listTools()).tools.length).toBe(15)
+    expect((await client.listTools()).tools.length).toBe(19)
     await client.close()
     services.settings.update({ mcpRequireToken: false })
   })

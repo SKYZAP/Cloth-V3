@@ -516,6 +516,38 @@ export interface AgentActivity {
   current?: string
 }
 
+/** Who made a change to an agent: Cloth's own pages, a chat's agent, an app through Cloth's MCP server, a hand edit of its file, or Cloth itself. */
+export type AgentChangeSource = 'app' | 'chat' | 'mcp' | 'file' | 'cloth'
+
+/** An agent as one version saved it: everything that defines it, without its id and dates. */
+export type AgentSnapshot = Omit<Agent, 'id' | 'createdAt' | 'updatedAt'>
+
+/** One entry in an agent's history: what happened, who did it, and the agent as it was afterwards. */
+export interface AgentVersion {
+  id: string
+  agentId: string
+  /** 1 for the oldest version kept, counting up. */
+  version: number
+  at: number
+  /** 'saved' is the first version of an agent made before history was kept. 'deleted' keeps the agent as it was. */
+  action: 'created' | 'saved' | 'edited' | 'rolled back' | 'deleted' | 'restored'
+  source: AgentChangeSource
+  /** The app (for 'mcp') or the chat title (for 'chat') that made it, when known. */
+  by: string | null
+  /** The settings this version changed from the one before it (name, purpose, instructions, model, …). */
+  changes: string[]
+  /** Why: given by whoever made the change, or Cloth's own ("Rolled back to version 3"). */
+  note: string | null
+  snapshot: AgentSnapshot
+}
+
+/** Who is making a change, for the agent's history. */
+export interface AgentChangeOrigin {
+  source: AgentChangeSource
+  by?: string | null
+  note?: string | null
+}
+
 /** A job Cloth handed an agent started or ended. */
 export type AgentJobEvent = { type: 'job'; agentId: string; state: 'start' | 'done' | 'failed'; description: string }
 

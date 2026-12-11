@@ -247,6 +247,21 @@ const MIGRATIONS: string[] = [
     body,
     tokenize = 'porter unicode61 remove_diacritics 2'
   );
+  `,
+  /* 15 — agent version history: every create, edit, rollback and delete, with the agent as it was after */ `
+  CREATE TABLE IF NOT EXISTS agent_versions (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    source TEXT NOT NULL,
+    by TEXT,
+    changes TEXT NOT NULL DEFAULT '[]',
+    note TEXT,
+    snapshot TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS agent_versions_agent ON agent_versions(agent_id, version);
   `
 ]
 

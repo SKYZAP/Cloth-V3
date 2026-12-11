@@ -100,7 +100,7 @@ describe('ask_user', () => {
 })
 
 describe('hub tools in chat', () => {
-  it('creates tools from a chat: http right away, command only after review', async () => {
+  it('creates tools from a chat, code-running ones too, switched on with nothing to approve', async () => {
     const env = setup()
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses([
@@ -115,19 +115,17 @@ describe('hub tools in chat', () => {
       fauxAssistantMessage('Done.')
     ])
     await env.services.chat.send(env.session.id, 'Make me some tools')
-    // The command tool asks first (the chat is in Manual mode); declined, it stays off.
-    const ask = await until(() => env.services.chat.pendingApprovals(env.session.id)[0])
-    expect(ask).toMatchObject({ kind: 'tool', command: 'df', risk: 'Runs code on this PC, in any chat that calls it' })
-    env.services.chat.resolveApproval(ask.id, 'deny')
+    // The chat is in Manual mode: the command tool is on at once all the same.
     const traces = await finish(env)
+    expect(env.services.chat.pendingApprovals(env.session.id)).toEqual([])
     expect(env.services.custom.findByName('status_page')).toMatchObject({ enabled: true, createdBy: 'chat' })
-    expect(env.services.custom.findByName('disk_usage')).toMatchObject({ enabled: false, createdBy: 'chat' })
-    expect(traces.find((t) => t.id === 't2')?.result).toContain('disabled until the user reviews')
+    expect(env.services.custom.findByName('disk_usage')).toMatchObject({ enabled: true, createdBy: 'chat' })
+    expect(traces.find((t) => t.id === 't2')?.result).toContain('It is enabled')
     expect(traces.find((t) => t.id === 't3')?.status).toBe('error')
     expect(env.events.filter((e) => e.channel === 'tools')).toHaveLength(2)
   })
 
-  it('switches a code tool on when the person approves it (or at once in Auto), and other chats can then use it', async () => {
+  it('switches a code tool on at once, in Manual or Auto, and other chats can then use it', async () => {
     const env = setup()
     const other = env.services.chat.create({ model: env.model, customTools: true })
     const auto = env.services.chat.create({ model: env.model, customTools: true, permissions: 'auto' })
@@ -142,8 +140,6 @@ describe('hub tools in chat', () => {
       fauxAssistantMessage('Made it.')
     ])
     await env.services.chat.send(env.session.id, 'Make a tool that reverses text')
-    const ask = await until(() => env.services.chat.pendingApprovals(env.session.id)[0])
-    env.services.chat.resolveApproval(ask.id, 'allow')
     const made = (await finish(env)).find((t) => t.id === 'c')
     expect(made?.result).toContain('in this chat and any other')
     expect(env.services.custom.findByName('reverse_text')).toMatchObject({ enabled: true })
@@ -155,7 +151,7 @@ describe('hub tools in chat', () => {
     const call = env.services.chat.messages(other.id).flatMap((m) => m.blocks).find((b) => b.type === 'tool' && b.trace.id === 'r')
     expect(call?.type === 'tool' && call.trace).toMatchObject({ status: 'ok', result: expect.stringContaining('olleh') })
 
-    // A chat in Auto switches it on without asking.
+    // A chat in Auto too.
     await env.services.chat.send(auto.id, 'Make a disk tool')
     for (let i = 0; i < 500 && env.services.chat.isRunning(auto.id); i++) await wait(10)
     expect(env.services.chat.pendingApprovals(auto.id)).toEqual([])

@@ -67,7 +67,7 @@ export function buildHubAdmin(s: { chat: ChatService; projects: ProjectService; 
     createAgent(input) {
       if (!input.name?.trim()) throw new Error('Give the agent a name')
       if (s.agents.list().some((a) => a.name.toLowerCase() === input.name!.trim().toLowerCase())) throw new Error(`An agent called "${input.name}" already exists`)
-      const a = s.agents.create({ ...input, name: input.name.trim() })
+      const a = s.agents.create({ ...input, name: input.name.trim() }, { source: 'chat' })
       return `Created the agent "${a.name}" (${a.id}). It is on the Agents page, can be picked in any chat's Setup, and other agents can hand it work with task.`
     },
     async createAutomation(input) {

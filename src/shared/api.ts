@@ -323,6 +323,12 @@ export interface ClothApi {
     /** Replace the agent's memory; '' forgets everything. */
     setMemory(id: string, text: string): Promise<string>
     remove(id: string): Promise<void>
+    /** Its history, newest first: every create, edit, rollback and delete, who made it, and the agent as it was after. */
+    history(id: string): Promise<import('./types').AgentVersion[]>
+    /** Deleted agents that can be restored from their history (each as its last version left it). */
+    deleted(): Promise<import('./types').AgentVersion[]>
+    /** Put an agent back as a version left it (a new version; a deleted agent comes back). */
+    rollback(id: string, version: number, note?: string): Promise<Agent>
     /** Its tools and skills with what each adds to a request (as if it had full access to a folder). */
     setup(id: string): Promise<ChatSetup>
     /** A name and purpose from a description, to check before generating. */
@@ -669,7 +675,7 @@ export type EventMap = {
   remote: RemoteStatus
   terminal: import('./types').TerminalEvent
   mcpClients: { type: 'changed' }
-  agents: { type: 'changed' } | import('./types').AgentJobEvent
+  agents: { type: 'changed' } | { type: 'history'; agentId: string } | import('./types').AgentJobEvent
   mcpCalls: import('./types').McpCallLog
   containers: { sessionId: string; ports: import('./types').ContainerPort[] }
   runs: import('./types').RunEvent

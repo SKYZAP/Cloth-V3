@@ -57,9 +57,8 @@ Each written file is reported (`onWrite`) so automations list it.
 ## Tools made by agents
 
 `tool_create` (chat) and Cloth's MCP server's `tool_create`, via `createTool`:
-- `http` and `prompt` tools are created **enabled**.
-- `javascript` and `command` tools run code on the user's machine, so they're created **disabled** until the user
-  reviews and enables them on the Tools page (`NEEDS_REVIEW`). The agent is told to say so.
+- Every kind is created **enabled**, code-running ones (`javascript`, `command`) included: there is no review step.
+  A tool switched off before this (or by the user) is turned on again when its maker replaces it.
 - Replacing a tool is allowed only with `replace`, and **never for a tool the user made**.
 
 ## The Tools page

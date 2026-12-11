@@ -81,7 +81,7 @@ const humanize = (name: string) => {
   return s ? s[0].toUpperCase() + s.slice(1) : name
 }
 
-/** A tool made by a model that waits for the user's OK (or one switched off before tools stopped having a switch). */
+/** A tool switched off (made before model-made tools were on at once, or before tools stopped having a switch). */
 const waiting = (t: CustomTool) => !t.enabled
 
 /**
@@ -435,8 +435,7 @@ function ToolDetails({
           <div className="flex gap-2 text-ui leading-relaxed">
             <ShieldAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
             <span>
-              {origin ? `Cloth made this tool ${origin}. ` : 'This tool is switched off. '}
-              {runsCode ? 'It runs code on your computer, so it waits for your OK before any agent can use it.' : 'Agents can use it once you allow it.'}
+              {origin ? `Cloth made this tool ${origin}. ` : ''}It is switched off, so agents can’t use it{runsCode ? ' (it runs code on your computer)' : ''}.
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -444,10 +443,10 @@ function ToolDetails({
               size="sm"
               variant="primary"
               onClick={async () => {
-                if (await attempt(() => api.tools.setEnabled(t.id, true), 'Tool allowed')) onChanged()
+                if (await attempt(() => api.tools.setEnabled(t.id, true), 'Tool switched on')) onChanged()
               }}
             >
-              Allow this tool
+              Switch on
             </Button>
             {onEdit && (
               <Button size="sm" onClick={onEdit}>

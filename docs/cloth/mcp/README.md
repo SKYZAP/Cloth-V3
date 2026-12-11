@@ -159,8 +159,18 @@ the `mcpCalls` event. The MCP page shows it.
 | `skill_list`, `skill_use` | [skills](../skills/README.md) |
 | `rag_search`, `rag_collections`, `rag_index` | [knowledge](../knowledge/README.md) |
 | `web_search` | [web-search](../web-search/README.md) |
-| `tool_create` | [custom-tools](../custom-tools/README.md). Code-running kinds start disabled until reviewed |
+| `tool_create` | [custom-tools](../custom-tools/README.md). Created switched on, whatever its kind |
 | `skill_create` | skills |
+| `code_search` | code search over a folder |
+| `list_agents`, `create_agent`, `edit_agent` | agents (`AgentService`). Changes are recorded with source `mcp` and the calling app |
+| `agent_history`, `rollback_agent` | agents' version history: every change, and rolling an agent back (or restoring a deleted one) |
+| `workflow_list`, `workflow_run` | workflows |
+| `board_overview` | boards |
+| `local_models` | local model runs |
+| `swatch_list` | swatches |
+
+Tools whose service isn't there (agents, workflows, boards, runs, swatches) aren't offered. The MCP page's
+**What other apps get** lists what is offered right now, with the agent tools side by side.
 
 Calls run with usage source `mcp` and are logged as `in` calls.
 

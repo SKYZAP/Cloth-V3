@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { serveMcp } from './http'
 import { z } from 'zod'
-import type { McpApp, McpCallLog, McpStatus } from '@shared/types'
+import type { Agent, AgentInput, AgentSnapshot, AgentVersion, McpApp, McpCallLog, McpStatus } from '@shared/types'
 import { createServer as createNetServer } from 'node:net'
 import { errorMessage, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
@@ -30,15 +30,19 @@ export const TOOLS = [
   { name: 'rag_collections', description: 'List the knowledge collections available to rag_search.' },
   { name: 'web_search', description: 'Search the web through Cloth’s bundled engine (SearXNG or Obscura, set in Cloth’s settings).' },
   { name: 'rag_index', description: 'Index text, web pages or local files into a knowledge collection (created if needed).' },
-  { name: 'tool_create', description: 'Create a custom tool that shows up on Cloth’s Tools page (code-running kinds start disabled until reviewed).' },
+  { name: 'tool_create', description: 'Create a custom tool that shows up on Cloth’s Tools page, switched on and callable by Cloth’s chats right away.' },
   { name: 'skill_create', description: 'Create a skill (SKILL.md plus optional files) in the Cloth skill hub.' },
   { name: 'code_search', description: 'Fast AST-indexed symbol and signature search in an absolute local workspace folder.' },
-  { name: 'agent_list', description: 'List saved specialist agents configured in Cloth (name, purpose, model, memory).' },
+  { name: 'list_agents', description: 'List the agents saved in Cloth (id, name, purpose, model, access, version), or give one agent to get its full definition, instructions included.' },
   { name: 'workflow_list', description: 'List Cloth automations and workflows (name, schedule, workspace).' },
   { name: 'workflow_run', description: 'Trigger a Cloth automation or workflow by id or name.' },
   { name: 'board_overview', description: 'Inspect the active Cloth Board project, tickets, pipeline stages, and PR states.' },
   { name: 'local_models', description: 'List configured local llama.cpp runners, their mode (chat/embedding/reranking), and live endpoints.' },
-  { name: 'swatch_list', description: 'List published Cloth Swatches and their local/network URLs.' }
+  { name: 'swatch_list', description: 'List published Cloth Swatches and their local/network URLs.' },
+  { name: 'create_agent', description: 'Create an agent in Cloth: its name, purpose, instructions, model and what it may use. Recorded in its history as made by this app.' },
+  { name: 'edit_agent', description: 'Change an agent in Cloth: give only the settings to change. Every edit is a new version in its history, which can be rolled back.' },
+  { name: 'agent_history', description: 'An agent’s version history (audit log): each create, edit, rollback and delete, who made it, what changed and why. Give a version to see that version’s definition and what it changed.' },
+  { name: 'rollback_agent', description: 'Put an agent back as one of its versions left it (a new version; nothing in its history is lost). Also restores a deleted agent.' }
 ]
 
 export interface McpHostDeps {
@@ -55,6 +59,13 @@ export interface McpHostDeps {
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
+
+/** TOOLS is indexed by position, so tools added later sit at the end: on the page, keep the agent tools together. */
+const AGENT_TOOLS = ['list_agents', 'create_agent', 'edit_agent', 'agent_history', 'rollback_agent']
+function shownInOrder(tools: typeof TOOLS): typeof TOOLS {
+  const agents = AGENT_TOOLS.flatMap((n) => tools.filter((t) => t.name === n))
+  return tools.flatMap((t) => (t.name === 'list_agents' ? agents : AGENT_TOOLS.includes(t.name) ? [] : [t]))
+}
 
 export class McpHost {
   private server: Server | null = null
@@ -86,7 +97,7 @@ export class McpHost {
 
   private activeTools(): typeof TOOLS {
     return TOOLS.filter((t) => {
-      if (t.name === 'agent_list') return !!this.deps.agents
+      if (t.name === 'list_agents' || t.name === 'create_agent' || t.name === 'edit_agent' || t.name === 'agent_history' || t.name === 'rollback_agent') return !!this.deps.agents
       if (t.name === 'workflow_list' || t.name === 'workflow_run') return !!this.deps.workflows
       if (t.name === 'board_overview') return !!this.deps.boards
       if (t.name === 'local_models') return !!this.deps.runs
@@ -104,7 +115,7 @@ export class McpHost {
       token: this.token(),
       requireToken: s.mcpRequireToken,
       error: this.error,
-      tools: this.activeTools(),
+      tools: shownInOrder(this.activeTools()),
       recent: this.recent,
       suggestedPort: this.error ? this.suggestedPort : null,
       apps: this.apps().map(({ name, lastSeen, calls }) => ({ name, lastSeen, calls }))
@@ -257,7 +268,7 @@ export class McpHost {
     const logged = (tool: string, args: unknown, fn: () => Promise<ToolResult>) => this.logged(tool, args, fn, app, ua)
     const server = new McpServer({ name: 'cloth', version: '0.1.0' }, {
         instructions:
-          'Cloth is a local developer hub. Use rag_search to ground answers in indexed docs and skill_list/skill_use to load reusable skills. When the user asks, save knowledge with rag_index, make skills with skill_create and add tools to Cloth with tool_create.'
+          'Cloth is a local developer hub. Use rag_search to ground answers in indexed docs and skill_list/skill_use to load reusable skills. When the user asks, save knowledge with rag_index, make skills with skill_create, add tools to Cloth with tool_create, and manage its agents with list_agents, create_agent and edit_agent (every change is versioned: agent_history shows it, rollback_agent undoes it).'
       })
     const { rag, skills } = this.deps
 
@@ -446,24 +457,148 @@ export class McpHost {
 
     if (this.deps.agents) {
       const agents = this.deps.agents
+      const tool = (name: string) => TOOLS.find((t) => t.name === name)!.description
+      const origin = (note?: string) => ({ source: 'mcp' as const, by: app, note: note ?? null })
+      /** An agent by id or name, a deleted one too when `deleted` is set (by id). */
+      const findAgent = (ref: string) => {
+        const a = agents.find(ref.trim()) ?? agents.byName(ref)
+        if (!a) throw new Error(`No agent is called or has the id "${ref}". list_agents shows the agents there are.`)
+        return a
+      }
+      const ACCESS = {
+        fileAccess: z.enum(['read', 'write']).optional().describe('Read the folder it works in, or also change files there'),
+        shell: z.boolean().optional().describe('May run shell commands'),
+        webEnabled: z.boolean().optional().describe('May search and read the web'),
+        knowledgeEnabled: z.boolean().optional().describe('May search the knowledge base'),
+        skillsEnabled: z.boolean().optional(),
+        subagents: z.boolean().optional().describe('May hand work to other agents'),
+        memory: z.boolean().optional().describe('Keeps notes across chats')
+      }
+      const DEFINITION = {
+        purpose: z.string().optional().describe('One or two sentences: what it does, for pickers and for other agents deciding to hand it work'),
+        instructions: z.string().optional().describe('Its system prompt (Markdown)'),
+        model: z.object({ providerId: z.string(), modelId: z.string() }).nullable().optional().describe('null = the model of the chat it works in'),
+        thinking: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh']).nullable().optional().describe("Reasoning effort; null = the chat's"),
+        ...ACCESS,
+        note: z.string().optional().describe('Why: shown in its history')
+      }
+      const brief = (a: Agent) => ({ id: a.id, name: a.name, purpose: a.purpose, builtin: a.builtin, model: a.model, thinking: a.thinking, fileAccess: a.fileAccess, shell: a.shell, webEnabled: a.webEnabled, memory: a.memory, version: agents.history(a.id)[0]?.version ?? 1, updatedAt: a.updatedAt })
+      const definition = (a: Agent) => ({ ...brief(a), instructions: a.instructions, tier: a.tier, knowledgeEnabled: a.knowledgeEnabled, skillsEnabled: a.skillsEnabled, subagents: a.subagents, codeIntel: a.codeIntel, customTools: a.customTools, disabledTools: a.disabledTools, collectionIds: a.collectionIds, mcpServers: a.mcpServers })
+      const patchOf = (args: Record<string, unknown>): AgentInput => {
+        const out: Record<string, unknown> = {}
+        for (const k of ['name', 'purpose', 'instructions', 'model', 'thinking', ...Object.keys(ACCESS)]) if (args[k] !== undefined) out[k] = args[k]
+        return out as AgentInput
+      }
+
       server.registerTool(
-        'agent_list',
+        'list_agents',
         {
           title: 'List agents',
-          description: TOOLS[9].description,
-          inputSchema: { query: z.string().optional().describe('Filter by name or purpose') }
+          description: tool('list_agents'),
+          inputSchema: {
+            query: z.string().optional().describe('Filter by name or purpose'),
+            agent: z.string().optional().describe('An agent id or name: return its full definition'),
+            includeDeleted: z.boolean().optional().describe('Also list deleted agents that rollback_agent can restore')
+          }
         },
         (args) =>
-          logged('agent_list', args, async () => {
+          logged('list_agents', args, async () => {
+            if (args.agent) {
+              const a = findAgent(args.agent)
+              const d = definition(a)
+              return { content: [{ type: 'text', text: `# ${a.name} (${a.id}) · version ${d.version}\n${a.purpose}\n\n${JSON.stringify({ ...d, instructions: undefined, purpose: undefined }, null, 2)}\n\n## Instructions\n${a.instructions || '(none)'}` }], structuredContent: { agent: d } }
+            }
             const q = args.query?.toLowerCase()
             const list = agents
               .list()
               .filter((a) => !q || a.name.toLowerCase().includes(q) || a.purpose.toLowerCase().includes(q))
-              .map((a) => ({ id: a.id, name: a.name, purpose: a.purpose, model: a.model, memory: a.memory }))
+              .map(brief)
+            const deleted = args.includeDeleted ? agents.deleted().map((v) => ({ id: v.agentId, name: v.snapshot.name, purpose: v.snapshot.purpose, deletedAt: v.at, version: v.version })) : []
+            const lines = list.map((a) => `- ${a.name} (${a.id}) · v${a.version}${a.builtin ? ' · built in' : ''}: ${a.purpose || 'General assistant'}`)
+            if (deleted.length) lines.push('', 'Deleted (restore with rollback_agent and the version before the delete):', ...deleted.map((d) => `- ${d.name} (${d.id}), deleted ${new Date(d.deletedAt).toISOString()}`))
+            return { content: [{ type: 'text', text: lines.join('\n') || 'No saved agents.' }], structuredContent: { agents: list, ...(args.includeDeleted ? { deleted } : {}) } }
+          })
+      )
+
+      server.registerTool(
+        'create_agent',
+        { title: 'Create agent', description: tool('create_agent'), inputSchema: { name: z.string().describe('A short name, unique among the agents'), ...DEFINITION } },
+        (args) =>
+          logged('create_agent', args, async () => {
+            if (!args.name.trim()) throw new Error('Give the agent a name')
+            if (agents.byName(args.name)) throw new Error(`There is already an agent called ${args.name.trim()}. Change it with edit_agent.`)
+            const a = agents.create(patchOf(args as Record<string, unknown>), origin(args.note))
+            return { content: [{ type: 'text', text: `Created ${a.name} (${a.id}), version 1. It is on Cloth's Agents page and can be picked in any chat.` }], structuredContent: { agent: definition(a) } }
+          })
+      )
+
+      server.registerTool(
+        'edit_agent',
+        {
+          title: 'Edit agent',
+          description: tool('edit_agent'),
+          inputSchema: { agent: z.string().describe('The agent id or name'), name: z.string().optional().describe('A new name (built-in agents keep theirs)'), ...DEFINITION }
+        },
+        (args) =>
+          logged('edit_agent', args, async () => {
+            const cur = findAgent(args.agent)
+            const patch = patchOf(args as Record<string, unknown>)
+            if (!Object.keys(patch).length) throw new Error('Give at least one setting to change.')
+            const before = agents.history(cur.id)[0]?.version ?? 0
+            const a = agents.update(cur.id, patch, origin(args.note))
+            const v = agents.history(a.id)[0]
+            const changed = v && v.version > before ? v.changes : []
             return {
-              content: [{ type: 'text', text: list.map((a) => `- ${a.name} (${a.id}): ${a.purpose || 'General assistant'}`).join('\n') || 'No saved agents.' }],
-              structuredContent: { agents: list }
+              content: [{ type: 'text', text: changed.length ? `Saved ${a.name} as version ${v.version} (changed: ${changed.join(', ')}). Roll back with rollback_agent and version ${v.version - 1}.` : `${a.name} already had those settings; nothing changed.` }],
+              structuredContent: { agent: definition(a), changes: changed }
             }
+          })
+      )
+
+      server.registerTool(
+        'agent_history',
+        {
+          title: 'Agent history',
+          description: tool('agent_history'),
+          inputSchema: {
+            agent: z.string().describe('The agent id or name (a deleted agent by its id)'),
+            version: z.number().int().min(1).optional().describe('One version: its full definition and what it changed'),
+            limit: z.number().int().min(1).max(200).optional()
+          }
+        },
+        (args) =>
+          logged('agent_history', args, async () => {
+            const live = agents.find(args.agent.trim()) ?? agents.byName(args.agent)
+            const id = live?.id ?? args.agent.trim()
+            const all = agents.history(id)
+            if (!all.length) throw new Error(`No history for "${args.agent}". list_agents (with includeDeleted) shows the agents there are.`)
+            const who = (v: AgentVersion) => (v.source === 'mcp' ? `via ${v.by ?? 'an app'}` : v.source === 'chat' ? 'by a chat agent' : v.source === 'file' ? 'by editing its file' : v.source === 'cloth' ? 'by Cloth' : 'in Cloth')
+            const line = (v: AgentVersion) => `v${v.version} · ${new Date(v.at).toISOString()} · ${v.action} ${who(v)}${v.changes.length ? ` · changed ${v.changes.join(', ')}` : ''}${v.note ? ` · "${v.note}"` : ''}`
+            if (args.version) {
+              const v = all.find((x) => x.version === args.version)
+              if (!v) throw new Error(`No version ${args.version}; it has versions 1 to ${all[0].version}.`)
+              const prev = all.find((x) => x.version === args.version! - 1)
+              const before = prev ? Object.fromEntries(v.changes.map((k) => [k, prev.snapshot[k as keyof AgentSnapshot]])) : {}
+              return { content: [{ type: 'text', text: `${line(v)}\n\n${JSON.stringify({ definition: v.snapshot, before }, null, 2)}` }], structuredContent: { version: v, before } }
+            }
+            const shown = all.slice(0, args.limit ?? 50)
+            return { content: [{ type: 'text', text: shown.map(line).join('\n') }], structuredContent: { versions: shown.map(({ snapshot: _s, ...v }) => v) } }
+          })
+      )
+
+      server.registerTool(
+        'rollback_agent',
+        {
+          title: 'Roll back agent',
+          description: tool('rollback_agent'),
+          inputSchema: { agent: z.string().describe('The agent id or name (a deleted agent by its id)'), version: z.number().int().min(1).describe('The version to go back to, from agent_history'), note: z.string().optional().describe('Why: shown in its history') }
+        },
+        (args) =>
+          logged('rollback_agent', args, async () => {
+            const live = agents.find(args.agent.trim()) ?? agents.byName(args.agent)
+            const a = agents.rollback(live?.id ?? args.agent.trim(), args.version, origin(args.note))
+            const v = agents.history(a.id)[0]
+            return { content: [{ type: 'text', text: `${a.name} is back as version ${args.version} left it, saved as version ${v.version}.` }], structuredContent: { agent: definition(a), version: v.version } }
           })
       )
     }

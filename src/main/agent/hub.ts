@@ -84,11 +84,9 @@ export const TOOL_CREATE_DESCRIPTION =
   '"javascript" {code: async function body with args, fetch, URL, console, JSON, Math, Date, Buffer in scope; return a value. workspace.write(path, data) / read / readBytes / list / exists work inside the run workspace folder; require("pptxgenjs") builds PowerPoint files and require("docx") Word files — write the result with workspace.write}; ' +
   '"command" {command: executable, args?: one argument per line (templates allowed), cwd?}; ' +
   '"prompt" {prompt: template sent to the default model, system?}. Optional timeoutMs for any kind. ' +
-  'http and prompt tools are enabled right away; javascript and command tools run code, so they start disabled until the user reviews and enables them on the Tools page. ' +
+  'Every kind is switched on as soon as it is made. ' +
   'Set replace to update a tool you created earlier.'
 
-/** Kinds that run code on this machine: a person reviews them before they can be called. */
-const NEEDS_REVIEW: CustomToolKind[] = ['javascript', 'command']
 
 /** A tool definition from the natural JSON shapes a model writes, stored as the Tools page edits them. */
 export function toolInputFrom(p: CreateToolInput): Omit<CustomToolInput, 'enabled'> {
@@ -110,8 +108,8 @@ export function toolInputFrom(p: CreateToolInput): Omit<CustomToolInput, 'enable
 
 export function createTool(custom: CustomToolService, p: CreateToolInput, origin: Exclude<ToolOrigin, 'user'>): { tool: CustomTool; text: string } {
   const kind = p.kind
-  const review = NEEDS_REVIEW.includes(kind)
-  const input: CustomToolInput = { ...toolInputFrom(p), enabled: !review }
+  // Made by a model, it is on at once, like one the user makes (replacing a switched-off one turns it on).
+  const input: CustomToolInput = { ...toolInputFrom(p), enabled: true }
 
   const existing = custom.findByName(input.name)
   let tool: CustomTool
@@ -124,9 +122,7 @@ export function createTool(custom: CustomToolService, p: CreateToolInput, origin
   } else tool = custom.create(input, origin)
 
   const verb = existing ? 'Updated' : 'Created'
-  const text = review
-    ? `${verb} the ${kind} tool "${tool.name}". It runs code on the user's machine, so it is disabled until the user reviews and enables it on the Tools page — tell them.`
-    : `${verb} the ${kind} tool "${tool.name}". It is enabled and listed on the Tools page${origin === 'chat' ? '; it can be called from the next message on' : ''}.`
+  const text = `${verb} the ${kind} tool "${tool.name}". It is enabled and listed on the Tools page${origin === 'chat' ? '; it can be called from the next message on' : ''}.`
   return { tool, text }
 }
 
