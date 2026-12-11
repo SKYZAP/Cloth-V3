@@ -9,6 +9,8 @@ import type { ChatEvent, ToolTrace, UiMessage } from '../src/shared/types'
 import { budget, compactedHistory, datedSummaries, findCut, planCompaction, splitSummary, withSummary } from '../src/main/agent/compaction'
 import { clampMaxTokensToContext } from '@earendil-works/pi-ai/api/simple-options'
 import { makeServices } from './helpers'
+import { latestTodos } from '../src/main/agent/chat'
+import { estimateTokens } from '@earendil-works/pi-coding-agent'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -105,6 +107,58 @@ describe('cutting a long turn', () => {
       expect(toolCallIds(plan.older as Msg[])).toContain('c1')
       expect(kept.length).toBeLessThan(turn.length)
     }
+  })
+
+  const todo = (id: string, ts: number, statuses: string[]) => ({
+    role: 'assistant',
+    content: [{ type: 'thinking', thinking: 'plan' }, { type: 'toolCall', id, name: 'todo_write', arguments: { todos: statuses.map((st, i) => ({ content: `Step ${i + 1}`, status: st })) } }],
+    stopReason: 'toolUse',
+    usage: { input: 900, output: 50, cacheRead: 0, cacheWrite: 0, totalTokens: 950, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.01 } },
+    timestamp: ts
+  })
+  const todoResult = (id: string, ts: number, statuses: string[] = []) => ({ role: 'toolResult', toolCallId: id, toolName: 'todo_write', content: [{ type: 'text', text: 'Todo list updated' }], details: { todos: statuses.map((st, i) => ({ content: `Step ${i + 1}`, status: st })) }, isError: false, timestamp: ts })
+  const planned = (statuses: string[]) =>
+    [
+      { role: 'system', content: 'You are Cloth.', timestamp: 0 },
+      { role: 'user', content: 'Do the five steps.', timestamp: 1 },
+      todo('t1', 2, ['in_progress', 'pending', 'pending', 'pending', 'pending']),
+      todoResult('t1', 3),
+      call('c1', 4),
+      result('c1', 5),
+      todo('t2', 6, statuses),
+      todoResult('t2', 7, statuses),
+      call('c2', 8),
+      result('c2', 9),
+      call('c3', 10),
+      result('c3', 11)
+    ] as unknown as AgentMessage[]
+
+  it('keeps the latest open todo list after summarising mid-turn, so the step indicator and the plan carry on', () => {
+    const plan = planCompaction(planned(['completed', 'in_progress', 'pending', 'pending', 'pending']), 300, { steps: true })!
+    expect(toolCallIds(plan.older as Msg[])).toContain('t2')
+    const kept = compactedHistory(plan, 'summary') as Msg[]
+    // Right after the request: the latest list (the call alone, no usage counted twice), then its result, then the kept steps.
+    expect(kept[2].role).toBe('assistant')
+    expect(toolCallIds([kept[2]])).toEqual(['t2'])
+    expect((kept[2].content as unknown[]).length).toBe(1)
+    expect((kept[2] as unknown as { usage: { cost: { total: number } } }).usage.cost.total).toBe(0)
+    expect(kept[3]).toMatchObject({ role: 'toolResult', toolCallId: 't2' })
+    expect(toolCallIds(kept)).toEqual(['t2', 'c3'])
+    expectPaired(kept)
+    expect(latestTodos(kept as unknown as AgentMessage[]).map((t) => t.status)).toEqual(['completed', 'in_progress', 'pending', 'pending', 'pending'])
+  })
+
+  it('drops a finished todo list with the rest, and never carries one when a kept step wrote a newer list', () => {
+    const done = planCompaction(planned(['completed', 'completed', 'completed', 'completed', 'completed']), 300, { steps: true })!
+    expect(done.todos).toEqual([])
+    expect(toolCallIds(compactedHistory(done, 'summary') as Msg[])).toEqual(['c3'])
+    const open = planned(['completed', 'in_progress', 'pending', 'pending', 'pending'])
+    // Keep exactly from the newer list on: the cut falls on it, so it stays and the older list is summarised.
+    const fromT2 = open.slice(6).reduce((n, m) => n + estimateTokens(m), 0)
+    const newer = planCompaction(open, fromT2, { steps: true })!
+    expect(toolCallIds(newer.rest as Msg[])).toContain('t2')
+    expect(toolCallIds(newer.older as Msg[])).toContain('t1')
+    expect(newer.todos).toEqual([])
   })
 
   it('keeps the latest steps and repeats the request with the summary', () => {

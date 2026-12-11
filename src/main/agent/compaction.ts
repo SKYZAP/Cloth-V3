@@ -153,6 +153,11 @@ export interface CompactionPlan {
   rest: AgentMessage[]
   /** The cut fell between two steps of a turn: the carrier repeats that turn's request. */
   inTurn: boolean
+  /**
+   * The turn's latest todo list, when it was summarised away with items still open: its todo_write call and result,
+   * kept right after the carrier so the model still has its plan and the chat still shows which step it's on.
+   */
+  todos: AgentMessage[]
 }
 
 export function planCompaction(messages: AgentMessage[], keep: number, opts: { steps?: boolean } = {}): CompactionPlan | null {
@@ -170,15 +175,41 @@ export function planCompaction(messages: AgentMessage[], keep: number, opts: { s
     older[firstUser] = split.message
   }
   const tail = messages.slice(cut)
-  if (tail[0].role === 'user') return { system, older, previous, carrier: tail[0], rest: tail.slice(1), inTurn: false }
+  if (tail[0].role === 'user') return { system, older, previous, carrier: tail[0], rest: tail.slice(1), inTurn: false, todos: [] }
   // Cut inside a turn: its request is summarised with the steps before the cut, and also stays to carry the summary.
   const request = older.findLast((m): m is UserMessage => m.role === 'user')!
-  return { system, older, previous, carrier: request, rest: tail, inTurn: true }
+  const todos = carriedTodos(older.slice(older.lastIndexOf(request) + 1), tail)
+  return { system, older, previous, carrier: request, rest: tail, inTurn: true, todos }
+}
+
+type ToolCallBlock = { type: 'toolCall'; id: string; name: string; arguments?: unknown }
+const todoCalls = (m: AgentMessage): ToolCallBlock[] =>
+  m.role === 'assistant' && Array.isArray(m.content) ? (m.content as ToolCallBlock[]).filter((c) => c.type === 'toolCall' && c.name === 'todo_write') : []
+const ZERO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+
+/**
+ * The latest todo_write of a turn's summarised steps, as a step of its own (that call alone, and its result), when
+ * its list still has open items and the kept steps don't write a newer one. Its reply's usage is left out: it was
+ * counted when it ran.
+ */
+export function carriedTodos(summarised: AgentMessage[], kept: AgentMessage[]): AgentMessage[] {
+  if (kept.some((m) => todoCalls(m).length)) return []
+  for (let i = summarised.length - 1; i >= 0; i--) {
+    const call = todoCalls(summarised[i]).at(-1)
+    if (!call) continue
+    const todos = (call.arguments as { todos?: { status?: string }[] } | undefined)?.todos
+    if (!Array.isArray(todos) || !todos.some((t) => t?.status !== 'completed')) return []
+    const result = summarised.find((m) => m.role === 'toolResult' && (m as { toolCallId?: string }).toolCallId === call.id)
+    if (!result) return []
+    const reply = summarised[i] as AgentMessage & { usage?: unknown }
+    return [{ ...reply, content: [call], stopReason: 'toolUse', usage: ZERO_USAGE } as unknown as AgentMessage, result]
+  }
+  return []
 }
 
 /** The history after summarising: system messages, the summary on its carrier, then what was kept. */
 export function compactedHistory(plan: CompactionPlan, summary: string): AgentMessage[] {
-  return [...plan.system, withSummary(plan.carrier, summary, plan.inTurn), ...plan.rest]
+  return [...plan.system, withSummary(plan.carrier, summary, plan.inTurn), ...plan.todos, ...plan.rest]
 }
 
 /** Pull a previous summary out of a user message, returning it and the message without it. */
