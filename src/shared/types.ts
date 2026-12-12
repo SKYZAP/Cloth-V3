@@ -135,8 +135,10 @@ export interface RagSearchInput {
   collectionIds?: string[]
   k?: number
   mode?: RagMode
-  /** Model used for agentic query planning; falls back to settings.defaultModel. */
+  /** Model used for agentic query planning and for reranking when no local reranker runs; falls back to settings.defaultModel. */
   model?: ModelRef
+  /** Hybrid only: rerank the results (default true). A local cross-encoder is used when one is running, else the model. */
+  rerank?: boolean
 }
 
 export interface RagSearchResult {

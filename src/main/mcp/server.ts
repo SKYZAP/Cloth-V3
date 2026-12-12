@@ -319,7 +319,7 @@ export class McpHost {
           query: z.string(),
           collections: z.array(z.string()).optional().describe('Collection names or ids (default: all)'),
           k: z.number().int().min(1).max(30).optional(),
-          mode: z.enum(['hybrid', 'keyword', 'vector', 'agentic']).optional().describe('agentic = multi-query + rerank using the default model')
+          mode: z.enum(['hybrid', 'keyword', 'vector', 'agentic']).optional().describe('hybrid (default) = keyword + vector, reranked; agentic = also plans extra queries with the default model')
         }
       },
       (args) =>

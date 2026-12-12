@@ -58,6 +58,8 @@ interface VectorIndex {
 const RRF_K = 60
 const CANDIDATES = 60
 const MAX_PER_DOC = 3
+/** Fused candidates hybrid search reranks before keeping the top k. */
+const RERANK_POOL = 20
 const MAX_VECTOR_CACHE_BYTES = 128 * 1024 * 1024
 const STOPWORDS = new Set('a an and are as at be by for from how i in is it of on or that the this to was what when where which who why with do does can you my me'.split(' '))
 
@@ -607,6 +609,12 @@ export class RagService {
 
     const notes: string[] = []
     const ranked = await this.rankedLists(input.query, collections, mode, notes)
+    // Hybrid reranks a wider pool of fused candidates, then keeps the top k.
+    if (mode === 'hybrid' && input.rerank !== false) {
+      const pool = this.fuse(ranked, Math.max(k, RERANK_POOL))
+      const hits = (await this.rerank(input.query, pool, input.model ?? this.settings.get().defaultModel, notes, false)).slice(0, k)
+      return { hits, mode, queries: [input.query], notes, tookMs: Date.now() - started }
+    }
     const hits = this.fuse(ranked, k)
     return { hits, mode, queries: [input.query], notes, tookMs: Date.now() - started }
   }
@@ -882,63 +890,73 @@ export class RagService {
       }
     }
 
-    // Fast offline cross-encoder rerank (~20ms) when a local --reranking runner is active; else LLM rerank with thinking off.
-    if (candidates.length > 1) {
-      const localRerank = this.reranker()
-      let reranked = false
-      if (localRerank) {
-        try {
-          const res = await fetch(localRerank.url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: localRerank.model,
-              query,
-              documents: candidates.map((h) => `${h.title}${h.headingPath ? ` › ${h.headingPath}` : ''}\n${h.text.slice(0, 600)}`)
-            }),
-            signal: AbortSignal.timeout(5000)
-          })
-          if (res.ok) {
-            const parsed = (await res.json()) as { results?: { index: number; relevance_score: number }[] }
-            if (Array.isArray(parsed.results) && parsed.results.length) {
-              candidates = parsed.results
-                .filter((r) => r.index >= 0 && r.index < candidates.length)
-                .sort((a, b) => b.relevance_score - a.relevance_score)
-                .map((r) => ({ ...candidates[r.index], score: r.relevance_score }))
-              notes.push(`Reranked locally with ${localRerank.model}`)
-              reranked = true
-            }
-          }
-        } catch {
-          /* fall back to LLM rerank */
-        }
-      }
-      if (!reranked) {
-        const ratings = await this.providers
-          .complete(model, {
-            system: 'You rate search results for relevance. Reply with JSON only.',
-            prompt: `Question: ${query}\n\nRate each snippet 0 (irrelevant) to 3 (directly answers).\n${snippetList(candidates)}\n\nJSON: {"ratings": [{"i": 1, "r": 3}, ...]}`,
-            maxTokens: 600,
-            temperature: 0,
-            thinking: 'off'
-          })
-          .then((r) => parseJsonLoose<{ ratings: { i: number; r: number }[] }>(r.text)?.ratings ?? null)
-          .catch(() => null)
-        if (ratings) {
-          const rating = new Map(ratings.map((x) => [x.i - 1, x.r]))
-          candidates = candidates
-            .map((h, i) => ({ h, r: rating.get(i) ?? 0, i }))
-            .filter((x) => x.r > 0)
-            .sort((a, b) => b.r - a.r || a.i - b.i)
-            .map((x) => ({ ...x.h, score: x.r / 3 }))
-          if (!candidates.length) notes.push('Reranker judged every candidate irrelevant')
-        } else {
-          notes.push('Rerank skipped (unparseable reply)')
-        }
-      }
-    }
+    candidates = await this.rerank(query, candidates, model, notes, true)
 
     return { hits: candidates.slice(0, k), mode: 'agentic', queries, notes: [...new Set(notes)], tookMs: Date.now() - started }
+  }
+
+  /**
+   * Rerank fused candidates by relevance to `query`: a local cross-encoder (llama-server --reranking, ~20ms)
+   * when one is running, else the model rates each snippet 0-3 with thinking off. `dropIrrelevant` drops the
+   * ones rated 0; otherwise, when every one is rated 0, the search order is kept.
+   */
+  private async rerank(query: string, candidates: RagHit[], model: ModelRef | null | undefined, notes: string[], dropIrrelevant: boolean): Promise<RagHit[]> {
+    if (candidates.length < 2) return candidates
+    const localRerank = this.reranker()
+    let reranked = false
+    if (localRerank) {
+      try {
+        const res = await fetch(localRerank.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: localRerank.model,
+            query,
+            documents: candidates.map((h) => `${h.title}${h.headingPath ? ` › ${h.headingPath}` : ''}\n${h.text.slice(0, 600)}`)
+          }),
+          signal: AbortSignal.timeout(5000)
+        })
+        if (res.ok) {
+          const parsed = (await res.json()) as { results?: { index: number; relevance_score: number }[] }
+          if (Array.isArray(parsed.results) && parsed.results.length) {
+            candidates = parsed.results
+              .filter((r) => r.index >= 0 && r.index < candidates.length)
+              .sort((a, b) => b.relevance_score - a.relevance_score)
+              .map((r) => ({ ...candidates[r.index], score: r.relevance_score }))
+            notes.push(`Reranked locally with ${localRerank.model}`)
+            reranked = true
+          }
+        }
+      } catch {
+        /* fall back to LLM rerank */
+      }
+    }
+    if (!reranked && !model) notes.push('Not reranked: no reranker running and no default model')
+    if (!reranked && model) {
+      const ratings = await this.providers
+        .complete(model, {
+          system: 'You rate search results for relevance. Reply with JSON only.',
+          prompt: `Question: ${query}\n\nRate each snippet 0 (irrelevant) to 3 (directly answers).\n${snippetList(candidates)}\n\nJSON: {"ratings": [{"i": 1, "r": 3}, ...]}`,
+          maxTokens: 600,
+          temperature: 0,
+          thinking: 'off'
+        })
+        .then((r) => parseJsonLoose<{ ratings: { i: number; r: number }[] }>(r.text)?.ratings ?? null)
+        .catch(() => null)
+      if (ratings) {
+        const rating = new Map(ratings.map((x) => [x.i - 1, x.r]))
+        const rated = candidates
+          .map((h, i) => ({ h, r: rating.get(i) ?? 0, i }))
+          .filter((x) => x.r > 0)
+          .sort((a, b) => b.r - a.r || a.i - b.i)
+          .map((x) => ({ ...x.h, score: x.r / 3 }))
+        if (rated.length || dropIrrelevant) candidates = rated
+        if (!rated.length) notes.push(dropIrrelevant ? 'Reranker judged every candidate irrelevant' : 'Reranker judged every candidate irrelevant — kept the search order')
+      } else {
+        notes.push('Rerank skipped (unparseable reply)')
+      }
+    }
+    return candidates
   }
 }
 

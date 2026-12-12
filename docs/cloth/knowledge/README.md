@@ -83,20 +83,32 @@ model.
 
 ## Search
 
-`search({query, collectionIds?, mode = 'hybrid', k = 8 (max 50), model?})`:
+`search({query, collectionIds?, mode = 'hybrid', k = 8 (max 50), model?, rerank?})`:
 
 | Mode | How |
 |---|---|
 | `keyword` | `keywordSearch`: query terms (letters and digits, minus stopwords and 1-character terms) OR-ed in an FTS5 `MATCH`, ranked by `bm25(chunks_fts, 3.0, 2.0, 1.0)`, so a title match weighs 3×, the heading path 2× and the text 1×. Top 60 |
 | `vector` | Embed the query once per embedding model, cosine similarity over each collection's cached vectors, top 60 |
-| `hybrid` | Both, fused |
-| `agentic` | A model plans 2–4 extra queries; each runs hybrid; fuse; **reflection**: the model judges whether the top snippets cover the question and may add up to 2 follow-up queries; fuse again; return the top `k`. Falls back to hybrid with no model |
+| `hybrid` | Both, fused into a pool of 20, **reranked**, then the top `k` (`rerank: false` skips the rerank) |
+| `agentic` | A model plans 2–4 extra queries; each runs hybrid; fuse; **reflection**: the model judges whether the top snippets cover the question and may add up to 2 follow-up queries; fuse again; **rerank** and drop what's rated irrelevant; return the top `k`. Falls back to hybrid with no model |
 
 ### Fusion
 
 `fuse(lists, k)` uses reciprocal rank fusion: each chunk scores `Σ 1/(60 + rank)` over every ranked list
 (`RRF_K = 60`). At most **3 chunks per document** are kept (`MAX_PER_DOC`), so one long document can't fill the
 results.
+
+### Reranking
+
+`rerank(query, candidates, model, notes, dropIrrelevant)`, used by `hybrid` and `agentic`:
+- **Local cross-encoder first:** when a runner is running in `reranking` mode (llama-server `--reranking`,
+  `RunService.rerankEndpoint`), the candidates go to its `/v1/rerank` (about 20 ms, offline, 5 s timeout) and are
+  ordered by `relevance_score`.
+- **Otherwise the model** (`input.model`, else the default model) rates each snippet 0–3 with thinking off, and the
+  candidates are ordered by rating; score = rating / 3. This is one extra completion per search.
+- Rated 0 = irrelevant. Agentic drops those; hybrid drops them too, but if every candidate is rated 0 it keeps the
+  fused order (with a note) rather than return nothing.
+- With no reranker and no model, or an unreadable reply, the fused order stands and a note says so.
 
 Each `RagHit` carries title, source, heading path, text, score, and its BM25 and vector ranks. `notes` explain any
 fallbacks ("No embeddings configured — keyword-only results").
