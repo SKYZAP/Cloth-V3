@@ -376,9 +376,12 @@ export interface ClothApi {
     /** Checks the token by listing projects (a Cloth board needs none); replaces any other connection. */
     connect(input: import('./boards').TrackerConnectInput): Promise<import('./boards').BoardOverview>
     /** A new project on a Cloth board, shown at once. */
-    createProject(name: string): Promise<import('./boards').BoardOverview>
+    /** `key` prefixes the project's tickets (KEY-1); suggested from the name when left out. */
+    createProject(name: string, key?: string): Promise<import('./boards').BoardOverview>
     /** Cloth board only: rename a project (ticket keys stay). */
     renameProject(id: string, name: string): Promise<import('./boards').BoardOverview>
+    /** Change a Cloth board project's ticket key; its tickets are renamed to match. */
+    setProjectKey(id: string, key: string): Promise<import('./boards').BoardOverview>
     /** Cloth board only: delete a project with its tickets; agents on them stop. */
     deleteProject(id: string): Promise<import('./boards').BoardOverview>
     /** Change a ticket's goal (written to the ticket when Cloth may update it). */

@@ -381,6 +381,36 @@ describe('the Cloth board', () => {
     services.boards.stop()
   }, 60_000)
 
+  it('takes a chosen ticket key for a new project, and renames its tickets when the key changes', async () => {
+    const { services, projectId } = await board()
+    expect(services.boards.overview().projects[0].key).toBe('MB')
+    // Typed keys are tidied up; bad and taken ones are refused.
+    const made = await services.boards.createProject('Website', ' web-x ')
+    expect(made.projects.find((p) => p.name === 'Website')?.key).toBe('WEBX')
+    await expect(services.boards.createProject('Docs', '1A')).rejects.toThrow(/starting with a letter/)
+    await expect(services.boards.createProject('Docs', 'mb')).rejects.toThrow(/already uses MB/)
+    // Left out, it's suggested from the name and kept clear of the others.
+    expect((await services.boards.createProject('Mobile build')).projects.find((p) => p.name === 'Mobile build')?.key).toBe('MB2')
+
+    await services.boards.selectProject(projectId)
+    await services.boards.createTicket({ title: 'First', goal: '', auto: false })
+    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
+    faux.setResponses([])
+    await services.boards.createTicket({ title: 'Second', goal: 'Something.', auto: true })
+    expect(services.boards.overview().tickets.map((t) => t.key).sort()).toEqual(['MB-1', 'MB-2'])
+
+    await expect(services.boards.setProjectKey(projectId, 'webx')).rejects.toThrow(/already uses WEBX/)
+    const o = await services.boards.setProjectKey(projectId, 'cart')
+    expect(o.projects.find((p) => p.id === projectId)?.key).toBe('CART')
+    expect(o.tickets.map((t) => t.key).sort()).toEqual(['CART-1', 'CART-2'])
+    // The agents' record of the ticket follows, and new tickets carry on the numbering.
+    const pipes = (services.boards as unknown as { pipes(): Record<string, { title: string; key: string }> }).pipes()
+    expect(Object.values(pipes).find((x) => x.title === 'Second')?.key).toBe('CART-2')
+    const next = await services.boards.createTicket({ title: 'Third', goal: '', auto: false })
+    expect(next.tickets.find((t) => t.title === 'Third')?.key).toBe('CART-3')
+    services.boards.stop()
+  })
+
   it('renames and deletes projects on a Cloth board, keeping one to work in', async () => {
     const { services, projectId } = await board()
     await services.boards.createProject('Side project')

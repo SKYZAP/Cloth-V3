@@ -38,6 +38,7 @@ import { detailsBrief, ticketDetails } from './details'
 import { mergeConfidence } from '../agent/merge-confidence'
 import { feedbackPrompt, newSince, parseReplies, prFeedback, replyBody, reviewedSince, type GhInlineComment, type GhPrView } from './feedback'
 import { applyCopy, changeCount, changesIn, copyFolder, inGitRepo, loadSnapshot, saveSnapshot } from './copy'
+import { boardKeyError, normaliseBoardKey, rekeyTicket } from '@shared/board-key'
 
 /*
  * Boards keeps one tracker connection, the chosen project, each project's settings, and a pipeline record
@@ -467,13 +468,18 @@ export class BoardService {
     }
   }
 
-  /** A new project on a Cloth board, shown at once. */
-  async createProject(name: string): Promise<BoardOverview> {
+  /** A new project on a Cloth board, shown at once. `key` prefixes its tickets (KEY-1); suggested from the name when left out. */
+  async createProject(name: string, key?: string): Promise<BoardOverview> {
     const local = this.local()
     if (!local) throw new Error('Make projects in Plane or Jira itself; Cloth makes projects only on a Cloth board')
     if (!name.trim()) throw new Error('Enter a name for the project')
     if (this.projects.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())) throw new Error(`There is already a project called “${name.trim()}”`)
-    const p = await local.createProject!(name.trim())
+    const chosen = key?.trim() ? normaliseBoardKey(key) : undefined
+    if (chosen) {
+      const why = boardKeyError(chosen, this.projects.map((p) => p.key))
+      if (why) throw new Error(why)
+    }
+    const p = await local.createProject!(name.trim(), chosen)
     this.projects = [...this.projects, p]
     this.ctx.kv.set(K_PROJECT, p.id)
     await this.sync()
@@ -490,6 +496,34 @@ export class BoardService {
     await local.renameProject(id, next)
     this.projects = this.projects.map((p) => (p.id === id ? { ...p, name: next } : p))
     this.changed()
+    return this.overview()
+  }
+
+  /**
+   * Change a Cloth board project's ticket key. Its tickets are renamed to match (MB-3 → WEB-3), and so are
+   * the agents' records of them; branches and copies already made keep their names.
+   */
+  async setProjectKey(id: string, key: string): Promise<BoardOverview> {
+    const local = this.local()
+    if (!local) throw new Error('Change ticket keys in Plane or Jira itself')
+    const project = this.projects.find((p) => p.id === id)
+    if (!project) throw new Error('That project is no longer on the board')
+    const next = normaliseBoardKey(key)
+    if (next === project.key) return this.overview()
+    const why = boardKeyError(next, this.projects.filter((p) => p.id !== id).map((p) => p.key))
+    if (why) throw new Error(why)
+    await local.setProjectKey(id, next)
+    const pipes = this.pipes()
+    let moved = false
+    for (const pipe of Object.values(pipes)) {
+      if (pipe.projectId !== id) continue
+      pipe.key = rekeyTicket(pipe.key, next)
+      moved = true
+    }
+    if (moved) this.ctx.kv.set(K_PIPES, pipes)
+    this.projects = this.projects.map((p) => (p.id === id ? { ...p, key: next } : p))
+    this.ctx.log('boards', `Changed ${project.name}'s ticket key from ${project.key} to ${next}`)
+    await this.sync()
     return this.overview()
   }
 

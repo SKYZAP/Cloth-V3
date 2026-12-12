@@ -1,5 +1,6 @@
 import type { BoardProject, TicketComment, TrackerState } from '@shared/boards'
-import { projectIdentifiers, type RawTicket, type Tracker } from './trackers'
+import { rekeyTicket, suggestBoardKey } from '@shared/board-key'
+import type { RawTicket, Tracker } from './trackers'
 
 /*
  * The Cloth board: a tracker kept in Cloth's own storage, for working fully offline. Its states are the agent
@@ -47,6 +48,8 @@ export interface LocalTracker extends Tracker {
   comments(projectId: string, ticketId: string): TicketComment[]
   deleteTicket(project: BoardProject, ticketId: string): Promise<void>
   renameProject(projectId: string, name: string): Promise<void>
+  /** Change a project's ticket key; its tickets are renamed to match (MB-3 → WEB-3). */
+  setProjectKey(projectId: string, key: string): Promise<void>
   /** The project, its tickets and its ticket numbering. */
   deleteProject(projectId: string): Promise<void>
 }
@@ -77,10 +80,9 @@ export function localTracker(kv: KvLike): LocalTracker {
     async tickets(p) {
       return (load().tickets[p.id] ?? []).map(raw)
     },
-    async createProject(name) {
+    async createProject(name, chosen) {
       const s = load()
-      const taken = new Set(s.projects.map((p) => p.key))
-      const key = projectIdentifiers(name).find((k) => !taken.has(k)) ?? `${projectIdentifiers(name)[0].slice(0, 3)}${s.projects.length + 1}`
+      const key = chosen ?? suggestBoardKey(name, s.projects.map((p) => p.key))
       const p: BoardProject = { id: id('lp'), key, name: name.trim() || 'Board' }
       s.projects.push(p)
       s.tickets[p.id] = []
@@ -119,6 +121,14 @@ export function localTracker(kv: KvLike): LocalTracker {
       const p = s.projects.find((x) => x.id === projectId)
       if (!p) throw new Error('That project is no longer on the board')
       p.name = name.trim()
+      save(s)
+    },
+    async setProjectKey(projectId, key) {
+      const s = load()
+      const p = s.projects.find((x) => x.id === projectId)
+      if (!p) throw new Error('That project is no longer on the board')
+      p.key = key
+      for (const t of s.tickets[projectId] ?? []) t.key = rekeyTicket(t.key, key)
       save(s)
     },
     async deleteProject(projectId) {

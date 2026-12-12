@@ -84,6 +84,18 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await js(`localStorage.removeItem('cloth.boards.setup')`)
     win.webContents.reload()
     await wait(2500)
+    // A new project: the ticket key is suggested from the name as it's typed.
+    await js(`document.querySelector('button[aria-label=Project]')?.click()`)
+    await wait(400)
+    await js(`[...document.querySelectorAll('[role=menu] button')].find(b => b.textContent.includes('New project'))?.click()`)
+    await wait(300)
+    await win.webContents.insertText('Payments API')
+    await wait(400)
+    writeFileSync(join(outDir, 'boards-new-project.png'), await shot(win))
+    note('suggested key: ' + (await js(`document.querySelector('#board-new-key')?.value ?? 'no key field'`)))
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    win.webContents.reload()
+    await wait(2500)
   }
   if (pages.includes('Knowledge')) {
     // The bundled examples, and a memory of each kind, so both views have rows.

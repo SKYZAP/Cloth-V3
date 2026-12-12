@@ -134,13 +134,22 @@ export function HoloCard({ ticket: t, agents, active, still, compact, onOpen }: 
 
 type Pri = (typeof PRIORITY)[TicketPriority]
 
-/** Full-art foil: the title on dark glass, the agent as the art, and the state, status and key underneath. */
+/** "MB-1: Title": the key leads the title, a shade dimmer, and never breaks across lines. */
+function KeyedTitle({ t }: { t: BoardTicket }) {
+  return (
+    <>
+      <span className="whitespace-nowrap tabular-nums text-muted">{t.key}:</span> {t.title}
+    </>
+  )
+}
+
+/** Full-art foil: the key and title on dark glass, the agent as the art, and the state, status and priority underneath. */
 function FullArt({ t, art, working, pri, state }: { t: BoardTicket; art: Agent | null; working: boolean; pri: Pri; state: CardState }) {
   const confidence = t.pipeline?.pr?.confidence
   return (
     <span className="foil-in">
       <span className="foil-glass flex items-start gap-2 px-2.5 py-2">
-        <span className="line-clamp-3 min-w-0 flex-1 text-[13.5px] font-bold leading-tight tracking-[-0.01em] text-fg [overflow-wrap:anywhere]">{t.title}</span>
+        <span className="line-clamp-3 min-w-0 flex-1 text-[13.5px] font-bold leading-tight tracking-[-0.01em] text-fg [overflow-wrap:anywhere]"><KeyedTitle t={t} /></span>
         {confidence && (
           <span className={clsx('shrink-0 text-[19px] font-extrabold leading-none tabular-nums', confidence.verdict === 'high' ? 'text-ok' : confidence.verdict === 'medium' ? 'text-warn' : 'text-danger-hi')} title={`Merge confidence ${confidence.score}/100 (${confidence.verdict})`}>
             <span aria-hidden><span className="mr-0.5 text-[9px] font-semibold text-muted">MC</span>{confidence.score}</span>
@@ -160,10 +169,11 @@ function FullArt({ t, art, working, pri, state }: { t: BoardTicket; art: Agent |
         <span className="flex min-w-0 flex-wrap items-center gap-1">
           <Status t={t} noScore />
         </span>
-        <span className="flex items-center gap-1.5 border-t border-white/10 pt-1.5 font-mono text-micro text-muted">
-          {t.key}
-          {pri && <span className="ml-auto flex items-center gap-1 font-sans" title={pri.label}>{pri.icon}{pri.label}<span className="sr-only"> priority</span></span>}
-        </span>
+        {pri && (
+          <span className="flex items-center gap-1 border-t border-white/10 pt-1.5 text-micro text-muted" title={pri.label}>
+            {pri.icon}{pri.label}<span className="sr-only"> priority</span>
+          </span>
+        )}
       </span>
     </span>
   )
@@ -177,13 +187,12 @@ function Compact({ t, agent, pri, state }: { t: BoardTicket; agent: Agent | null
       <span className="relative grid h-full grid-rows-[auto_1fr_auto] gap-2">
         <span className="flex items-center gap-1.5 font-mono text-micro text-dim">
           {pri && <span title={pri.label}>{pri.icon}<span className="sr-only">{pri.label} priority</span></span>}
-          {t.key}
           <span className="holo-state ml-auto">
             <span className="holo-dot" aria-hidden />
             {CARD_STATE_LABELS[state]}
           </span>
         </span>
-        <span className="line-clamp-3 leading-snug font-medium text-fg [overflow-wrap:anywhere]">{t.title}</span>
+        <span className="line-clamp-3 leading-snug font-medium text-fg [overflow-wrap:anywhere]"><KeyedTitle t={t} /></span>
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           {agent && <AgentFace agent={agent} size={20} mood="working" className="shrink-0" />}
           <Status t={t} />

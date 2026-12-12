@@ -44,6 +44,7 @@ import { HoloCard, LIVE_LIMIT } from './boards/HoloCard'
 import { ConfidenceRow, LinkedPrBox, TicketDetailsBox } from './boards/Details'
 import { BoardSetup } from './boards/Setup'
 import { MergeLedger } from '@/components/MergeLedger'
+import { BOARD_KEY_RULE, boardKeyError, normaliseBoardKey, suggestBoardKey } from '@shared/board-key'
 
 type Layout = 'gather' | 'columns'
 const LAYOUT_KEY = 'cloth.boards.layout'
@@ -180,7 +181,7 @@ export function BoardsPage() {
           <>
             <TrackerMenu overview={o} onSwitch={(k) => { setSwitchTo(k); setModal('connect') }} onDisconnect={() => run(async () => (await api.boards.disconnect(), api.boards.overview()), local ? 'Closed the Cloth board' : `Disconnected ${tracker}`)} />
             {o.projects.length > 0 && (
-              <ProjectMenu overview={o} tracker={tracker} onSelect={(id) => { setSelected(null); void run(() => api.boards.selectProject(id)) }} onCreate={local ? (name) => run(() => api.boards.createProject(name), `Created ${name}`) : undefined} />
+              <ProjectMenu overview={o} tracker={tracker} onSelect={(id) => { setSelected(null); void run(() => api.boards.selectProject(id)) }} onCreate={local ? (name, key) => run(() => api.boards.createProject(name, key), `Created ${name}`) : undefined} />
             )}
             <Button variant="outline" icon={<SlidersHorizontal size={15} />} onClick={() => setModal('settings')} disabled={!project}>{local ? 'Edit project' : 'Project settings'}</Button>
             <Button variant="primary" icon={<Plus size={15} weight="bold" />} onClick={() => setModal('new')} disabled={!project || !writes} title={project && !writes ? `Ticket updates are off for this project, so Cloth won't create tickets in ${tracker}. Turn them on in Project settings.` : undefined}>New ticket</Button>
@@ -268,6 +269,7 @@ export function BoardsPage() {
             agents={agents.data ?? []}
             onSave={(patch) => run(() => api.boards.saveSettings(project.id, patch))}
             onRename={local ? (name) => run(() => api.boards.renameProject(project.id, name), 'Renamed') : undefined}
+            onRekey={local ? (key) => run(() => api.boards.setProjectKey(project.id, key), `Tickets are now ${key}-1, ${key}-2…`) : undefined}
             onDelete={
               local
                 ? async () => {
@@ -324,15 +326,21 @@ const MENU_PANEL = 'absolute top-9 right-0 z-40 w-72 rounded-[10px] border borde
 const MENU_ITEM = 'flex w-full items-center gap-2.5 rounded-md p-2 text-left hover:bg-elev-2'
 const MENU_FOOTER = 'mt-1 flex items-center justify-between border-t border-line px-2 pt-2 pb-1 text-caption text-dim'
 
-function ProjectMenu({ overview: o, tracker, onSelect, onCreate }: { overview: BoardOverview; tracker: string; onSelect(id: string): void; onCreate?(name: string): Promise<void> }) {
+function ProjectMenu({ overview: o, tracker, onSelect, onCreate }: { overview: BoardOverview; tracker: string; onSelect(id: string): void; onCreate?(name: string, key: string): Promise<void> }) {
   const { open, setOpen, ref } = usePopover()
   const current = o.projects.find((p) => p.id === o.projectId)
   const [name, setName] = useState<string | null>(null)
+  // The ticket key follows the name until the person types their own.
+  const [ownKey, setOwnKey] = useState<string | null>(null)
+  const taken = o.projects.map((p) => p.key)
+  const key = ownKey ?? suggestBoardKey(name ?? '', taken)
+  const keyError = name?.trim() ? boardKeyError(key, taken) : null
   const create = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name?.trim() || !onCreate) return
-    await onCreate(name.trim())
+    if (!name?.trim() || !onCreate || keyError) return
+    await onCreate(name.trim(), key)
     setName(null)
+    setOwnKey(null)
     setOpen(false)
   }
   return (
@@ -356,14 +364,30 @@ function ProjectMenu({ overview: o, tracker, onSelect, onCreate }: { overview: B
             ))}
           </div>
           {onCreate && name !== null && (
-            <form onSubmit={create} className="mt-1 flex items-center gap-1.5 border-t border-line px-1 pt-2">
-              <Input id="board-new-project" value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" autoFocus aria-label="New project name" />
-              <Button size="sm" variant="primary" type="submit" disabled={!name.trim()}>Create</Button>
+            <form onSubmit={create} className="mt-1 grid gap-1.5 border-t border-line px-1 pt-2">
+              <div className="flex items-center gap-1.5">
+                <Input id="board-new-project" value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" autoFocus aria-label="New project name" />
+                <Input
+                  id="board-new-key"
+                  value={key}
+                  onChange={(e) => setOwnKey(normaliseBoardKey(e.target.value))}
+                  aria-label="Ticket key"
+                  title={`Ticket key: tickets are numbered ${key || 'KEY'}-1, ${key || 'KEY'}-2…`}
+                  aria-invalid={!!keyError}
+                  aria-describedby="board-new-key-hint"
+                  spellCheck={false}
+                  className="w-[84px] shrink-0 font-mono uppercase"
+                />
+                <Button size="sm" variant="primary" type="submit" disabled={!name.trim() || !!keyError}>Create</Button>
+              </div>
+              <span id="board-new-key-hint" className={clsx('px-0.5 text-caption', keyError ? 'text-danger-hi' : 'text-dim')}>
+                {keyError ?? `Tickets are numbered ${key}-1, ${key}-2…`}
+              </span>
             </form>
           )}
           <div className={MENU_FOOTER}>
             <span>{o.projects.length} project{o.projects.length === 1 ? '' : 's'} {onCreate ? 'on this PC' : `in ${tracker}`}</span>
-            {onCreate && name === null && <button className="flex items-center gap-1 hover:text-fg" onClick={() => setName('')}><Plus size={12} />New project</button>}
+            {onCreate && name === null && <button className="flex items-center gap-1 hover:text-fg" onClick={() => { setName(''); setOwnKey(null) }}><Plus size={12} />New project</button>}
           </div>
         </div>
       )}
@@ -1004,7 +1028,7 @@ function NewTicketModal({ open, onClose, projectName, tracker, local, settings, 
   )
 }
 
-function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, onDelete }: { open: boolean; onClose(): void; overview: BoardOverview; agents: Agent[]; onSave(patch: Partial<BoardProjectSettings>): Promise<void>; onRename?(name: string): Promise<void>; onDelete?(): Promise<void> }) {
+function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, onRekey, onDelete }: { open: boolean; onClose(): void; overview: BoardOverview; agents: Agent[]; onSave(patch: Partial<BoardProjectSettings>): Promise<void>; onRename?(name: string): Promise<void>; onRekey?(key: string): Promise<void>; onDelete?(): Promise<void> }) {
   const s = o.settings!
   const kind = o.connection!.kind
   const local = kind === 'cloth'
@@ -1013,16 +1037,22 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
   const custom = o.states.some((st) => st.custom)
   const [commands, setCommands] = useState(s.commands.join('\n'))
   const [name, setName] = useState(project?.name ?? '')
+  const [key, setKey] = useState(project?.key ?? '')
   useEffect(() => {
     if (open) {
       setCommands(s.commands.join('\n'))
       setName(project?.name ?? '')
+      setKey(project?.key ?? '')
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const noGit = o.repoGit === false
   const renamed = !!onRename && !!name.trim() && name.trim() !== project?.name
+  const rekeyed = !!onRekey && key !== project?.key
+  const keyError = rekeyed ? boardKeyError(key, o.projects.filter((p) => p.id !== project?.id).map((p) => p.key)) : null
   const done = async () => {
+    if (keyError) return
     if (renamed) await onRename!(name.trim())
+    if (rekeyed) await onRekey!(key)
     await onSave({ commands: commands.split('\n') })
     onClose()
   }
@@ -1039,13 +1069,21 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
     <Modal open={open} onClose={onClose} title={onRename ? `Edit ${project?.name ?? 'project'}` : `${project?.name ?? 'Project'} settings`} width={600} footer={
         <>
           {onDelete && <Button variant="ghost" className="mr-auto text-danger-hi" icon={<Trash size={14} />} onClick={() => void onDelete()}>Delete project</Button>}
-          <Button variant="primary" onClick={() => void done()}>Done</Button>
+          <Button variant="primary" disabled={!!keyError} onClick={() => void done()}>Done</Button>
         </>
       }>
       <div className="flex flex-col gap-5">
         {onRename && (
-          <Field label="Name" hint={`Ticket keys stay ${project?.key ?? ''}-1, -2… after a rename.`}>
+          <Field label="Name" hint="Renaming the project doesn't change its ticket keys.">
             <Input id="board-project-name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && renamed) void onRename(name.trim()) }} />
+          </Field>
+        )}
+        {onRekey && (
+          <Field
+            label="Ticket key"
+            hint={keyError ? <span className="text-danger-hi">{keyError}</span> : rekeyed ? `This project's tickets become ${key}-1, ${key}-2… Branches and copies already made keep their names.` : `Tickets are numbered ${project?.key ?? 'KEY'}-1, ${project?.key ?? 'KEY'}-2… ${BOARD_KEY_RULE}.`}
+          >
+            <Input id="board-project-key" value={key} onChange={(e) => setKey(normaliseBoardKey(e.target.value))} spellCheck={false} aria-invalid={!!keyError} className="w-[120px] font-mono uppercase" />
           </Field>
         )}
         <Section label="Agents for each step">
