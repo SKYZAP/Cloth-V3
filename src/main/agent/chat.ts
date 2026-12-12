@@ -51,7 +51,7 @@ import { Type } from 'typebox'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { computerOffered, type ComputerController } from '../computer/tool'
 import { pruneScreenshots } from '../computer/prune'
-import { budget, compactedHistory, cutOffEmpty, datedSummaries, estimateHistory, fitToolResults, latestResults, planCompaction, splitSummary, summarize, SUMMARY_OPEN, withSummary } from './compaction'
+import { budget, compactedHistory, cutOffEmpty, datedSummaries, estimateHistory, fitToolResults, latestResults, planCompaction, silentEmptyReply, splitSummary, summarize, SUMMARY_OPEN, withSummary } from './compaction'
 import { estimateTokens } from '@earendil-works/pi-coding-agent'
 import type { UsageService } from '../core/usage'
 import type { HubAdmin } from './admin'
@@ -641,7 +641,12 @@ export class AgentRuntime {
     if (scope.skillsEnabled) {
       const skills = installed.filter((s) => allowedSkill(scope, s.name) && !scope.skillsAlways?.includes(s.name))
       if (skills.length) {
-        lines.push('', '## Skills', 'Load a skill with `skill_use` before doing a task it covers.', ...skills.map((s) => `- ${s.name}: ${s.description}`))
+        lines.push(
+          '',
+          '## Skills',
+          'Load only the 1–2 skills directly matching the task with `skill_use` (use exact names listed below — never guess uninstalled skill names or load unrelated meta/workflow skills; use `threejs-environments`, not `3d-modeling`, for Three.js/WebGL scenes).',
+          ...skills.map((s) => `- ${s.name}: ${s.description}`)
+        )
       }
     }
     for (const s of installed.filter((x) => scope.skillsAlways?.includes(x.name))) {
@@ -1110,46 +1115,78 @@ export class AgentRuntime {
   /** look_at_swatch: render a published swatch or workspace HTML/Three.js scene in a hidden WebGL/WebGPU window and return PNG + console errors. */
   private lookSwatchTool(scope: ToolScope): AgentTool<any, ToolDetails> {
     const swatches = this.ws.swatches!
+    const viewSchema = Type.Object({
+      label: Type.String({ description: 'Short label for this viewpoint (e.g. "spawn", "corridor", "closeup", "deep-room")' }),
+      query: Type.Optional(Type.String({ description: 'URL query string for this view (e.g. "preview=1&view=corridor")' })),
+      click: Type.Optional(Type.String({ description: 'Optional CSS selector to click after load before capturing' })),
+      settleMs: Type.Optional(Type.Number({ description: 'Wait time in ms after load (100–6000)' }))
+    })
     return {
       name: 'look_at_swatch',
       label: 'Look at swatch / 3D render',
       description:
-        'Render a published swatch (by id) OR a workspace HTML/Three.js/WebGL/WebGPU file (by relative path) in a hidden browser window and return the live screenshot image plus any browser console/shader errors. Use this to visually self-critique 3D environments, interactive pages, React apps, and diagrams — comparing lighting, materials, ambient occlusion, proportions, and layout against the user’s reference image before finishing. Pass query (e.g. "preview=1&seed=42") or click (CSS selector like "#enter-floor") to bypass title overlays and inspect specific camera angles.',
+        'Render a published swatch (by id) OR a workspace HTML/Three.js/WebGL/WebGPU file (by relative path) in a hidden browser window and return live screenshot image(s) plus browser console/shader errors. Use `views` (up to 4 viewpoints in one call, e.g. spawn, corridor, close-up, deeper room) to inspect multi-angle 3D walkthroughs in a single step instead of making repeated single-view calls. Batch your visual fixes into 2–3 holistic passes rather than tweaking one constant per screenshot.',
       parameters: Type.Object({
         id: Type.Optional(Type.String({ description: 'Published swatch id (from publish_swatch)' })),
         path: Type.Optional(Type.String({ description: 'Relative path to an HTML file inside the workspace (e.g. "artifacts/backrooms/index.html")' })),
         version: Type.Optional(Type.Number({ description: 'Optional swatch version (defaults to latest; only used with id)' })),
         width: Type.Optional(Type.Number({ description: 'Viewport width in CSS px (320–2560, default 1280)' })),
         height: Type.Optional(Type.Number({ description: 'Viewport height in CSS px (240–2560, default 720)' })),
-        query: Type.Optional(Type.String({ description: 'Optional URL query string (e.g. "preview=1&seed=42")' })),
+        query: Type.Optional(Type.String({ description: 'Optional URL query string for a single capture (e.g. "preview=1&seed=42")' })),
         click: Type.Optional(Type.String({ description: 'Optional CSS selector to click after load (e.g. "#enter-floor") before capturing' })),
-        settleMs: Type.Optional(Type.Number({ description: 'Wait time in ms after load for WebGL/WebGPU shaders & CDN scripts (100–6000, default 1600–1800)' }))
+        settleMs: Type.Optional(Type.Number({ description: 'Wait time in ms after load for WebGL/WebGPU shaders & CDN scripts (100–6000, default 1600–1800)' })),
+        views: Type.Optional(Type.Array(viewSchema, { maxItems: 4, description: 'Optional batch of up to 4 viewpoints to capture in one call (overrides top-level query/click per view)' }))
       }),
       execute: async (_id, params) => {
-        const p = params as { id?: string; path?: string; version?: number; width?: number; height?: number; query?: string; click?: string; settleMs?: number }
-        if (!p.id && !p.path) throw new Error('Provide either a swatch id or a workspace HTML path')
-        const common = { width: p.width, height: p.height, query: p.query, click: p.click, settleMs: p.settleMs, maxSide: 1568 }
-        let png: Buffer
-        let errors: string[]
-        let header: string
-        if (p.id) {
-          const shot = await swatches.snapshotSwatch(p.id, { ...common, version: p.version })
-          png = shot.png
-          errors = shot.errors
-          header = `Swatch "${shot.title}" (${shot.format}, v${shot.version}) at ${shot.width}×${shot.height}:`
-        } else {
-          if (!scope.workspace) throw new Error('No workspace is open in this chat — pass a swatch id or open a workspace folder first')
-          const shot = await swatches.snapshotWorkspaceHtml(scope.workspace, p.path!, common)
-          png = shot.png
-          errors = shot.errors
-          header = `Workspace HTML "${shot.path}" at ${shot.width}×${shot.height}:`
+        const p = params as {
+          id?: string
+          path?: string
+          version?: number
+          width?: number
+          height?: number
+          query?: string
+          click?: string
+          settleMs?: number
+          views?: { label: string; query?: string; click?: string; settleMs?: number }[]
         }
-        const errBlock = errors.length ? `\n\nConsole errors (${errors.length}):\n${errors.map((e) => `- ${e}`).join('\n')}` : '\n\nConsole errors: none.'
-        const visionNote = scope.vision ? '' : '\n(Active model does not accept images; inspect console diagnostics above.)'
-        const content: AgentToolResult<ToolDetails>['content'] = [
-          { type: 'text', text: `${header}${errBlock}${visionNote}` },
-          ...(scope.vision ? [{ type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' }] : [])
-        ]
+        if (!p.id && !p.path) throw new Error('Provide either a swatch id or a workspace HTML path')
+        if (!p.id && !scope.workspace) throw new Error('No workspace is open in this chat — pass a swatch id or open a workspace folder first')
+
+        const viewList = p.views?.length
+          ? p.views.slice(0, 4)
+          : [{ label: '', query: p.query, click: p.click, settleMs: p.settleMs }]
+        const maxSide = viewList.length > 1 ? 1024 : 1568
+        const content: AgentToolResult<ToolDetails>['content'] = []
+
+        for (const v of viewList) {
+          const common = {
+            width: p.width,
+            height: p.height,
+            query: v.query ?? p.query,
+            click: v.click ?? p.click,
+            settleMs: v.settleMs ?? p.settleMs,
+            maxSide
+          }
+          let png: Buffer
+          let errors: string[]
+          let header: string
+          if (p.id) {
+            const shot = await swatches.snapshotSwatch(p.id, { ...common, version: p.version })
+            png = shot.png
+            errors = shot.errors
+            header = `${v.label ? `[${v.label}] ` : ''}Swatch "${shot.title}" (${shot.format}, v${shot.version}) at ${shot.width}×${shot.height}:`
+          } else {
+            const shot = await swatches.snapshotWorkspaceHtml(scope.workspace!, p.path!, common)
+            png = shot.png
+            errors = shot.errors
+            header = `${v.label ? `[${v.label}] ` : ''}Workspace HTML "${shot.path}" at ${shot.width}×${shot.height}:`
+          }
+          const errBlock = errors.length ? `\nConsole errors (${errors.length}):\n${errors.map((e) => `- ${e}`).join('\n')}` : '\nConsole errors: none.'
+          const visionNote = scope.vision ? '' : '\n(Active model does not accept images; inspect console diagnostics above.)'
+          content.push({ type: 'text', text: `${header}${errBlock}${visionNote}` })
+          if (scope.vision) content.push({ type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' })
+        }
+
         return { content, details: {} as ToolDetails }
       }
     }
@@ -1763,6 +1800,8 @@ export class ChatService {
 
   /** Jobs stopped because the chat that started them was stopped: they don't report back. */
   private stoppedWithParent = new Set<string>()
+  /** External MCP servers already loaded via `mcp_discover` per chat, so deferred tools stay loaded across turns. */
+  private loadedMcpServers = new Map<string, Set<string>>()
   /** Waits before a chat is woken by reports, so jobs finishing together arrive in one message. */
   private wakeTimers = new Map<string, NodeJS.Timeout>()
   /** How long reports gather before they wake the chat that started the jobs. */
@@ -2862,7 +2901,12 @@ export class ChatService {
       const mcp = this.runtime.mcpClients
       if (mcp) {
         scope.mcpServers = mcp.chatServers(session.mcpServers)
-        scope.mcpLoaded = new Set<string>()
+        let loaded = this.loadedMcpServers.get(id)
+        if (!loaded) {
+          loaded = new Set<string>()
+          this.loadedMcpServers.set(id, loaded)
+        }
+        scope.mcpLoaded = loaded
       }
       const [instructions] = await Promise.all([this.instructions(session), mcp && scope.mcpServers?.length ? mcp.ensureBounded(scope.mcpServers, 1500) : undefined])
       systemPrompt = await this.runtime.systemPrompt(scope, instructions)
@@ -2949,19 +2993,27 @@ export class ChatService {
       return { context: { ...turn.context, tools: nextTools } }
     }
     let retryAbove = 0
-    // A reply the output limit cut off before it said or did anything (the context left it no room) gets one more go,
-    // with no new message: the request below drops it and makes room. Without this the run just stopped, silently.
-    let retriedCutOff = false
+    // A reply cut off by the output limit OR ending with stopReason "stop" after tool calls without any visible text
+    // (thinking-only / empty stop) gets automatic continuation retries so the user is never left with a silent blank turn.
+    let emptyRetries = 0
     agent.finishTurn = ({ message }) => {
-      if (retriedCutOff || !cutOffEmpty(message)) return
-      retriedCutOff = true
-      this.ctx.log('chat', 'reply cut off before it started; continuing once', id)
+      if (emptyRetries >= 3 || (!cutOffEmpty(message) && !silentEmptyReply(message))) return
+      emptyRetries += 1
+      this.ctx.log('chat', `empty assistant stop (${message.stopReason}); continuing (${emptyRetries}/3)`, id)
+      if (emptyRetries >= 2) {
+        const wrapMsg: UserMessage = {
+          role: 'user',
+          content: [{ type: 'text', text: 'Your previous step ended without a visible reply. Summarize concisely what you completed and what (if anything) remains, or finish the remaining step.' }],
+          timestamp: Date.now()
+        }
+        agent.steer(wrapMsg)
+      }
       return { action: 'continue' }
     }
     agent.prepareRequest = async ({ context }, signal) => {
       let messages = context.messages
       let changed = false
-      if (cutOffEmpty(messages.at(-1))) {
+      if (silentEmptyReply(messages.at(-1))) {
         messages = messages.slice(0, -1)
         agent.state.messages = messages.slice()
         changed = true

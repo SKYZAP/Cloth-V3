@@ -477,12 +477,17 @@ export class McpClientService {
     const configs = this.configs().filter((c) => c.enabled && allowed.has(c.id))
     const serverFilter = opts.server?.trim().toLowerCase()
     const targetConfigs = serverFilter ? configs.filter((c) => c.id.toLowerCase() === serverFilter || c.name.toLowerCase().includes(serverFilter)) : configs
-    const queryTerms = (opts.query ?? '')
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((t) => t.length >= 2)
+    const STOPWORDS = new Set(['to', 'and', 'the', 'in', 'on', 'of', 'for', 'with', 'from', 'by', 'at', 'or', 'is', 'be', 'do', 'it'])
+    const queryTerms = [
+      ...new Set(
+        (opts.query ?? '')
+          .toLowerCase()
+          .split(/[\s,.;:/\\-]+/)
+          .filter((t) => t.length >= 2 && !STOPWORDS.has(t))
+      )
+    ]
 
-    const shouldStart = !!serverFilter || opts.load === true
+    const shouldStart = opts.load !== false && (!!serverFilter || opts.load === true)
     if (shouldStart) {
       const toStart = targetConfigs.filter((c) => {
         if (serverFilter) return true
@@ -503,9 +508,26 @@ export class McpClientService {
         conn?.state === 'ready'
           ? conn.tools.map((t) => ({ name: t.name, toolName: mcpToolName(c.name, t.name), description: (t.description ?? '').split('\n')[0].slice(0, 200), readOnly: t.annotations?.readOnlyHint }))
           : this.ctx.kv.get<McpClientStatus['knownTools']>(knownKey(c.id), []).map((t) => ({ name: t.name, toolName: mcpToolName(c.name, t.name), description: t.description }))
-      const filtered = queryTerms.length
-        ? rawTools.filter((t) => queryTerms.every((term) => `${c.name} ${t.name} ${t.description}`.toLowerCase().includes(term)))
-        : rawTools
+
+      let filtered = rawTools
+      if (queryTerms.length) {
+        const srvName = c.name.toLowerCase()
+        const scored = rawTools
+          .map((t) => {
+            const nameLow = `${t.name} ${t.toolName}`.toLowerCase()
+            const descLow = (t.description ?? '').toLowerCase()
+            let score = 0
+            for (const term of queryTerms) {
+              if (nameLow.includes(term)) score += 3
+              else if (descLow.includes(term)) score += 1
+              else if (srvName.includes(term)) score += 0.25
+            }
+            return { tool: t, score }
+          })
+          .filter((x) => x.score > 0)
+          .sort((a, b) => b.score - a.score)
+        filtered = scored.length ? scored.map((x) => x.tool) : serverFilter ? rawTools : []
+      }
       if (!queryTerms.length || filtered.length || serverFilter) {
         entries.push({ serverId: c.id, serverName: c.name, state, loaded: state === 'ready', tools: filtered })
       }

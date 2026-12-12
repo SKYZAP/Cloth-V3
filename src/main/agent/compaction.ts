@@ -35,6 +35,12 @@ export function cutOffEmpty(m: AgentMessage | undefined): boolean {
   return !m.content.some((c) => (c.type === 'text' && c.text.trim()) || c.type === 'toolCall')
 }
 
+/** Any assistant turn that ended (length or normal stop) with neither visible text nor tool calls. */
+export function silentEmptyReply(m: AgentMessage | undefined): boolean {
+  if (!m || m.role !== 'assistant' || (m.stopReason !== 'length' && m.stopReason !== 'stop')) return false
+  return !m.content.some((c) => (c.type === 'text' && c.text.trim()) || c.type === 'toolCall')
+}
+
 /** The latest step's tool results: the run of results at the end of the history. */
 export function latestResults(messages: AgentMessage[]): AgentMessage[] {
   let i = messages.length

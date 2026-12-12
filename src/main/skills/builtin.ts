@@ -252,62 +252,69 @@ mug = _body | add(_handle)
   {
     name: 'threejs-environments',
     description:
-      'Photorealistic real-time 3D environments, architectural interiors, liminal spaces, and interactive worlds in Three.js (WebGL2 / WebGPU) with visual self-critique via look_at_swatch. Use whenever building walkable 3D scenes, rooms, corridors, lighting studies, procedural PBR materials, or replicating the look of a reference photograph in Three.js.',
+      'Photorealistic real-time 3D environments, architectural interiors, liminal spaces, and interactive worlds in Three.js (WebGL2 / WebGPU) with multi-view visual self-critique via look_at_swatch. Use whenever building walkable 3D scenes, rooms, corridors, lighting studies, procedural PBR materials, or replicating the look of a reference photograph in Three.js.',
     body: `# Photorealistic 3D Environments in Three.js
 
-Use this skill when building real-time 3D worlds, architectural interiors, or matching the exact mood and materials of a reference image in Three.js (either as a workspace HTML app or via \`publish_swatch\`). For solid mechanical CAD / \`.glb\` / \`.step\` parts, use the \`3d-modeling\` (Sculta) skill instead.
+Use this skill when building real-time 3D worlds, architectural interiors, or matching the exact mood and materials of a reference image in Three.js (either as a workspace HTML app or via \`publish_swatch\`). **Never load \`3d-modeling\` (Sculta CAD) for Three.js scenes** — \`3d-modeling\` is strictly for mechanical CAD / \`.glb\` / \`.step\` parts.
 
 ---
 
-## 1. Mandatory Look-Dev & Visual Self-Critique Loop
+## 1. Anti-Thrash Look-Dev Workflow (2–3 Holistic Passes, Not 50 Micro-Edits)
 
-Never ship a 3D environment blind. Treat it like a film/game look-dev pass:
+Never blindly nudge one constant per screenshot. Follow a disciplined film/game look-dev workflow:
 
-1. **Deconstruct the reference first** (before writing code):
-   - **Lighting & temperature split:** Identify key vs. fill color temperatures (e.g., cool \`5500K\` daylight fixtures vs. aged \`3200K\` warm tubes), shadow softness, and how bright ceilings/floors look relative to walls.
-   - **Contact AO & grime:** Note corner darkening (wall-to-floor, wall-to-ceiling, wall-to-wall), baseboard contact lines, and moisture/wear gradients.
-   - **Surface micro-detail & roughness contrast:** Identify what catches grazing specular light (damp/matted carpet paths, painted trim, ceiling T-bars, prismatic light diffusers) vs. dead-matte surfaces.
-   - **Depth & atmosphere:** Sample the **dark shadowed haze color** at the end of corridors (not the lit midtone!), plus lens FOV, eye height (\`~1.60–1.65 m\`), and subtle halation/grain.
-2. **Always support \`?preview=1\`** in interactive scenes so the hero view renders immediately without title/pointer-lock overlays blocking the camera.
-3. **Render & inspect with \`look_at_swatch\`:**
-   - Workspace HTML: \`look_at_swatch({ path: "path/to/index.html", query: "preview=1", width: 1280, height: 720, settleMs: 1800 })\` (or pass \`click: "#enter-btn"\`).
-   - Published Swatch: \`look_at_swatch({ id: "<swatchId>", query: "preview=1", width: 1280, height: 720, settleMs: 1800 })\`.
-   - Fix **every** browser console / WebGL shader error reported by \`look_at_swatch\`.
-4. **Critique the rendered screenshot against the 6-Point Realism Checklist** and run **1–2 targeted refinement passes** until exposure, fog, AO, UV scale, trim, and texture feel genuinely photographic.
+1. **Solve Camera & Architecture Analytically FIRST (before writing code):**
+   - Measure the reference photo's vanishing point, eye height (\`~1.42–1.62 m\`), vertical FOV (\`44–54°\`, ~35 mm lens), camera yaw/pitch, and ceiling height (\`H ~2.85–3.0 m\`).
+   - Compute world \`(x, z)\` coordinates of every hero landmark (foreground framing walls, central piers, doorways, corridor width) directly from the camera projection math so framing lands ~95% accurate on **Pass 1**.
+   - Identify **actual luminance levels** of ceiling, walls, floor, and shadowed corridor haze — never guess bright showroom white for a moody interior!
+2. **Always support \`?preview=1\` + camera-view query presets** (e.g. \`?preview=1\`, \`?preview=1&view=corridor\`, \`?preview=1&view=closeup\`, \`?preview=1&view=deep\`) so \`look_at_swatch\` can inspect **multiple angles in a single batch call** without overfitting to the spawn camera.
+3. **Inspect with multi-view \`look_at_swatch\`:**
+   - Batch up to 4 viewpoints in **one** call:
+     \`look_at_swatch({ path: "path/to/index.html", width: 1280, height: 853, views: [{ label: "spawn", query: "preview=1" }, { label: "corridor", query: "preview=1&view=corridor" }, { label: "deep", query: "preview=1&view=deep" }] })\`
+   - Fix **every** browser console / WebGL shader error reported.
+4. **Holistic Pass Discipline:** Group ALL exposure, material, geometry, and lighting fixes into **1–2 comprehensive refinement passes** (max ~3–5 \`look_at_swatch\` calls total). Keep standalone HTML scenes clean and concise (~700–1,400 lines) — avoid bloating past 2,000 lines or running \`prettier\` mid-edit loop (which breaks subsequent exact-match edits).
 
 ---
 
-## 2. The 6-Point Photorealism Checklist
+## 2. The 7-Point Photorealism Checklist
 
-### 1. Renderer & GPU Post-Processing (No Empty WebGPU Shells)
-- Prefer **\`THREE.WebGLRenderer\`** + **\`EffectComposer\`** (\`RenderPass\` → **\`GTAOPass\`** for contact AO → **\`UnrealBloomPass\`** with threshold \`0.95–1.15\`, strength \`0.22–0.38\`, radius \`0.65\` for soft light halation → **\`OutputPass\`** + subtle film grain & lens vignette shader).
-- Use \`THREE.ACESFilmicToneMapping\` or \`THREE.AgXToneMapping\`, \`THREE.PCFSoftShadowMap\`, and \`texture.anisotropy = renderer.capabilities.getMaxAnisotropy()\` (typically \`16\` — critical so floors/carpets stay crisp at shallow grazing angles!).
-- Only use \`WebGPURenderer\` when you explicitly wire TSL \`PostProcessing\` (\`pass\`, \`ao\`, \`bloom\`). Never import \`three.webgpu.js\` and leave post-processing unconfigured.
+### 1. Renderer & Photographic Post-Processing
+- Use **\`THREE.WebGLRenderer\`** + **\`EffectComposer\`**: \`RenderPass\` → **\`GTAOPass\`** (tight interior radius \`0.4–0.55 m\`) → **\`UnrealBloomPass\`** (high threshold \`1.08–1.25\`, strength \`0.22–0.32\`, radius \`0.68\` so ONLY glowing light fixtures softly halate — never walls or ceiling tiles!) → **\`OutputPass\`** → subtle **Camera Optics \`ShaderPass\`** (\`1.1%\` 35 mm barrel distortion, edge-only chromatic aberration, corner vignetting, and shadow-weighted animated sensor grain).
+- Use \`THREE.ACESFilmicToneMapping\` (tune exposure \`0.75–0.92\` for moody interiors), \`THREE.PCFSoftShadowMap\`, and \`texture.anisotropy = renderer.capabilities.getMaxAnisotropy()\` (\`16\`).
 
-### 2. World-Space Uniform UVs (Never Stretch Shared BoxGeometry!)
-- **CRITICAL BUG TO AVOID:** Calling \`mesh.scale.set(length, 1, 1)\` on a shared \`BoxGeometry(1, H, T)\` with a fixed \`texture.repeat\` stretches wallpaper, brick, and tile 4×–10× on long walls!
-- Instead, write a \`createSizedBoxGeometry(w, h, d, tileSizeX, tileSizeY)\` helper that writes UV coordinates in **real physical metres** on every face (including narrow pillar edges/jambs), OR use world-space triplanar UVs inside a shader.
+### 2. Zero Fake Static Emissives — Use Analytical Multi-Fixture GI + Dynamic Light Pool
+- **BANNED ANTI-PATTERN:** Never put flat \`emissive\` on ceiling tiles or clone hardcoded per-wall emissive materials for the spawn angle! Flat emissive makes ceilings look self-glowing in dark rooms and creates abrupt fake lighting seams the moment the player walks around.
+- **Walkable Real-Time GI Pattern:**
+  1. Populate **every** walkable room/procedural cell with consistent ceiling fixtures (mix cool daylight \`~5200K\`, aged warm \`~3100K\`, occasional dim/flickering or dead fixtures).
+  2. Maintain a dynamic pool of **8–10 real \`SpotLight\`s** (top 2 shadow-casting) bound smoothly to the nearest active fixtures around the player every frame.
+  3. Inject an **analytical indirect GI bounce pass** via \`material.onBeforeCompile\` passing a \`vec4 uGiPos[24]\` + \`vec3 uGiCol[24]\` uniform array of the nearest 24 active fixtures:
+     - **Ceiling tiles** receive tight physical bounce light right around active troffers and drop into true dark moody shadow in unlit corners and dark rooms.
+     - **Walls & carpet** receive smooth soft multi-fixture light pools + vertical wall-to-floor and wall-to-ceiling crevice AO everywhere you walk.
 
-### 3. Architectural Trim, Massing & Grid Alignment
-- **Baseboards / skirting:** Run continuous \`0.09–0.12 m\` tall baseboards along every wall-floor junction with a slightly darker/satin material (\`roughness: 0.65–0.75\`) and a thin shadow reveal.
-- **Solid architectural massing:** Build central pillars, piers, and doorway reveals as real volumes with depth, not paper-thin single-sheet planes.
-- **Ceiling grid alignment:** Drop ceilings use **2:1 rectangular tiles** (e.g., \`0.60 m × 1.20 m\`) framed by recessed dark metal T-bar runners. **Snap every recessed ceiling light troffer strictly to an exact grid bay**—never float light slabs across tile seams!
-- **Textured light fixtures:** Give every overhead troffer a recessed metal bezel + procedural **prismatic/ribbed diffuser texture** showing twin internal fluorescent tubes and darkened corners—never a flat solid white rectangle.
+### 3. Zero-Moiré Drop Ceilings & Grid-Snapped Recessed Troffers
+- **BANNED ANTI-PATTERN:** Never build thin black/dark 3D ceiling runner boxes across large halls — at grazing distances they cause severe checkerboard moiré and wall-top notches!
+- Instead, render acoustic mineral-fiber tiles AND their matte painted off-white T-bar metal grid + narrow 3 mm recessed bevel shadow inside a **mipmapped \`1024×1024\` PBR texture (\`anisotropy: 16\`) + Sobel normal + roughness map**.
+- Keep macro ceiling water stains **world-space in the shader** (never bake a circular stain into a tiled canvas texture, or it visibly repeats every 2 tiles!).
+- Snap every recessed troffer strictly onto the ceiling tile grid, with thin bright-matte trim (no thick dark border outline) and a procedural **twin-tube prismatic diffuser texture** (\`emissiveMap\`).
 
-### 4. Directional Lighting, Shadow Hygiene & Temperature Variation
-- **Avoid omnidirectional \`PointLight\` wall-bleed:** Overhead ceiling troffers shine *downward* through diffusers—they do not blast light upward onto the ceiling or bleed shadowlessly through solid walls!
-- Use downward **\`THREE.SpotLight\`** pools (wide angle \`~65–78°\`, soft \`penumbra: 0.85–1.0\`, \`decay: 2\`, \`castShadow: true\` on hero/nearby lights with \`1024×1024\` shadow maps and clean \`normalBias\`) or \`RectAreaLight\` for hero fixtures.
-- Keep ambient/hemisphere fill **low and moody** (\`0.08–0.20\`) so architectural shadows and crevices carry real depth.
-- **Vary fixture color temperatures and output:** Mix cool daylight (\`~5500K\`, \`#edf5ff\`), aged warm fluorescent (\`~3200K\`, \`#ffd994\`), and dim/flickering dying fixtures—matching each fixture’s emissive diffuser material to its light!
+### 4. World-Space Uniform UVs & Zero-Z-Fighting Trim
+- Never stretch shared \`BoxGeometry\` via \`mesh.scale\` — write \`createWorldBox(w, h, d, tileX, tileY)\` with UVs in real physical metres on every face.
+- **Mitered offset baseboards:** Offset continuous \`0.10–0.12 m\` vinyl cove baseboards \`+0.006–0.008 m\` proud of walls with clean non-overlapping corner lengths (zero z-fighting stripes!).
+- **Strict height clamping:** Clamp every wall, column, doorway lintel, and pilaster to \`y <= H\` so nothing ever pokes through the ceiling; embed pilasters \`0.05–0.10 m\` into their backing wall so zero 1 px light slivers appear.
 
-### 5. Real PBR Maps (Normal + Roughness + Macro Breakup)
-- Never stop at a \`512×512\` albedo + grayscale \`bumpMap\` with flat scalar \`roughness: 0.99\`.
-- Generate **full PBR map sets** (\`map\` + **Sobel tangent-space \`normalMap\`** + **\`roughnessMap\`** + **vertical wall AO gradient**) at \`1024×1024\` for hero surfaces (carpet, wallpaper, ceiling tiles, concrete, wood).
-- **Break up visible tiling:** Inject low-frequency **world-space noise** (via \`material.onBeforeCompile\` sampling \`vWorldPos.xz\` / \`vWorldPos.xyz\`) to add \`8–20 m\` macro damp stains, traffic wear paths, ceiling tile age variation, and subtle roughness modulation (\`0.78–0.98\` on damp/worn carpet so grazing overhead light catches realistically!).
+### 5. Close-Up Proof PBR Maps & Sparse Real-World Infrastructure
+- Generate \`1024×1024\` albedo + Sobel \`normalMap\` + \`roughnessMap\` for hero surfaces:
+  - **Walls:** Micro paper/plaster grain + subtle drywall waviness normal + vertical wallpaper seams every \`0.53 m\` + lower-wall capillary damp gradient.
+  - **Floors/Carpet:** Dual-scale loop-pile grain + world-space FBM traffic wear + slightly lower roughness (\`0.72–0.80\`) on damp patches to catch grazing sheen.
+- Keep liminal interiors empty of furniture, yet add **ultra-sparse building infrastructure** (yellowed duplex wall electrical outlets near baseboards, occasional white louvered HVAC ceiling return grilles, tiny recessed chrome ceiling sprinkler heads) to sell physical reality up close.
 
 ### 6. Atmosphere, Fog & Camera Calibration
-- Set \`FogExp2\` color to the **deep shadowed corridor haze** (dark desaturated ochre/charcoal, never bright khaki) so distant rooms melt believably into gloom.
-- Keep camera vertical FOV natural (\`50–60°\`, ~35 mm full-frame lens) at realistic eye height (\`1.60–1.65 m\`) with subtle head-bob and level horizon.
+- Sample \`FogExp2\` color from the **deep shadowed corridor haze** (dark desaturated olive/charcoal, never bright khaki).
+- Keep \`HemisphereLight\` / \`AmbientLight\` very low (\`0.06–0.16\`) so shadows and architectural corners retain depth.
+
+### 7. Graceful First-Person Controls & Pointer-Lock Fallback
+- Add \`user-select: none\` to entry overlays.
+- Always wrap \`requestPointerLock()\` in \`try/catch\` AND handle rejected promises (\`.catch(() => {})\`), call \`canvas.focus({ preventScroll: true })\`, and dismiss \`#entry-screen\` immediately on click — falling back seamlessly to **click-and-drag mouse look + Left/Right arrow (or Q/E) yaw turning** alongside \`WASD\` + \`Shift\` and smooth circle-vs-AABB sliding collision.
 
 ---
 
@@ -361,40 +368,41 @@ function createWorldUVBox(w, h, d, tileW = 1.0, tileH = 1.0) {
 }
 \`\`\`
 
-### World-Space Macro Stain, Roughness & Vertical Wall-Contact AO (\`onBeforeCompile\`)
+### Analytical Multi-Fixture GI Bounce & World-Space Macro Realism (\`onBeforeCompile\`)
 \`\`\`js
-function applyMacroRealism(material, { wallHeight = 2.95, verticalAO = false, stainStrength = 0.22 } = {}) {
+// Maintain shared uniforms updated per frame with the nearest 24 active light fixtures:
+// giUniforms = { uGiPos: { value: Array(24).fill(vec4(x,y,z,intensity)) }, uGiCol: { value: Array(24).fill(vec3(r,g,b)) } }
+function applyMacroRealism(material, giUniforms, { mode = 'wall', wallHeight = 2.86, stainStrength = 0.14, giStrength = 0.36, giRadius = 5.0 } = {}) {
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uGiPos = giUniforms.uGiPos;
+    shader.uniforms.uGiCol = giUniforms.uGiCol;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\\nvarying vec3 vClothWorldPos;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\\nvClothWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\\nvarying vec3 vWPos;\\nvarying vec3 vWNorm;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\\nvWNorm = normalize(mat3(modelMatrix) * objectNormal);');
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        \`#include <common>
-        varying vec3 vClothWorldPos;
-        float _h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float _vnoise(vec2 p){
-          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(_h21(i), _h21(i + vec2(1,0)), f.x), mix(_h21(i + vec2(0,1)), _h21(i + vec2(1,1)), f.x), f.y);
+      .replace('#include <common>', \`#include <common>
+        varying vec3 vWPos; varying vec3 vWNorm;
+        uniform vec4 uGiPos[24]; uniform vec3 uGiCol[24];
+        float _h(vec2 p){ p=fract(p*vec2(127.1,311.7)); p+=dot(p,p+34.53); return fract(p.x*p.y); }
+        float _n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(_h(i),_h(i+vec2(1,0)),f.x),mix(_h(i+vec2(0,1)),_h(i+vec2(1,1)),f.x),f.y); }
+        float _fbm(vec2 p){ return _n(p)*0.55+_n(p*2.1+5.7)*0.30+_n(p*4.3+11.3)*0.15; }\`)
+      .replace('#include <color_fragment>', \`#include <color_fragment>
+        float _m = _fbm(vWPos.xz * 0.23 + vWPos.y * 0.14);
+        diffuseColor.rgb *= mix(1.0 - \${stainStrength.toFixed(2)}, 1.0 + \${(stainStrength * 0.42).toFixed(2)}, _m);
+        \${mode === 'wall' ? \`float _y = clamp(vWPos.y / \${wallHeight.toFixed(2)}, 0.0, 1.0);
+        diffuseColor.rgb *= mix(0.76, 1.0, smoothstep(0.0, 0.13, _y)) * mix(0.84, 1.0, smoothstep(0.0, 0.09, 1.0 - _y));\` : ''}\`)
+      .replace('#include <lights_fragment_end>', \`#include <lights_fragment_end>
+        vec3 _gi = vec3(0.0); vec3 _nn = normalize(vWNorm);
+        for (int i = 0; i < 24; i++) {
+          vec4 lp = uGiPos[i]; if (lp.w <= 0.001) continue;
+          vec2 dXZ = lp.xz - vWPos.xz; float d2XZ = dot(dXZ, dXZ);
+          \${mode === 'ceiling'
+            ? \`_gi += uGiCol[i] * (lp.w / pow(1.0 + d2XZ / \${(giRadius * giRadius * 0.24).toFixed(2)}, 1.45) * 0.62 + lp.w * 0.55 / (1.0 + d2XZ / 1.55));\`
+            : \`vec3 toL = vec3(lp.x - vWPos.x, (lp.y - 0.5) - vWPos.y, lp.z - vWPos.z);
+              float d2 = dot(toL, toL) + 0.5; float ndl = max(0.0, dot(_nn, toL * inversesqrt(d2)));
+              _gi += uGiCol[i] * (lp.w * (ndl * 0.65 + 0.35) / pow(1.0 + d2 / \${(giRadius * giRadius * 0.36).toFixed(2)}, 1.35));\`}
         }
-        float _fbm(vec2 p){ return _vnoise(p)*0.55 + _vnoise(p*2.13+7.1)*0.30 + _vnoise(p*4.41+13.7)*0.15; }\`
-      )
-      .replace(
-        '#include <color_fragment>',
-        \`#include <color_fragment>
-        float _macro = _fbm(vClothWorldPos.xz * 0.24 + vClothWorldPos.y * 0.15);
-        diffuseColor.rgb *= mix(1.0 - \${stainStrength.toFixed(2)}, 1.0 + \${(stainStrength * 0.45).toFixed(2)}, _macro);
-        \${verticalAO ? \`float _y01 = clamp(vClothWorldPos.y / \${wallHeight.toFixed(2)}, 0.0, 1.0);
-        float _aoBot = smoothstep(0.0, 0.14, _y01);
-        float _aoTop = smoothstep(0.0, 0.10, 1.0 - _y01);
-        diffuseColor.rgb *= mix(0.58, 1.0, _aoBot * _aoTop);\` : ''}\`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        \`#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (_fbm(vClothWorldPos.xz * 0.32 + 4.2) - 0.5) * 0.16, 0.45, 1.0);\`
-      );
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * _gi * \${giStrength.toFixed(2)};\`);
   };
 }
 \`\`\`

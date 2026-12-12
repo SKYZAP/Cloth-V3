@@ -593,11 +593,38 @@ export const BUILTINS: BuiltinSpec[] = [
     async run(p, ctx) {
       if (!allowedSkill(ctx.scope, p.name)) throw new Error(`The skill "${p.name}" is not available here`)
       if (p.file) return { text: await ctx.deps.skills.readFile(p.name, p.file), details: { skill: p.name, file: p.file } }
-      const s = await ctx.deps.skills.get(p.name)
-      const extra = s.files.filter((f) => f !== 'SKILL.md' && f !== 'evals.json')
-      return {
-        text: `# Skill: ${s.name}\n${s.description}\n\n${ctx.deps.skills.instructions(s)}${extra.length ? `\n\nBundled files (read with skill_use + file): ${extra.join(', ')}` : ''}`,
-        details: { skill: s.name }
+      try {
+        const s = await ctx.deps.skills.get(p.name)
+        const extra = s.files.filter((f) => f !== 'SKILL.md' && f !== 'evals.json')
+        return {
+          text: `# Skill: ${s.name}\n${s.description}\n\n${ctx.deps.skills.instructions(s)}${extra.length ? `\n\nBundled files (read with skill_use + file): ${extra.join(', ')}` : ''}`,
+          details: { skill: s.name }
+        }
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code
+        if (code === 'ENOENT') {
+          const available = (await ctx.deps.skills.list().catch(() => []))
+            .filter((s) => allowedSkill(ctx.scope, s.name))
+            .map((s) => s.name)
+          const q = p.name.toLowerCase()
+          const terms = q.split(/[-_\s]+/).filter((t) => t.length >= 2)
+          const close = available
+            .map((name) => ({ name, score: terms.filter((t) => name.includes(t)).length }))
+            .filter((x) => x.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 6)
+            .map((x) => x.name)
+          const hint = close.length
+            ? ` Closest installed skills: ${close.join(', ')}.`
+            : available.length
+              ? ` Installed skills include: ${available.slice(0, 12).join(', ')}.`
+              : ''
+          return {
+            text: `Skill "${p.name}" is not installed — do not retry it.${hint} Only load skills listed in the system prompt.`,
+            details: { skill: p.name }
+          }
+        }
+        throw err
       }
     }
   }),
@@ -969,29 +996,41 @@ export const BUILTINS: BuiltinSpec[] = [
       const load = p.load ?? (!!p.server || !!p.query)
       const entries = await mcp.discover(ctx.scope.mcpServers!, { query: p.query, server: p.server, load })
       if (!entries.length) return { text: 'No matching MCP servers or tools found.' }
-      let loadedAny = false
+      let loadedNew = false
+      let alreadyLoaded = false
       if (load) {
         ctx.scope.mcpLoaded ??= new Set<string>()
         for (const e of entries) {
           if (e.loaded) {
-            ctx.scope.mcpLoaded.add(e.serverId)
-            loadedAny = true
+            if (ctx.scope.mcpLoaded.has(e.serverId)) {
+              alreadyLoaded = true
+            } else {
+              ctx.scope.mcpLoaded.add(e.serverId)
+              loadedNew = true
+            }
           }
         }
-        if (loadedAny) ctx.scope.onToolsChanged?.()
+        if (loadedNew) ctx.scope.onToolsChanged?.()
       }
       const lines: string[] = []
+      let sampleTool: string | undefined
       for (const e of entries) {
         lines.push(`### ${e.serverName} (${e.state}${e.loaded && load ? ', tools loaded' : ''})`)
         if (!e.tools.length) lines.push('- (no matching tools)')
         else {
           for (const t of e.tools.slice(0, 40)) {
+            if (!sampleTool) sampleTool = t.toolName
             lines.push(`- \`${t.toolName}\`: ${t.description || t.name}${t.readOnly ? ' [read-only]' : ''}`)
           }
           if (e.tools.length > 40) lines.push(`- … and ${e.tools.length - 40} more`)
         }
       }
-      if (loadedAny) lines.push('', 'Loaded tools are now active and can be called directly on your next step.')
+      const sampleHint = sampleTool ? ` (e.g. \`${sampleTool}\`)` : ''
+      if (loadedNew) {
+        lines.push('', `Loaded tools are now active and callable directly by their exact names above${sampleHint} on your next step. Do not call mcp_discover again for these servers.`)
+      } else if (alreadyLoaded) {
+        lines.push('', `These tools are ALREADY loaded and callable right now by their exact names above${sampleHint}. Call them directly instead of calling mcp_discover again.`)
+      }
       return { text: lines.join('\n') }
     }
   }),
