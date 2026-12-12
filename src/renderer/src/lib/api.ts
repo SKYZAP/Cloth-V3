@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ClothApi, EventMap } from '@shared/api'
+import { getCache, hasCache, setCache } from './cache'
 
 /** Typed proxy over the single IPC channel: api.rag.search(...) → invoke('rag.search', [...]). */
 const nsCache = new Map<string, object>()
@@ -56,19 +57,30 @@ export function useEvent<K extends keyof EventMap>(channel: K, handler: Handler<
   useEffect(() => onEvent(channel, (p) => ref.current(p)), [channel])
 }
 
-/** Minimal async-data hook: { data, error, loading, reload, setData }. */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | undefined>(undefined)
+/** Minimal async-data hook with optional in-memory SWR cache: { data, error, loading, reload, setData }. */
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string) {
+  const [data, setDataState] = useState<T | undefined>(() => (cacheKey && hasCache(cacheKey) ? getCache<T>(cacheKey) : undefined))
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !(cacheKey && hasCache(cacheKey)))
   const seq = useRef(0)
+  const setData = useCallback(
+    (next: T | undefined | ((cur: T | undefined) => T | undefined)) => {
+      setDataState((prev) => {
+        const resolved = typeof next === 'function' ? (next as (p: T | undefined) => T | undefined)(prev) : next
+        if (cacheKey && resolved !== undefined) setCache(cacheKey, resolved)
+        return resolved
+      })
+    },
+    [cacheKey]
+  )
   const reload = useCallback(async () => {
     const id = ++seq.current
-    setLoading(true)
+    if (!cacheKey || !hasCache(cacheKey)) setLoading(true)
     try {
       const value = await fn()
       if (id === seq.current) {
-        setData(value)
+        if (cacheKey) setCache(cacheKey, value)
+        setDataState(value)
         setError(null)
       }
     } catch (err) {

@@ -207,7 +207,7 @@ ${files['components.css'] ?? ''}` }
   // Background commands (run_in_background) show as tabs in their chat's Terminals panel.
   background.showIn(terminals)
   runtime.attachTerminals(terminals)
-  const panel = new PanelService(chat, providers, terminals, containers)
+  const panel = new PanelService(chat, providers, terminals, containers, ctx.emit)
   const workflows = new WorkflowService(ctx, { providers, rag, skills, runtime, settings, web, custom, agents, containers })
   // The chat agent's hub tools (session_read, agent_create, …) act on the app through these.
   runtime.attachHub(buildHubAdmin({ chat, projects, agents, workflows, settings, providers }))

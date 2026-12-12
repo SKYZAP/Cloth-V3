@@ -39,6 +39,7 @@ import {
 } from '@phosphor-icons/react'
 import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, ContextUsage, PendingApproval, PendingNudge, PendingQuestion, PlanProposal, RagHit, Skill, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { lruSet } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { openSwatchInPanel } from '@/lib/swatchNav'
 import { forgetUnsent, loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
@@ -97,6 +98,21 @@ const COLLAPSED_KEY = 'cloth.projects.collapsed'
 const LOOSE = 'chats'
 const LIST_HIDDEN_KEY = 'cloth.chat.listHidden'
 const ARCHIVED_OPEN_KEY = 'cloth.chat.archivedOpen'
+
+/** Bounded LRU caches so switching between chats renders immediately on frame 0 while revalidating in the background. */
+const chatMessagesCache = new Map<string, UiMessage[]>()
+const chatUsageCache = new Map<string, ContextUsage | null>()
+const chatPrefetchInflight = new Set<string>()
+
+function prefetchChat(sessionId: string): void {
+  if (chatMessagesCache.has(sessionId) || chatPrefetchInflight.has(sessionId)) return
+  chatPrefetchInflight.add(sessionId)
+  void api.chat
+    .messages(sessionId)
+    .then((ms) => lruSet(chatMessagesCache, sessionId, ms, 30))
+    .catch(() => undefined)
+    .finally(() => chatPrefetchInflight.delete(sessionId))
+}
 
 /** A chat row's hover action (on phones always shown). */
 function RowAction({ label, danger, onClick, children }: { label: string; danger?: boolean; onClick(): void; children: ReactNode }) {
@@ -515,6 +531,8 @@ export function ChatPage() {
         data-chat-row={archived || job ? undefined : s.id}
         data-group={archived || job ? undefined : groupOf(s)}
         onClick={() => !dragged.current && (setActiveId(s.id), setOpen(true))}
+        onPointerEnter={() => prefetchChat(s.id)}
+        onFocus={() => prefetchChat(s.id)}
         onPointerDown={(e) => !job && startDrag(e, s)}
         onContextMenu={(e) => (e.preventDefault(), openMenu({ x: e.clientX, y: e.clientY }, chatEntries(s), s.title))}
         onKeyDown={(e) => {
@@ -782,7 +800,9 @@ function ChatView({
   const [renamingTitle, setRenamingTitle] = useState(false)
   useEffect(() => setRenamingTitle(false), [session.id])
   const side = useSideBySide()
-  const [messages, setMessages] = useState<UiMessage[]>([])
+  const cachedMsgs = chatMessagesCache.get(session.id)
+  const [messages, setMessages] = useState<UiMessage[]>(() => cachedMsgs ?? [])
+  const msgsSynced = useRef(cachedMsgs !== undefined)
   // The box starts with what was left unsent in this chat last time.
   const [draft, setDraft] = useState(() => loadUnsent(session.id))
   // A message another page started for this chat (Boards' "Open in chat"): in the box, ready to edit and send.
@@ -808,7 +828,7 @@ function ChatView({
   }, [session.id])
   const [approvals, setApprovals] = useState<PendingApproval[]>([])
   const [questions, setQuestions] = useState<PendingQuestion[]>([])
-  const [usage, setUsage] = useState<ContextUsage | null>(null)
+  const [usage, setUsage] = useState<ContextUsage | null>(() => chatUsageCache.get(session.id) ?? null)
   const [compacting, setCompacting] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const [skills, setSkills] = useState<Skill[]>([])
@@ -897,7 +917,7 @@ function ChatView({
   const [away, setAway] = useState(false)
   const [unseen, setUnseen] = useState(false)
   // Messages present when the chat opened render still; anything after animates in.
-  const initialIds = useRef<Set<string> | null>(null)
+  const initialIds = useRef<Set<string> | null>(cachedMsgs ? new Set(cachedMsgs.map((m) => m.id)) : null)
 
   useEffect(() => {
     void api.skills.list().then(setSkills).catch(() => undefined)
@@ -938,27 +958,49 @@ function ChatView({
   }
 
   useEffect(() => {
+    if (msgsSynced.current) lruSet(chatMessagesCache, session.id, messages, 30)
+  }, [session.id, messages])
+
+  useEffect(() => {
     cancelPendingMsgs()
+    let live = true
     void api.chat.messages(session.id).then((ms) => {
+      if (!live) return
+      msgsSynced.current = true
+      lruSet(chatMessagesCache, session.id, ms, 30)
       initialIds.current = new Set(ms.map((m) => m.id))
       setMessages(ms)
     })
-    void api.chat.pendingApprovals(session.id).then(setApprovals)
-    void api.chat.pendingQuestions(session.id).then(setQuestions)
+    void api.chat.pendingApprovals(session.id).then((as) => live && setApprovals(as))
+    void api.chat.pendingQuestions(session.id).then((qs) => live && setQuestions(qs))
     setShowArchived(false)
     setAltVersions({})
     pendingRegenUser.current = null
-    return () => cancelPendingMsgs()
+    return () => {
+      live = false
+      cancelPendingMsgs()
+    }
   }, [session.id])
   // Quietly re-sync after mobile/remote reconnect without losing unsent drafts or scroll.
   useEffect(() => {
     if (!reconnectTick) return
-    void api.chat.messages(session.id).then(setMessages).catch(() => undefined)
+    void api.chat.messages(session.id).then((ms) => {
+      msgsSynced.current = true
+      lruSet(chatMessagesCache, session.id, ms, 30)
+      setMessages(ms)
+    }).catch(() => undefined)
     void api.chat.pendingApprovals(session.id).then(setApprovals).catch(() => undefined)
     void api.chat.pendingQuestions(session.id).then(setQuestions).catch(() => undefined)
   }, [reconnectTick, session.id])
 
-  const refreshUsage = () => void api.chat.contextUsage(session.id).then(setUsage).catch(() => setUsage(null))
+  const refreshUsage = () =>
+    void api.chat
+      .contextUsage(session.id)
+      .then((u) => {
+        lruSet(chatUsageCache, session.id, u, 30)
+        setUsage(u)
+      })
+      .catch(() => setUsage(null))
   useEffect(refreshUsage, [session.id, session.model?.modelId, session.contextLimit])
 
   useEvent('chat', (e) => {

@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { Brain, MagnifyingGlass, Plus } from '@phosphor-icons/react'
 import type { MemoryRecord, MemoryScopeKind } from '../../../main/agent/memory-store'
 import { api } from '@/lib/api'
+import { getCache, setCache } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
 import { Button, Input, Segmented, Textarea, confirmAction } from '@/components/ui'
@@ -31,7 +32,8 @@ export function MemoriesPage() {
   const settings = useApp((s) => s.settings)
   const [filter, setFilter] = useState<'all' | MemoryScopeKind>('all')
   const [query, setQuery] = useState('')
-  const [items, setItems] = useState<MemoryRecord[]>([])
+  const cacheKey = `memories:${filter}:${query.trim()}`
+  const [items, setItems] = useState<MemoryRecord[]>(() => getCache<MemoryRecord[]>('memories:all:') ?? [])
   const [loading, setLoading] = useState(false)
   const [changes, setChanges] = useState(0)
 
@@ -42,13 +44,17 @@ export function MemoriesPage() {
   const [newTags, setNewTags] = useState('')
 
   const load = useCallback(async () => {
-    setLoading(true)
+    const cached = getCache<MemoryRecord[]>(cacheKey)
+    if (cached) setItems(cached)
+    else setLoading(true)
     try {
-      setItems(await api.memories.search({ query: query.trim() || undefined, scope: filter === 'all' ? undefined : filter, limit: 100 }))
+      const next = await api.memories.search({ query: query.trim() || undefined, scope: filter === 'all' ? undefined : filter, limit: 100 })
+      setCache(cacheKey, next)
+      setItems(next)
     } finally {
       setLoading(false)
     }
-  }, [filter, query])
+  }, [cacheKey, filter, query])
 
   useEffect(() => {
     const t = setTimeout(() => void load(), query ? 160 : 0)

@@ -267,6 +267,7 @@ else {
     services.boards.stop()
     services.lsp.disposeAll()
     services.panel.terminals.killAll()
+    services.panel.disposeWatchers()
     void Promise.allSettled([services.mcp.stop(), services.web.stop(), services.remote.stop(), services.swatches.stop(), services.containers.stopAll(), services.mcpClients.stopAll(), services.runs.stopAll(), services.background.stopAll()]).finally(() => app.quit())
   })
 }

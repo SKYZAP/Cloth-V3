@@ -4,6 +4,7 @@ import { Bell, CaretLeft, CaretRight, GearSix, MagnifyingGlass, X } from '@phosp
 import { NAV } from './lib/nav'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useApp, type Page } from './lib/store'
+import { PAGE_LOADERS, preloadPage } from './lib/preload'
 import { useEvent } from './lib/api'
 import { attentionCountFor, useChatRuntime, useChatRuntimeBridge } from './lib/chatRuntime'
 import type { McpStatus } from '@shared/types'
@@ -19,53 +20,25 @@ import { Tooltip } from './components/Tooltip'
 const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: m.MobileShell })))
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
 
-// Every page loads on demand so startup parses only the active screen; hovering a nav item prefetches its chunk.
-const LOADERS = {
-  chat: () => import('./pages/Chat'),
-  dashboard: () => import('./pages/Dashboard'),
-  knowledge: () => import('./pages/Knowledge'),
-  memories: () => import('./pages/Memories'),
-  arena: () => import('./pages/Evals'),
-  evals: () => import('./pages/Evals'),
-  skills: () => import('./pages/Skills'),
-  agents: () => import('./pages/Agents'),
-  tools: () => import('./pages/Tools'),
-  workflows: () => import('./pages/Workflows'),
-  providers: () => import('./pages/models/Library'),
-  run: () => import('./pages/models/LocalModels'),
-  mcp: () => import('./pages/Mcp'),
-  boards: () => import('./pages/Boards'),
-  swatches: () => import('./pages/Swatches'),
-  design: () => import('./pages/Design'),
-  settings: () => import('./pages/Settings')
-} satisfies Record<Page, () => Promise<unknown>>
-
-const preloaded = new Set<Page>()
-function preloadPage(page: Page) {
-  if (preloaded.has(page)) return
-  preloaded.add(page)
-  void LOADERS[page]().catch(() => preloaded.delete(page))
-}
-
-const ChatPage = lazy(() => LOADERS.chat().then((m) => ({ default: m.ChatPage })))
-const DashboardPage = lazy(() => LOADERS.dashboard().then((m) => ({ default: m.DashboardPage })))
-const KnowledgePage = lazy(() => LOADERS.knowledge().then((m) => ({ default: m.KnowledgePage })))
-const MemoriesPage = lazy(() => LOADERS.memories().then((m) => ({ default: m.MemoriesPage })))
-const EvalsPage = lazy(() => LOADERS.evals().then((m) => ({ default: m.EvalsPage })))
-const SkillsPage = lazy(() => LOADERS.skills().then((m) => ({ default: m.SkillsPage })))
-const AgentsPage = lazy(() => LOADERS.agents().then((m) => ({ default: m.AgentsPage })))
-const ToolsPage = lazy(() => LOADERS.tools().then((m) => ({ default: m.ToolsPage })))
-const WorkflowsPage = lazy(() => LOADERS.workflows().then((m) => ({ default: m.WorkflowsPage })))
-const LibraryPage = lazy(() => LOADERS.providers().then((m) => ({ default: m.LibraryPage })))
-const LocalPage = lazy(() => LOADERS.run().then((m) => ({ default: m.LocalPage })))
-const McpPage = lazy(() => LOADERS.mcp().then((m) => ({ default: m.McpPage })))
+const ChatPage = lazy(() => PAGE_LOADERS.chat().then((m) => ({ default: m.ChatPage })))
+const DashboardPage = lazy(() => PAGE_LOADERS.dashboard().then((m) => ({ default: m.DashboardPage })))
+const KnowledgePage = lazy(() => PAGE_LOADERS.knowledge().then((m) => ({ default: m.KnowledgePage })))
+const MemoriesPage = lazy(() => PAGE_LOADERS.memories().then((m) => ({ default: m.MemoriesPage })))
+const EvalsPage = lazy(() => PAGE_LOADERS.evals().then((m) => ({ default: m.EvalsPage })))
+const SkillsPage = lazy(() => PAGE_LOADERS.skills().then((m) => ({ default: m.SkillsPage })))
+const AgentsPage = lazy(() => PAGE_LOADERS.agents().then((m) => ({ default: m.AgentsPage })))
+const ToolsPage = lazy(() => PAGE_LOADERS.tools().then((m) => ({ default: m.ToolsPage })))
+const WorkflowsPage = lazy(() => PAGE_LOADERS.workflows().then((m) => ({ default: m.WorkflowsPage })))
+const LibraryPage = lazy(() => PAGE_LOADERS.providers().then((m) => ({ default: m.LibraryPage })))
+const LocalPage = lazy(() => PAGE_LOADERS.run().then((m) => ({ default: m.LocalPage })))
+const McpPage = lazy(() => PAGE_LOADERS.mcp().then((m) => ({ default: m.McpPage })))
 // The llama.cpp update check and its notification, and the toast while it updates: loaded after the first screen.
 const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
 const EngineUpdateToast = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateToast })))
-const BoardsPage = lazy(() => LOADERS.boards().then((m) => ({ default: m.BoardsPage })))
-const SwatchesPage = lazy(() => LOADERS.swatches().then((m) => ({ default: m.SwatchesPage })))
-const DesignPage = lazy(() => LOADERS.design().then((m) => ({ default: m.DesignPage })))
-const SettingsPage = lazy(() => LOADERS.settings().then((m) => ({ default: m.SettingsPage })))
+const BoardsPage = lazy(() => PAGE_LOADERS.boards().then((m) => ({ default: m.BoardsPage })))
+const SwatchesPage = lazy(() => PAGE_LOADERS.swatches().then((m) => ({ default: m.SwatchesPage })))
+const DesignPage = lazy(() => PAGE_LOADERS.design().then((m) => ({ default: m.DesignPage })))
+const SettingsPage = lazy(() => PAGE_LOADERS.settings().then((m) => ({ default: m.SettingsPage })))
 
 const NAV_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
 const PAGE_EASE = [0.16, 1, 0.3, 1] as const
@@ -138,13 +111,7 @@ export function PageContent({ page }: { page: Page }) {
         {page !== 'chat' && (
           <ErrorBoundary resetKey={page} label="page">
             <Suspense fallback={<PageSkeleton />}>
-              <motion.div
-                key={page}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.14, ease: PAGE_EASE }}
-                className="h-full w-full"
-              >
+              <div className="h-full w-full">
                 {page === 'dashboard' && <DashboardPage />}
                 {page === 'boards' && <BoardsPage />}
                 {page === 'swatches' && <SwatchesPage />}
@@ -161,7 +128,7 @@ export function PageContent({ page }: { page: Page }) {
                 {page === 'mcp' && <McpPage />}
                 {page === 'design' && <DesignPage />}
                 {page === 'settings' && <SettingsPage />}
-              </motion.div>
+              </div>
             </Suspense>
           </ErrorBoundary>
         )}

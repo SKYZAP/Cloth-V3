@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import type { SystemUsage } from '@shared/types'
 import { api } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
+import { preloadPage } from '@/lib/preload'
 import { attempt, useApp, type Page } from '@/lib/store'
 import { Button, Modal } from '@/components/ui'
 import { SectionHeader } from '@/components/SectionHeader'
@@ -20,9 +22,9 @@ const TABS: { page: Page; label: string }[] = [
   { page: 'evals', label: 'Evals' }
 ]
 
-/** What this PC is using, every `every` ms while mounted. */
+/** What this PC is using, every `every` ms while mounted (keeps last reading cached across tab switches). */
 function useUsage(every: number): SystemUsage | null {
-  const [usage, setUsage] = useState<SystemUsage | null>(null)
+  const [usage, setUsage] = useCachedState<SystemUsage | null>('models:usage', null)
   useEffect(() => {
     let on = true
     const tick = () => void api.runs.usage().then((u) => on && setUsage(u), () => undefined)
@@ -32,7 +34,7 @@ function useUsage(every: number): SystemUsage | null {
       on = false
       clearInterval(t)
     }
-  }, [every])
+  }, [every, setUsage])
   return usage
 }
 
@@ -81,7 +83,7 @@ export function ModelsHeader() {
       <SectionHeader
         title="Models"
         current={TABS.find((t) => t.page === page)?.page ?? 'providers'}
-        tabs={TABS.map((t) => ({ id: t.page, label: t.label, open: () => setPage(t.page) }))}
+        tabs={TABS.map((t) => ({ id: t.page, label: t.label, open: () => setPage(t.page), onPrefetch: () => preloadPage(t.page) }))}
         actions={
           <>
               <button

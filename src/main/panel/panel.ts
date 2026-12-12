@@ -1,11 +1,12 @@
-import { existsSync } from 'node:fs'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
+import type { EventMap } from '@shared/api'
 import type { GitBranch, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
 import type { ChatService } from '../agent/chat'
 import type { ContainerService } from '../agent/containers'
 import type { ProviderService } from '../providers/providers'
-import { inside, listDir, readWorkspaceFile, searchWorkspaceFiles } from './files'
+import { inside, invalidateWorkspaceIndex, listDir, readWorkspaceFile, searchWorkspaceFiles } from './files'
 import { diffForMessage, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitSwitch, gitUnstage, repoRoot } from './git'
 import type { TerminalService } from './terminals'
 
@@ -16,14 +17,32 @@ No code fences, no quotes, no preamble.`
 
 /** Folders the Git panel doesn't look in for repositories: dependencies and build output. */
 const SKIP_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', 'out', 'target', 'bin', 'obj', '__pycache__', 'venv'])
+/** Path segments ignored by the live workspace file watcher so builds and git internals don't flood refreshes. */
+const WATCH_IGNORE = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.turbo', '.venv', 'venv', '__pycache__', 'target', '.cache', 'coverage'])
+
+function ignoredWatchPath(rel: string): boolean {
+  const parts = rel.split(/[\\/]+/).filter(Boolean)
+  return parts.some((p) => WATCH_IGNORE.has(p))
+}
+
+interface WorkspaceWatcher {
+  root: string
+  watcher: FSWatcher
+  timer: ReturnType<typeof setTimeout> | null
+  changed: Set<string>
+  refs: number
+}
 
 /** The chat side panel: the chat's files, its terminals and its folder's git state. */
 export class PanelService {
+  private watchers = new Map<string, WorkspaceWatcher>()
+
   constructor(
     private chat: ChatService,
     private providers: ProviderService,
     readonly terminals: TerminalService,
-    private containers?: ContainerService
+    private containers?: ContainerService,
+    private emit?: <K extends keyof EventMap>(channel: K, payload: EventMap[K]) => void
   ) {}
 
   root(sessionId: string): WorkspaceRoot {
@@ -60,13 +79,15 @@ export class PanelService {
   }
 
   async list(sessionId: string, dir: string) {
-    return listDir(this.files(sessionId), dir)
+    const root = this.files(sessionId)
+    if (dir === '') invalidateWorkspaceIndex(root)
+    return listDir(root, dir)
   }
 
-  async searchFiles(sessionId: string, query: string, includeDirs = false): Promise<string[]> {
+  async searchFiles(sessionId: string, query: string, includeDirs = false, limit = 20): Promise<string[]> {
     const r = this.root(sessionId)
     if (!r.path) return []
-    return searchWorkspaceFiles(r.path, query, 20, includeDirs)
+    return searchWorkspaceFiles(r.path, query, limit, includeDirs)
   }
 
   async read(sessionId: string, path: string) {
@@ -76,6 +97,84 @@ export class PanelService {
   /** Absolute path of a workspace file (to open or reveal it on the desktop). */
   absolute(sessionId: string, path: string): string {
     return inside(this.files(sessionId), path)
+  }
+
+  /** Start a debounced OS watcher on the chat's workspace folder so the Files sidebar stays up to date automatically. */
+  watchFiles(sessionId: string): void {
+    let root: string | null = null
+    try {
+      root = this.root(sessionId).path
+    } catch {
+      root = null
+    }
+    const existing = this.watchers.get(sessionId)
+    if (!root || !existsSync(root)) {
+      if (existing) this.closeWatcher(sessionId)
+      return
+    }
+    if (existing && existing.root === root) {
+      existing.refs++
+      return
+    }
+    if (existing) this.closeWatcher(sessionId)
+
+    let watcher: FSWatcher
+    const onChange = (_event: string, filename: string | Buffer | null) => {
+      const entry = this.watchers.get(sessionId)
+      if (!entry) return
+      const rel = typeof filename === 'string' ? filename.replace(/\\/g, '/') : filename ? filename.toString('utf8').replace(/\\/g, '/') : ''
+      if (rel && ignoredWatchPath(rel)) return
+      if (rel) entry.changed.add(rel)
+      if (entry.timer) clearTimeout(entry.timer)
+      entry.timer = setTimeout(() => {
+        const cur = this.watchers.get(sessionId)
+        if (!cur) return
+        cur.timer = null
+        const paths = [...cur.changed].slice(0, 64)
+        cur.changed.clear()
+        invalidateWorkspaceIndex(cur.root)
+        this.emit?.('panel', { type: 'files-changed', sessionId, paths })
+      }, 180)
+    }
+
+    try {
+      watcher = watch(root, { recursive: true }, onChange)
+    } catch {
+      try {
+        watcher = watch(root, onChange)
+      } catch {
+        return
+      }
+    }
+    watcher.on('error', () => this.closeWatcher(sessionId))
+    this.watchers.set(sessionId, { root, watcher, timer: null, changed: new Set(), refs: 1 })
+  }
+
+  unwatchFiles(sessionId: string, force = false): void {
+    const entry = this.watchers.get(sessionId)
+    if (!entry) return
+    if (force) {
+      this.closeWatcher(sessionId)
+      return
+    }
+    entry.refs--
+    if (entry.refs <= 0) this.closeWatcher(sessionId)
+  }
+
+  disposeWatchers(): void {
+    for (const id of [...this.watchers.keys()]) this.closeWatcher(id)
+  }
+
+  private closeWatcher(sessionId: string): void {
+    const entry = this.watchers.get(sessionId)
+    if (!entry) return
+    this.watchers.delete(sessionId)
+    if (entry.timer) clearTimeout(entry.timer)
+    try {
+      entry.watcher.close()
+    } catch {
+      /* already closed */
+    }
   }
 
   // ─── Terminals ──────────────────────────────────────────────────────────────

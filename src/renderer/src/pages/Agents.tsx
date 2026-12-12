@@ -6,6 +6,7 @@ import { EFFORT_OPTIONS, effortLabel, normalizeEffortOrNull, type Effort } from 
 import { ACCESS_LEVELS, accessCaps, accessLabel, accessOf } from '@shared/access'
 import { parseMemory } from '@shared/memory'
 import { api, useEvent } from '@/lib/api'
+import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Modal, Spinner, Textarea, confirmAction } from '@/components/ui'
 import { AddTile, CardButton, CardGrid, FilterBar, PageSection, PageShell } from '@/components/Page'
@@ -35,10 +36,10 @@ const NO_WEEK = [0, 0, 0, 0, 0, 0, 0]
  * the inspector.
  */
 export function AgentsPage() {
-  const [agents, setAgents] = useState<Agent[]>([])
-  const [activity, setActivity] = useState<Activity>({})
-  const [chatsUsing, setChatsUsing] = useState<Record<string, number>>({})
-  const [loaded, setLoaded] = useState(false)
+  const [agents, setAgents] = useCachedState<Agent[]>('agents:list', [])
+  const [activity, setActivity] = useCachedState<Activity>('agents:activity', {})
+  const [chatsUsing, setChatsUsing] = useCachedState<Record<string, number>>('agents:chatsUsing', {})
+  const [loaded, setLoaded] = useState(() => hasCache('agents:list'))
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
   const [creating, setCreating] = useState(false)

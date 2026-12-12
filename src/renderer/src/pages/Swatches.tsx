@@ -38,6 +38,7 @@ import {
 } from "@phosphor-icons/react";
 import type { Swatch, SwatchLink, SwatchServerStatus } from "@shared/swatches";
 import { api, useEvent } from "@/lib/api";
+import { useCachedState } from "@/lib/cache";
 import { attempt, useApp } from "@/lib/store";
 import { bytes as formatBytes, timeAgo } from "@/lib/format";
 import { isMobile, useSideBySide } from "@/lib/platform";
@@ -117,10 +118,10 @@ const IMAGE_SWATCHES = [
 
 /** Swatches: pages chats publish, previewed here and shared by private link. */
 export function SwatchesPage() {
-  const [items, setItems] = useState<Swatch[] | null>(null);
+  const [items, setItems] = useCachedState<Swatch[] | null>("swatches:items", null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [status, setStatus] = useState<SwatchServerStatus | null>(null);
-  const [network, setNetwork] = useState(false);
+  const [status, setStatus] = useCachedState<SwatchServerStatus | null>("swatches:status", null);
+  const [network, setNetwork] = useCachedState<boolean>("swatches:network", false);
   const [networkBusy, setNetworkBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [formatFilter, setFormatFilter] = useState<FilterFormat>("all");

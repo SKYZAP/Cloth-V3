@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { ArrowLeft, ChevronDown, ChevronUp, FilePlus2, FolderPlus, Globe, GraduationCap, Plus, RefreshCw, Search, Settings2, SlidersHorizontal, Trash2, Type as TypeIcon, Zap } from 'lucide-react'
 import type { Collection, IngestProgress, ModelRef, RagAskResult, RagDocument, RagHit, RagMode } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { hasCache, setCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, timeAgo } from '@/lib/format'
 import { Button, Field, IconButton, Input, Modal, Segmented, Spinner, Switch, Textarea, confirmAction } from '@/components/ui'
@@ -70,9 +71,9 @@ export function KnowledgePage() {
   const collections = useApp((s) => s.collections)
   const loadCollections = useApp((s) => s.loadCollections)
   const [openId, setOpenId] = useState<string | null>(null)
-  const [docsBy, setDocsBy] = useState<Record<string, RagDocument[]>>({})
+  const [docsBy, setDocsBy] = useCachedState<Record<string, RagDocument[]>>('knowledge:docsBy', {})
   const [creating, setCreating] = useState(false)
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState(() => collections.length > 0 || hasCache('knowledge:loaded'))
   const [open, setOpen] = useState<Open>(null)
   const [log, setLog] = useState<IngestProgress[]>([])
   const [loadingExamples, setLoadingExamples] = useState(false)
@@ -87,7 +88,10 @@ export function KnowledgePage() {
     setDocsBy((cur) => ({ ...cur, ...Object.fromEntries(lists) }))
   }
   useEffect(() => {
-    void loadCollections().then(() => setLoaded(true))
+    void loadCollections().then(() => {
+      setCache('knowledge:loaded', true)
+      setLoaded(true)
+    })
   }, [loadCollections])
   useEffect(() => {
     if (openId && !collections.some((c) => c.id === openId)) setOpenId(null)

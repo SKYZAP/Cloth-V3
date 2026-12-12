@@ -1,9 +1,10 @@
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { FolderSimple, GitBranch, ListChecks, Robot, Rows, SlidersHorizontal, Swatches, TerminalWindow, X } from '@phosphor-icons/react'
 import type { ChatSession, TerminalInfo, UiMessage, WorkspaceFile } from '@shared/types'
 import { terminalsAfter } from '@shared/terminal-tabs'
 import { api, useEvent } from '@/lib/api'
+import { lruSet } from '@/lib/cache'
 import { chatAgents } from '@/lib/workbar'
 import { Tooltip } from '@/components/Tooltip'
 import { canStack, focusOrReplace, focusSection, migrate, resize, shownTabs, stackBelow, unstack, type PanelStack, type PanelTab } from '@shared/panel-stack'
@@ -11,13 +12,33 @@ import { isMobile } from '@/lib/platform'
 import { IconButton } from '@/components/ui'
 import { useSetupNav } from './setupNav'
 
-const Terminals = lazy(() => import('./Terminals').then((m) => ({ default: m.Terminals })))
-const Files = lazy(() => import('./Files').then((m) => ({ default: m.Files })))
-const GitPanel = lazy(() => import('./GitPanel').then((m) => ({ default: m.GitPanel })))
-const SetupPanel = lazy(() => import('./Setup').then((m) => ({ default: m.SetupPanel })))
-const AgentsPanel = lazy(() => import('./AgentsPanel').then((m) => ({ default: m.AgentsPanel })))
-const SpecTab = lazy(() => import('./SpecTab').then((m) => ({ default: m.SpecTab })))
-const SwatchesPanel = lazy(() => import('./SwatchesPanel').then((m) => ({ default: m.SwatchesPanel })))
+const PANEL_LOADERS = {
+  terminal: () => import('./Terminals'),
+  files: () => import('./Files'),
+  git: () => import('./GitPanel'),
+  setup: () => import('./Setup'),
+  agents: () => import('./AgentsPanel'),
+  spec: () => import('./SpecTab'),
+  swatches: () => import('./SwatchesPanel')
+} satisfies Record<PanelTab, () => Promise<unknown>>
+
+const preloadedTabs = new Set<PanelTab>()
+function preloadPanelTab(tab: PanelTab): void {
+  if (preloadedTabs.has(tab)) return
+  preloadedTabs.add(tab)
+  void PANEL_LOADERS[tab]().catch(() => preloadedTabs.delete(tab))
+}
+
+const Terminals = lazy(() => PANEL_LOADERS.terminal().then((m) => ({ default: m.Terminals })))
+const Files = lazy(() => PANEL_LOADERS.files().then((m) => ({ default: m.Files })))
+const GitPanel = lazy(() => PANEL_LOADERS.git().then((m) => ({ default: m.GitPanel })))
+const SetupPanel = lazy(() => PANEL_LOADERS.setup().then((m) => ({ default: m.SetupPanel })))
+const AgentsPanel = lazy(() => PANEL_LOADERS.agents().then((m) => ({ default: m.AgentsPanel })))
+const SpecTab = lazy(() => PANEL_LOADERS.spec().then((m) => ({ default: m.SpecTab })))
+const SwatchesPanel = lazy(() => PANEL_LOADERS.swatches().then((m) => ({ default: m.SwatchesPanel })))
+
+const dockTerminalsCache = new Map<string, TerminalInfo[]>()
+const dockGitCache = new Map<string, number | null>()
 
 export type { PanelTab } from '@shared/panel-stack'
 const KEY = 'cloth.chat.panel'
@@ -116,13 +137,16 @@ export const SidePanel = memo(function SidePanel({
   const filesKey = `${folder}|${!!session.container}`
 
   const pick = (tab: PanelTab) => {
-    if (isMobile) {
-      if (tab === 'setup' && shown[0] === 'setup') setSetupKey((n) => n + 1)
-      else set({ stack: [tab], sizes: [1], focus: 0 })
-      return
-    }
-    if (tab === 'setup' && shown[focus] === 'setup') setSetupKey((n) => n + 1)
-    else apply(focusOrReplace(stack, tab))
+    preloadPanelTab(tab)
+    startTransition(() => {
+      if (isMobile) {
+        if (tab === 'setup' && shown[0] === 'setup') setSetupKey((n) => n + 1)
+        else set({ stack: [tab], sizes: [1], focus: 0 })
+        return
+      }
+      if (tab === 'setup' && shown[focus] === 'setup') setSetupKey((n) => n + 1)
+      else apply(focusOrReplace(stack, tab))
+    })
   }
   const focusAt = (i: number) => {
     if (!isMobile && i !== state.focus) apply(focusSection(stack, i))
@@ -187,6 +211,8 @@ export const SidePanel = memo(function SidePanel({
             <button
               key={t.id}
               onClick={() => pick(t.id)}
+              onPointerEnter={() => preloadPanelTab(t.id)}
+              onFocus={() => preloadPanelTab(t.id)}
               className={clsx('flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-ui transition-colors', on ? 'bg-elev-2 text-fg' : 'text-muted hover:bg-elev hover:text-fg')}
               aria-pressed={on}
               aria-label={t.label}
@@ -242,57 +268,69 @@ export const SidePanel = memo(function SidePanel({
               )
             ]
           })}
-        <Suspense fallback={null}>
-        {visible('setup') && (
-          <div className="relative min-h-0" style={place('setup')} {...sectionEvents('setup')}>
+        {seen.has('setup') && (
+          <div className={clsx('relative min-h-0', !visible('setup') && 'hidden')} style={place('setup')} {...sectionEvents('setup')}>
             <div className="absolute inset-0">
-              <SetupPanel key={setupKey} session={session} update={update} />
+              <Suspense fallback={null}>
+                <SetupPanel key={setupKey} session={session} update={update} />
+              </Suspense>
             </div>
           </div>
         )}
         {seen.has('terminal') && (
           <div className={clsx(visible('terminal') ? 'relative min-h-0' : 'invisible absolute inset-0')} style={place('terminal')} {...sectionEvents('terminal')}>
             <div className="absolute inset-0">
-              <Terminals sessionId={session.id} visible={visible('terminal')} hasFolder={!!session.workspace} container={!!session.container} onPickFolder={onPickFolder} />
+              <Suspense fallback={null}>
+                <Terminals sessionId={session.id} visible={visible('terminal')} hasFolder={!!session.workspace} container={!!session.container} onPickFolder={onPickFolder} />
+              </Suspense>
             </div>
           </div>
         )}
         {seen.has('files') && (
           <div className={clsx('relative min-h-0', !visible('files') && 'hidden')} style={place('files')} {...sectionEvents('files')}>
             <div className="absolute inset-0">
-              <Files key={filesKey} sessionId={session.id} visible={visible('files')} onAttach={onAttach} onInsert={onInsert} onPickFolder={onPickFolder} />
+              <Suspense fallback={null}>
+                <Files key={filesKey} sessionId={session.id} visible={visible('files')} onAttach={onAttach} onInsert={onInsert} onPickFolder={onPickFolder} />
+              </Suspense>
             </div>
           </div>
         )}
         {seen.has('git') && (
           <div className={clsx('relative min-h-0', !visible('git') && 'hidden')} style={place('git')} {...sectionEvents('git')}>
             <div className="absolute inset-0">
-              <GitPanel key={folder} sessionId={session.id} session={session} visible={visible('git')} />
+              <Suspense fallback={null}>
+                <GitPanel key={folder} sessionId={session.id} session={session} visible={visible('git')} />
+              </Suspense>
             </div>
           </div>
         )}
-        {visible('agents') && (
-          <div className="relative min-h-0" style={place('agents')} {...sectionEvents('agents')}>
+        {seen.has('agents') && (
+          <div className={clsx('relative min-h-0', !visible('agents') && 'hidden')} style={place('agents')} {...sectionEvents('agents')}>
             <div className="absolute inset-0">
-              <AgentsPanel session={session} messages={messages} update={update} />
+              <Suspense fallback={null}>
+                <AgentsPanel session={session} messages={messages} update={update} />
+              </Suspense>
             </div>
           </div>
         )}
-        {visible('spec') && (
-          <div className="relative min-h-0" style={place('spec')} {...sectionEvents('spec')}>
+        {seen.has('spec') && (
+          <div className={clsx('relative min-h-0', !visible('spec') && 'hidden')} style={place('spec')} {...sectionEvents('spec')}>
             <div className="absolute inset-0">
-              <SpecTab session={session} messages={messages} visible={visible('spec')} />
+              <Suspense fallback={null}>
+                <SpecTab session={session} messages={messages} visible={visible('spec')} />
+              </Suspense>
             </div>
           </div>
         )}
         {seen.has('swatches') && (
           <div className={clsx('relative min-h-0', !visible('swatches') && 'hidden')} style={place('swatches')} {...sectionEvents('swatches')}>
             <div className="absolute inset-0">
-              <SwatchesPanel key={session.id} sessionId={session.id} visible={visible('swatches')} />
+              <Suspense fallback={null}>
+                <SwatchesPanel key={session.id} sessionId={session.id} visible={visible('swatches')} />
+              </Suspense>
             </div>
           </div>
         )}
-        </Suspense>
       </div>
     </aside>
   )
@@ -301,12 +339,15 @@ export const SidePanel = memo(function SidePanel({
 /** What the dock shows on each tab while the panel is closed or showing something else: running shells, git changes, running agents. */
 function useDockBadges(session: ChatSession, messages: UiMessage[]) {
   const agents = useMemo(() => chatAgents(messages).runs.filter((r) => r.status === 'running').length, [messages])
-  const [terminals, setTerminals] = useState<TerminalInfo[] | null>(null)
+  const [terminals, setTerminals] = useState<TerminalInfo[] | null>(() => dockTerminalsCache.get(session.id) ?? null)
   useEffect(() => {
     let live = true
-    setTerminals(null)
+    setTerminals(dockTerminalsCache.get(session.id) ?? null)
     void api.panel.terminals(session.id).then(
-      (ts) => live && setTerminals(ts),
+      (ts) => {
+        lruSet(dockTerminalsCache, session.id, ts, 30)
+        if (live) setTerminals(ts)
+      },
       () => undefined
     )
     return () => {
@@ -314,19 +355,29 @@ function useDockBadges(session: ChatSession, messages: UiMessage[]) {
     }
   }, [session.id])
   useEvent('terminal', (e) => {
-    if (e.type !== 'data') setTerminals((cur) => terminalsAfter(cur, session.id, e))
+    if (e.type !== 'data') {
+      setTerminals((cur) => {
+        const next = terminalsAfter(cur, session.id, e)
+        if (next) lruSet(dockTerminalsCache, session.id, next, 30)
+        return next
+      })
+    }
   })
-  const [changes, setChanges] = useState<number | null>(null)
+  const [changes, setChanges] = useState<number | null>(() => dockGitCache.get(session.id) ?? null)
   const hasFolder = !!session.workspace || !!session.container
   const loadGit = useRef<() => void>(() => undefined)
   useEffect(() => {
-    setChanges(null)
+    setChanges(hasFolder ? (dockGitCache.get(session.id) ?? null) : null)
     if (!hasFolder) return
     let live = true
     loadGit.current = () => {
       if (document.hidden) return
       void api.panel.gitStatus(session.id).then(
-        (s) => live && setChanges(s?.repo ? s.files.length : null),
+        (s) => {
+          const n = s?.repo ? s.files.length : null
+          lruSet(dockGitCache, session.id, n, 30)
+          if (live) setChanges(n)
+        },
         () => live && setChanges(null)
       )
     }
@@ -344,6 +395,13 @@ function useDockBadges(session: ChatSession, messages: UiMessage[]) {
   useEvent('chat', (e) => {
     if (e.sessionId === session.id && e.type === 'end') loadGit.current()
   })
+  const gitRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (gitRefreshTimer.current) clearTimeout(gitRefreshTimer.current) }, [])
+  useEvent('panel', (e) => {
+    if (e.sessionId !== session.id || e.type !== 'files-changed') return
+    if (gitRefreshTimer.current) clearTimeout(gitRefreshTimer.current)
+    gitRefreshTimer.current = setTimeout(() => loadGit.current(), 450)
+  })
   return { agents, terminals: terminals?.filter((t) => t.running).length ?? 0, changes }
 }
 
@@ -359,13 +417,17 @@ export function PanelDock({ session, messages, state, set }: { session: ChatSess
   const badges = useDockBadges(session, messages)
 
   const pick = (tab: PanelTab) => {
-    if (state.open && shown[focus] === tab) return set({ open: false })
-    set({ ...focusOrReplace(stack, tab), open: true })
+    preloadPanelTab(tab)
+    startTransition(() => {
+      if (state.open && shown[focus] === tab) return set({ open: false })
+      set({ ...focusOrReplace(stack, tab), open: true })
+    })
   }
   const stackable = (tab: PanelTab) => stack.stack.includes(tab) || canStack(stack)
   const stackTab = (tab: PanelTab) => {
+    preloadPanelTab(tab)
     // Closed: the panel comes back as it was, with this tab added below.
-    if (stackable(tab)) set({ ...stackBelow(stack, tab), open: true })
+    if (stackable(tab)) startTransition(() => set({ ...stackBelow(stack, tab), open: true }))
   }
 
   const [menu, setMenu] = useState<{ tab: PanelTab; x: number; y: number; from: HTMLElement } | null>(null)
@@ -423,6 +485,8 @@ export function PanelDock({ session, messages, state, set }: { session: ChatSess
           >
             <button
               onClick={() => pick(t.id)}
+              onPointerEnter={() => preloadPanelTab(t.id)}
+              onFocus={() => preloadPanelTab(t.id)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && e.shiftKey) {
                   e.preventDefault()

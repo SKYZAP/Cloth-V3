@@ -85,7 +85,13 @@ export async function readWorkspaceFile(root: string, rel: string): Promise<Work
 }
 
 const indexCache = new Map<string, { at: number; files: string[]; dirs: string[] }>()
-const MAX_INDEX_FILES = 1500
+const MAX_INDEX_FILES = 5000
+
+/** Drop cached directory index and .gitignore rules when files under `root` change on disk. */
+export function invalidateWorkspaceIndex(root: string): void {
+  indexCache.delete(root)
+  ignoreCache.delete(root)
+}
 
 /** Fast cached relative file (and optional directory) list inside `root` (respects NOISE and root .gitignore), for composer `@file`/`@folder` mentions. */
 export async function searchWorkspaceFiles(root: string, query: string, limit = 20, includeDirs = false): Promise<string[]> {
@@ -121,8 +127,10 @@ export async function searchWorkspaceFiles(root: string, query: string, limit = 
     indexCache.set(root, entry)
   }
   const pool = includeDirs ? [...entry.dirs, ...entry.files] : entry.files
+  const cap = Math.min(Math.max(limit, 1), 200)
   const q = query.trim().toLowerCase()
-  if (!q) return pool.slice(0, limit)
+  if (!q) return pool.slice(0, cap)
+  const terms = q.split(/\s+/).filter(Boolean)
   const scored: { path: string; score: number }[] = []
   for (const path of pool) {
     const low = path.toLowerCase()
@@ -131,7 +139,8 @@ export async function searchWorkspaceFiles(root: string, query: string, limit = 
     if (base.startsWith(q)) scored.push({ path, score: 0 })
     else if (base.includes(q)) scored.push({ path, score: 1 })
     else if (low.includes(q)) scored.push({ path, score: 2 })
+    else if (terms.length > 1 && terms.every((t) => low.includes(t))) scored.push({ path, score: 3 })
   }
-  scored.sort((a, b) => a.score - b.score || a.path.length - b.path.length)
-  return scored.slice(0, limit).map((s) => s.path)
+  scored.sort((a, b) => a.score - b.score || a.path.length - b.path.length || a.path.localeCompare(b.path))
+  return scored.slice(0, cap).map((s) => s.path)
 }

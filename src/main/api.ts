@@ -203,8 +203,10 @@ export function createApi(s: Services): ClothApi {
     panel: {
       root: async (id) => s.panel.root(id),
       list: (id, dir) => s.panel.list(id, dir),
-      searchFiles: (id, query, includeDirs) => s.panel.searchFiles(id, query, includeDirs),
+      searchFiles: (id, query, includeDirs, limit) => s.panel.searchFiles(id, query, includeDirs, limit),
       read: (id, path) => s.panel.read(id, path),
+      watchFiles: async (id) => s.panel.watchFiles(id),
+      unwatchFiles: async (id) => s.panel.unwatchFiles(id),
       open: async (id, path) => {
         const err = await shell.openPath(s.panel.absolute(id, path))
         if (err) throw new Error(err)
@@ -291,6 +293,7 @@ export function createApi(s: Services): ClothApi {
       active: async () => s.chat.activeDesktop(),
       remove: async (id) => {
         s.panel.terminals.killSession(id)
+        s.panel.unwatchFiles(id, true)
         s.chat.remove(id)
       },
       messages: async (id) => s.chat.messages(id),

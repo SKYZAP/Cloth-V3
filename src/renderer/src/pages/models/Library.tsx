@@ -4,6 +4,7 @@ import { CaretDoubleRight, Check, Copy, Cpu, MagnifyingGlass, SidebarSimple, Sta
 import { contextIsGuess } from '@shared/types'
 import type { EvalSuiteReport } from '../../../../main/evals'
 import { api, useEvent } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Chip, Dot, Empty, Input, Select } from '@/components/ui'
 import { Inspector, InspectorHead } from '@/components/Inspector'
@@ -51,7 +52,7 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   const [chip, setChip] = useState<CapFilter>('any')
   const [refreshing, setRefreshing] = useState(false)
   const [fetched, setFetched] = useState(fetchedTimes)
-  const [evals, setEvals] = useState<EvalSuiteReport[]>([])
+  const [evals, setEvals] = useCachedState<EvalSuiteReport[]>('evals:history', [])
   const [inspecting, setInspecting] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [collapsed, setCollapsedState] = useState(() => localStorage.getItem(COLLAPSED) === '1')

@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { AlertTriangle, ArrowLeft, BookOpen, Box, ChevronDown, ChevronUp, Code2, FileText, Globe, Link2, ListChecks, MessageSquareText, Play, Plug, Plus, Search, ShieldAlert, Sparkles, SquareTerminal, Trash2, Wrench, X } from 'lucide-react'
 import { mcpToolName, type BuiltinToolInfo, type CustomTool, type CustomToolInput, type CustomToolKind, type McpClientStatus, type ModelRef, type ToolParam, type ToolParamType, type ToolRunResult, type ToolUsage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { Inspector, refocus } from '@/components/Inspector'
 import { duration, timeAgo } from '@/lib/format'
@@ -90,12 +91,12 @@ const waiting = (t: CustomTool) => !t.enabled
  * Which agent or automation may use a tool is chosen on those pages, not here.
  */
 export function ToolsPage() {
-  const [builtins, setBuiltins] = useState<BuiltinToolInfo[]>([])
-  const [custom, setCustom] = useState<CustomTool[]>([])
-  const [usage, setUsage] = useState<Record<string, ToolUsage>>({})
-  const [usedBy, setUsedBy] = useState<Record<string, string[]>>({})
-  const [agentNames, setAgentNames] = useState<string[]>([])
-  const [servers, setServers] = useState<McpClientStatus[]>([])
+  const [builtins, setBuiltins] = useCachedState<BuiltinToolInfo[]>('tools:builtins', [])
+  const [custom, setCustom] = useCachedState<CustomTool[]>('tools:custom', [])
+  const [usage, setUsage] = useCachedState<Record<string, ToolUsage>>('tools:usage', {})
+  const [usedBy, setUsedBy] = useCachedState<Record<string, string[]>>('tools:usedBy', {})
+  const [agentNames, setAgentNames] = useCachedState<string[]>('tools:agentNames', [])
+  const [servers, setServers] = useCachedState<McpClientStatus[]>('tools:servers', [])
   const [selKey, setSelKey] = useState<string | null>(null)
   const [making, setMaking] = useState<{ id: string | null } | null>(null)
   const [filter, setFilter] = useState('')

@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { CheckCircle, Play, Plus, Trash, WarningCircle } from '@phosphor-icons/react'
 import type { ArenaComparison, EvalCase, EvalSuiteReport } from '../../../main/evals'
 import { api } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Spinner, Textarea } from '@/components/ui'
 import { ModelsHeader } from './models/ModelsHeader'
@@ -54,7 +55,7 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   const [suiteName, setSuiteName] = useState('Core quality suite')
   const [cases, setCases] = useState<EvalCase[]>(DEFAULT_CASES)
   const [runningSuite, setRunningSuite] = useState(false)
-  const [history, setHistory] = useState<EvalSuiteReport[]>([])
+  const [history, setHistory] = useCachedState<EvalSuiteReport[]>('evals:history', [])
 
   useEffect(() => {
     void api.evals.history().then(setHistory, () => undefined)

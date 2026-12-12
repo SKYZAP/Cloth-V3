@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { McpClientConfig, McpClientStatus, McpPreset } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { Button, confirmAction } from '@/components/ui'
 import { Editor } from '@/components/Editor'
@@ -59,8 +60,8 @@ export function aboutOf(c: Pick<McpClientConfig, 'name' | 'transport' | 'url' | 
 export function useExternalServers() {
   const settings = useApp((s) => s.settings)
   const updateSettings = useApp((s) => s.updateSettings)
-  const [status, setStatus] = useState<McpClientStatus[]>([])
-  const [presets, setPresets] = useState<McpPreset[]>([])
+  const [status, setStatus] = useCachedState<McpClientStatus[]>('mcp:clients', [])
+  const [presets, setPresets] = useCachedState<McpPreset[]>('mcp:presets', [])
   const load = () => void api.mcp.clients().then(setStatus)
   useEffect(() => {
     load()

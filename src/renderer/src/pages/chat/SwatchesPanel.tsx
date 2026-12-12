@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { ArrowClockwise, ArrowUpRight, Code, Cube, FileHtml, FileText, ImageSquare, SquaresFour, LinkSimple, Swatches as SwatchesIcon, TreeStructure, X } from '@phosphor-icons/react'
 import type { Swatch, SwatchLink } from '@shared/swatches'
 import { api, useEvent } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
 import { useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
 import { closePanelSwatch, openSwatch, pickPanelSwatch, useSwatchNav } from '@/lib/swatchNav'
@@ -22,8 +23,8 @@ const FORMAT: Record<Swatch['format'], { label: string; icon: typeof FileHtml }>
 
 /** The side panel's Swatches tab: one of the chat's swatches, live, with the chat's others to switch to. */
 export function SwatchesPanel({ sessionId, visible }: { sessionId: string; visible: boolean }) {
-  const [all, setAll] = useState<Swatch[] | null>(null)
-  const [network, setNetwork] = useState(false)
+  const [all, setAll] = useCachedState<Swatch[] | null>('swatches:items', null)
+  const [network, setNetwork] = useCachedState<boolean>('swatches:network', false)
   const picked = useSwatchNav((s) => s.panel)
   const closed = useSwatchNav((s) => s.panelClosed)
   const load = () => void api.swatches.list().then(setAll, () => setAll([]))

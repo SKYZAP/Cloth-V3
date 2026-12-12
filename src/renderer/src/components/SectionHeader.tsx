@@ -9,6 +9,7 @@ export interface SectionTab {
   /** Shown after the label; null or undefined hides it. */
   count?: string | number | null
   open(): void
+  onPrefetch?(): void
 }
 
 const TAB_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
@@ -43,6 +44,8 @@ export function SectionHeader({
               type="button"
               aria-current={on ? 'page' : undefined}
               onClick={() => !on && t.open()}
+              onPointerEnter={t.onPrefetch}
+              onFocus={t.onPrefetch}
               className={clsx(
                 'relative flex h-8 items-center gap-2 rounded-lg px-3.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
                 on ? 'font-medium text-fg' : 'text-muted hover:text-fg'

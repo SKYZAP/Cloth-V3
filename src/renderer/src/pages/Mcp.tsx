@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { ArrowClockwise, Plus } from '@phosphor-icons/react'
 import type { McpCallLog, McpStatus } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { duration, preview } from '@/lib/format'
 import { Button, Segmented } from '@/components/ui'
@@ -25,8 +26,8 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-d
  * registry, imports and paste.
  */
 export function McpPage() {
-  const [status, setStatus] = useState<McpStatus | null>(null)
-  const [outCalls, setOutCalls] = useState<McpCallLog[]>([])
+  const [status, setStatus] = useCachedState<McpStatus | null>('mcp:status', null)
+  const [outCalls, setOutCalls] = useCachedState<McpCallLog[]>('mcp:outCalls', [])
   const section = useMcpSection((s) => s.section)
   const setSection = useMcpSection((s) => s.setSection)
   const [selected, setSelected] = useState<string | null>(null)

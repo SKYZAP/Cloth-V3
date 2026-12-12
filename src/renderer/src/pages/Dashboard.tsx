@@ -25,6 +25,7 @@ import {
 } from '@phosphor-icons/react'
 import type { DashboardStats, DashboardTotals, UsageRange, UsageSource } from '@shared/types'
 import { api } from '@/lib/api'
+import { getCache, setCache } from '@/lib/cache'
 import { attempt, useApp, type Page } from '@/lib/store'
 import { compact, duration, timeAgo } from '@/lib/format'
 import { Badge, Button, IconButton, Segmented, Spinner, confirmAction, PageTitle } from '@/components/ui'
@@ -65,21 +66,26 @@ export function DashboardPage() {
       return '7d'
     }
   })
-  const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [stats, setStats] = useState<DashboardStats | null>(() => getCache<DashboardStats>(`dashboard:${range}`) ?? null)
   const [loading, setLoading] = useState(false)
   const setPage = useApp((s) => s.setPage)
 
-  const load = useCallback(async (r: UsageRange) => {
-    setLoading(true)
+  const load = useCallback(async (r: UsageRange, silent = false) => {
+    const cached = getCache<DashboardStats>(`dashboard:${r}`)
+    if (cached) setStats(cached)
+    if (!silent && !cached) setLoading(true)
     const s = await attempt(() => api.dashboard.stats(r))
-    if (s) setStats(s)
+    if (s) {
+      setCache(`dashboard:${r}`, s)
+      setStats(s)
+    }
     setLoading(false)
   }, [])
 
   useEffect(() => {
     void load(range)
     const t = setInterval(() => {
-      if (!document.hidden) void load(range)
+      if (!document.hidden) void load(range, true)
     }, 20_000)
     return () => clearInterval(t)
   }, [range, load])

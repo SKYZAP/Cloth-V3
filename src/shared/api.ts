@@ -202,8 +202,12 @@ export interface ClothApi {
   panel: {
     root(sessionId: string): Promise<WorkspaceRoot>
     list(sessionId: string, dir: string): Promise<WorkspaceEntry[]>
-    searchFiles(sessionId: string, query: string, includeDirs?: boolean): Promise<string[]>
+    searchFiles(sessionId: string, query: string, includeDirs?: boolean, limit?: number): Promise<string[]>
     read(sessionId: string, path: string): Promise<WorkspaceFile>
+    /** Start watching the chat's workspace folder for live file changes (emits on the 'panel' channel). */
+    watchFiles(sessionId: string): Promise<void>
+    /** Stop watching the chat's workspace folder. */
+    unwatchFiles(sessionId: string): Promise<void>
     /** Desktop only: open with the default app / show in Explorer. */
     open(sessionId: string, path: string): Promise<void>
     reveal(sessionId: string, path: string): Promise<void>
@@ -692,4 +696,6 @@ export type EventMap = {
   formatters: { id: import('./formatters').FormatToolId; text: string; fraction: number | null }
   /** A file in the config folder (~/.cloth) was changed by hand: settings, MCP servers or agents. */
   settings: { type: 'changed' }
+  /** Live file changes in a chat's workspace folder (for the Files and Git side panels). */
+  panel: { type: 'files-changed'; sessionId: string; paths: string[] }
 }

@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import type { ModelRef, RegistryPreview, RegistrySkill, SharedSkills, Skill, SkillGroup, SkillRegistryStatus, SkillUpdateFile } from '@shared/types'
 import type { ExternalSkillInfo } from '@shared/api'
 import { api, useEvent } from '@/lib/api'
+import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, compact, timeAgo } from '@/lib/format'
 import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Spinner, Tabs, Textarea, confirmAction, PageTitle } from '@/components/ui'
@@ -24,11 +25,11 @@ type Filter = 'all' | 'used' | 'never'
  * with one switch, update and removal for all of it; the rest share one shelf. Most used first. A skill opens beside it.
  */
 export function SkillsPage() {
-  const [skills, setSkills] = useState<Skill[]>([])
-  const [groups, setGroups] = useState<SkillGroup[]>([])
-  const [used, setUsed] = useState<Usage>({})
-  const [modes, setModes] = useState<SharedSkills | null>(null)
-  const [loaded, setLoaded] = useState(false)
+  const [skills, setSkills] = useCachedState<Skill[]>('skills:list', [])
+  const [groups, setGroups] = useCachedState<SkillGroup[]>('skills:groups', [])
+  const [used, setUsed] = useCachedState<Usage>('skills:used', {})
+  const [modes, setModes] = useCachedState<SharedSkills | null>('skills:modes', null)
+  const [loaded, setLoaded] = useState(() => hasCache('skills:list'))
   const [openName, setOpenName] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')

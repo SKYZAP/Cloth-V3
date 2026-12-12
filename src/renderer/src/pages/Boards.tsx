@@ -105,8 +105,8 @@ const waitingForYou = (t: BoardTicket) => t.pipeline?.status === 'needsYou' || t
 
 export function BoardsPage() {
   const toast = useApp((s) => s.toast)
-  const { data, loading, setData, reload } = useAsync(() => api.boards.overview(), [])
-  const agents = useAsync(() => api.agents.list(), [])
+  const { data, loading, setData, reload } = useAsync(() => api.boards.overview(), [], 'boards:overview')
+  const agents = useAsync(() => api.agents.list(), [], 'boards:agents')
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [modal, setModal] = useState<'new' | 'settings' | 'connect' | null>(null)

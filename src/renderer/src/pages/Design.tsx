@@ -4,6 +4,7 @@ import { CaretLeft, Copy, DesktopTower, DeviceMobile, Moon, Plus, Star, Sun, Tra
 import type { Project } from '@shared/types'
 import { DEFAULT_SAMPLE, buildDesign, fontStack, systemPalette, type DesignInput, type DesignSystem } from '@shared/design'
 import { api } from '@/lib/api'
+import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { loadDesignFont } from '@/lib/designFonts'
@@ -17,12 +18,12 @@ import { SimpleControls, UseInProject } from './design/Simple'
 export function DesignPage() {
   // Opened for a project (from the chat sidebar), or from the Swatches tabs.
   const focus = useApp((s) => s.designFocus)
-  const [designs, setDesigns] = useState<DesignSystem[]>([])
+  const [designs, setDesigns] = useCachedState<DesignSystem[]>('design:list', [])
   const [activeId, setActiveId] = useState<string | null>(() => focus?.designId ?? localStorage.getItem('cloth.design'))
   const [open, setOpen] = useState(() => !!focus?.designId)
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState(() => hasCache('design:list'))
   const [guided, setGuided] = useState<'describe' | 'presets' | null>(null)
-  const [projects, setProjects] = useState<Project[]>([])
+  const [projects, setProjects] = useCachedState<Project[]>('design:projects', [])
   const settings = useApp((s) => s.settings)
   const defaultId = settings?.defaultDesignId ?? null
   const forProject = focus?.projectId ? (projects.find((p) => p.id === focus.projectId) ?? null) : null

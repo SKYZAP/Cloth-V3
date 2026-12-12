@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { Agent, Workflow, WorkflowOverview, WorkflowRun } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { hasCache, useCachedState } from '@/lib/cache'
 import { Button } from '@/components/ui'
 import { AddTile, EmptyCard, PageShell, PanelCard } from '@/components/Page'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
@@ -17,17 +18,17 @@ const isActive = (w: Workflow) => w.cronEnabled && (!!w.cron || !!w.automation?.
  * first. An automation, or a new one, opens in the inspector.
  */
 export function WorkflowsPage() {
-  const [flows, setFlows] = useState<Workflow[]>([])
-  const [overview, setOverview] = useState<WorkflowOverview | null>(null)
-  const [loaded, setLoaded] = useState(false)
+  const [flows, setFlows] = useCachedState<Workflow[]>('workflows:flows', [])
+  const [overview, setOverview] = useCachedState<WorkflowOverview | null>('workflows:overview', null)
+  const [loaded, setLoaded] = useState(() => hasCache('workflows:flows'))
   const [selected, setSelected] = useState<string | null>(null)
   const [composing, setComposing] = useState(false)
   const [drafted, setDrafted] = useState<Set<string>>(new Set())
-  const [retired, setRetired] = useState<string[]>([])
+  const [retired, setRetired] = useCachedState<string[]>('workflows:retired', [])
   // The latest run status per automation, from run events (the overview is a snapshot).
   const [live, setLive] = useState<Record<string, WorkflowRun['status']>>({})
   const now = useNow(30_000)
-  const [agents, setAgents] = useState<Map<string, Agent>>(new Map())
+  const [agents, setAgents] = useCachedState<Map<string, Agent>>('workflows:agents', () => new Map())
   useEffect(() => void api.agents.list().then((l) => setAgents(new Map(l.map((x) => [x.id, x]))), () => undefined), [])
 
   const refreshOverview = () => void api.workflows.overview().then(setOverview, () => undefined)

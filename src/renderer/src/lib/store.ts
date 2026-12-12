@@ -1,6 +1,8 @@
+import { startTransition } from 'react'
 import { create } from 'zustand'
 import type { Collection, ModelRef, Provider, Settings } from '@shared/types'
 import { api } from './api'
+import { preloadPage } from './preload'
 import type { OnboardingStep } from '@shared/onboarding'
 
 export type Page = 'dashboard' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'tools' | 'workflows' | 'providers' | 'run' | 'arena' | 'evals' | 'mcp' | 'design' | 'settings' | 'swatches'
@@ -85,7 +87,10 @@ export const useApp = create<AppState>((set, get) => ({
     } catch {
       /* storage unavailable */
     }
-    set({ page })
+    preloadPage(page)
+    startTransition(() => {
+      set({ page })
+    })
   },
   designFocus: null,
   openDesign: (focus = null) => {

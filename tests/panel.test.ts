@@ -165,4 +165,44 @@ describe('chat side panel', () => {
     expect(services.panel.terminals.list(chat.id)).toEqual([])
     expect(events?.some((e) => e.channel === 'terminal')).toBe(true)
   }, 20_000)
+
+  it('watches workspace files and emits panel files-changed events when files are added or edited', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cloth-watch-'))
+    const { services, events } = makeServices()
+    const chat = services.chat.create({ workspace: dir })
+    services.panel.watchFiles(chat.id)
+    try {
+      await new Promise((r) => setTimeout(r, 80))
+      writeFileSync(join(dir, 'README.md'), '# Live doc\n\nUpdated body.\n')
+      for (let i = 0; i < 40 && !events.some((e) => e.channel === 'panel'); i++) {
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      const ev = events.find((e) => e.channel === 'panel')
+      expect(ev).toBeDefined()
+      expect(ev?.payload).toMatchObject({ type: 'files-changed', sessionId: chat.id })
+      const md = await services.panel.read(chat.id, 'README.md')
+      expect(md).toMatchObject({ kind: 'text', path: 'README.md', text: '# Live doc\n\nUpdated body.\n' })
+    } finally {
+      services.panel.unwatchFiles(chat.id, true)
+    }
+  }, 10_000)
+
+  it('searches deeply nested files and folders across the entire workspace and refreshes index on disk changes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cloth-search-'))
+    mkdirSync(join(dir, 'docs', 'guides'), { recursive: true })
+    mkdirSync(join(dir, 'node_modules', 'pkg'), { recursive: true })
+    writeFileSync(join(dir, 'docs', 'guides', 'architecture.md'), '# Architecture\n')
+    writeFileSync(join(dir, 'node_modules', 'pkg', 'architecture.md'), '# Ignored\n')
+    const { services } = makeServices()
+    const chat = services.chat.create({ workspace: dir })
+
+    const found = await services.panel.searchFiles(chat.id, 'arch', true, 50)
+    expect(found).toEqual(['docs/guides/architecture.md'])
+
+    const multiTerm = await services.panel.searchFiles(chat.id, 'docs arch', true, 50)
+    expect(multiTerm).toEqual(['docs/guides/architecture.md'])
+
+    const folderHit = await services.panel.searchFiles(chat.id, 'guides', true, 50)
+    expect(folderHit).toContain('docs/guides/')
+  })
 })

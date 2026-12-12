@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { create } from 'zustand'
 import { api, useEvent } from '@/lib/api'
+import { useCachedState } from '@/lib/cache'
+import { preloadPage } from '@/lib/preload'
 import { useApp } from '@/lib/store'
 import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 
@@ -20,19 +22,19 @@ export function ExtensionsHeader({ view, action }: { view: ExtensionsView; actio
   const setPage = useApp((s) => s.setPage)
   const setSection = useMcpSection((s) => s.setSection)
   const servers = useApp((s) => s.settings?.mcpClients.length ?? 0)
-  const [tools, setTools] = useState<number | null>(null)
+  const [tools, setTools] = useCachedState<number | null>('extensions:toolsCount', null)
   const loadTools = () =>
     void api.tools.list().then(
       (t) => setTools(t.length),
       () => undefined
     )
-  useEffect(loadTools, [])
+  useEffect(loadTools, [setTools])
   useEvent('tools', loadTools)
 
   const tabs: SectionTab[] = [
-    { id: 'servers', label: 'MCP servers', count: servers || null, open: () => (setSection('servers'), setPage('mcp')) },
-    { id: 'tools', label: 'Tools', count: tools || null, open: () => setPage('tools') },
-    { id: 'activity', label: 'Activity', open: () => (setSection('activity'), setPage('mcp')) }
+    { id: 'servers', label: 'MCP servers', count: servers || null, open: () => (setSection('servers'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') },
+    { id: 'tools', label: 'Tools', count: tools || null, open: () => setPage('tools'), onPrefetch: () => preloadPage('tools') },
+    { id: 'activity', label: 'Activity', open: () => (setSection('activity'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') }
   ]
 
   return <SectionHeader title="Extensions" tabs={tabs} current={view} actions={action} />
