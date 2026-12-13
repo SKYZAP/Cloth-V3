@@ -285,6 +285,309 @@ const FEATURES = {
     await layoutCheck('shell')
   },
 
+  /**
+   * Models › Local with real models of every kind. OPT-IN (`--only local`): it downloads about 4 GB into the
+   * Lemonade Server it finds (the user's own, if one is running) and ~0.5 GB into this run's CLOTH_HOME.
+   * Lemonade models it downloads are kept; the one it deletes (the reranker) is only deleted if this run downloaded it.
+   */
+  async local() {
+    const LEM = [
+      { kind: 'reasoning', id: 'Qwen3-0.6B-GGUF', chat: true, reasoning: true, llamacpp: true },
+      { kind: 'vision', id: 'Qwen3.5-0.8B-GGUF', chat: true, vision: true, llamacpp: true },
+      { kind: 'embedding', id: 'nomic-embed-text-v1-GGUF', embedding: true, llamacpp: true },
+      { kind: 'reranking', id: 'jina-reranker-v1-tiny-en-GGUF', llamacpp: true, deleteAfter: true },
+      { kind: 'image', id: 'SD-Turbo-GGUF', image: true },
+      { kind: 'upscaling', id: 'RealESRGAN-x4plus-anime', onDemand: true },
+      { kind: 'transcription', id: 'Whisper-Tiny' },
+      { kind: 'classification', id: 'Phishing-Email-Detection-ONNX' }
+    ].filter((m) => !arg('kinds') || arg('kinds').split(',').includes(m.kind))
+    const status = () => c.eval(`window.cloth.invoke('lemonade.status', []).then((r) => r.value)`)
+    const lem = await status()
+    if (!lem || !['running', 'external'].includes(lem.state)) {
+      for (const m of LEM) skip(`${m.kind}`, `Lemonade ${m.kind} model`, `Lemonade Server is ${lem?.state ?? 'unknown'}; start or install it first`)
+    }
+    const base = lem?.url
+    const health = () => fetch(`${base}/health`).then((r) => r.json())
+    const loadedEntry = async (id) => (await health()).all_models_loaded?.find((m) => m.model_name === id) ?? null
+    const lemModel = async (id) => (await fetch(`${base}/models?show_all=true`).then((r) => r.json())).data.find((m) => m.id === id)
+    const providerModel = async (pid, id) => c.eval(`window.cloth.invoke('providers.list', []).then((r) => (r.value.find((p) => p.id === ${JSON.stringify(pid)})?.models ?? []).find((m) => m.id === ${JSON.stringify(id)}) ?? null)`)
+    const panelSel = (id) => `section[aria-label=${JSON.stringify(`${id} settings`)}]`
+    const pill = (id) => c.eval(`(() => { const s = document.querySelector(${JSON.stringify(panelSel(id))}); return s ? (s.querySelector('h2')?.parentElement?.innerText ?? '').replace(${JSON.stringify(id)}, '').trim() : null })()`)
+    const openLocal = async () => {
+      await go('Models')
+      await click('button', 'Local', { exact: true, within: 'main' })
+      await sleep(700)
+    }
+    const showFilter = async (name) => {
+      await click('button', name, { within: '[role=group][aria-label=Show]' })
+      await sleep(300)
+    }
+    const select = async (id, filter) => {
+      await showFilter(filter)
+      await fill('textbox', 'Filter models', id)
+      await sleep(400)
+      await click('button', id, { within: 'section[aria-label="Local models"]' })
+      await c.waitFor(`!!document.querySelector(${JSON.stringify(panelSel(id))})`, { what: `${id} settings` })
+    }
+    /** The chat model picker's list, read from a new chat's composer. Returns its text. */
+    const chatPickerText = async () => {
+      await go('Chat')
+      await click('button', 'New chat', { exact: true })
+      await sleep(600)
+      // The composer's model button ("Pick a model" or the model's name), titled "Model and reasoning effort".
+      const opened = await c.eval(`(() => { const b = [...document.querySelectorAll('main button[title="Model and reasoning effort"]')].find((b) => b.getBoundingClientRect().width > 0); if (!b) return false; b.click(); return true })()`)
+      expect(opened, 'no model button on the composer')
+      await c.waitFor(`!!document.querySelector('[role=listbox][aria-label=Models]')`, { what: 'model list' })
+      await sleep(300)
+      const t = await c.text('[role=listbox][aria-label=Models]')
+      await c.press('Escape'); await sleep(300)
+      return t
+    }
+    const askInChat = async (q, want, timeout = 120000) => {
+      await c.waitLocate('textbox', 'Ask anything', { timeout: 15000 })
+      await fill('textbox', 'Ask anything', q)
+      await click('button', 'Send message')
+      // Done when the reply's usage line ("13k in, 59 out") shows; the answer is what's between the thinking and it.
+      const t = await until(async () => { const x = await c.text('[role=log]').catch(() => ''); return /\d+(\.\d+)?k? in, \d+ out/.test(x.split(q).pop() ?? '') ? x : null }, timeout)
+      if (!t) return null
+      const after = t.split(q).pop() ?? ''
+      const out = Number(after.match(/in, (\d+) out/)?.[1] ?? 0)
+      // The reply's rendered Markdown (the last .prose-cloth block in the log), not its thinking or footer.
+      const answer = (await c.eval(`[...document.querySelectorAll('[role=log] .prose-cloth')].pop()?.innerText.trim() ?? ''`)) || ''
+      return { text: t, out, answer, right: want.test(answer) }
+    }
+
+    await openLocal()
+    const downloadedBefore = {}
+    for (const m of LEM) {
+      if (!base) break
+      const info = await lemModel(m.id)
+      if (!info) { skip(m.kind, `Lemonade ${m.kind} model`, `${m.id} is no longer in Lemonade's catalog`); continue }
+      downloadedBefore[m.id] = !!info.downloaded
+      await check(`${m.kind}-download`, `${m.kind}: Download from the Lemonade catalog (${m.id})`, async () => {
+        await openLocal()
+        await select(m.id, info.downloaded ? 'All' : 'Lemonade catalog')
+        if (info.downloaded) return 'already on this PC (download not exercised)'
+        expect(/In the catalog/.test(await pill(m.id)), `pill: ${await pill(m.id)}`)
+        await click('button', 'Download', { exact: true, within: panelSel(m.id) })
+        let sawProgress = false
+        const done = await until(async () => { const p = (await pill(m.id)) ?? ''; if (/Downloading/.test(p)) sawProgress = true; return /On this PC|Loaded/.test(p) ? p : null }, 20 * 60_000)
+        expect(done, 'download did not finish')
+        expect((await lemModel(m.id))?.downloaded, 'Lemonade does not list it as downloaded')
+        return sawProgress ? 'progress shown, then On this PC' : 'On this PC (progress not seen)'
+      })
+      await check(`${m.kind}-listed`, `${m.kind}: offered to the rest of Cloth as the right kind of model`, async () => {
+        if (!m.chat && !m.embedding && !m.image) {
+          // Rerankers, speech, classifiers and upscalers aren't chat, embedding or image models: kept out of every model list.
+          await sleep(1500)
+          const pm = await providerModel('run-lemonade', m.id)
+          expect(!pm, `listed as a provider model (embedding:${pm?.embedding} image:${!!pm?.image})`)
+          const t = await chatPickerText()
+          expect(!t.includes(m.id), 'offered in the chat model picker')
+          return 'not in any model list'
+        }
+        const pm = await until(() => providerModel('run-lemonade', m.id), 8000)
+        expect(pm, 'not in the Lemonade Server provider')
+        const flags = `chat-capable:${!pm.embedding && !pm.image} embedding:${pm.embedding} image:${!!pm.image} vision:${pm.vision} reasoning:${pm.reasoning}`
+        if (m.embedding) expect(pm.embedding, `not marked as an embedding model (${flags})`)
+        if (m.image) expect(pm.image, `not marked as an image model (${flags})`)
+        if (m.vision) expect(pm.vision, `not marked as reading images (${flags})`)
+        if (m.reasoning) expect(pm.reasoning, `not marked as reasoning (${flags})`)
+        if (!m.image) expect(!pm.image, `marked as an image generator (${flags})`)
+        if (!m.chat) {
+          const t = await chatPickerText()
+          expect(!t.includes(m.id), `offered in the chat model picker (${flags})`)
+        }
+        return flags
+      })
+      await check(`${m.kind}-load`, m.onDemand ? `${m.kind}: no Load button (Lemonade loads it on demand)` : `${m.kind}: Load${m.llamacpp ? (m.chat ? ' (4K warns as too small; loads at 32K)' : ' with a 4K context') : ''}; Lemonade reports it loaded`, async () => {
+        await openLocal()
+        await select(m.id, 'All')
+        if (m.llamacpp) {
+          // Chat models: 4K is too small for Cloth's chats and must say so; load them at 32K (below ~24K a reply
+          // gets cut to a token or two: prompt ~13K plus pi-ai's 4K safety margin).
+          await fill('textbox', 'Context window in tokens', '4096', { within: panelSel(m.id) })
+          await c.press('Tab')
+          if (m.chat) {
+            expect(/Too small for Cloth’s chats/.test(await c.text(panelSel(m.id))), 'no warning that 4K is too small for a chat')
+            await fill('textbox', 'Context window in tokens', '32768', { within: panelSel(m.id) })
+            await c.press('Tab')
+          }
+          await click('button', 'Load with these options', { within: panelSel(m.id) })
+        } else if (m.onDemand) {
+          expect(!(await has('button', 'Load', { exact: true, within: panelSel(m.id) })), 'offers Load for a model Lemonade only loads on demand')
+          return 'on demand: no Load button, as expected'
+        } else {
+          await click('button', 'Load', { exact: true, within: panelSel(m.id) })
+        }
+        const p = await until(async () => (/Loaded/.test((await pill(m.id)) ?? '') ? true : null), 5 * 60_000)
+        expect(p, `never showed Loaded (pill: ${await pill(m.id)})`)
+        const wantCtx = m.chat ? 32768 : 4096
+        // A reload replaces the running model: wait until Lemonade lists it with the new options.
+        const e = await until(async () => { const x = await loadedEntry(m.id); return x && (!m.llamacpp || Number(x.recipe_options?.ctx_size) === wantCtx) ? x : null }, 60000) ?? (await loadedEntry(m.id))
+        expect(e, 'Lemonade health does not list it as loaded')
+        await shot(`${m.kind}-loaded`)
+        if (m.llamacpp) expect(Number(e.recipe_options?.ctx_size) === wantCtx, `ctx_size is ${e.recipe_options?.ctx_size}, not ${wantCtx}`)
+        const chatBtn = await has('button', 'Open chat', { exact: true, within: panelSel(m.id) })
+        if (m.chat) expect(chatBtn, 'no Open chat for a chat model')
+        else expect(!chatBtn, 'offers Open chat for a model that cannot chat')
+        return `device ${e.device ?? '?'}${e.recipe_options ? ` · ${JSON.stringify(e.recipe_options)}` : ''}`
+      })
+      if (m.llamacpp && m.chat) {
+        await check(`${m.kind}-memory`, `${m.kind}: the memory bar shows the loaded model`, async () => {
+          const lbl = await until(() => c.eval(`(() => { const e = [...document.querySelectorAll('main [role=img]')].find((x) => (x.getAttribute('aria-label') ?? '').includes(${JSON.stringify(m.id)})); return e?.getAttribute('aria-label') ?? null })()`), 12000)
+          expect(lbl, 'memory bar does not mention it')
+          return lbl
+        })
+      }
+      if (m.chat) {
+        await check(`${m.kind}-chat`, `${m.kind}: Open chat starts a chat on it and it answers${m.reasoning ? ', showing its thinking' : ''}`, async () => {
+          await click('button', 'Open chat', { exact: true, within: panelSel(m.id) })
+          const r = await askInChat('What is 17 times 3? Reply with just the number.', /51/)
+          await shot(`${m.kind}-chat`)
+          expect(r, 'no reply finished')
+          expect(r.out > 1 && r.answer, `reply cut off (${r.out} tokens out): the context is likely too small`)
+          if (m.reasoning) expect(/Thought|Thinking/i.test(r.text), 'no thinking shown')
+          return `answered "${r.answer.slice(0, 40)}" (${r.out} tokens)${r.right ? '' : ', a wrong answer: model quality, not Cloth'}`
+        })
+      }
+      if (m.image) {
+        await check('image-generate', 'image: Library › Generate an image makes a picture with it', async () => {
+          await go('Models')
+          await click('button', 'Library', { exact: true, within: 'main' })
+          await fill('textbox', 'Search models', m.id)
+          await sleep(500)
+          await click('button', m.id, { exact: true })
+          await click('button', 'Generate an image', { exact: true })
+          await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'image dialog' })
+          await click('button', 'Auto', { exact: true, within: '[role=dialog]' }).catch(() => {})
+          await click('button', 'Generate', { exact: true, within: '[role=dialog]' })
+          const img = await until(() => c.eval(`(() => { const i = [...document.querySelectorAll('[role=dialog] img')].find((i) => i.naturalWidth > 0); return i ? i.naturalWidth + "×" + i.naturalHeight : null })()`), 12 * 60_000)
+          await shot('image-generated')
+          const err = await c.text('[role=dialog]')
+          await settle()
+          expect(img, `no image (${err.slice(0, 200)})`)
+          return img
+        })
+      }
+      if (m.kind === 'upscaling') {
+        await check('upscaling-not-generator', 'upscaling: an upscaler is not offered as an image generator', async () => {
+          const pm = await providerModel('run-lemonade', m.id)
+          expect(!pm?.image, 'marked as an image model, so Generate an image and generate_image may pick it')
+        })
+      }
+      await check(`${m.kind}-unload`, `${m.kind}: Unload frees it`, async () => {
+        await openLocal()
+        await select(m.id, 'All')
+        if (!(await has('button', 'Unload', { exact: true, within: panelSel(m.id) }))) return 'not loaded (nothing to unload)'
+        await click('button', 'Unload', { exact: true, within: panelSel(m.id) })
+        const p = await until(async () => (/On this PC/.test((await pill(m.id)) ?? '') ? true : null), 60_000)
+        expect(p, `pill: ${await pill(m.id)}`)
+        expect(!(await loadedEntry(m.id)), 'Lemonade still lists it as loaded')
+      })
+      if (m.deleteAfter && !downloadedBefore[m.id]) {
+        await check(`${m.kind}-delete`, `${m.kind}: Delete from disk (confirmed) removes the download`, async () => {
+          await click('button', 'Delete from disk', { within: panelSel(m.id) })
+          await c.waitFor(`!!document.querySelector('[role=alertdialog], [role=dialog]')`, { what: 'confirmation' })
+          await click('button', 'Delete', { exact: true, within: '[role=alertdialog], [role=dialog]' })
+          const gone = await until(async () => ((await lemModel(m.id))?.downloaded ? null : true), 30000)
+          expect(gone, 'Lemonade still lists it as downloaded')
+        })
+      }
+    }
+    await check('lemonade-log', 'Lemonade log tab explains whose output it can show', async () => {
+      await openLocal()
+      await click('tab', 'Lemonade Server', { within: 'section[aria-label=Logs]' })
+      await sleep(300)
+      const t = await c.text('section[aria-label=Logs]')
+      return lem?.state === 'external' ? (expect(/outside Cloth/.test(t), 'no note that an external server cannot be read'), 'external note shown') : `${t.split('\n').length} lines`
+    })
+
+    // llama.cpp runner, from Hugging Face: engine install, download, start, log, settings, chat, stop, delete.
+    if (arg('kinds') && !arg('kinds').split(',').includes('runner')) return
+    const RUNNER_SEARCH = 'Qwen3-0.6B'
+    let runnerName = null
+    await check('runner-engine', 'llama.cpp: install the engine from its chip', async () => {
+      await openLocal()
+      const e = await c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value)`)
+      if (e?.installed?.length) return 'already installed'
+      await click('button', 'llama.cpp', { within: 'main' })
+      await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'engine dialog' })
+      await click('button', 'Install', { exact: true, within: '[role=dialog]' })
+      const ok = await until(() => c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value?.installed?.length || null)`), 10 * 60_000)
+      await shot('runner-engine')
+      await settle()
+      expect(ok, 'no engine installed')
+    })
+    await check('runner-add', 'llama.cpp: Add local model › search Hugging Face › Q4_K_M › Download and add', async () => {
+      await go('Models')
+      await click('button', 'Add local model', { exact: true })
+      await fill('textbox', 'Search Hugging Face', RUNNER_SEARCH)
+      await c.waitLocate('button', 'Qwen3 0.6B unsloth', { timeout: 20000 })
+      await click('button', 'Qwen3 0.6B unsloth')
+      await c.waitFor(`[...document.querySelectorAll('[role=dialog] input[type=radio]')].length > 3`, { timeout: 20000, what: 'sizes' })
+      await c.eval(`[...document.querySelectorAll('[role=dialog] label')].find((l) => l.innerText.split('\\n')[0] === 'Q4_K_M')?.click()`)
+      await click('button', 'Download and add', { exact: true, within: '[role=dialog]' })
+      runnerName = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.find((x) => !x.builtin)?.name ?? null)`), 30000)
+      expect(runnerName, 'no runner added')
+      const ready = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => { const x = r.value.find((x) => !x.builtin); return x?.modelPath && x?.serverPath ? x : null })`), 10 * 60_000)
+      await settle()
+      return `${runnerName}${ready ? '' : ' (download state unclear)'}`
+    })
+    await check('runner-start', 'llama.cpp: Start; it runs, the log streams and the memory bar counts it', async () => {
+      expect(runnerName, 'no runner')
+      await openLocal()
+      await select(runnerName, 'All')
+      await click('button', 'Start', { exact: true, within: panelSel(runnerName) })
+      const up = await until(async () => (await has('button', 'Stop', { exact: true, within: panelSel(runnerName) })) && /Running/.test((await pill(runnerName)) ?? '') ? true : null, 180000)
+      expect(up, `not running (pill: ${await pill(runnerName)})`)
+      const log = await until(async () => { const t = await c.text('section[aria-label=Logs] [role=log]').catch(() => ''); return t.split('\n').length > 5 ? t : null }, 30000)
+      expect(log, 'log stayed empty')
+      const bar = await until(() => c.eval(`[...document.querySelectorAll('main [role=img]')].map((x) => x.getAttribute('aria-label') ?? '').find((l) => l.includes(${JSON.stringify(runnerName)})) ?? null`), 15000)
+      await shot('runner-running')
+      expect(bar, 'memory bar does not mention it')
+      return `${log.split('\n').length} log lines; ${bar}`
+    })
+    await check('runner-settings', 'llama.cpp: change temperature; footer names it; Save and restart applies it', async () => {
+      await click('link', 'Sampling', { exact: true, within: 'nav[aria-label="Settings sections"]' })
+      await fill('textbox', 'Temperature', '0.6', { within: panelSel(runnerName) })
+      await c.press('Tab')
+      const foot = await c.text(panelSel(runnerName))
+      expect(/1 unsaved change: temperature/i.test(foot), 'footer does not name the change')
+      await click('button', 'Save and restart', { exact: true, within: panelSel(runnerName) })
+      const saved = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.find((x) => x.name === ${JSON.stringify(runnerName)})?.sampling?.temp ?? null)`), 15000)
+      expect(Number(saved) === 0.6, `saved temperature ${saved}`)
+      const up = await until(async () => (/Running/.test((await pill(runnerName)) ?? '') ? true : null), 120000)
+      expect(up, 'did not come back after restart')
+    })
+    await check('runner-chat', 'llama.cpp: Open chat; the reasoning model answers and shows its thinking', async () => {
+      await click('button', 'Open chat', { exact: true, within: panelSel(runnerName) })
+      const r = await askInChat('What is 17 times 3? Reply with just the number.', /51/)
+      await shot('runner-chat')
+      expect(r, 'no reply finished')
+      expect(r.out > 1 && r.answer, `reply cut off (${r.out} tokens out): the context is likely too small`)
+      expect(/Thought|Thinking/i.test(r.text), 'no thinking shown')
+      return `answered "${r.answer.slice(0, 40)}" (${r.out} tokens)${r.right ? '' : ', a wrong answer: model quality, not Cloth'}`
+    })
+    await check('runner-stop-delete', 'llama.cpp: Stop, then Delete model (confirmed) removes it but keeps the file', async () => {
+      await openLocal()
+      await select(runnerName, 'All')
+      const file = await c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.find((x) => x.name === ${JSON.stringify(runnerName)})?.modelPath)`)
+      await click('button', 'Stop', { exact: true, within: panelSel(runnerName) })
+      await until(async () => (await has('button', 'Start', { exact: true, within: panelSel(runnerName) })) || null, 30000)
+      await click('link', 'Server', { exact: true, within: 'nav[aria-label="Settings sections"]' })
+      await click('button', 'Delete model', { within: panelSel(runnerName) })
+      await c.waitFor(`!!document.querySelector('[role=alertdialog], [role=dialog]')`, { what: 'confirmation' })
+      await click('button', 'Delete', { exact: true, within: '[role=alertdialog], [role=dialog]' })
+      const gone = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.some((x) => x.name === ${JSON.stringify(runnerName)}) ? null : true)`), 15000)
+      expect(gone, 'runner still listed')
+      const { existsSync } = await import('node:fs')
+      expect(file && existsSync(file), `model file gone: ${file}`)
+      return file
+    })
+    await layoutCheck('local')
+  },
+
   async models() {
     await go('Models')
     await check('add-provider', 'Add provider → Custom (OpenAI-compatible) → Test and add connects the mock LLM', async () => {
@@ -355,6 +658,39 @@ const FEATURES = {
         await shot(`tab-${tab.toLowerCase()}`)
       })
     }
+    // Models › Local: read-only. Never press Download, Load, Start, Disconnect or Delete here: they fetch
+    // multi-GB weights or act on a Lemonade Server that may be the user's own (detected on port 13305).
+    await click('button', 'Local', { exact: true, within: 'main' })
+    await sleep(800)
+    let localRow = null
+    await check('local-table', 'Local: one table lists every local model, with All / Running / On disk filters', async () => {
+      localRow = await until(() => c.eval(`document.querySelector('section[aria-label="Local models"] tbody td button')?.innerText.split('\\n')[0].trim() || null`), 10000)
+      expect(localRow, 'no model rows')
+      for (const f of ['All', 'Running', 'On disk']) expect(await c.eval(`[...document.querySelectorAll('[role=group][aria-label=Show] button')].some((b) => b.innerText.startsWith(${JSON.stringify(f)}))`), `no ${f} filter`)
+      const n = await c.eval(`document.querySelectorAll('section[aria-label="Local models"] tbody td button').length`)
+      return `${n} models; first ${localRow}`
+    })
+    await check('local-settings', 'Local: choosing a model opens its settings; section tabs jump and follow', async () => {
+      expect(localRow, 'no model to choose')
+      await click('button', localRow, { within: 'section[aria-label="Local models"]' })
+      await c.waitFor(`!!document.querySelector('section[aria-label=${JSON.stringify(`${localRow} settings`)}]')`, { what: 'settings panel' })
+      const tabs = await c.eval(`[...document.querySelectorAll('nav[aria-label="Settings sections"] a')].map((a) => a.innerText)`)
+      expect(tabs.length >= 4, `only ${tabs.length} section tabs`)
+      const last = tabs[tabs.length - 1]
+      await click('link', last, { exact: true, within: 'nav[aria-label="Settings sections"]' })
+      const cur = await until(() => c.eval(`document.querySelector('nav[aria-label="Settings sections"] a[aria-current]')?.innerText === ${JSON.stringify(last)} || null`), 3000)
+      expect(cur, `${last} tab not current after jumping to it`)
+      await shot('local-settings')
+      return tabs.join(', ')
+    })
+    await check('local-log', 'Local: the log dock hides and shows again', async () => {
+      expect(await c.eval(`!!document.querySelector('section[aria-label=Logs] [role=log]')`), 'no log under the settings')
+      await click('button', 'Hide', { exact: true, within: 'section[aria-label=Logs]' })
+      await until(() => c.eval(`!document.querySelector('section[aria-label=Logs] [role=log]') || null`), 3000)
+      await click('button', 'Show log', { exact: true, within: 'section[aria-label=Logs]' })
+      const back = await until(() => c.eval(`!!document.querySelector('section[aria-label=Logs] [role=log]') || null`), 3000)
+      expect(back, 'log did not come back')
+    })
     await layoutCheck('models')
   },
 
@@ -846,9 +1182,10 @@ async function phoneSettings() {
   await layoutCheck('settings')
 }
 
-const order = ['onboarding', 'shell', 'models', 'chat', 'knowledge', 'skills', 'agents', 'automations', 'boards', 'swatches', 'extensions', 'dashboard', 'settings']
+// `local` downloads real models (GBs): it runs only when named in --only.
+const order = ['onboarding', 'shell', 'models', 'chat', 'knowledge', 'skills', 'agents', 'automations', 'boards', 'swatches', 'extensions', 'dashboard', 'settings', 'local']
 for (const f of order) {
-  if (only && !only.includes(f)) continue
+  if (only ? !only.includes(f) : f === 'local') continue
   feature = f
   const t0 = Date.now()
   process.stdout.write(`[journeys] ${label} › ${f} … `)

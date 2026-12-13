@@ -37,6 +37,7 @@ Each feature file: an H1 and one paragraph, then exactly `Sub-features`, `How to
 - [First-run setup](./onboarding.md) — welcome, steps, close confirmation, reopen from Dashboard.
 - [App shell and navigation](./shell.md) — every page reachable on each layout, quick jump, sidebar, log, phone Inbox/More.
 - [Models](./models.md) — add a provider, default model, library search, details, Local/Arena/Evals.
+- [Local models](./local.md) — opt-in (`--only local`): real Lemonade models of every kind and a llama.cpp runner, downloaded, loaded, used, unloaded.
 - [Chat](./chat.md) — new chat, send and stream with sources, slash menu, composer menus, side panel, filter.
 - [Knowledge](./knowledge.md) — collections, find passages, ask with sources, memories, new collection.
 - [Skills](./skills.md) — list, search, usage filter, on/off per chat, open, write one.
