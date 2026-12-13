@@ -136,6 +136,33 @@ describe('Lemonade Server integration', () => {
     expect((await lem.models())[0]?.recipeOptions).toEqual({ steps: 8 })
   })
 
+  it('reports a user. download under the id Lemonade lists it by, and cancels it by that id', async () => {
+    const { services, events } = makeServices()
+    const bodies: Record<string, unknown>[] = []
+    let aborted = false
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok', version: '2026.50.10', all_models_loaded: [] }), { status: 200 })
+      if (url.endsWith('/pull')) {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')))
+        // Hold the download open until it's cancelled.
+        await new Promise<void>((resolve) => init?.signal?.addEventListener('abort', () => ((aborted = true), resolve())))
+        throw new DOMException('aborted', 'AbortError')
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 })
+    }
+    const lem = new LemonadeService(services.ctx, services.providers, { fetch: mockFetch, findOnPath: () => null })
+    const pulling = lem.pull({ modelName: 'user.Tiny', checkpoint: 'org/Tiny-GGUF:Q4_K_M' }).catch(() => undefined)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(bodies[0]).toMatchObject({ model_name: 'user.Tiny' })
+    lem.cancelPull('Tiny')
+    await pulling
+    expect(aborted).toBe(true)
+    const ids = events.filter((e) => e.channel === 'lemonade').map((e) => (e.payload as { id?: string }).id).filter(Boolean)
+    expect(ids.length).toBeGreaterThan(0)
+    expect(ids.every((id) => id === 'Tiny')).toBe(true)
+  })
+
   it('starts managed lemond, exposes downloaded models to ProviderService, supports pull/load/unload, and cleans up on stop', async () => {
     const { services, events } = makeServices()
     let healthy = false

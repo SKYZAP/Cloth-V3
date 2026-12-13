@@ -14,6 +14,7 @@ import { EngineDialog } from './EngineDialog'
 import { ensureLocal, useLocal } from './local'
 import { isLemonade, isOllama } from './rows'
 import { useModelsUi } from './ui'
+import { lemonadeListId } from '@shared/lemonade'
 import { useLemonade } from './lemonade'
 
 const TABS: { page: Page; label: string }[] = [
@@ -130,10 +131,10 @@ export function ModelsHeader() {
           select(`r:${r.id}`)
           setPage('run')
         }}
-        onImageAdded={(name) => {
+        onLemonadeAdded={(name) => {
           close()
           void useLemonade.getState().refresh()
-          select(`l:${name}`)
+          select(`l:${lemonadeListId(name)}`)
           setPage('run')
         }}
       />

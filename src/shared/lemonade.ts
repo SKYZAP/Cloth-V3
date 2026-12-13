@@ -3,12 +3,12 @@ import type { LemonadeModel } from './types'
 /**
  * What Cloth can do with a Lemonade Server model. Lemonade serves many kinds of model; only chat, embedding and
  * image-generation models belong in Cloth's model lists. Rerankers are used by Knowledge search while loaded
- * (straight from Lemonade, not as a provider model). Speech, classification and upscaling models have no use
+ * (straight from Lemonade, not as a provider model). Speech, video, classification and upscaling models have no use
  * in Cloth yet: they're listed on Models › Local but never offered as chat or image models.
  */
 export type LemonadeRole = 'chat' | 'embedding' | 'image' | 'reranking' | 'other'
 
-const OTHER_LABELS = ['transcription', 'realtime-transcription', 'tts', 'speech', 'audio', 'classification', 'upscaling']
+const OTHER_LABELS = ['transcription', 'realtime-transcription', 'tts', 'speech', 'audio', 'classification', 'upscaling', 'video']
 const OTHER_RECIPES = ['whispercpp', 'moonshine', 'kokoro']
 
 export function lemonadeRole(m: Pick<LemonadeModel, 'id' | 'labels' | 'recipe'>): LemonadeRole {
@@ -19,6 +19,12 @@ export function lemonadeRole(m: Pick<LemonadeModel, 'id' | 'labels' | 'recipe'>)
   if (labels.includes('image') || m.recipe === 'sd-cpp') return 'image'
   return 'chat'
 }
+
+/**
+ * The id Lemonade lists a model under. Models you add are registered as `user.<name>`, but Lemonade's model list
+ * (and so Cloth's) drops the `user.` prefix; load and pull take either.
+ */
+export const lemonadeListId = (name: string): string => name.replace(/^user\./, '')
 
 /** A short line on what Cloth uses a loaded non-chat model for. */
 export const LEMONADE_ROLE_USE: Record<Exclude<LemonadeRole, 'chat'>, string> = {

@@ -13,6 +13,7 @@ import { Devices, GB, PathRow, ProgressBar, fileSize, live, message, type Progre
 import { useLocal } from './local'
 import { useLemonade } from './lemonade'
 import { useModelsUi } from './ui'
+import { lemonadeListId } from '@shared/lemonade'
 import { Choice, Field, InspectorFrame, MemoryMeter, Pair, Sec, ToggleRow, type InspectorSection } from './inspector'
 
 interface BuiltinDisplayMeta {
@@ -368,7 +369,7 @@ export function RunnerInspector({ runner, status, download }: { runner: Runner; 
     if (!name) return
     useLocal.getState().removed(runner.id)
     await useLemonade.getState().refresh().catch(() => undefined)
-    useModelsUi.getState().select(`l:${name}`)
+    useModelsUi.getState().select(`l:${lemonadeListId(name)}`)
   }
 
   const removeRunner = async () => {

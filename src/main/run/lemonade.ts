@@ -14,7 +14,7 @@ import type {
   ModelInfo,
   Provider
 } from '@shared/types'
-import { lemonadeRole } from '@shared/lemonade'
+import { lemonadeListId, lemonadeRole } from '@shared/lemonade'
 import { diffusionKit, imageModelName } from '@shared/diffusion'
 import { errorMessage, type Ctx } from '../core/context'
 import { isImageModelId, isReasoningModelId, type ProviderService } from '../providers/providers'
@@ -518,15 +518,17 @@ export class LemonadeService {
 
   /** Pull/download a model via `POST /api/v1/pull` (streams SSE/JSON progress events when supported). */
   async pull(input: LemonadePullInput): Promise<void> {
-    const id = input.modelName.trim()
-    if (!id) throw new Error('Model name is required')
+    const name = input.modelName.trim()
+    if (!name) throw new Error('Model name is required')
+    // Progress and cancelling go by the id Lemonade lists it under, which drops a `user.` prefix.
+    const id = lemonadeListId(name)
     if (this.activeDownloads.has(`pull:${id}`)) throw new Error(`${id} is already downloading`)
     const ac = new AbortController()
     this.activeDownloads.set(`pull:${id}`, ac)
     const emit = (p: Omit<Extract<LemonadeEvent, { type: 'progress' }>, 'type' | 'kind' | 'id'>) =>
       this.ctx.emit('lemonade', { type: 'progress', kind: 'pull', id, ...p } satisfies LemonadeEvent)
 
-    const payload: Record<string, unknown> = { model_name: id, stream: true }
+    const payload: Record<string, unknown> = { model_name: name, stream: true }
     if (input.checkpoint?.trim()) payload.checkpoint = input.checkpoint.trim()
     if (input.recipe?.trim()) payload.recipe = input.recipe.trim()
     if (input.mmproj?.trim()) payload.mmproj = input.mmproj.trim()
@@ -657,7 +659,7 @@ export class LemonadeService {
   }
 
   cancelPull(modelName: string): void {
-    this.activeDownloads.get(`pull:${modelName}`)?.abort()
+    this.activeDownloads.get(`pull:${lemonadeListId(modelName)}`)?.abort()
   }
 
   async load(input: LemonadeLoadInput): Promise<LemonadeStatus> {

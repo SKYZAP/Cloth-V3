@@ -1,30 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, ArrowSquareOut, Brain, DownloadSimple, FolderOpen, Heart, Lock, MagnifyingGlass, Monitor, UploadSimple } from '@phosphor-icons/react'
-import type { EnginesState, Hardware, HubFiles, HubFit, HubModel, LocalModelFile, Runner } from '@shared/types'
+import type { EnginesState, Hardware, HubFileGroup, HubFiles, HubFit, HubModel, LocalModelFile, Runner } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
 import { Button, Input, Modal, Segmented, Spinner } from '@/components/ui'
 import { FitPill, GB, MiB, compact, fileSize, message, paramCount, tokens, useNarrow } from './shared'
 import { diffusionKit, IMAGE_MODEL_HINT } from '@shared/diffusion'
-import { isUp, useLemonade } from '../models/lemonade'
+import { ensureLemonade, isUp, useLemonade } from '../models/lemonade'
+import { LemonadeCatalogDetail, LemonadeCatalogList, LemonadePullForm } from '../models/LemonadeCatalog'
 
-type Filter = 'gpu' | 'ram' | 'all'
+type Source = 'hub' | 'lemonade'
 
-/**
- * Where a model would run at Q4_K_M, the usual pick, judged from its parameter count before its files are
- * listed (same rule as the main process's fitOf).
- */
-function estimateFit(params: number | null, hw: Hardware | null): HubFit | null {
-  if (!params || !hw) return null
-  const need = params * 0.6 + 0.6 * GB + Math.min(params / 8e9, 6) * 0.5 * GB
-  const vram = (hw.gpus[0]?.totalMiB ?? 0) * MiB
-  if (vram && need <= vram * 0.95) return 'gpu'
-  // A Mac's GPU shares the system memory: nothing slower to spill into.
-  if (hw.gpus[0]?.vendor === 'apple') return 'too-big'
-  if (need <= vram + hw.ramMiB * MiB * 0.6) return 'ram'
-  return 'too-big'
+/** Says whether the chosen size fits this PC's GPU and, if it doesn't, which size does. */
+function FitSummary({ group, groups, hardware }: { group: HubFileGroup; groups: HubFileGroup[]; hardware: Hardware | null }) {
+  const gpu = hardware?.gpus[0]
+  // "your Apple M2 Pro GPU (11 GB)": say GPU once, whether or not the name has it.
+  const yourGpu = gpu ? `your ${/gpu/i.test(gpu.name) ? gpu.name : `${gpu.name} GPU`} (${Math.round(gpu.totalMiB / 1024)} GB)` : 'your GPU'
+  const biggestOnGpu = groups.filter((g) => g.fit === 'gpu' && g.quant !== group.quant).sort((a, b) => b.size - a.size)[0]
+  const alt = biggestOnGpu ? ` ${biggestOnGpu.quant} fits on the GPU.` : ''
+  const tone: Record<HubFit, string> = { gpu: 'border-ok/30 bg-ok/10 text-ok', ram: 'border-warn/30 bg-warn/10 text-warn', 'too-big': 'border-danger-line bg-danger-soft text-danger-hi' }
+  const text =
+    group.fit === 'gpu'
+      ? `${group.quant} fits on ${yourGpu}, with room for a 32K context.`
+      : group.fit === 'ram'
+        ? `${group.quant} doesn’t fit on ${yourGpu}: part of it runs from system memory, which is slower.${alt}`
+        : `${group.quant} is too big for ${gpu ? yourGpu : 'this PC'}: it needs about ${group.needGB} GB.${alt || ' Try a smaller model.'}`
+  return (
+    <p role="status" className={clsx('mb-3 rounded-[10px] border px-3 py-2 text-ui', tone[group.fit])}>
+      {text}
+    </p>
+  )
 }
 
 export function hardwareLine(hw: Hardware): string {
@@ -34,15 +41,15 @@ export function hardwareLine(hw: Hardware): string {
 }
 
 /**
- * Search Hugging Face for GGUF models, see which sizes suit this PC, and add one as a runner; or add a .gguf
- * file already on disk (`fromDisk` opens on that side).
+ * Search Hugging Face for GGUF models, see which sizes suit this PC, and add one as a runner; download a model
+ * from Lemonade Server's catalog into Lemonade; or add a .gguf file already on disk (`fromDisk` opens on that side).
  */
 export function AddModelModal({
   open,
   hardware,
   onClose,
   onAdded,
-  onImageAdded,
+  onLemonadeAdded,
   fromDisk = false,
   runners = [],
   engines = null
@@ -51,8 +58,8 @@ export function AddModelModal({
   hardware: Hardware | null
   onClose(): void
   onAdded(r: Runner): void
-  /** An image model went to Lemonade instead of a runner: its Lemonade name. */
-  onImageAdded?(name: string): void
+  /** A model went to Lemonade instead of a runner (from its catalog, or an image model): its Lemonade name. */
+  onLemonadeAdded?(name: string): void
   fromDisk?: boolean
   /** Runners there are already, to pick a free port for a file from disk. */
   runners?: Runner[]
@@ -68,8 +75,13 @@ export function AddModelModal({
   const [results, setResults] = useState<HubModel[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<Filter>('gpu')
   const [picked, setPicked] = useState<HubModel | null>(null)
+  const [source, setSource] = useState<Source>('hub')
+  const [lemQuery, setLemQuery] = useState('')
+  const [lemPicked, setLemPicked] = useState<string | null>(null)
+  const [lemCustom, setLemCustom] = useState(false)
+  const lemonadeUp = useLemonade((s) => isUp(s.status))
+  const lemonade = source === 'lemonade' && lemonadeUp
   const seq = useRef(0)
 
   useEffect(() => {
@@ -97,27 +109,23 @@ export function AddModelModal({
   }, [query, open])
 
   useEffect(() => {
-    if (!open) setPicked(null)
+    if (open) return
+    setPicked(null)
+    setLemPicked(null)
+    setLemCustom(false)
   }, [open])
+  useEffect(() => {
+    if (open) ensureLemonade()
+  }, [open])
+  useEffect(() => {
+    if (open && lemonadeUp) void useLemonade.getState().loadModels()
+  }, [open, lemonadeUp])
 
-  const withFit = (results ?? []).map((m) => ({ m, fit: estimateFit(m.params, hardware) }))
-  const shown = withFit.filter(({ fit }) => filter === 'all' || (filter === 'gpu' ? fit === 'gpu' : fit === 'gpu' || fit === 'ram'))
-  const count = (f: Filter) => withFit.filter(({ fit }) => f === 'all' || (f === 'gpu' ? fit === 'gpu' : fit === 'gpu' || fit === 'ram')).length
+  // Every result is listed; whether a model fits this PC shows when you choose it (by size, in its details).
+  const shown = results ?? []
 
   const list = (
     <div className="flex min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 pb-2">
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { value: 'gpu', label: `Fits on the GPU${results ? ` (${count('gpu')})` : ''}` },
-            { value: 'ram', label: `Fits with RAM${results ? ` (${count('ram')})` : ''}` },
-            { value: 'all', label: 'All' }
-          ]}
-        />
-        {searching && <Spinner size={13} className="text-dim" />}
-      </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-busy={searching}>
         <p className="sr-only" role="status" aria-live="polite">
           {results && !searching ? `${shown.length} models` : ''}
@@ -128,11 +136,11 @@ export function AddModelModal({
           </p>
         ) : results && !shown.length ? (
           <p className="px-1 py-6 text-ui text-dim">
-            {results.length ? 'Nothing here fits this filter. Try “All”, or a smaller model.' : `No GGUF models match “${query}”.`}
+            No GGUF models match “{query}”.
           </p>
         ) : (
           <ul className="grid gap-0.5" aria-label="Models">
-            {shown.map(({ m, fit }) => (
+            {shown.map((m) => (
               <li key={m.id}>
                 <button
                   type="button"
@@ -150,8 +158,6 @@ export function AddModelModal({
                     <span className="min-w-0 flex-1 truncate text-ui font-semibold" translate="no">
                       {m.name}
                     </span>
-                    {/* The filter already says it: only show the fit where it adds something. */}
-                    {fit && fit !== filter && <FitPill fit={fit} />}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-dim">
                     <span className="truncate" translate="no">
@@ -193,12 +199,23 @@ export function AddModelModal({
     </div>
   )
 
+  const lemList = (
+    <LemonadeCatalogList
+      query={lemQuery}
+      picked={disk ? null : lemPicked}
+      onPick={(id) => {
+        setLemPicked(id)
+        setDisk(false)
+      }}
+    />
+  )
+
   return (
     <Modal open={open} onClose={onClose} title="Add a model" width={Math.min(1240, Math.round(window.innerWidth * 0.86))}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="relative min-w-[240px] flex-1">
-            <span className="sr-only">Search Hugging Face</span>
+            <span className="sr-only">{lemonade ? 'Search Lemonade’s catalog' : 'Search Hugging Face'}</span>
             <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
             <Input
               autoFocus={!isMobile}
@@ -206,12 +223,26 @@ export function AddModelModal({
               name="model-search"
               spellCheck={false}
               autoComplete="off"
-              placeholder="Search models on Hugging Face, e.g. qwen3, gemma, llama…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="w-full pl-8"
+              placeholder={lemonade ? 'Search Lemonade’s catalog, e.g. qwen, image, whisper…' : 'Search models on Hugging Face, e.g. qwen3, gemma, llama…'}
+              value={lemonade ? lemQuery : query}
+              onChange={(e) => (lemonade ? setLemQuery : setQuery)(e.target.value)}
+              className="w-full pl-8 pr-8"
             />
+            {!lemonade && searching && <Spinner size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-dim" />}
           </label>
+          {lemonadeUp && (
+            <Segmented
+              value={source}
+              onChange={(v) => {
+                setSource(v)
+                setDisk(false)
+              }}
+              items={[
+                { value: 'hub', label: 'Hugging Face' },
+                { value: 'lemonade', label: 'Lemonade catalog' }
+              ]}
+            />
+          )}
           <Button icon={<FolderOpen size={14} />} aria-pressed={disk} className={clsx(disk && '!border-crimson-line !bg-crimson-soft')} onClick={() => setDisk(true)}>
             Add from disk
           </Button>
@@ -227,20 +258,34 @@ export function AddModelModal({
           <div className="flex h-[60vh] min-h-0 flex-col">
             {disk ? (
               <DiskPane hardware={hardware} runners={runners} engines={engines} onBack={() => setDisk(false)} onAdded={onAdded} />
+            ) : lemonade ? (
+              lemPicked ? (
+                <LemonadeCatalogDetail key={lemPicked} id={lemPicked} hardware={hardware} onBack={() => setLemPicked(null)} onStarted={(n) => onLemonadeAdded?.(n)} />
+              ) : lemCustom ? (
+                <LemonadePullForm onBack={() => setLemCustom(false)} onStarted={(n) => onLemonadeAdded?.(n)} />
+              ) : (
+                <LemonadeCatalogList query={lemQuery} picked={null} onPick={setLemPicked} onCustom={() => setLemCustom(true)} />
+              )
             ) : picked ? (
-              <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} onImageAdded={onImageAdded} />
+              <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} onImageAdded={onLemonadeAdded} />
             ) : (
               list
             )}
           </div>
         ) : (
           <div className="grid h-[min(760px,68vh)] min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4">
-            {list}
+            {lemonade ? lemList : list}
             <div className="flex min-h-0 flex-col rounded-[12px] border border-line bg-elev">
               {disk ? (
                 <DiskPane hardware={hardware} runners={runners} engines={engines} onAdded={onAdded} />
+              ) : lemonade ? (
+                lemPicked ? (
+                  <LemonadeCatalogDetail key={lemPicked} id={lemPicked} hardware={hardware} onStarted={(n) => onLemonadeAdded?.(n)} />
+                ) : (
+                  <LemonadePullForm onStarted={(n) => onLemonadeAdded?.(n)} />
+                )
               ) : picked ? (
-                <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} onImageAdded={onImageAdded} />
+                <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} onImageAdded={onLemonadeAdded} />
               ) : (
                 <p className="m-auto max-w-[260px] text-center text-ui text-dim">Choose a model to see its sizes and how each fits this PC.</p>
               )}
@@ -342,32 +387,35 @@ function ModelDetail({
         ) : !files.groups.length ? (
           <p className="py-4 text-ui text-dim">This repository has no GGUF files Cloth can tell apart. Download one yourself and choose it from disk.</p>
         ) : (
-          <fieldset className="grid gap-1">
-            <legend className="mb-2 text-ui font-semibold">Size</legend>
-            {files.groups.map((g) => (
-              <label
-                key={g.quant}
-                className={clsx(
-                  'grid cursor-default grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-[10px] border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-crimson-line',
-                  quant === g.quant ? 'border-crimson-line bg-elev-2' : 'border-transparent hover:bg-elev-2'
-                )}
-              >
-                <input type="radio" name="quant" value={g.quant} checked={quant === g.quant} onChange={() => setQuant(g.quant)} className="accent-[var(--color-crimson)]" />
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2">
-                    <span className="font-mono text-ui font-medium" translate="no">
-                      {g.quant}
+          <>
+            {group && <FitSummary group={group} groups={files.groups} hardware={hardware} />}
+            <fieldset className="grid gap-1">
+              <legend className="mb-2 text-ui font-semibold">Size</legend>
+              {files.groups.map((g) => (
+                <label
+                  key={g.quant}
+                  className={clsx(
+                    'grid cursor-default grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-[10px] border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-crimson-line',
+                    quant === g.quant ? 'border-crimson-line bg-elev-2' : 'border-transparent hover:bg-elev-2'
+                  )}
+                >
+                  <input type="radio" name="quant" value={g.quant} checked={quant === g.quant} onChange={() => setQuant(g.quant)} className="accent-[var(--color-crimson)]" />
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2">
+                      <span className="font-mono text-ui font-medium" translate="no">
+                        {g.quant}
+                      </span>
+                      {g.recommended && <span className="rounded border border-ok/40 px-1.5 py-px text-micro font-medium text-ok">Recommended</span>}
                     </span>
-                    {g.recommended && <span className="rounded border border-ok/40 px-1.5 py-px text-micro font-medium text-ok">Recommended</span>}
+                    <span className="block text-caption tabular-nums text-dim">
+                      {fileSize(g.size)} download{g.files.length > 1 ? ` in ${g.files.length} parts` : ''}, needs about {g.needGB} GB
+                    </span>
                   </span>
-                  <span className="block text-caption tabular-nums text-dim">
-                    {fileSize(g.size)} download{g.files.length > 1 ? ` in ${g.files.length} parts` : ''}, needs about {g.needGB} GB
-                  </span>
-                </span>
-                <FitPill fit={g.fit} />
-              </label>
-            ))}
-          </fieldset>
+                  <FitPill fit={g.fit} />
+                </label>
+              ))}
+            </fieldset>
+          </>
         )}
 
         {files && files.projectors.length > 0 && (

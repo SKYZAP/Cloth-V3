@@ -15,7 +15,7 @@ import { ensureLemonade, isUp, useLemonade } from './lemonade'
 import { ensureLocal, useLocal } from './local'
 import { useModelsUi } from './ui'
 
-type Filter = 'all' | 'running' | 'disk' | 'catalog'
+type Filter = 'all' | 'running' | 'disk'
 
 type Row =
   | { key: string; kind: 'runner'; name: string; runner: Runner; status: RunnerStatus; dl: Progress | null; running: boolean; onDisk: boolean }
@@ -39,7 +39,7 @@ function RowStatus({ row }: { row: Row }) {
   }
   if (row.model.loaded) return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 text-ok')}>Loaded</span>
   if (row.model.downloaded) return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>Ready</span>
-  return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>{row.model.sizeGB ? `${row.model.sizeGB.toFixed(1)} GB` : 'Catalog'}</span>
+  return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>{row.model.sizeGB ? `${row.model.sizeGB.toFixed(1)} GB` : 'Not downloaded'}</span>
 }
 
 function rowDot(row: Row): string {
@@ -196,49 +196,6 @@ function EngineChips() {
   )
 }
 
-/** Download a Hugging Face GGUF into Lemonade under a name you choose. */
-function PullForm() {
-  const [name, setName] = useState('')
-  const [checkpoint, setCheckpoint] = useState('')
-  const [recipe, setRecipe] = useState('llamacpp')
-  const [busy, setBusy] = useState(false)
-  const submit = async () => {
-    const modelName = name.trim()
-    if (!modelName) return
-    setBusy(true)
-    await attempt(() => api.lemonade.pull({ modelName, ...(checkpoint.trim() ? { checkpoint: checkpoint.trim() } : {}), recipe: recipe.trim() || 'llamacpp' }), `Downloading ${modelName}`)
-    setBusy(false)
-    setName('')
-    setCheckpoint('')
-    void useLemonade.getState().loadModels()
-  }
-  return (
-    <form
-      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_110px_auto] items-end gap-2 border-b border-line bg-card px-3 py-2.5 max-[800px]:grid-cols-1"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void submit()
-      }}
-    >
-      <label className="grid gap-1">
-        <span className="text-micro text-muted">Name in Lemonade</span>
-        <Input name="lemonade-name" autoComplete="off" spellCheck={false} placeholder="user.Qwen3-8B…" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label className="grid gap-1">
-        <span className="text-micro text-muted">Hugging Face checkpoint (repo:quant)</span>
-        <Input name="lemonade-checkpoint" autoComplete="off" spellCheck={false} className="font-mono" placeholder="unsloth/Qwen3-8B-GGUF:Q4_K_M…" value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)} />
-      </label>
-      <label className="grid gap-1">
-        <span className="text-micro text-muted">Recipe</span>
-        <Input name="lemonade-recipe" autoComplete="off" spellCheck={false} className="font-mono" value={recipe} onChange={(e) => setRecipe(e.target.value)} />
-      </label>
-      <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!name.trim()}>
-        Download
-      </Button>
-    </form>
-  )
-}
-
 const wide = () => window.matchMedia('(min-width: 1100px)').matches
 
 /**
@@ -263,10 +220,6 @@ export function LocalPage() {
 
   useEffect(ensureLocal, [])
   useEffect(ensureLemonade, [])
-  // The catalog needs Lemonade: leave it when Lemonade stops.
-  useEffect(() => {
-    if (!up && filter === 'catalog') setFilter('all')
-  }, [up, filter])
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = []
@@ -274,9 +227,12 @@ export function LocalPage() {
       const status = statuses[r.id] ?? stopped(r.id)
       out.push({ key: `r:${r.id}`, kind: 'runner', name: r.name, runner: r, status, dl: active(progress[progressKey('model', r.id)]), running: live(status), onDisk: true })
     }
+    // Lemonade's catalog lives in Add local model: only what's on this PC, or downloading to it, is listed here.
     for (const m of lemModels) {
       const dl = active(pulls[m.id])
-      out.push({ key: `l:${m.id}`, kind: 'lemonade', name: m.id, model: m, dl, running: m.loaded, onDisk: m.downloaded || m.loaded || !!dl })
+      // A download that failed stays too, so its error and Download again are at hand.
+      if (!m.downloaded && !m.loaded && !dl && pulls[m.id]?.state !== 'error') continue
+      out.push({ key: `l:${m.id}`, kind: 'lemonade', name: m.id, model: m, dl, running: m.loaded, onDisk: true })
     }
     return out
   }, [runners, statuses, progress, lemModels, pulls])
@@ -293,14 +249,10 @@ export function LocalPage() {
 
   const runningRows = rows.filter((r) => r.running && r.onDisk && matches(r))
   const diskRows = rows.filter((r) => !r.running && r.onDisk && matches(r))
-  const catalogRows = rows.filter((r) => !r.onDisk && matches(r))
-  const groups: { title: string; rows: Row[] }[] =
-    filter === 'catalog'
-      ? [{ title: 'Lemonade catalog', rows: catalogRows }]
-      : [
-          ...(filter !== 'disk' ? [{ title: 'Running', rows: runningRows }] : []),
-          ...(filter !== 'running' ? [{ title: 'On this PC', rows: diskRows }] : [])
-        ].filter((g) => g.rows.length > 0)
+  const groups: { title: string; rows: Row[] }[] = [
+    ...(filter !== 'disk' ? [{ title: 'Running', rows: runningRows }] : []),
+    ...(filter !== 'running' ? [{ title: 'On this PC', rows: diskRows }] : [])
+  ].filter((g) => g.rows.length > 0)
   const visible = groups.flatMap((g) => g.rows)
 
   const selected = rows.find((r) => r.key === selectedKey) ?? visible[0] ?? rows.find((r) => r.onDisk) ?? null
@@ -315,12 +267,11 @@ export function LocalPage() {
     if (!wide()) requestAnimationFrame(() => inspectorRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
 
-  const counts = { all: runningRows.length + diskRows.length, running: runningRows.length, disk: diskRows.length, catalog: catalogRows.length }
+  const counts = { all: runningRows.length + diskRows.length, running: runningRows.length, disk: diskRows.length }
   const filters: { id: Filter; label: string }[] = [
     { id: 'all', label: `All ${counts.all}` },
     { id: 'running', label: `Running ${counts.running}` },
-    { id: 'disk', label: `On disk ${counts.disk}` },
-    ...(up ? [{ id: 'catalog' as const, label: `Lemonade catalog ${counts.catalog}` }] : [])
+    { id: 'disk', label: `On disk ${counts.disk}` }
   ]
 
   return (
@@ -366,8 +317,6 @@ export function LocalPage() {
                 <Input type="search" name="local-filter" aria-label="Filter models" autoComplete="off" spellCheck={false} className="h-7 w-full min-w-[180px] flex-1 basis-[180px] min-[700px]:max-w-[240px]" placeholder="Filter by name or label…" value={query} onChange={(e) => setQuery(e.target.value)} />
               </div>
 
-              {filter === 'catalog' && <PullForm />}
-
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {runners === null ? (
                   <div className="flex items-center justify-center gap-2 py-10 text-caption text-dim">
@@ -378,13 +327,11 @@ export function LocalPage() {
                     <p className="max-w-[44ch] text-ui text-muted">
                       {q
                         ? 'No models match that filter.'
-                        : filter === 'catalog'
-                          ? 'Lemonade’s catalog is empty. Download a Hugging Face GGUF above.'
-                          : filter === 'running'
+                        : filter === 'running'
                             ? 'Nothing is running. Select a model and start or load it.'
                             : 'No local models yet. Add a Cloth preset or a Hugging Face GGUF, or install Lemonade to run models on your GPU, NPU or CPU.'}
                     </p>
-                    {!q && filter !== 'running' && filter !== 'catalog' && (
+                    {!q && filter !== 'running' && (
                       <div className="flex flex-wrap justify-center gap-2">
                         <Button size="sm" variant="primary" onClick={() => openDialog('addLocal')}>
                           Add model
