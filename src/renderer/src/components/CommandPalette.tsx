@@ -253,7 +253,7 @@ export function CommandPalette() {
     for (const p of providers) {
       if (!p.enabled) continue
       for (const m of p.models) {
-        if (m.embedding) continue
+        if (m.embedding || m.image) continue
         out.push({
           id: `model:${p.id}::${m.id}`,
           group: 'Models',

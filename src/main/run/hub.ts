@@ -1,4 +1,5 @@
 import type { Hardware, HubFileGroup, HubFiles, HubFit, HubModel } from '@shared/types'
+import { isImageHubModel } from '@shared/diffusion'
 import { reasoningKind } from './gguf'
 import { USER_AGENT, type Fetch } from './download'
 
@@ -12,6 +13,7 @@ interface ApiModel {
   likes?: number
   gated?: boolean | string
   gguf?: { total?: number; architecture?: string; context_length?: number; chat_template?: string }
+  pipeline_tag?: string
 }
 
 function hfHeaders(token?: string): Record<string, string> {
@@ -25,7 +27,7 @@ export async function searchHub(query: string, fetch: Fetch, base = HF_BASE, hfT
   // With no query, the popular list: chat models only (GGUF repos also hold speech, image and embedding models).
   if (q) params.set('search', q)
   else params.set('pipeline_tag', 'text-generation')
-  for (const e of ['gguf', 'downloads', 'likes', 'gated']) params.append('expand[]', e)
+  for (const e of ['gguf', 'downloads', 'likes', 'gated', 'pipeline_tag']) params.append('expand[]', e)
   const res = await fetch(`${base}/api/models?${params}`, { headers: hfHeaders(hfToken), signal: AbortSignal.timeout(20_000) })
   if (!res.ok) throw new Error(`Hugging Face search failed (HTTP ${res.status})`)
   return ((await res.json()) as ApiModel[]).map(toHubModel)
@@ -43,7 +45,8 @@ export function toHubModel(m: ApiModel): HubModel {
     params: paramsOf(m.id, m.gguf?.total ?? null),
     architecture: m.gguf?.architecture ?? null,
     contextLength: m.gguf?.context_length ?? null,
-    reasoning: reasoningKind(m.gguf?.chat_template)
+    reasoning: reasoningKind(m.gguf?.chat_template),
+    image: isImageHubModel({ pipelineTag: m.pipeline_tag, architecture: m.gguf?.architecture })
   }
 }
 
@@ -73,10 +76,10 @@ export function quantOf(path: string): string | null {
   return dir && /^(?:UD-)?(?:I?Q\d|BF16|F16)/i.test(dir) ? dir.toUpperCase() : null
 }
 
-/** Memory a model needs with an 8K context: the weights, plus a context cache and working buffers. */
+/** Memory a model needs with a 32K context (what Cloth gives added models): the weights, plus a context cache and working buffers. */
 export function needBytes(fileBytes: number, params: number | null): number {
-  // About 1 GB of cache and buffers at 8K for a 8B model, growing gently with size.
-  const extra = 0.6 * GB + (params ? Math.min(params / 8e9, 6) * 0.5 * GB : fileBytes * 0.08)
+  // About 2 GB of cache and buffers at 32K for a 8B model, growing gently with size.
+  const extra = 0.6 * GB + (params ? Math.min(params / 8e9, 6) * 1.5 * GB : fileBytes * 0.24)
   return fileBytes + extra
 }
 

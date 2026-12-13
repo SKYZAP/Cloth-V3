@@ -71,7 +71,8 @@ export function buildRows(providers: Provider[], runners: Runner[] | null): Row[
   const out: Row[] = []
   const served = new Map(providers.filter((p) => p.runnerId).map((p) => [p.runnerId!, p]))
   for (const p of providers) {
-    if (p.runnerId) continue
+    // llama.cpp runners become runner rows below; Lemonade Server's models are listed like any local server's.
+    if (p.runnerId && p.runnerId !== 'lemonade') continue
     const local = isLocalUrl(p.baseUrl)
     for (const m of p.models) {
       const ref = { providerId: p.id, modelId: m.id }

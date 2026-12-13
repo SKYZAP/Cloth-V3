@@ -137,6 +137,7 @@ export function createApi(s: Services): ClothApi {
       systemInfo: () => s.lemonade.systemInfo(),
       models: (showAll) => s.lemonade.models(showAll),
       pull: (input) => s.lemonade.pull(input),
+      addImageModel: (input) => s.lemonade.addImageModel(input),
       cancelPull: async (modelName) => s.lemonade.cancelPull(modelName),
       load: (input) => s.lemonade.load(input),
       unload: (modelName) => s.lemonade.unload(modelName),
@@ -473,7 +474,8 @@ export function createApi(s: Services): ClothApi {
       saveLog: (id) => s.runs.saveLog(id),
       searchModels: (query) => s.runs.searchModels(query),
       hubFiles: (repo, params) => s.runs.hubFiles(repo, params),
-      addHubModel: (input) => s.runs.addHubModel(input)
+      addHubModel: (input) => s.runs.addHubModel(input),
+      setUpImageModel: (id) => s.runs.setUpImageModel(id)
     },
     containers: {
       status: (force) => s.containers.status(force),

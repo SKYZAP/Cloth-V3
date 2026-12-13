@@ -7,6 +7,8 @@ import { attempt } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
 import { Button, Input, Modal, Segmented, Spinner } from '@/components/ui'
 import { FitPill, GB, MiB, compact, fileSize, message, paramCount, tokens, useNarrow } from './shared'
+import { diffusionKit, IMAGE_MODEL_HINT } from '@shared/diffusion'
+import { isUp, useLemonade } from '../models/lemonade'
 
 type Filter = 'gpu' | 'ram' | 'all'
 
@@ -40,6 +42,7 @@ export function AddModelModal({
   hardware,
   onClose,
   onAdded,
+  onImageAdded,
   fromDisk = false,
   runners = [],
   engines = null
@@ -48,6 +51,8 @@ export function AddModelModal({
   hardware: Hardware | null
   onClose(): void
   onAdded(r: Runner): void
+  /** An image model went to Lemonade instead of a runner: its Lemonade name. */
+  onImageAdded?(name: string): void
   fromDisk?: boolean
   /** Runners there are already, to pick a free port for a file from disk. */
   runners?: Runner[]
@@ -223,7 +228,7 @@ export function AddModelModal({
             {disk ? (
               <DiskPane hardware={hardware} runners={runners} engines={engines} onBack={() => setDisk(false)} onAdded={onAdded} />
             ) : picked ? (
-              <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} />
+              <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} onImageAdded={onImageAdded} />
             ) : (
               list
             )}
@@ -235,7 +240,7 @@ export function AddModelModal({
               {disk ? (
                 <DiskPane hardware={hardware} runners={runners} engines={engines} onAdded={onAdded} />
               ) : picked ? (
-                <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} />
+                <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} onImageAdded={onImageAdded} />
               ) : (
                 <p className="m-auto max-w-[260px] text-center text-ui text-dim">Choose a model to see its sizes and how each fits this PC.</p>
               )}
@@ -247,7 +252,21 @@ export function AddModelModal({
   )
 }
 
-function ModelDetail({ model, hardware, onBack, onAdded }: { model: HubModel; hardware: Hardware | null; onBack?(): void; onAdded(r: Runner): void }) {
+function ModelDetail({
+  model,
+  hardware,
+  onBack,
+  onAdded,
+  onImageAdded
+}: {
+  model: HubModel
+  hardware: Hardware | null
+  onBack?(): void
+  onAdded(r: Runner): void
+  onImageAdded?(name: string): void
+}) {
+  const kit = model.image ? diffusionKit(model.id) : null
+  const lemonadeUp = useLemonade((s) => isUp(s.status))
   const [files, setFiles] = useState<HubFiles | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [quant, setQuant] = useState<string | null>(null)
@@ -274,6 +293,13 @@ function ModelDetail({ model, hardware, onBack, onAdded }: { model: HubModel; ha
 
   const add = async () => {
     if (!group) return
+    if (model.image) {
+      setAdding(true)
+      const name = await attempt(() => api.lemonade.addImageModel({ repo: model.id, file: group.files[0].path }))
+      setAdding(false)
+      if (name) onImageAdded?.(name)
+      return
+    }
     setAdding(true)
     const r = await attempt(() => api.runs.addHubModel({ repo: model.id, quant: group.quant, projector, name: model.name, params: model.params }))
     setAdding(false)
@@ -357,7 +383,24 @@ function ModelDetail({ model, hardware, onBack, onAdded }: { model: HubModel; ha
         )}
       </div>
 
-      {group && (
+      {group && model.image && (
+        <div className="grid gap-3 border-t border-line px-4 py-3">
+          <p className="text-caption text-muted">
+            {IMAGE_MODEL_HINT}{' '}
+            {kit
+              ? `Lemonade also downloads the ${kit.textEncoder.file.replace(/\.gguf$/i, '')} text encoder and the VAE it needs.`
+              : 'Cloth doesn’t know which text encoder and VAE this model needs yet, so it can’t set it up.'}
+          </p>
+          {!lemonadeUp && kit && <p className="text-caption text-warn">Start Lemonade first (Models › Local).</p>}
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="primary" icon={<DownloadSimple size={13} />} loading={adding} disabled={!kit || !lemonadeUp} onClick={() => void add()}>
+              Download and add to Lemonade
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {group && !model.image && (
         <div className="grid gap-3 border-t border-line px-4 py-3">
           {hardware && <MemoryPreview need={need} hardware={hardware} />}
           <div className="flex items-center justify-end gap-2">
@@ -371,7 +414,7 @@ function ModelDetail({ model, hardware, onBack, onAdded }: { model: HubModel; ha
   )
 }
 
-/** How much of the GPU (and system memory past it) a size would take with an 8K context. */
+/** How much of the GPU (and system memory past it) a size would take with a 32K context. */
 function MemoryPreview({ need, hardware }: { need: number; hardware: Hardware }) {
   const gpu = hardware.gpus[0]
   const cap = gpu ? gpu.totalMiB * MiB : hardware.ramMiB * MiB
@@ -380,7 +423,7 @@ function MemoryPreview({ need, hardware }: { need: number; hardware: Hardware })
   return (
     <div className="grid gap-1.5">
       <div className="flex items-baseline justify-between gap-2 text-caption">
-        <span className="text-muted">With an 8K context</span>
+        <span className="text-muted">With a 32K context</span>
         <span className="tabular-nums text-dim">
           {(need / GB).toFixed(1)} of {Math.round(cap / GB)} GB {gpu ? 'on the GPU' : 'memory'}
         </span>
@@ -396,8 +439,8 @@ function MemoryPreview({ need, hardware }: { need: number; hardware: Hardware })
 const FIRST_PORT = 8091
 const GGUF = [{ name: 'GGUF model', extensions: ['gguf'] }]
 
-/** A model a file this size needs with an 8K context, roughly (same rule as the Hugging Face sizes). */
-const needFor = (bytes: number) => bytes + 0.6 * GB + Math.min(bytes / (5 * GB), 6) * 0.5 * GB
+/** A model a file this size needs with a 32K context, roughly (same rule as the Hugging Face sizes). */
+const needFor = (bytes: number) => bytes + 0.6 * GB + Math.min(bytes / (5 * GB), 6) * 1.5 * GB
 
 function fitFor(bytes: number, hw: Hardware | null): HubFit | null {
   if (!hw) return null
@@ -440,7 +483,7 @@ function DiskPane({ hardware, runners, engines, onBack, onAdded }: { hardware: H
     const name = (chosen.path.split(/[\\/]/).pop() ?? 'Model').replace(/\.gguf$/i, '').replace(/[-_]+/g, ' ')
     const serverPath = engines?.installed.find((b) => b.flavour === engines.current?.flavour && b.backend === engines.current.backend)?.path ?? null
     const r = await attempt(() =>
-      api.runs.create({ name, modelPath: chosen.path, mmprojPath: mmproj.trim() || null, serverPath, port, gpuLayers: 99, contextSize: 8192, flashAttention: true, useInChats: true })
+      api.runs.create({ name, modelPath: chosen.path, mmprojPath: mmproj.trim() || null, serverPath, port, gpuLayers: 99, contextSize: 32768, flashAttention: true, useInChats: true })
     )
     setAdding(false)
     if (r) onAdded(r)

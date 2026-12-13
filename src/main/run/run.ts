@@ -3,7 +3,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { cpus, freemem, homedir, totalmem } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { Readable } from 'node:stream'
 import type {
   EngineBackend,
@@ -33,6 +33,7 @@ import type {
   SystemUsage
 } from '@shared/types'
 import { REASONING_LEVELS, RUNNER_LEVELS } from '@shared/types'
+import { diffusionKit, IMAGE_MODEL_HINT, imageModelName, isImageArch } from '@shared/diffusion'
 import { json } from '../core/db'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import { isReasoningModelId, type ProviderService } from '../providers/providers'
@@ -73,7 +74,8 @@ const DEFAULTS: RunnerConfig = {
   mmprojPath: null,
   device: null,
   gpuLayers: 99,
-  contextSize: 8192,
+  // 32K: Cloth's chat prompt (instructions and tools) alone is ~13K tokens, so 8K can't hold a single turn.
+  contextSize: 32768,
   port: 8091,
   flashAttention: true,
   sampling: {},
@@ -448,7 +450,9 @@ export class RunService {
 
     let info: ReasoningInfo = null
     try {
-      info = modelMeta(runner.modelPath)
+      const meta = modelMeta(runner.modelPath)
+      if (isImageArch(meta.architecture)) return this.fail(id, `${IMAGE_MODEL_HINT} Open ${runner.name} and choose Set up as an image model.`)
+      info = meta
     } catch {
       /* unreadable header: no reasoning flags */
     }
@@ -1090,13 +1094,14 @@ export class RunService {
   }
 
   engines(): EnginesState {
-    const cached = this.ctx.kv.get<{ latest: EnginesState['latest']; checkedAt: number } | null>('run.engineLatest', null)
+    const cached = this.ctx.kv.get<{ latest: EnginesState['latest']; checkedAt: number; error?: string | null } | null>('run.engineLatest', null)
     const cur = this.currentBuild()
     return {
       installed: this.installedEngines(),
       current: cur ? { flavour: cur.flavour, backend: cur.backend } : null,
       latest: cached?.latest ?? null,
       checkedAt: cached?.checkedAt ?? null,
+      checkError: cached?.error ?? null,
       autoCheck: this.ctx.kv.get<boolean>('run.engineAutoCheck', true)
     }
   }
@@ -1118,11 +1123,16 @@ export class RunService {
   /** Look up the newest build of each llama.cpp (GitHub). */
   async checkEngines(): Promise<EnginesState> {
     const latest: NonNullable<EnginesState['latest']> = {}
+    let error: string | null = null
     for (const flavour of Object.keys(ENGINE_REPOS) as EngineFlavour[]) {
-      const a = await this.engineAssets(flavour).catch(() => null)
+      const a = await this.engineAssets(flavour).catch((err: unknown) => {
+        error ??= errorMessage(err)
+        return null
+      })
       if (a) latest[flavour] = a.release
     }
-    this.ctx.kv.set('run.engineLatest', { latest, checkedAt: Date.now() })
+    // Keep the reason when a check finds nothing (GitHub's hourly limit, offline), so the dialog can say so.
+    this.ctx.kv.set('run.engineLatest', { latest, checkedAt: Date.now(), error: Object.keys(latest).length ? null : error })
     return this.engines()
   }
 
@@ -1283,6 +1293,7 @@ export class RunService {
    * files download in the background; progress arrives as 'model' events for the runner.
    */
   async addHubModel(input: { repo: string; quant: string; projector?: string | null; name?: string; params?: number | null }): Promise<Runner> {
+    if (diffusionKit(input.repo)) throw new Error(`${IMAGE_MODEL_HINT} Add it from Models › Local with Lemonade running.`)
     const files = await this.hubFiles(input.repo, input.params ?? null)
     const group = files.groups.find((g) => g.quant === input.quant)
     if (!group) throw new Error(`${input.repo} has no ${input.quant} files`)
@@ -1290,7 +1301,7 @@ export class RunService {
     const repoName = input.repo.split('/')[1] ?? input.repo
     const name = input.name?.trim() || repoName.replace(/[-_]?GGUF$/i, '').replace(/[-_]+/g, ' ').trim()
     const dir = join(this.modelsDir(), safeName(input.repo.replace('/', '__')))
-    const runner = this.create({ name, serverPath: this.currentBuild()?.path ?? null, source: { repo: input.repo, quant: group.quant }, contextSize: 8192 })
+    const runner = this.create({ name, serverPath: this.currentBuild()?.path ?? null, source: { repo: input.repo, quant: group.quant }, contextSize: 32768 })
     const parts = [...group.files, ...(projector ? [projector] : [])]
     const total = parts.reduce((n, f) => n + f.size, 0)
     const base = `${(this.deps.hfBase || HF_BASE).replace(/\/+$/, '')}/${input.repo}/resolve/main`
@@ -1314,6 +1325,49 @@ export class RunService {
       })
     }).catch((err) => this.ctx.log('run', `download for ${runner.name} failed: ${errorMessage(err)}`))
     return runner
+  }
+
+  /** Registers an image model's files in Lemonade (set by the services wiring; absent without Lemonade). */
+  imageRegistrar: ((def: { name: string; main: string; textEncoder: string; vae: string; options: Record<string, string | number> }) => Promise<string>) | null = null
+
+  /**
+   * An image model that was added as a llama.cpp runner (which can't run it): downloads the text encoder
+   * and VAE it needs beside it, registers all three in Lemonade from disk, then removes the runner. The
+   * model file stays where it is. Progress arrives as the runner's 'model' download. Returns the Lemonade name.
+   */
+  async setUpImageModel(id: string): Promise<string> {
+    const runner = this.get(id)
+    if (!this.imageRegistrar) throw new Error('Lemonade isn’t available here, and it runs image models.')
+    if (!runner.modelPath || !existsSync(runner.modelPath)) throw new Error(`Model file not found: ${runner.modelPath ?? '(none chosen)'}`)
+    const kit = diffusionKit(runner.source?.repo) ?? diffusionKit(basename(runner.modelPath))
+    if (!kit) throw new Error(`Cloth doesn’t know which text encoder and VAE ${runner.name} needs yet, so it can’t set it up.`)
+    await this.stop(id)
+    const hf = (this.deps.hfBase || HF_BASE).replace(/\/+$/, '')
+    const parts = [kit.textEncoder, kit.vae].map((p) => ({
+      ...p,
+      url: `${hf}/${p.repo}/resolve/main/${p.file.split('/').map(encodeURIComponent).join('/')}`,
+      dest: join(this.modelsDir(), safeName(p.repo.replace('/', '__')), ...p.file.split('/'))
+    }))
+    await this.download(id, 'model', async (signal, progress) => {
+      const sizes = await Promise.all(parts.map((p) => remoteSize(p.url, this.deps.fetch, signal).then((n) => n ?? 0)))
+      const total = sizes.reduce((a, b) => a + b, 0)
+      let before = 0
+      for (const [i, p] of parts.entries()) {
+        if (!(existsSync(p.dest) && (!sizes[i] || statSync(p.dest).size === sizes[i]))) {
+          await downloadFile(p.url, p.dest, {
+            fetch: this.deps.fetch,
+            signal,
+            expectedSize: sizes[i] || undefined,
+            onProgress: (r) => progress({ file: p.file.split('/').pop(), received: before + r, total, state: 'downloading' })
+          })
+        }
+        before += sizes[i]
+      }
+      return runner
+    })
+    const name = await this.imageRegistrar({ name: imageModelName(runner.modelPath), main: runner.modelPath, textEncoder: parts[0].dest, vae: parts[1].dest, options: kit.options })
+    await this.remove(id)
+    return name
   }
 
   private async download(

@@ -1,7 +1,7 @@
 import { startTransition } from 'react'
 import { create } from 'zustand'
 import type { Collection, ModelRef, Provider, Settings } from '@shared/types'
-import { api } from './api'
+import { api, onEvent } from './api'
 import { preloadPage } from './preload'
 import type { OnboardingStep } from '@shared/onboarding'
 
@@ -166,6 +166,14 @@ export const useApp = create<AppState>((set, get) => ({
   },
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) })
 }))
+
+// A running local model or Lemonade Server came, changed or went: refresh the list everything picks from.
+let providersReload: ReturnType<typeof setTimeout> | null = null
+onEvent('providers', (e) => {
+  if (e.type !== 'changed') return
+  if (providersReload) clearTimeout(providersReload)
+  providersReload = setTimeout(() => void useApp.getState().loadProviders().catch(() => undefined), 200)
+})
 
 /** Run an async action and surface failures as a toast. */
 export async function attempt<T>(fn: () => Promise<T>, success?: string): Promise<T | undefined> {

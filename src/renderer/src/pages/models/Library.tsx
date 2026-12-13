@@ -70,7 +70,8 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   useEffect(loadEvals, [])
 
   const starred = useMemo(() => new Set(starredList ?? []), [starredList])
-  const providers = useMemo(() => all.filter((p) => !p.runnerId), [all])
+  // llama.cpp runners get their own lane below; Lemonade Server (also runner-backed) is listed like any local server.
+  const providers = useMemo(() => all.filter((p) => !p.runnerId || p.runnerId === 'lemonade'), [all])
   const cloud = providers.filter((p) => !isLocalUrl(p.baseUrl))
   const servers = providers.filter((p) => isLocalUrl(p.baseUrl))
   const rows = useMemo(() => buildRows(all, runners), [all, runners])
@@ -182,7 +183,7 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
             <label className="relative mr-1 w-[260px] max-w-full">
               <span className="sr-only">Search models</span>
               <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
-              <Input type="search" className="h-8 w-full pl-7" placeholder={`Search ${rows.length} models…`} value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} autoComplete="off" />
+              <Input type="search" className="h-8 w-full pl-7" aria-label="Search models" placeholder={`Search ${rows.length} models…`} value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} autoComplete="off" />
             </label>
             <Select
               pill

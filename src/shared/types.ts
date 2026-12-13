@@ -116,18 +116,21 @@ export interface OAuthProviderInfo {
   connected: boolean
 }
 
-export type ProviderEvent = {
-  type: 'oauth'
-  providerId: string
-  status: 'auth_url' | 'device_code' | 'progress' | 'info' | 'prompt' | 'done' | 'error'
-  message?: string
-  url?: string
-  userCode?: string
-  verificationUri?: string
-  promptId?: string
-  placeholder?: string
-  secret?: boolean
-}
+export type ProviderEvent =
+  | {
+      type: 'oauth'
+      providerId: string
+      status: 'auth_url' | 'device_code' | 'progress' | 'info' | 'prompt' | 'done' | 'error'
+      message?: string
+      url?: string
+      userCode?: string
+      verificationUri?: string
+      promptId?: string
+      placeholder?: string
+      secret?: boolean
+    }
+  /** A provider that lives in memory (a running local model, Lemonade Server) appeared, changed or went away. */
+  | { type: 'changed'; providerId: string }
 
 export interface ProviderTestResult {
   ok: boolean
@@ -2169,6 +2172,8 @@ export interface EnginesState {
   /** Latest releases, once checked (null when not checked or offline). */
   latest: Partial<Record<EngineFlavour, EngineRelease>> | null
   checkedAt: number | null
+  /** Why the last check found no releases (GitHub's hourly limit, offline), if it failed. */
+  checkError?: string | null
   autoCheck: boolean
 }
 
@@ -2215,6 +2220,8 @@ export interface HubModel {
   architecture: string | null
   contextLength: number | null
   reasoning: ReasoningKind
+  /** It makes pictures (a diffusion model): Lemonade runs it, not llama.cpp. */
+  image?: boolean
 }
 
 export type HubFit = 'gpu' | 'ram' | 'too-big'
@@ -2226,7 +2233,7 @@ export interface HubFileGroup {
   files: { path: string; size: number }[]
   size: number
   fit: HubFit
-  /** GB of memory it needs with an 8K context (estimate). */
+  /** GB of memory it needs with a 32K context (estimate). */
   needGB: number
   recommended: boolean
 }
@@ -2296,7 +2303,12 @@ export interface LemonadeModel {
   suggested?: boolean
   labels: string[]
   mmproj?: string
+  /** The context it runs with: its saved ctx_size, else Lemonade's default. */
   contextWindow?: number
+  /** The most context the model takes (its trained length). */
+  maxContextWindow?: number
+  /** The options Lemonade loads it with: what was saved for it, else what it was registered with. */
+  recipeOptions?: Record<string, unknown>
 }
 
 export interface LemonadeSystemInfo {
@@ -2311,6 +2323,13 @@ export interface LemonadeSystemInfo {
 export interface LemonadePullInput {
   modelName: string
   checkpoint?: string
+  /** Every checkpoint by role (`main`, `text_encoder`, `vae`, ...), for a `user.*` model of several files. */
+  checkpoints?: Record<string, string>
+  /** `local_path` when the checkpoints are absolute paths of files already on disk. */
+  source?: 'local_path'
+  labels?: string[]
+  /** The model's own recipe options, such as an image model's steps and CFG scale. */
+  recipeOptions?: Record<string, string | number>
   recipe?: string
   mmproj?: string
   reasoning?: boolean
@@ -2324,6 +2343,15 @@ export interface LemonadeLoadInput {
   ctxSize?: number
   llamacppBackend?: string
   llamacppArgs?: string
+  /** An image (sd-cpp) model's settings: denoising steps, guidance, sampler, flow shift and default size. */
+  steps?: number
+  cfgScale?: number
+  samplingMethod?: string
+  flowShift?: number
+  width?: number
+  height?: number
+  /** Extra stable-diffusion.cpp arguments. */
+  sdcppArgs?: string
   saveOptions?: boolean
 }
 

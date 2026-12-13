@@ -21,6 +21,7 @@ import type {
   ModelRef,
   OAuthProviderInfo,
   Provider,
+  ProviderEvent,
   ProviderInput,
   ProviderKind,
   ProviderPreset,
@@ -193,13 +194,17 @@ export class ProviderService {
 
   /** Add or replace a provider that lives only in memory (a running local model or Lemonade Server). */
   setTransient(provider: Provider): void {
+    const before = this.transient.get(provider.id)
     this.transient.set(provider.id, provider)
+    // Tell the windows when what it offers changed, so pickers and the Library list it without a reload.
+    const shape = (p: Provider | undefined) => (p ? JSON.stringify([p.baseUrl, p.models.map((m) => [m.id, m.image, m.embedding, m.vision, m.reasoning, m.contextWindow])]) : '')
+    if (shape(before) !== shape(provider)) this.ctx.emit('providers', { type: 'changed', providerId: provider.id } satisfies ProviderEvent)
     const rt = this.modelRuntime.current()
     if (rt) this.syncProviderToRuntime(rt, provider)
   }
 
   removeTransient(id: string): void {
-    this.transient.delete(id)
+    if (this.transient.delete(id)) this.ctx.emit('providers', { type: 'changed', providerId: id } satisfies ProviderEvent)
     this.modelRuntime.unregisterClothProvider(id)
   }
 

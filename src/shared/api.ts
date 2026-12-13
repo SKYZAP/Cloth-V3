@@ -137,6 +137,8 @@ export interface ClothApi {
     systemInfo(): Promise<import('./types').LemonadeSystemInfo>
     models(showAll?: boolean): Promise<import('./types').LemonadeModel[]>
     pull(input: import('./types').LemonadePullInput): Promise<void>
+    /** Adds a Hugging Face image model to Lemonade with the text encoder and VAE it needs; returns its Lemonade name. */
+    addImageModel(input: { repo: string; file: string }): Promise<string>
     cancelPull(modelName: string): Promise<void>
     load(input: import('./types').LemonadeLoadInput): Promise<import('./types').LemonadeStatus>
     unload(modelName?: string): Promise<import('./types').LemonadeStatus>
@@ -511,6 +513,8 @@ export interface ClothApi {
     hubFiles(repo: string, params: number | null): Promise<import('./types').HubFiles>
     /** A new runner for a Hugging Face model; its files download in the background (progress: kind 'model'). */
     addHubModel(input: { repo: string; quant: string; projector?: string | null; name?: string; params?: number | null }): Promise<import('./types').Runner>
+    /** Moves an image model added as a llama.cpp runner to Lemonade; returns its Lemonade name. */
+    setUpImageModel(id: string): Promise<string>
   }
   /** A chat working in its own git worktree, on a branch of its own. */
   /** Squads (experimental): saved agents, one per role, that run Spec → Ship together. */

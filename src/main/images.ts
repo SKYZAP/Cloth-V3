@@ -2,10 +2,18 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ImageModel } from '@earendil-works/pi-ai'
+import { Agent, fetch as undiciFetch } from 'undici'
 import type { GeneratedImage, ImageSize, ModelRef } from '@shared/types'
 import { newId, type Ctx } from './core/context'
 import type { ProviderService } from './providers/providers'
 import type { SettingsService } from './core/settings'
+
+const LOCAL_IMAGE_TIMEOUT = 30 * 60_000
+let localAgent: Agent | null = null
+/** Waits as long as a local image model takes: no header or body deadline short of LOCAL_IMAGE_TIMEOUT. */
+function slowLocalAgent(): Agent {
+  return (localAgent ??= new Agent({ headersTimeout: LOCAL_IMAGE_TIMEOUT, bodyTimeout: LOCAL_IMAGE_TIMEOUT }))
+}
 
 /**
  * Image generation. OpenAI and OpenAI-compatible servers use the Images API
@@ -98,12 +106,16 @@ export class ImageService {
     // gpt-image models always return base64 and reject response_format; DALL·E defaults to URLs.
     if (dalle) body.response_format = 'b64_json'
     if (size !== 'auto') body.size = dalle && size !== '1024x1024' ? (size === '1536x1024' ? '1792x1024' : '1024x1792') : size
-    const res = await fetch(`${provider.baseUrl}/images/generations`, {
+    const init = {
       method: 'POST',
-      signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(300_000)]),
+      signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(provider.local ? LOCAL_IMAGE_TIMEOUT : 300_000)]),
       headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...provider.headers },
       body: JSON.stringify(body)
-    })
+    }
+    const url = `${provider.baseUrl}/images/generations`
+    // A model on this PC can take minutes per picture (Qwen Image 2.1 Turbo: about 4 on a 16 GB M2 Pro), and
+    // the server answers only when it's done. Node's fetch drops a request after 5 minutes without headers.
+    const res = provider.local ? await undiciFetch(url, { ...init, dispatcher: slowLocalAgent() }) : await fetch(url, init)
     const text = await res.text()
     if (!res.ok) {
       let message = text.slice(0, 400)

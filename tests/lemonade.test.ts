@@ -87,6 +87,55 @@ describe('Lemonade Server integration', () => {
     expect(emb.embedding).toBe(true)
   })
 
+  it('registers an image model from disk once: reuses the same files, renames when the name holds other files', async () => {
+    const { services } = makeServices()
+    const pulls: { model_name: string; source?: string; recipe?: string; checkpoints?: Record<string, string>; recipe_options?: Record<string, unknown> }[] = []
+    const registered = [{ id: 'qwen-image-Q4', recipe: 'sd-cpp', labels: ['image'], downloaded: true, checkpoints: { main: '/m/q.gguf', text_encoder: '/m/te.gguf', vae: '/m/vae.safetensors' } }]
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok', version: '2026.50.10', all_models_loaded: [] }), { status: 200 })
+      if (url.includes('/models')) return new Response(JSON.stringify({ data: registered }), { status: 200 })
+      if (url.endsWith('/pull')) {
+        pulls.push(JSON.parse(String(init?.body ?? '{}')))
+        return new Response(JSON.stringify({ status: 'success' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('not found', { status: 404 })
+    }
+    const lem = new LemonadeService(services.ctx, services.providers, { fetch: mockFetch, findOnPath: () => null })
+    const def = { name: 'user.qwen-image-Q4', main: '/m/q.gguf', textEncoder: '/m/te.gguf', vae: '/m/vae.safetensors', options: { steps: 8, cfg_scale: 1 } }
+
+    expect(await lem.registerImageModel(def)).toBe('user.qwen-image-Q4')
+    expect(pulls).toHaveLength(0)
+
+    expect(await lem.registerImageModel({ ...def, textEncoder: '/other/te.gguf' })).toBe('user.qwen-image-Q4-2')
+    expect(pulls[0]).toMatchObject({
+      model_name: 'user.qwen-image-Q4-2',
+      recipe: 'sd-cpp',
+      source: 'local_path',
+      checkpoints: { main: '/m/q.gguf', text_encoder: '/other/te.gguf', vae: '/m/vae.safetensors' },
+      recipe_options: { steps: 8, cfg_scale: 1 }
+    })
+  })
+
+  it('loads an image model with its settings and saves them, always sending the arguments field', async () => {
+    const { services } = makeServices()
+    const loads: Record<string, unknown>[] = []
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok', version: '2026.50.10', all_models_loaded: [] }), { status: 200 })
+      if (url.includes('/models')) return new Response(JSON.stringify({ data: [{ id: 'user.img', recipe: 'sd-cpp', downloaded: true, recipe_options: { steps: 8 } }] }), { status: 200 })
+      if (url.endsWith('/load')) {
+        loads.push(JSON.parse(String(init?.body ?? '{}')))
+        return new Response('{}', { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    }
+    const lem = new LemonadeService(services.ctx, services.providers, { fetch: mockFetch, findOnPath: () => null })
+    await lem.load({ modelName: 'user.img', steps: 6, cfgScale: 1, samplingMethod: 'euler', flowShift: 3, width: 768, height: 1024, sdcppArgs: '', saveOptions: true })
+    expect(loads[0]).toEqual({ model_name: 'user.img', steps: 6, cfg_scale: 1, sampling_method: 'euler', flow_shift: 3, width: 768, height: 1024, sdcpp_args: '', save_options: true })
+    expect((await lem.models())[0]?.recipeOptions).toEqual({ steps: 8 })
+  })
+
   it('starts managed lemond, exposes downloaded models to ProviderService, supports pull/load/unload, and cleans up on stop', async () => {
     const { services, events } = makeServices()
     let healthy = false

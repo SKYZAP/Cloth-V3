@@ -14,6 +14,7 @@ import { EngineDialog } from './EngineDialog'
 import { ensureLocal, useLocal } from './local'
 import { isLemonade, isOllama } from './rows'
 import { useModelsUi } from './ui'
+import { useLemonade } from './lemonade'
 
 const TABS: { page: Page; label: string }[] = [
   { page: 'providers', label: 'Library' },
@@ -23,7 +24,7 @@ const TABS: { page: Page; label: string }[] = [
 ]
 
 /** What this PC is using, every `every` ms while mounted (keeps last reading cached across tab switches). */
-function useUsage(every: number): SystemUsage | null {
+export function useUsage(every: number): SystemUsage | null {
   const [usage, setUsage] = useCachedState<SystemUsage | null>('models:usage', null)
   useEffect(() => {
     let on = true
@@ -127,6 +128,12 @@ export function ModelsHeader() {
           close()
           useLocal.getState().add(r)
           select(`r:${r.id}`)
+          setPage('run')
+        }}
+        onImageAdded={(name) => {
+          close()
+          void useLemonade.getState().refresh()
+          select(`l:${name}`)
           setPage('run')
         }}
       />

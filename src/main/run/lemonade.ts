@@ -14,6 +14,8 @@ import type {
   ModelInfo,
   Provider
 } from '@shared/types'
+import { lemonadeRole } from '@shared/lemonade'
+import { diffusionKit, imageModelName } from '@shared/diffusion'
 import { errorMessage, type Ctx } from '../core/context'
 import { isImageModelId, isReasoningModelId, type ProviderService } from '../providers/providers'
 import { findOnPath } from '../agent/lsp'
@@ -101,8 +103,9 @@ export function buildLemonadeCommand(
 /** Convert a Lemonade `/api/v1/models` entry to Cloth's `ModelInfo`. */
 export function lemonadeModelToInfo(m: LemonadeModel): ModelInfo {
   const labels = m.labels.map((l) => l.toLowerCase())
-  const embedding = labels.includes('embeddings') || labels.includes('embedding') || /embed/i.test(m.id)
-  const image = labels.includes('image') || m.recipe === 'sd-cpp' || isImageModelId(m.id)
+  const role = lemonadeRole(m)
+  const embedding = role === 'embedding'
+  const image = role === 'image' || (role === 'chat' && isImageModelId(m.id))
   const vision = labels.includes('vision') || !!m.mmproj
   const reasoning = !embedding && !image && (labels.includes('reasoning') || isReasoningModelId(m.id))
   const ctx = m.contextWindow && m.contextWindow > 0 ? m.contextWindow : 32_768
@@ -169,6 +172,8 @@ interface RawModelEntry {
   mmproj?: string
   context_length?: number
   ctx_size?: number
+  max_context_window?: number
+  recipe_options?: Record<string, unknown>
 }
 
 /**
@@ -504,7 +509,10 @@ export class LemonadeService {
       suggested: m.suggested === true,
       labels: Array.isArray(m.labels) ? m.labels : [],
       mmproj: m.mmproj,
-      contextWindow: m.ctx_size || m.context_length
+      // context_length is what it runs with (its saved ctx_size), max_context_window the most it takes.
+      contextWindow: m.ctx_size || m.context_length,
+      maxContextWindow: m.max_context_window && m.max_context_window > 0 ? m.max_context_window : undefined,
+      recipeOptions: m.recipe_options && typeof m.recipe_options === 'object' ? m.recipe_options : undefined
     }))
   }
 
@@ -522,6 +530,10 @@ export class LemonadeService {
     if (input.checkpoint?.trim()) payload.checkpoint = input.checkpoint.trim()
     if (input.recipe?.trim()) payload.recipe = input.recipe.trim()
     if (input.mmproj?.trim()) payload.mmproj = input.mmproj.trim()
+    if (input.checkpoints) payload.checkpoints = input.checkpoints
+    if (input.source) payload.source = input.source
+    if (input.labels?.length) payload.labels = input.labels
+    if (input.recipeOptions) payload.recipe_options = input.recipeOptions
     if (input.reasoning) payload.reasoning = true
     if (input.vision) payload.vision = true
     if (input.embedding) payload.embedding = true
@@ -584,6 +596,66 @@ export class LemonadeService {
     }
   }
 
+  /** Registers an image model whose files are already on disk (see RunService.setUpImageModel). */
+  async registerImageModel(def: { name: string; main: string; textEncoder: string; vae: string; options: Record<string, string | number> }): Promise<string> {
+    await this.requireUp()
+    const checkpoints = { main: def.main, text_encoder: def.textEncoder, vae: def.vae }
+    // Lemonade refuses a name already registered with other files, and deleting it there would delete
+    // its files: reuse a registration of these same files, else take the next free name.
+    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) })
+    const known = res.ok ? (((await res.json()) as { data?: { id: string; checkpoints?: Record<string, string> }[] }).data ?? []) : []
+    const same = (c?: Record<string, string>) => !!c && Object.entries(checkpoints).every(([k, v]) => c[k] === v)
+    let name = def.name
+    for (let n = 2; ; n++) {
+      const hit = known.find((m) => m.id === name || `user.${m.id}` === name)
+      if (!hit) break
+      if (same(hit.checkpoints)) {
+        await this.syncProvider().catch(() => undefined)
+        this.emitStatus()
+        return name
+      }
+      name = `${def.name}-${n}`
+    }
+    await this.pull({
+      modelName: name,
+      recipe: 'sd-cpp',
+      source: 'local_path',
+      checkpoints,
+      labels: ['image'],
+      recipeOptions: def.options
+    })
+    return name
+  }
+
+  /**
+   * Adds an image model from Hugging Face: registers its denoiser with the text encoder and VAE its family
+   * needs, and Lemonade downloads all three (progress arrives as the model's pull). Resolves once the
+   * download starts; returns the Lemonade name.
+   */
+  async addImageModel(input: { repo: string; file: string }): Promise<string> {
+    const kit = diffusionKit(input.repo) ?? diffusionKit(input.file)
+    if (!kit) throw new Error(`Cloth doesn’t know which text encoder and VAE ${input.repo} needs yet, so it can’t set it up.`)
+    await this.requireUp()
+    const name = imageModelName(input.file)
+    const done = this.pull({
+      modelName: name,
+      recipe: 'sd-cpp',
+      checkpoints: { main: `${input.repo}:${input.file}`, text_encoder: `${kit.textEncoder.repo}:${kit.textEncoder.file}`, vae: `${kit.vae.repo}:${kit.vae.file}` },
+      labels: ['image'],
+      recipeOptions: kit.options
+    })
+    done.catch((err) => this.ctx.log('lemonade', `download of ${name} failed: ${errorMessage(err)}`))
+    // Lemonade registers the model before it downloads: list it so its row (and progress) shows.
+    await new Promise((r) => setTimeout(r, 1500))
+    this.emitStatus()
+    return name
+  }
+
+  private async requireUp(): Promise<void> {
+    const s = await this.refreshStatus()
+    if (s.state !== 'running' && s.state !== 'external') throw new Error('Start Lemonade first: it runs image models (Models › Local › Lemonade).')
+  }
+
   cancelPull(modelName: string): void {
     this.activeDownloads.get(`pull:${modelName}`)?.abort()
   }
@@ -593,6 +665,13 @@ export class LemonadeService {
     if (input.ctxSize && input.ctxSize > 0) payload.ctx_size = input.ctxSize
     if (input.llamacppBackend) payload.llamacpp_backend = input.llamacppBackend
     if (input.llamacppArgs) payload.llamacpp_args = input.llamacppArgs
+    if (input.steps !== undefined) payload.steps = input.steps
+    if (input.cfgScale !== undefined) payload.cfg_scale = input.cfgScale
+    if (input.samplingMethod) payload.sampling_method = input.samplingMethod
+    if (input.flowShift !== undefined) payload.flow_shift = input.flowShift
+    if (input.width !== undefined) payload.width = input.width
+    if (input.height !== undefined) payload.height = input.height
+    if (input.sdcppArgs !== undefined) payload.sdcpp_args = input.sdcppArgs
     if (input.saveOptions) payload.save_options = true
 
     const res = await this.deps.fetch(`${this.baseUrl()}/load`, {
@@ -638,7 +717,9 @@ export class LemonadeService {
       return
     }
     const list = await this.models(false)
-    const available = list.filter((m) => m.downloaded || m.loaded)
+    // Only models Cloth can offer as chat, embedding or image models: rerankers are used straight from
+    // Lemonade (rerankEndpoint), and speech, classification and upscaling models have no use in Cloth yet.
+    const available = list.filter((m) => (m.downloaded || m.loaded) && ['chat', 'embedding', 'image'].includes(lemonadeRole(m)))
     const modelInfos = available.map(lemonadeModelToInfo)
     const provider: Provider = {
       id: LEMONADE_PROVIDER_ID,

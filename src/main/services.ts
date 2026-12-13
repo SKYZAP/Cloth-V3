@@ -147,6 +147,7 @@ export function createServices(opts: {
   providers.setOpenUrl(opts.openUrl)
   const runs = new RunService(ctx, providers, opts.run)
   const lemonade = new LemonadeService(ctx, providers, opts.lemonade)
+  runs.imageRegistrar = (def) => lemonade.registerImageModel(def)
   const web = new WebService(ctx, settings)
   const rag = new RagService(
     ctx,

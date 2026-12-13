@@ -230,7 +230,7 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
               </li>
             ))}
             {!offerLatest && !builds.length && (
-              <li className="px-3 py-3 text-caption text-dim">{latest ? `No ${BACKEND[backend]} build in the latest release.` : checking ? 'Looking for builds…' : 'Nothing installed. Check now to see the latest build.'}</li>
+              <li className="px-3 py-3 text-caption text-dim">{latest ? `No ${BACKEND[backend]} build in the latest release.` : checking ? 'Looking for builds…' : engines.checkError ? `Nothing installed, and the check failed: ${engines.checkError}.${/HTTP (403|429)/.test(engines.checkError) ? ' GitHub allows 60 checks an hour from one address, so try again later.' : ' Check your connection and try again.'}` : 'Nothing installed. Check now to see the latest build.'}</li>
             )}
           </ul>
           {engines.checkedAt && <p className="text-caption text-dim">Last checked {ago(engines.checkedAt)}.</p>}

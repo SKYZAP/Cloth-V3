@@ -431,7 +431,7 @@ export class ClothModelRuntime {
     const ac = new AbortController()
     this.activeLogins.set(providerId, ac)
 
-    const emit = (ev: Omit<ProviderEvent, 'type' | 'providerId'>) =>
+    const emit = (ev: Omit<Extract<ProviderEvent, { type: 'oauth' }>, 'type' | 'providerId'>) =>
       this.ctx.emit('providers', { type: 'oauth', providerId, ...ev } satisfies ProviderEvent)
 
     const interaction: AuthInteraction = {

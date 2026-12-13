@@ -45,8 +45,9 @@ export function ContextSlider({
   const stops = STOPS.filter((s) => !max || s <= max)
   if (max && !stops.includes(max) && max > (stops.at(-1) ?? 0)) stops.push(max)
   const index = stops.reduce((best, s, i) => (Math.abs(s - value) < Math.abs(stops[best] - value) ? i : best), 0)
-  const [box, setBox] = useState(String(saved))
-  useEffect(() => setBox(String(saved)), [saved])
+  // The box shows the value in play: the draft when there is one (drag, typed number), else the saved value.
+  const [box, setBox] = useState(String(value))
+  useEffect(() => setBox(String(value)), [value])
 
   const save = (n: number) => {
     const r = onCommit(n)
@@ -55,8 +56,9 @@ export function ContextSlider({
   const commitSlider = () => value !== saved && save(value)
   const commitBox = () => {
     const n = Math.round(Number(box.replace(/[,_\s]/g, '')))
-    if (!Number.isFinite(n) || n < 512) return setBox(String(saved))
-    if (n === saved) return
+    if (!Number.isFinite(n) || n < 512) return setBox(String(value))
+    // Typing the saved size back undoes a draft: the draft follows, with nothing to save.
+    if (n === saved) return onDraft(n)
     onDraft(n)
     save(n)
   }
