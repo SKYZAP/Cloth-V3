@@ -1,8 +1,9 @@
 import { create } from 'zustand'
-import type { EnginesState, Hardware, ModelRef, Runner, RunnerStatus } from '@shared/types'
+import type { EnginesState, Hardware, Runner, RunnerStatus } from '@shared/types'
 import { api, onEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import { progressKey, type Progress } from '../run/shared'
+export { runnerRef } from './rows'
 
 /**
  * Local models (llama.cpp runners), their status and downloads, the llama.cpp builds and this PC's hardware.
@@ -68,6 +69,3 @@ export function ensureLocal(): void {
     }
   })
 }
-
-/** The model a runner serves in chats while it runs. */
-export const runnerRef = (r: Runner): ModelRef => ({ providerId: `run-${r.id}`, modelId: r.alias })

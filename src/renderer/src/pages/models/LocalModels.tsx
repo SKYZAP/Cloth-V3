@@ -29,6 +29,7 @@ import { ContextSlider } from '@/components/ContextSlider'
 import { BACKEND, FLAVOUR, engineStatus, shortTag } from '../run/Engine'
 import { Devices, GB, LogCard, PathRow, ProgressBar, active, fileSize, live, message, progressKey, stopped, tokens } from '../run/shared'
 import { ModelsHeader } from './ModelsHeader'
+import { LemonadePanel } from './LemonadePanel'
 import { ensureLocal, useLocal } from './local'
 import { useModelsUi } from './ui'
 
@@ -165,6 +166,7 @@ export function LocalPage() {
   const selectedKey = useModelsUi((s) => s.selected)
   const select = useModelsUi((s) => s.select)
   const openDialog = useModelsUi((s) => s.open)
+  const [backendTab, setBackendTab] = useState<'llamacpp' | 'lemonade'>('llamacpp')
 
   useEffect(ensureLocal, [])
 
@@ -188,6 +190,31 @@ export function LocalPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 mobile:px-3 mobile:py-3">
         <div className="mx-auto grid max-w-[1680px] gap-4">
+          <div className="inline-flex w-fit rounded-[8px] border border-line bg-panel p-0.5" role="tablist" aria-label="Local model runtime">
+            {([
+              { id: 'llamacpp', label: 'llama.cpp Runners' },
+              { id: 'lemonade', label: 'Lemonade Server' }
+            ] as const).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={backendTab === t.id}
+                onClick={() => setBackendTab(t.id)}
+                className={clsx(
+                  'h-7 rounded-[6px] px-3 text-caption font-medium transition-colors',
+                  backendTab === t.id ? 'bg-elev-2 text-fg' : 'text-muted hover:text-fg'
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {backendTab === 'lemonade' ? (
+            <LemonadePanel />
+          ) : (
+            <>
           {/* Always-visible compact llama.cpp engine bar */}
           <section
             aria-label="Local llama.cpp engine status"
@@ -360,6 +387,8 @@ export function LocalPage() {
               </aside>
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

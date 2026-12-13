@@ -44,6 +44,7 @@ import { RemoteHost } from './remote/server'
 import { FlowExporter, type ExportToolchain } from './export/exporter'
 import { existsSync, mkdirSync } from 'node:fs'
 import { RunService, type RunDeps } from './run/run'
+import { LemonadeService, type LemonadeDeps } from './run/lemonade'
 import { UpdateService, type UpdateDeps } from './updates'
 import { BoardService } from './boards/boards'
 import { DependencyService } from './deps'
@@ -86,6 +87,7 @@ export interface Services {
   remote: RemoteHost
   exporter: FlowExporter
   runs: RunService
+  lemonade: LemonadeService
   updates: UpdateService
   approvals: ApprovalService
   boards: BoardService
@@ -114,6 +116,8 @@ export function createServices(opts: {
   dockerSpawn?: DockerSpawn
   /** How local model runners spawn, fetch and probe (tests pass stand-ins). */
   run?: Partial<RunDeps>
+  /** How Lemonade Server spawns, fetches and probes (tests pass stand-ins). */
+  lemonade?: Partial<LemonadeDeps>
   /** How the side panel's terminals start their shells (tests pass a stand-in). */
   pty?: PtySpawn
   /** Turn leftover graph flows into automations at startup (default true; an exported app's runner keeps its graph). */
@@ -140,14 +144,16 @@ export function createServices(opts: {
   setOpenSpecHomes([join(ctx.sidecarsDir, 'openspec')])
   const settings = new SettingsService(ctx)
   const providers = new ProviderService(ctx)
+  providers.setOpenUrl(opts.openUrl)
   const runs = new RunService(ctx, providers, opts.run)
+  const lemonade = new LemonadeService(ctx, providers, opts.lemonade)
   const web = new WebService(ctx, settings)
   const rag = new RagService(
     ctx,
     providers,
     settings,
     () => (web.obscura.path() ? (url, signal) => web.obscura.renderHtml(url, signal) : null),
-    () => runs.rerankEndpoint()
+    () => runs.rerankEndpoint() ?? lemonade.rerankEndpoint()
   )
   const examples = new ExamplesService(ctx, rag, settings)
   const skills = new SkillService(ctx, providers)
@@ -212,7 +218,7 @@ ${files['components.css'] ?? ''}` }
   // The chat agent's hub tools (session_read, agent_create, …) act on the app through these.
   runtime.attachHub(buildHubAdmin({ chat, projects, agents, workflows, settings, providers }))
   const boards = new BoardService(ctx, { runtime, agents, settings, projects })
-  const mcp = new McpHost(ctx, settings, { rag, skills, web, custom, usage: providers.usage, agents, workflows, boards, runs, swatches })
+  const mcp = new McpHost(ctx, settings, { rag, skills, web, custom, usage: providers.usage, agents, workflows, boards, runs, lemonade, swatches })
   const remote = new RemoteHost(ctx, settings)
   const tc = opts.exportToolchain ?? {}
   const exporter = new FlowExporter(
@@ -295,5 +301,5 @@ ${files['components.css'] ?? ''}` }
   const worktrees = new ChatWorktrees(ctx, chat)
   // A chat stays in its folder; its agent moves it into a worktree only when the branch already has other changes waiting.
   runtime.attachWorktrees({ offered: (id) => worktrees.offered(id), start: (id) => worktrees.isolate(id) })
-  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, lsp, images, remote, swatches, exporter, runs, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
+  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, lsp, images, remote, swatches, exporter, runs, lemonade, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

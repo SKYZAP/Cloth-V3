@@ -14,15 +14,19 @@ interface ApiModel {
   gguf?: { total?: number; architecture?: string; context_length?: number; chat_template?: string }
 }
 
+function hfHeaders(token?: string): Record<string, string> {
+  return { 'user-agent': USER_AGENT, ...(token?.trim() ? { authorization: `Bearer ${token.trim()}` } : {}) }
+}
+
 /** GGUF models on Hugging Face matching a query, most downloaded first. */
-export async function searchHub(query: string, fetch: Fetch, base = HF_BASE): Promise<HubModel[]> {
+export async function searchHub(query: string, fetch: Fetch, base = HF_BASE, hfToken?: string): Promise<HubModel[]> {
   const q = query.trim()
   const params = new URLSearchParams({ filter: 'gguf', sort: 'downloads', direction: '-1', limit: '24' })
   // With no query, the popular list: chat models only (GGUF repos also hold speech, image and embedding models).
   if (q) params.set('search', q)
   else params.set('pipeline_tag', 'text-generation')
   for (const e of ['gguf', 'downloads', 'likes', 'gated']) params.append('expand[]', e)
-  const res = await fetch(`${base}/api/models?${params}`, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(20_000) })
+  const res = await fetch(`${base}/api/models?${params}`, { headers: hfHeaders(hfToken), signal: AbortSignal.timeout(20_000) })
   if (!res.ok) throw new Error(`Hugging Face search failed (HTTP ${res.status})`)
   return ((await res.json()) as ApiModel[]).map(toHubModel)
 }
@@ -123,10 +127,11 @@ export function groupFiles(repo: string, entries: { path: string; size: number }
 }
 
 /** A repo's files with their sizes. */
-export async function listRepoFiles(repo: string, fetch: Fetch, base = HF_BASE): Promise<{ path: string; size: number }[]> {
+export async function listRepoFiles(repo: string, fetch: Fetch, base = HF_BASE, hfToken?: string): Promise<{ path: string; size: number }[]> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`“${repo}” isn't a Hugging Face model id`)
-  const res = await fetch(`${base}/api/models/${repo}/tree/main?recursive=true`, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(20_000) })
-  if (res.status === 401 || res.status === 403) throw new Error(`${repo} needs you to accept its licence on Hugging Face; gated models aren't supported yet`)
+  const res = await fetch(`${base}/api/models/${repo}/tree/main?recursive=true`, { headers: hfHeaders(hfToken), signal: AbortSignal.timeout(20_000) })
+  if (res.status === 401 || res.status === 403)
+    throw new Error(`${repo} requires accepting its licence on Hugging Face${hfToken ? ' (check your HF token permissions)' : ' — set a Hugging Face token in Settings or HF_TOKEN'}`)
   if (!res.ok) throw new Error(`Couldn't list ${repo}'s files (HTTP ${res.status})`)
   const items = (await res.json()) as { type?: string; path: string; size?: number; lfs?: { size?: number } }[]
   return items.filter((i) => i.type !== 'directory').map((i) => ({ path: i.path, size: i.lfs?.size ?? i.size ?? 0 }))

@@ -219,7 +219,8 @@ describe('macOS', () => {
     // A release with only Windows builds is skipped for the newest Mac one.
     expect(newestRelease('official', [{ tag_name: 'b11816', assets: [asset('llama-b11816-bin-win-cpu-x64.zip')] }, official], mac)?.release.tag).toBe('b11815')
     expect(backendsFor(mac)).toEqual(['metal'])
-    expect(backendsFor({ platform: 'linux', arch: 'x64' })).toEqual([])
+    expect(backendsFor({ platform: 'linux', arch: 'x64' })).toEqual(['vulkan', 'rocm', 'cuda', 'cpu'])
+    expect(backendsFor({ platform: 'freebsd', arch: 'x64' })).toEqual([])
   })
 
   it('reads the chip and its share of memory, and fits models to it', () => {

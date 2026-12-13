@@ -3,9 +3,21 @@ import { squadModel, squadPrompt } from './squads'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { git, repoRoot } from '../panel/git'
-import { streamSimple } from '@earendil-works/pi-ai/compat'
+import {
+  getCurrentSystemMessage,
+  isContextOverflow,
+  isRecoverableLength,
+  isRetryableAssistantError,
+  retryDelayMs,
+  type AssistantMessage,
+  type ImageContent,
+  type SystemMessage,
+  type TextContent,
+  type ToolResultMessage,
+  type UserMessage
+} from '@earendil-works/pi-ai'
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core'
-import { getCurrentSystemMessage, type AssistantMessage, type ImageContent, type SystemMessage, type TextContent, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
+import { CLOTH_IDENTITY } from '../providers/runtime'
 import type { ChatOrigin, ChatWorktree, ComputerTrace, ContainerSettings, GeneratedImage, JobReport, ImageSize, Permissions, PlanProposal, QuestionRound, ReviewFinding, SharedSkills, SkillMode, SpecWorkflow, StageGate, WorkflowStage } from '@shared/types'
 import { FINDINGS_HEAD, findingsLogLines, handoverText, nextFeatureNote, nextStage, specIndexLine, STAGE_NAME, STAGE_OPEN, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
 import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowFinish, copyWorkingChanges, createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, WORKTREES_DIR, type MergeResult, type WorkerTree } from './worktrees'
@@ -897,8 +909,10 @@ export class AgentRuntime {
         messages: opts.history ?? []
       },
       sessionId: opts.scope.sessionId ?? undefined,
-      streamFn: (m, ctx, streamOpts) => streamSimple(m, ctx, { ...streamOpts, cacheRetention: 'long' }),
+      streamFn: (m, ctx, streamOpts) => this.providers.streamSimple(m, ctx, { ...streamOpts, cacheRetention: 'long' }),
       getApiKey: async (providerId) => this.providers.apiKey(providerId) || 'cloth-local',
+      identity: CLOTH_IDENTITY,
+      maxRetryDelayMs: 60_000,
       toolExecution: 'parallel'
     })
     // Wave-based screenshot pruning (batch = 3) preserves KV prompt cache between waves, plus zero-cost duplicate-read elision.
@@ -1692,6 +1706,40 @@ export class AgentRuntime {
     })
     opts.signal?.addEventListener('abort', () => agent.abort(), { once: true })
     await agent.prompt(opts.prompt)
+    // Transient error & context overflow recovery for headless/subagent runs.
+    let headlessOverflowRetried = false
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      if (opts.signal?.aborted) break
+      const lastMsg = agent.state.messages.findLast((m): m is AssistantMessage => m.role === 'assistant')
+      if (!lastMsg) break
+      const isOverflow = isContextOverflow(lastMsg, windowSize) || isRecoverableLength(lastMsg, resolvedModel.maxTokens || 8192)
+      if (isOverflow && !headlessOverflowRetried) {
+        headlessOverflowRetried = true
+        const trimmed = agent.state.messages.slice(0, -1)
+        const plan = planCompaction(trimmed, Math.min(headlessKeep, Math.round(windowSize * 0.25)), { steps: true })
+        if (plan) {
+          try {
+            const summary = await summarize(this.providers, opts.model, plan.older, { previous: plan.previous, signal: opts.signal, contextWindow: windowSize })
+            headlessCompactedAt = Date.now()
+            agent.state.messages = datedSummaries(compactedHistory(plan, summary), headlessCompactedAt)
+            await agent.continue()
+            continue
+          } catch {
+            break
+          }
+        }
+        break
+      }
+      if (lastMsg.stopReason === 'error' && isRetryableAssistantError(lastMsg)) {
+        const delay = retryDelayMs({ baseDelayMs: 1000, maxAgentDelayMs: 15_000 }, attempt)
+        await new Promise((r) => setTimeout(r, delay))
+        if (opts.signal?.aborted) break
+        agent.state.messages = agent.state.messages.slice(0, -1)
+        await agent.continue()
+        continue
+      }
+      break
+    }
     const messages = agent.state.messages
     const turn = toUiMessages(messages.slice(startIndex)).filter((m) => m.role === 'assistant').at(-1)
     if (outOfSteps) throw new Error(`Ran out of steps: the agent used all ${maxTurns} of its turns without finishing`)
@@ -2997,10 +3045,14 @@ export class ChatService {
     // (thinking-only / empty stop) gets automatic continuation retries so the user is never left with a silent blank turn.
     let emptyRetries = 0
     agent.finishTurn = ({ message }) => {
-      if (emptyRetries >= 3 || (!cutOffEmpty(message) && !silentEmptyReply(message))) return
+      const isCutOff = cutOffEmpty(message)
+      const isSilent = !isCutOff && silentEmptyReply(message)
+      if (!isCutOff && !isSilent) return
+      const limit = isCutOff ? 1 : 2
+      if (emptyRetries >= limit) return
       emptyRetries += 1
-      this.ctx.log('chat', `empty assistant stop (${message.stopReason}); continuing (${emptyRetries}/3)`, id)
-      if (emptyRetries >= 2) {
+      this.ctx.log('chat', `empty assistant stop (${message.stopReason}); continuing (${emptyRetries}/${limit})`, id)
+      if (isSilent && emptyRetries >= 2) {
         const wrapMsg: UserMessage = {
           role: 'user',
           content: [{ type: 'text', text: 'Your previous step ended without a visible reply. Summarize concisely what you completed and what (if anything) remains, or finish the remaining step.' }],
@@ -3166,6 +3218,40 @@ export class ChatService {
       let error: string | undefined
       try {
         await agent.prompt(message)
+        // Automatic recovery for context overflow (compact + continue once) and transient provider errors (429/5xx backoff).
+        let overflowRecovered = false
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          if (agent.signal?.aborted) break
+          const lastAssistant = agent.state.messages.findLast((m): m is AssistantMessage => m.role === 'assistant')
+          if (!lastAssistant) break
+          const win = this.contextWindow(model, this.get(id).contextLimit)
+          const overflow = isContextOverflow(lastAssistant, win) || isRecoverableLength(lastAssistant, agent.state.model.maxTokens || 8192)
+          if (overflow && !overflowRecovered && this.settings.get().autoCompact) {
+            overflowRecovered = true
+            this.ctx.log('chat', `context overflow detected; compacting and retrying`, id)
+            try {
+              const withoutFailed = agent.state.messages.slice(0, -1)
+              const kept = await this.summariseHistory(id, model, withoutFailed, { splitTurns: true })
+              agent.state.messages = kept
+              startIndex = Math.max(0, kept.findLastIndex((m) => m.role === 'user'))
+              await agent.continue()
+              continue
+            } catch (compactErr) {
+              this.ctx.log('chat', 'overflow recovery compaction failed', errorMessage(compactErr))
+              break
+            }
+          }
+          if (lastAssistant.stopReason === 'error' && isRetryableAssistantError(lastAssistant)) {
+            const delay = retryDelayMs({ baseDelayMs: 1000, maxAgentDelayMs: 20_000 }, attempt)
+            this.ctx.log('chat', `transient provider error (${lastAssistant.errorMessage ?? 'error'}); retrying in ${delay}ms (${attempt}/2)`, id)
+            await new Promise((r) => setTimeout(r, delay))
+            if (agent.signal?.aborted) break
+            agent.state.messages = agent.state.messages.slice(0, -1)
+            await agent.continue()
+            continue
+          }
+          break
+        }
         error = agent.state.errorMessage
       } catch (err) {
         error = errorMessage(err)

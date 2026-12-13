@@ -3,7 +3,16 @@ import type { AgentLook } from './agent-look'
 
 // ─── Providers ────────────────────────────────────────────────────────────────
 
-export type ProviderKind = 'openai' | 'anthropic' | 'openai-compatible'
+export type ProviderKind =
+  | 'openai'
+  | 'anthropic'
+  | 'google'
+  | 'google-vertex'
+  | 'amazon-bedrock'
+  | 'azure'
+  | 'mistral'
+  | 'openai-codex'
+  | 'openai-compatible'
 
 export interface ModelInfo {
   id: string
@@ -49,6 +58,10 @@ export interface Provider {
   local?: boolean
   /** The runner serving it (Run page); such a provider can't be edited on the Models page. */
   runnerId?: string
+  /** Underlying pi-ai built-in provider id when connected via OAuth or native built-in provider. */
+  builtinProviderId?: string
+  /** How this provider authenticates ('api_key', 'oauth', 'ambient', or 'none'). */
+  authType?: 'api_key' | 'oauth' | 'ambient' | 'none'
 }
 
 export interface ProviderInput {
@@ -75,6 +88,45 @@ export interface ProviderPreset {
   baseUrl: string
   needsKey: boolean
   hint: string
+  /** Built-in pi-ai provider id for catalog, auth & OAuth integration. */
+  builtinProviderId?: string
+  /** Supports interactive OAuth / subscription login through ModelRuntime. */
+  oauth?: boolean
+  /** Grouping hint for the Add Provider modal. */
+  category?: 'cloud' | 'local' | 'gateway'
+}
+
+export interface DetectedProvider {
+  id: string
+  name: string
+  kind: ProviderKind
+  baseUrl: string
+  source: 'local-server' | 'environment' | 'oauth'
+  detail: string
+  modelCount?: number
+  builtinProviderId?: string
+  alreadyConnected: boolean
+}
+
+export interface OAuthProviderInfo {
+  id: string
+  name: string
+  loginLabel?: string
+  isSubscription?: boolean
+  connected: boolean
+}
+
+export type ProviderEvent = {
+  type: 'oauth'
+  providerId: string
+  status: 'auth_url' | 'device_code' | 'progress' | 'info' | 'prompt' | 'done' | 'error'
+  message?: string
+  url?: string
+  userCode?: string
+  verificationUri?: string
+  promptId?: string
+  placeholder?: string
+  secret?: boolean
 }
 
 export interface ProviderTestResult {
@@ -329,7 +381,7 @@ export interface SkillInput {
 // ─── Chat ─────────────────────────────────────────────────────────────────────
 
 /** 'off' is only for models that don't reason; 'minimal' is read as 'low' (see shared/effort.ts). */
-export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 export interface ChatSession {
   id: string
@@ -1477,6 +1529,8 @@ export interface Settings {
   onboarding: import('./onboarding').OnboardingState | null
   /** Optional spend guardrails (USD): warn when daily spend crosses dailyLimitUsd, pause auto-continue when a chat run crosses runLimitUsd. */
   spendGuardrails?: { dailyLimitUsd: number | null; runLimitUsd: number | null }
+  /** Optional Hugging Face access token for downloading gated local models. */
+  hfToken?: string
 }
 
 export interface SubagentSettings {
@@ -2202,3 +2256,96 @@ export interface ModelMeta {
   /** Its template can turn thinking off (`enable_thinking`). */
   thinkingOff?: boolean
 }
+
+// ─── Lemonade Server (local multi-backend model manager) ─────────────────────
+
+export type LemonadeState = 'stopped' | 'starting' | 'running' | 'external' | 'error'
+
+export interface LemonadeLoadedModel {
+  model_name: string
+  checkpoint?: string
+  type?: string
+  device?: string
+  backend_url?: string
+  last_use?: number
+  recipe?: string
+  recipe_options?: Record<string, unknown>
+}
+
+export interface LemonadeStatus {
+  state: LemonadeState
+  installed: boolean
+  binaryPath: string | null
+  version: string | null
+  port: number
+  url: string
+  managed: boolean
+  pid?: number
+  error?: string
+  loadedModels: LemonadeLoadedModel[]
+  maxLoadedModels?: Record<string, number>
+}
+
+export interface LemonadeModel {
+  id: string
+  checkpoint?: string
+  recipe?: string
+  sizeGB?: number
+  downloaded: boolean
+  loaded: boolean
+  suggested?: boolean
+  labels: string[]
+  mmproj?: string
+  contextWindow?: number
+}
+
+export interface LemonadeSystemInfo {
+  osVersion?: string
+  processor?: string
+  physicalMemory?: string
+  devices?: Record<string, unknown>
+  recipes?: Record<string, unknown>
+  raw?: Record<string, unknown>
+}
+
+export interface LemonadePullInput {
+  modelName: string
+  checkpoint?: string
+  recipe?: string
+  mmproj?: string
+  reasoning?: boolean
+  vision?: boolean
+  embedding?: boolean
+  reranking?: boolean
+}
+
+export interface LemonadeLoadInput {
+  modelName: string
+  ctxSize?: number
+  llamacppBackend?: string
+  llamacppArgs?: string
+  saveOptions?: boolean
+}
+
+export interface LemonadeConfig {
+  port: number
+  binaryPath: string | null
+  autoStart: boolean
+  ctxSize?: number
+  maxLoadedModels?: number
+}
+
+export type LemonadeEvent =
+  | { type: 'status'; status: LemonadeStatus }
+  | { type: 'log'; lines: string[] }
+  | {
+      type: 'progress'
+      kind: 'install' | 'pull'
+      id: string
+      file?: string
+      received: number
+      total: number
+      percent?: number
+      state: 'downloading' | 'extracting' | 'done' | 'cancelled' | 'error'
+      error?: string
+    }

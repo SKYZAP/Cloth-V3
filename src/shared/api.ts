@@ -110,6 +110,37 @@ export interface ClothApi {
     refreshModels(id: string): Promise<Provider>
     setModels(id: string, models: ModelInfo[]): Promise<Provider>
     ping(ref: ModelRef): Promise<{ ok: boolean; text: string; latencyMs: number }>
+    /** Auto-detect running local servers (Lemonade, Ollama, LM Studio, llama.cpp, vLLM/oMLX, Jan) and ambient/OAuth cloud credentials. */
+    detect(): Promise<import('./types').DetectedProvider[]>
+    /** Built-in pi-ai providers supporting OAuth / subscription login. */
+    oauthProviders(): Promise<import('./types').OAuthProviderInfo[]>
+    /** Start interactive OAuth login for a built-in provider; returns the connected Cloth provider. */
+    loginOAuth(providerId: string): Promise<Provider>
+    /** Submit a manual code or prompt answer for an active OAuth login flow. */
+    submitOAuthInput(promptId: string, value: string): Promise<void>
+    /** Cancel an active OAuth login flow. */
+    cancelOAuth(providerId: string): Promise<void>
+    /** Disconnect a built-in OAuth credential. */
+    logoutOAuth(providerId: string): Promise<void>
+  }
+  /** Managed Lemonade Server (lemonade-sdk/lemonade) multi-backend local model manager. */
+  lemonade: {
+    status(): Promise<import('./types').LemonadeStatus>
+    refreshStatus(): Promise<import('./types').LemonadeStatus>
+    config(): Promise<import('./types').LemonadeConfig>
+    configure(patch: Partial<import('./types').LemonadeConfig>): Promise<import('./types').LemonadeConfig>
+    install(): Promise<import('./types').LemonadeStatus>
+    cancelInstall(): Promise<void>
+    start(): Promise<import('./types').LemonadeStatus>
+    stop(): Promise<import('./types').LemonadeStatus>
+    logs(): Promise<string[]>
+    systemInfo(): Promise<import('./types').LemonadeSystemInfo>
+    models(showAll?: boolean): Promise<import('./types').LemonadeModel[]>
+    pull(input: import('./types').LemonadePullInput): Promise<void>
+    cancelPull(modelName: string): Promise<void>
+    load(input: import('./types').LemonadeLoadInput): Promise<import('./types').LemonadeStatus>
+    unload(modelName?: string): Promise<import('./types').LemonadeStatus>
+    deleteModel(modelName: string): Promise<void>
   }
   rag: {
     collections(): Promise<Collection[]>
@@ -701,4 +732,8 @@ export type EventMap = {
   settings: { type: 'changed' }
   /** Live file changes in a chat's workspace folder (for the Files and Git side panels). */
   panel: { type: 'files-changed'; sessionId: string; paths: string[] }
+  /** Interactive OAuth sign-in events for built-in ModelRuntime providers. */
+  providers: import('./types').ProviderEvent
+  /** Lemonade Server status, logs, and download progress. */
+  lemonade: import('./types').LemonadeEvent
 }

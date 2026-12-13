@@ -1,9 +1,25 @@
-import type { Api, AssistantMessage, Context, Model } from '@earendil-works/pi-ai'
-// The compat entry keeps pi-ai's global dispatch (provider registry by api id), which Cloth builds on.
-import { completeSimple } from '@earendil-works/pi-ai/compat'
+import {
+  clampThinkingLevel,
+  retryAssistantCall,
+  type Api,
+  type AssistantImages,
+  type AssistantMessage,
+  type AssistantMessageEventStream,
+  type Context,
+  type ImageApi,
+  type ImageModel,
+  type ImagesContext,
+  type Model,
+  type ModelsSimpleStreamOptions,
+  type ModelThinkingLevel,
+  type RetryPolicy
+} from '@earendil-works/pi-ai'
+import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import type {
+  DetectedProvider,
   ModelInfo,
   ModelRef,
+  OAuthProviderInfo,
   Provider,
   ProviderInput,
   ProviderKind,
@@ -17,24 +33,52 @@ import { errorMessage, newId, type Ctx, type Secrets } from '../core/context'
 import { mapSecrets, opener, restoreHeaders, sealer } from '../core/secret-fields'
 import { UsageService, type Pricing } from '../core/usage'
 import { isCertificateError } from '../web/trust'
-import { catalogCost, catalogModel, isLocalUrl, type Cost } from './catalog'
+import { builtinProviderIdFor, catalogCapabilities, catalogCost, catalogModel, isLocalUrl, type Cost } from './catalog'
+import { CLOTH_IDENTITY, ClothModelRuntime } from './runtime'
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
-  { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', needsKey: true, hint: 'Responses API' },
-  { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com', needsKey: true, hint: 'Messages API' },
-  { id: 'lmstudio', label: 'LM Studio', kind: 'openai-compatible', baseUrl: 'http://localhost:1234/v1', needsKey: false, hint: 'Local server — start it from the Developer tab' },
-  { id: 'ollama', label: 'Ollama', kind: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', needsKey: false, hint: 'Local server on :11434' },
-  { id: 'llamacpp', label: 'llama.cpp server', kind: 'openai-compatible', baseUrl: 'http://localhost:8080/v1', needsKey: false, hint: 'llama-server --port 8080' },
-  { id: 'vllm', label: 'vLLM', kind: 'openai-compatible', baseUrl: 'http://localhost:8000/v1', needsKey: false, hint: 'vllm serve' },
-  { id: 'litellm', label: 'LiteLLM', kind: 'openai-compatible', baseUrl: 'http://localhost:4000/v1', needsKey: false, hint: 'LiteLLM Proxy on :4000: a virtual key, or the master key' },
-  { id: 'openrouter', label: 'OpenRouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, hint: 'Hosted router' },
-  { id: 'custom', label: 'Custom (OpenAI-compatible)', kind: 'openai-compatible', baseUrl: 'http://localhost:5000/v1', needsKey: false, hint: 'Any /v1/chat/completions endpoint' }
+  // Cloud native providers
+  { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', needsKey: true, hint: 'Responses API (API key or ChatGPT OAuth)', builtinProviderId: 'openai', oauth: true, category: 'cloud' },
+  { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com', needsKey: true, hint: 'Messages API (API key or Claude Pro/Max OAuth)', builtinProviderId: 'anthropic', oauth: true, category: 'cloud' },
+  { id: 'google', label: 'Google Gemini', kind: 'google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', needsKey: true, hint: 'Native Gemini API (thinking, caching, vision)', builtinProviderId: 'google', category: 'cloud' },
+  { id: 'openrouter', label: 'OpenRouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, hint: 'Hosted router (400+ models, API key or OAuth)', builtinProviderId: 'openrouter', oauth: true, category: 'gateway' },
+  { id: 'openai-codex', label: 'OpenAI Codex', kind: 'openai-codex', baseUrl: 'https://chatgpt.com/backend-api', needsKey: false, hint: 'ChatGPT Plus/Pro subscription via OAuth', builtinProviderId: 'openai-codex', oauth: true, category: 'cloud' },
+  { id: 'github-copilot', label: 'GitHub Copilot', kind: 'openai-compatible', baseUrl: 'https://api.githubcopilot.com', needsKey: false, hint: 'GitHub Copilot subscription via OAuth', builtinProviderId: 'github-copilot', oauth: true, category: 'cloud' },
+  { id: 'deepseek', label: 'DeepSeek', kind: 'openai-compatible', baseUrl: 'https://api.deepseek.com/v1', needsKey: true, hint: 'DeepSeek Chat & Reasoner', builtinProviderId: 'deepseek', category: 'cloud' },
+  { id: 'xai', label: 'xAI (Grok)', kind: 'openai-compatible', baseUrl: 'https://api.x.ai/v1', needsKey: true, hint: 'Grok models (API key or SuperGrok OAuth)', builtinProviderId: 'xai', oauth: true, category: 'cloud' },
+  { id: 'mistral', label: 'Mistral', kind: 'mistral', baseUrl: 'https://api.mistral.ai/v1', needsKey: true, hint: 'Native Mistral Conversations API', builtinProviderId: 'mistral', category: 'cloud' },
+  { id: 'groq', label: 'Groq', kind: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1', needsKey: true, hint: 'Ultra-fast LPU inference', builtinProviderId: 'groq', category: 'cloud' },
+  { id: 'cerebras', label: 'Cerebras', kind: 'openai-compatible', baseUrl: 'https://api.cerebras.ai/v1', needsKey: true, hint: 'High-speed wafer-scale inference', builtinProviderId: 'cerebras', category: 'cloud' },
+  { id: 'amazon-bedrock', label: 'Amazon Bedrock', kind: 'amazon-bedrock', baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com', needsKey: false, hint: 'AWS Converse Stream (uses AWS credentials/env)', builtinProviderId: 'amazon-bedrock', category: 'cloud' },
+  { id: 'google-vertex', label: 'Google Vertex AI', kind: 'google-vertex', baseUrl: 'https://us-central1-aiplatform.googleapis.com', needsKey: false, hint: 'Google Cloud Vertex AI (uses ADC / GOOGLE_CLOUD_PROJECT)', builtinProviderId: 'google-vertex', category: 'cloud' },
+  { id: 'azure', label: 'Azure OpenAI', kind: 'azure', baseUrl: 'https://YOUR-RESOURCE.openai.azure.com/openai/v1', needsKey: true, hint: 'Azure OpenAI Responses API', builtinProviderId: 'azure', category: 'cloud' },
+  // Local servers & gateways
+  { id: 'lemonade', label: 'Lemonade Server', kind: 'openai-compatible', baseUrl: 'http://localhost:13305/api/v1', needsKey: false, hint: 'Local multi-backend server (GPU/NPU/CPU) on :13305', category: 'local' },
+  { id: 'lmstudio', label: 'LM Studio', kind: 'openai-compatible', baseUrl: 'http://localhost:1234/v1', needsKey: false, hint: 'Local server — start it from the Developer tab', category: 'local' },
+  { id: 'ollama', label: 'Ollama', kind: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', needsKey: false, hint: 'Local server on :11434', category: 'local' },
+  { id: 'llamacpp', label: 'llama.cpp server', kind: 'openai-compatible', baseUrl: 'http://localhost:8080/v1', needsKey: false, hint: 'llama-server --port 8080', category: 'local' },
+  { id: 'vllm', label: 'vLLM / oMLX', kind: 'openai-compatible', baseUrl: 'http://localhost:8000/v1', needsKey: false, hint: 'vllm serve or oMLX on :8000', category: 'local' },
+  { id: 'litellm', label: 'LiteLLM', kind: 'openai-compatible', baseUrl: 'http://localhost:4000/v1', needsKey: false, hint: 'LiteLLM Proxy on :4000: a virtual key, or the master key', category: 'gateway' },
+  { id: 'custom', label: 'Custom (OpenAI-compatible)', kind: 'openai-compatible', baseUrl: 'http://localhost:5000/v1', needsKey: false, hint: 'Any /v1/chat/completions endpoint', category: 'gateway' }
 ]
 
 const API_FOR_KIND: Record<ProviderKind, Api> = {
   openai: 'openai-responses',
   anthropic: 'anthropic-messages',
+  google: 'google-generative-ai',
+  'google-vertex': 'google-vertex',
+  'amazon-bedrock': 'bedrock-converse-stream',
+  azure: 'azure-openai-responses',
+  mistral: 'mistral-conversations',
+  'openai-codex': 'openai-codex-responses',
   'openai-compatible': 'openai-completions'
+}
+
+const DEFAULT_COMPLETE_RETRY: RetryPolicy = {
+  enabled: true,
+  maxRetries: 2,
+  baseDelayMs: 1000,
+  maxAgentDelayMs: 15_000
 }
 
 interface ProviderRow {
@@ -57,12 +101,14 @@ export interface CompleteInput {
   temperature?: number
   thinking?: ThinkingLevel
   signal?: AbortSignal
+  /** Disable automatic retry on transient provider errors (default: enabled). */
+  retry?: boolean
 }
 
 export class ProviderService {
   /** "providerId/modelId" for models that rejected a custom temperature this session. */
   private noTemperature = new Set<string>()
-  /** Providers that exist only while something serves them (runners on the Run page); never saved. */
+  /** Providers that exist only while something serves them (runners on the Run page / Lemonade); never saved. */
   private transient = new Map<string, Provider>()
   /** Hydrated persistent providers keyed by id (avoids repeated SQLite reads, JSON parses and keychain decrypts). */
   private cache = new Map<string, Provider>()
@@ -70,12 +116,25 @@ export class ProviderService {
   private listCache: Provider[] | null = null
   /** Why an unknown provider id can't be used right now (e.g. its runner is stopped), or null. */
   missingHint: (id: string) => string | null = () => null
+  /** Canonical pi-coding-agent ModelRuntime manager. */
+  readonly modelRuntime: ClothModelRuntime
 
   constructor(
     private ctx: Ctx,
     readonly usage: UsageService = new UsageService(ctx)
   ) {
+    this.modelRuntime = new ClothModelRuntime(ctx)
     usage.pricing = (providerId, modelId) => this.pricing(providerId, modelId)
+  }
+
+  /** Set browser opener for interactive OAuth flows. */
+  setOpenUrl(openUrl?: (url: string) => void): void {
+    this.modelRuntime.openUrl = openUrl
+  }
+
+  /** Settle in-flight OAuth/credential writes cleanly before app exit. */
+  async settle(): Promise<void> {
+    await this.modelRuntime.settle()
   }
 
   /** USD per 1M tokens: the user's price for the model, else its provider's listed price, else the built-in catalogue; null when unknown or free. */
@@ -114,7 +173,7 @@ export class ProviderService {
     if (!this.listCache) {
       const rows = this.ctx.db.prepare('SELECT * FROM providers ORDER BY created_at').all() as unknown as ProviderRow[]
       this.listCache = rows.map((r) => {
-        const p = toProvider(r, this.ctx.secrets)
+        const p = toProvider(r, this.ctx.secrets, this.ctx)
         this.cache.set(p.id, p)
         return p
       })
@@ -127,18 +186,21 @@ export class ProviderService {
     if (live) return live
     const cached = this.cache.get(id)
     if (cached) return cached
-    const p = toProvider(this.row(id), this.ctx.secrets)
+    const p = toProvider(this.row(id), this.ctx.secrets, this.ctx)
     this.cache.set(id, p)
     return p
   }
 
-  /** Add or replace a provider that lives only in memory (a running local model). */
+  /** Add or replace a provider that lives only in memory (a running local model or Lemonade Server). */
   setTransient(provider: Provider): void {
     this.transient.set(provider.id, provider)
+    const rt = this.modelRuntime.current()
+    if (rt) this.syncProviderToRuntime(rt, provider)
   }
 
   removeTransient(id: string): void {
     this.transient.delete(id)
+    this.modelRuntime.unregisterClothProvider(id)
   }
 
   create(input: ProviderInput): Provider {
@@ -187,14 +249,19 @@ export class ProviderService {
   remove(id: string): void {
     this.notTransient(id)
     this.ctx.db.prepare('DELETE FROM providers WHERE id = ?').run(id)
+    this.ctx.kv.delete(`provider.meta.${id}`)
     this.invalidate(id)
+    this.modelRuntime.unregisterClothProvider(id)
   }
 
   /** Save a model list edited by hand (e.g. flagging a model as embedding). */
   setModels(id: string, models: ModelInfo[]): Provider {
     const live = this.transient.get(id)
     if (live) {
-      this.transient.set(id, { ...live, models })
+      const next = { ...live, models }
+      this.transient.set(id, next)
+      const rt = this.modelRuntime.current()
+      if (rt) this.syncProviderToRuntime(rt, next)
       return this.get(id)
     }
     this.row(id)
@@ -206,6 +273,25 @@ export class ProviderService {
   private invalidate(id: string): void {
     this.cache.delete(id)
     this.listCache = null
+    const rt = this.modelRuntime.current()
+    if (rt) {
+      try {
+        this.syncProviderToRuntime(rt, this.get(id))
+      } catch {
+        rt.unregisterProvider(id)
+      }
+    }
+  }
+
+  /** Sync a Cloth provider and its resolved models into `ModelRuntime`. */
+  private syncProviderToRuntime(rt: import('@earendil-works/pi-coding-agent').ModelRuntime, provider: Provider, extraModel?: Model<Api>): void {
+    const api = API_FOR_KIND[provider.kind]
+    const models = provider.models
+      .filter((m) => !m.embedding && !m.image)
+      .map((m) => this.buildPiModel(provider, m))
+    if (extraModel && !models.some((m) => m.id === extraModel.id)) models.push(extraModel)
+    const key = this.apiKey(provider.id)
+    this.modelRuntime.syncClothProvider(rt, provider, key, api, models)
   }
 
   async test(id: string): Promise<ProviderTestResult> {
@@ -261,46 +347,108 @@ export class ProviderService {
     return row.api_key ? this.ctx.secrets.decrypt(row.api_key) : ''
   }
 
-  /** Build a pi-ai Model for a registered provider + model id. */
-  resolve(ref: ModelRef): { model: Model<Api>; apiKey: string } {
-    const provider = this.get(ref.providerId)
-    if (!provider.enabled) throw new Error(`Provider "${provider.name}" is disabled`)
-    const stored = provider.models.find((m) => m.id === ref.modelId)
-    // A stored guess (an older listing, or a server that doesn't say) gives way to the catalogue's limits.
-    const info = !stored ? guessModelInfo(provider, ref.modelId) : contextIsGuess(stored) ? { ...stored, ...catalogLimits(provider, ref.modelId) } : stored
+  /** Build a full `pi-ai` `Model<Api>` preserving catalog `compat`, `thinkingLevelMap`, `promptCache`, `inputLimits`, `cost.tiers`, and `samplingParams`. */
+  private buildPiModel(provider: Provider, storedOrGuessed: ModelInfo): Model<Api> {
+    const info = contextIsGuess(storedOrGuessed) ? { ...storedOrGuessed, ...catalogLimits(provider, storedOrGuessed.id) } : storedOrGuessed
+    const cat = catalogModel(provider, info.id) ?? (isLocalUrl(provider.baseUrl) ? catalogCapabilities(info.id) : null)
     const api = API_FOR_KIND[provider.kind]
+    const cost = modelCost(provider, info, info.id)
+    // Preserve catalog tiered pricing (e.g. >200K input context tiers) when not local and using catalog/default price.
+    if (!isLocalUrl(provider.baseUrl) && cat?.cost?.tiers && !info.pricing && !info.listPrice) {
+      cost.tiers = cat.cost.tiers
+    }
+
     const model: Model<Api> = {
       id: info.id,
       name: info.name,
       api,
-      provider: provider.id,
+      provider: provider.authType === 'oauth' && provider.builtinProviderId ? provider.builtinProviderId : provider.id,
       baseUrl: provider.baseUrl,
       reasoning: info.reasoning,
       input: info.vision ? ['text', 'image'] : ['text'],
-      cost: modelCost(provider, info, info.id),
+      ...(cat?.inputLimits ? { inputLimits: cat.inputLimits } : {}),
+      cost,
       contextWindow: info.contextWindow,
       maxTokens: info.maxTokens,
-      headers: Object.keys(provider.headers).length ? provider.headers : undefined
+      ...(cat?.promptCache ? { promptCache: cat.promptCache } : {}),
+      ...(cat?.samplingParams ? { samplingParams: cat.samplingParams } : {}),
+      ...(cat?.samplingParamsByThinkingLevel ? { samplingParamsByThinkingLevel: cat.samplingParamsByThinkingLevel } : {}),
+      ...(cat?.thinkingLevelMap ? { thinkingLevelMap: { ...cat.thinkingLevelMap } } : {}),
+      headers: Object.keys(provider.headers).length ? provider.headers : cat?.headers
     }
+
+    // Preserve catalog compat when APIs match, merging safe defaults for generic OpenAI-compatible servers
+    // without clobbering provider-specific thinkingFormat / chatTemplateKwargs / cacheControlFormat / routing.
+    if (cat?.compat && cat.api === api) {
+      ;(model as { compat?: unknown }).compat = { ...cat.compat }
+    }
+
     if (api === 'openai-completions') {
+      const baseCompat = ((model as Model<'openai-completions'>).compat ?? {}) as NonNullable<Model<'openai-completions'>['compat']>
+      const isHostedKnown = !isLocalUrl(provider.baseUrl) && cat?.api === 'openai-completions' && !!cat.compat
       ;(model as Model<'openai-completions'>).compat = {
-        supportsDeveloperRole: false,
-        supportsStore: false,
-        supportsReasoningEffort: info.reasoning,
-        supportsStrictMode: false
+        supportsDeveloperRole: isHostedKnown ? baseCompat.supportsDeveloperRole : false,
+        supportsStore: isHostedKnown ? baseCompat.supportsStore : false,
+        supportsStrictMode: isHostedKnown ? baseCompat.supportsStrictMode : false,
+        ...baseCompat,
+        supportsReasoningEffort: baseCompat.supportsReasoningEffort ?? info.reasoning
       }
       // Local reasoning models (Qwen 3.x, DeepSeek-R1, …) think by default. With thinking "off",
-      // send reasoning_effort "none" so they answer directly (LM Studio / Ollama honour it).
+      // send reasoning_effort "none" so they answer directly (LM Studio / Ollama / Lemonade honour it).
       if (info.reasoning) {
-        const map: Record<string, string> = info.efforts?.length ? effortMap(info.efforts) : { off: 'none' }
+        const existingMap = (model.thinkingLevelMap ?? {}) as Record<string, string | null | undefined>
+        const map: Record<string, string | null | undefined> = info.efforts?.length
+          ? { ...existingMap, ...effortMap(info.efforts) }
+          : { off: 'none', ...existingMap }
         // A model that can't switch thinking off gets no reasoning_effort at all when off (its server's default).
         if (info.offEffort === null) delete map.off
         else if (info.offEffort) map.off = info.offEffort
         model.thinkingLevelMap = map
       }
     }
-    // Local servers accept any key; pi-ai still wants a non-empty one.
-    return { model, apiKey: this.apiKey(provider.id) || 'cloth-local' }
+    return model
+  }
+
+  /** Build a pi-ai Model for a registered provider + model id. */
+  resolve(ref: ModelRef): { model: Model<Api>; apiKey: string } {
+    const provider = this.get(ref.providerId)
+    if (!provider.enabled) throw new Error(`Provider "${provider.name}" is disabled`)
+    const stored = provider.models.find((m) => m.id === ref.modelId)
+    const info = stored ?? guessModelInfo(provider, ref.modelId)
+    const model = this.buildPiModel(provider, info)
+    // Local servers accept any key; pi-ai still wants a non-empty one. OAuth/ambient providers resolve auth via ModelRuntime.
+    const key = this.apiKey(provider.id)
+    const needsFallback = !key && provider.authType !== 'oauth' && provider.authType !== 'ambient'
+    return { model, apiKey: key || (needsFallback ? 'cloth-local' : '') }
+  }
+
+  /** Stream a model response directly through `ModelRuntime` (used by `Agent` in `chat.ts`). */
+  streamSimple(model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions = {}): AssistantMessageEventStream {
+    let provider: Provider | null = null
+    try {
+      provider = this.get(model.provider)
+    } catch {
+      /* Built-in OAuth provider id handled directly by ModelRuntime */
+    }
+    const clampedReasoning = options.reasoning ? clampThinkingLevel(model, options.reasoning) : undefined
+    const effectiveReasoning = clampedReasoning && clampedReasoning !== 'off' ? clampedReasoning : undefined
+    return this.modelRuntime.streamSimple(model, context, {
+      ...options,
+      reasoning: effectiveReasoning,
+      identity: options.identity ?? CLOTH_IDENTITY,
+      sync: provider ? (rt) => this.syncProviderToRuntime(rt, provider!, model) : undefined
+    })
+  }
+
+  /** Generate images via `ModelRuntime.generateImages()`. */
+  async generateImages(providerId: string, model: ImageModel<ImageApi>, context: ImagesContext, signal?: AbortSignal): Promise<AssistantImages> {
+    const provider = this.get(providerId)
+    const apiKey = this.apiKey(provider.id)
+    return this.modelRuntime.generateImages(model, context, {
+      apiKey: apiKey || undefined,
+      signal,
+      sync: (rt) => this.syncProviderToRuntime(rt, provider)
+    })
   }
 
   describe(ref: ModelRef | null): string {
@@ -312,35 +460,43 @@ export class ProviderService {
     }
   }
 
-  /** One-shot completion that returns the assistant text. */
+  /** One-shot completion that returns the assistant text, backed by `ModelRuntime` + `retryAssistantCall`. */
   async complete(ref: ModelRef, input: CompleteInput): Promise<{ text: string; message: AssistantMessage }> {
     const { model, apiKey } = this.resolve(ref)
     const context: Context = input.context ?? {
       systemPrompt: input.system,
       messages: [{ role: 'user', content: input.prompt ?? '', timestamp: Date.now() }]
     }
-    const thinking = input.thinking && input.thinking !== 'off' && model.reasoning ? input.thinking : undefined
+    const clamped = input.thinking && input.thinking !== 'off' && model.reasoning ? clampThinkingLevel(model, input.thinking as ModelThinkingLevel) : undefined
+    const thinking = clamped && clamped !== 'off' ? clamped : undefined
     const modelKey = `${ref.providerId}/${ref.modelId}`
+    const retryPolicy: RetryPolicy | undefined = input.retry === false ? undefined : DEFAULT_COMPLETE_RETRY
+
     const call = async (m: Model<Api>): Promise<AssistantMessage> => {
       const temperature = this.noTemperature.has(modelKey) ? undefined : input.temperature
-      const send = (t: number | undefined) =>
-        completeSimple(m, context, {
-          apiKey,
-          maxTokens: input.maxTokens ?? Math.min(model.maxTokens, 8192),
-          temperature: t,
-          signal: input.signal,
-          reasoning: thinking
-        })
+      const sendOnce = (t: number | undefined) =>
+        retryAssistantCall(
+          () =>
+            this.streamSimple(m, context, {
+              apiKey: apiKey || undefined,
+              maxTokens: input.maxTokens ?? Math.min(model.maxTokens, 8192),
+              temperature: t,
+              signal: input.signal,
+              reasoning: thinking
+            }).result(),
+          retryPolicy,
+          input.signal
+        )
       const t0 = Date.now()
-      const first = await send(temperature)
-      this.usage.message(first, Date.now() - t0, ref)
+      const first = await sendOnce(temperature)
+      this.usage.message(first, first.durationMs ?? Date.now() - t0, ref)
       // Reasoning-class models (OpenAI o-series, gpt-5+, …) only accept their default temperature.
       if (temperature !== undefined && first.stopReason === 'error' && rejectsTemperature(first.errorMessage)) {
         this.noTemperature.add(modelKey)
         this.ctx.log('providers', `${modelKey} rejects temperature; retrying with the model default`)
         const t1 = Date.now()
-        const second = await send(undefined)
-        this.usage.message(second, Date.now() - t1, ref)
+        const second = await sendOnce(undefined)
+        this.usage.message(second, second.durationMs ?? Date.now() - t1, ref)
         return second
       }
       return first
@@ -406,18 +562,193 @@ export class ProviderService {
     return out
   }
 
+  // ── Auto-Detection & OAuth (powered by ModelRuntime) ────────────────────────
+
+  /** List built-in OAuth providers and whether each is currently signed in. */
+  async oauthProviders(): Promise<OAuthProviderInfo[]> {
+    return this.modelRuntime.oauthProviders()
+  }
+
+  /** Sign in to a built-in OAuth provider via ModelRuntime and ensure a Cloth provider row exists for it. */
+  async loginOAuth(builtinProviderId: string): Promise<Provider> {
+    await this.modelRuntime.loginOAuth(builtinProviderId)
+    const preset = PROVIDER_PRESETS.find((p) => p.builtinProviderId === builtinProviderId || p.id === builtinProviderId)
+    const rt = await this.modelRuntime.ensure()
+    const piProvider = rt.getProvider(builtinProviderId)
+    const name = preset?.label ?? piProvider?.name ?? builtinProviderId
+    const kind: ProviderKind = preset?.kind ?? (builtinProviderId === 'anthropic' ? 'anthropic' : builtinProviderId === 'openai' ? 'openai' : builtinProviderId === 'openai-codex' ? 'openai-codex' : 'openai-compatible')
+    const baseUrl = preset?.baseUrl ?? piProvider?.baseUrl ?? 'https://api.openai.com/v1'
+
+    let existing = this.list().find((p) => !p.local && (p.builtinProviderId === builtinProviderId || p.name.toLowerCase() === name.toLowerCase()))
+    if (!existing) {
+      existing = this.create({ name, kind, baseUrl })
+    }
+    this.ctx.kv.set(`provider.meta.${existing.id}`, { builtinProviderId, authType: 'oauth' })
+    this.invalidate(existing.id)
+    const models = builtinCatalogModelInfos(builtinProviderId)
+    if (models.length) this.setModels(existing.id, models)
+    return this.get(existing.id)
+  }
+
+  submitOAuthInput(promptId: string, value: string): void {
+    this.modelRuntime.submitOAuthInput(promptId, value)
+  }
+
+  cancelOAuth(providerId: string): void {
+    this.modelRuntime.cancelOAuth(providerId)
+  }
+
+  async logoutOAuth(builtinProviderId: string): Promise<void> {
+    await this.modelRuntime.logoutOAuth(builtinProviderId)
+    for (const p of this.list()) {
+      if (p.builtinProviderId === builtinProviderId && p.authType === 'oauth') {
+        this.ctx.kv.delete(`provider.meta.${p.id}`)
+        this.invalidate(p.id)
+      }
+    }
+  }
+
+  /**
+   * Detect available local servers (Lemonade, Ollama, LM Studio, llama.cpp, vLLM/oMLX, Jan) and
+   * ambient/OAuth cloud credentials via ModelRuntime so users can connect them in one click.
+   */
+  async detect(): Promise<DetectedProvider[]> {
+    const existing = this.list()
+    const hasUrl = (url: string) => {
+      const norm = normalizeBaseUrl(url).toLowerCase()
+      return existing.some((p) => normalizeBaseUrl(p.baseUrl).toLowerCase() === norm)
+    }
+    const hasBuiltin = (bid: string) =>
+      existing.some((p) => p.builtinProviderId === bid || builtinProviderIdFor(p) === bid)
+
+    const out: DetectedProvider[] = []
+
+    // 1. Probe common localhost servers concurrently with tight timeouts.
+    const localProbes: { id: string; name: string; baseUrl: string; probeUrl: string; kind: ProviderKind }[] = [
+      { id: 'lemonade', name: 'Lemonade Server', baseUrl: 'http://127.0.0.1:13305/api/v1', probeUrl: 'http://127.0.0.1:13305/api/v1/models', kind: 'openai-compatible' },
+      { id: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', probeUrl: 'http://127.0.0.1:11434/api/tags', kind: 'openai-compatible' },
+      { id: 'lmstudio', name: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', probeUrl: 'http://127.0.0.1:1234/v1/models', kind: 'openai-compatible' },
+      { id: 'llamacpp', name: 'llama.cpp server', baseUrl: 'http://127.0.0.1:8080/v1', probeUrl: 'http://127.0.0.1:8080/v1/models', kind: 'openai-compatible' },
+      { id: 'vllm', name: 'vLLM / oMLX', baseUrl: 'http://127.0.0.1:8000/v1', probeUrl: 'http://127.0.0.1:8000/v1/models', kind: 'openai-compatible' },
+      { id: 'jan', name: 'Jan', baseUrl: 'http://127.0.0.1:1337/v1', probeUrl: 'http://127.0.0.1:1337/v1/models', kind: 'openai-compatible' }
+    ]
+
+    const localResults = await Promise.all(
+      localProbes.map(async (probe): Promise<DetectedProvider | null> => {
+        try {
+          const res = await fetch(probe.probeUrl, { signal: AbortSignal.timeout(1200) })
+          if (!res.ok) return null
+          const body = (await res.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] }
+          const count = Array.isArray(body.data) ? body.data.length : Array.isArray(body.models) ? body.models.length : undefined
+          return {
+            id: probe.id,
+            name: probe.name,
+            kind: probe.kind,
+            baseUrl: probe.baseUrl,
+            source: 'local-server',
+            detail: count !== undefined ? `Running locally (${count} ${count === 1 ? 'model' : 'models'})` : 'Running locally',
+            modelCount: count,
+            alreadyConnected: hasUrl(probe.baseUrl) || hasUrl(probe.baseUrl.replace('127.0.0.1', 'localhost'))
+          }
+        } catch {
+          return null
+        }
+      })
+    )
+    for (const r of localResults) if (r) out.push(r)
+
+    // 2. Check ambient env / AWS / GCP / stored OAuth credentials via ModelRuntime.
+    const authChecks = await this.modelRuntime.checkBuiltinAuth()
+    for (const preset of PROVIDER_PRESETS) {
+      if (!preset.builtinProviderId) continue
+      const check = authChecks.get(preset.builtinProviderId)
+      if (!check) continue
+      const models = getBuiltinModels(preset.builtinProviderId as never) as Model<Api>[]
+      out.push({
+        id: preset.id,
+        name: preset.label,
+        kind: preset.kind,
+        baseUrl: preset.baseUrl,
+        source: check.type === 'oauth' ? 'oauth' : 'environment',
+        detail: check.source ? `Detected via ${check.source}` : check.type === 'oauth' ? 'Signed in via OAuth' : 'Configured in environment',
+        modelCount: models.length || undefined,
+        builtinProviderId: preset.builtinProviderId,
+        alreadyConnected: hasBuiltin(preset.builtinProviderId)
+      })
+    }
+
+    return out
+  }
+
   private async fetchModels(id: string, timeoutMs = 10_000): Promise<ModelInfo[]> {
     const provider = this.get(id)
     const key = this.apiKey(id)
     const signal = AbortSignal.timeout(timeoutMs)
+
+    // OAuth or ambient cloud providers without a raw /models listing (Bedrock, Vertex, Codex, Copilot)
+    // pull their authoritative catalog directly from ModelRuntime.
+    if (
+      provider.authType === 'oauth' ||
+      provider.kind === 'amazon-bedrock' ||
+      provider.kind === 'google-vertex' ||
+      provider.kind === 'openai-codex'
+    ) {
+      const bid = builtinProviderIdFor(provider)
+      if (bid) {
+        const models = builtinCatalogModelInfos(bid)
+        if (models.length) return models
+      }
+    }
+
     if (provider.kind === 'anthropic') {
-      const res = await fetch(`${provider.baseUrl}/v1/models?limit=100`, {
-        signal,
-        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', ...provider.headers }
-      })
+      const all: ModelInfo[] = []
+      let afterId: string | undefined
+      for (let page = 0; page < 5; page++) {
+        const qs = new URLSearchParams({ limit: '100', ...(afterId ? { after_id: afterId } : {}) })
+        const res = await fetch(`${provider.baseUrl}/v1/models?${qs}`, {
+          signal,
+          headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', ...provider.headers }
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
+        const body = (await res.json()) as { data: { id: string; display_name?: string }[]; has_more?: boolean; last_id?: string }
+        for (const m of body.data ?? []) all.push({ ...guessModelInfo(provider, m.id), name: m.display_name ?? m.id })
+        if (!body.has_more || !body.last_id) break
+        afterId = body.last_id
+      }
+      return all
+    }
+
+    if (provider.kind === 'google') {
+      const base = provider.baseUrl.replace(/\/+$/, '')
+      const url = `${base}/models?pageSize=100${key ? `&key=${encodeURIComponent(key)}` : ''}`
+      const res = await fetch(url, { signal, headers: provider.headers })
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
-      const body = (await res.json()) as { data: { id: string; display_name?: string }[] }
-      return body.data.map((m) => ({ ...guessModelInfo(provider, m.id), name: m.display_name ?? m.id }))
+      const body = (await res.json()) as {
+        models?: {
+          name: string
+          displayName?: string
+          inputTokenLimit?: number
+          outputTokenLimit?: number
+          supportedGenerationMethods?: string[]
+        }[]
+      }
+      const models: ModelInfo[] = []
+      for (const m of body.models ?? []) {
+        const methods = m.supportedGenerationMethods ?? []
+        const isEmbed = methods.includes('embedContent') && !methods.includes('generateContent')
+        if (!methods.includes('generateContent') && !isEmbed) continue
+        const modelId = m.name.replace(/^models\//, '')
+        const info = guessModelInfo(provider, modelId)
+        info.name = m.displayName || info.name
+        info.embedding = isEmbed
+        if (m.inputTokenLimit && m.inputTokenLimit > 0) {
+          info.contextWindow = m.inputTokenLimit
+          info.contextSource = 'server'
+        }
+        if (m.outputTokenLimit && m.outputTokenLimit > 0) info.maxTokens = m.outputTokenLimit
+        models.push(info)
+      }
+      return models
     }
 
     const res = await fetch(`${provider.baseUrl}/models`, {
@@ -425,22 +756,52 @@ export class ProviderService {
       headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...provider.headers }
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
-    const body = (await res.json()) as { data?: { id: string; context_length?: number; architecture?: { output_modalities?: string[] }; pricing?: Record<string, string | number | undefined>; top_provider?: { max_completion_tokens?: number | null } }[] }
+    const body = (await res.json()) as {
+      data?: {
+        id: string
+        context_length?: number
+        max_model_len?: number
+        architecture?: { input_modalities?: string[]; output_modalities?: string[] }
+        supported_parameters?: string[]
+        pricing?: Record<string, string | number | undefined>
+        top_provider?: { max_completion_tokens?: number | null }
+        labels?: string[]
+        recipe?: string
+        downloaded?: boolean
+      }[]
+    }
     const models = (body.data ?? []).map((m) => {
       const info = guessModelInfo(provider, m.id)
-      if (m.context_length) {
-        info.contextWindow = m.context_length
+      const ctxLen = m.context_length || m.max_model_len
+      if (ctxLen && ctxLen > 0) {
+        info.contextWindow = ctxLen
         info.contextSource = 'server'
       }
       if (m.top_provider?.max_completion_tokens) info.maxTokens = m.top_provider.max_completion_tokens
       // OpenRouter (and routers like it) list each model's current price, per token.
       const listed = serverPrice(m.pricing)
       if (listed && !isLocalUrl(provider.baseUrl)) info.listPrice = listed
-      // OpenRouter lists what each model outputs.
+      // OpenRouter lists input & output modalities plus supported_parameters (reasoning, tools, etc.).
+      if (m.architecture?.input_modalities?.includes('image')) info.vision = true
       if (m.architecture?.output_modalities?.includes('image')) info.image = true
+      if (m.supported_parameters?.includes('reasoning') || m.supported_parameters?.includes('include_reasoning')) info.reasoning = true
+      // Lemonade Server includes `labels` directly on /api/v1/models entries.
+      if (Array.isArray(m.labels)) {
+        if (m.labels.includes('vision')) info.vision = true
+        if (m.labels.includes('reasoning')) info.reasoning = true
+        if (m.labels.includes('embeddings')) info.embedding = true
+        if (m.labels.includes('image')) info.image = true
+      }
       return info
     })
-    if (provider.kind === 'openai-compatible') await Promise.all([enrichFromLmStudio(provider.baseUrl, models), enrichFromLiteLlm(provider, key, models)])
+    if (provider.kind === 'openai-compatible') {
+      await Promise.all([
+        enrichFromLmStudio(provider.baseUrl, models),
+        enrichFromLiteLlm(provider, key, models),
+        enrichFromOllama(provider.baseUrl, models),
+        enrichFromLlamaServer(provider.baseUrl, models)
+      ])
+    }
     if (provider.kind === 'openai') {
       // The OpenAI list includes audio/image/moderation models that can't chat.
       return models.filter((m) => m.image || (/^(gpt|o\d|chatgpt|codex|text-embedding)/.test(m.id) && !/(audio|realtime|tts|transcribe|image|search)/.test(m.id)))
@@ -460,6 +821,20 @@ export class ProviderService {
   }
 }
 
+function builtinCatalogModelInfos(builtinProviderId: string): ModelInfo[] {
+  const list = (getBuiltinModels(builtinProviderId as never) as Model<Api>[]) ?? []
+  return list.map((m) => ({
+    id: m.id,
+    name: m.name,
+    contextWindow: m.contextWindow,
+    maxTokens: m.maxTokens,
+    reasoning: m.reasoning,
+    vision: m.input.includes('image'),
+    embedding: false,
+    contextSource: 'catalog' as const
+  }))
+}
+
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'] as const
 
 /**
@@ -477,17 +852,21 @@ export function effortMap(efforts: NonNullable<ModelInfo['efforts']>): Record<st
   return map
 }
 
-function toProvider(row: ProviderRow, secrets: Secrets): Provider {
+function toProvider(row: ProviderRow, secrets: Secrets, ctx: Ctx): Provider {
+  const meta = ctx.kv.get<{ builtinProviderId?: string; authType?: Provider['authType'] } | null>(`provider.meta.${row.id}`, null)
+  const hasApiKey = !!row.api_key && row.api_key.length > 0
   return {
     id: row.id,
     name: row.name,
     kind: row.kind,
     baseUrl: row.base_url,
-    hasApiKey: !!row.api_key && row.api_key.length > 0,
+    hasApiKey,
     headers: mapSecrets(json(row.headers, {}), opener(secrets)),
     models: json(row.models, []),
     enabled: !!row.enabled,
-    createdAt: row.created_at
+    createdAt: row.created_at,
+    ...(meta?.builtinProviderId ? { builtinProviderId: meta.builtinProviderId } : {}),
+    authType: meta?.authType ?? (hasApiKey ? 'api_key' : isLocalUrl(row.base_url) ? 'none' : 'ambient')
   }
 }
 
@@ -505,7 +884,7 @@ function normalize(v: Float32Array): Float32Array {
 
 /** What a model costs per 1M tokens: the user's price (cache prices from the list when they didn't give them), else what
  *  the provider lists for it, else the catalogue. Servers on this PC cost nothing. */
-export function modelCost(provider: { kind: ProviderKind; baseUrl: string }, info: Pick<ModelInfo, 'pricing' | 'listPrice'> | undefined, id: string): Cost {
+export function modelCost(provider: { kind: ProviderKind; baseUrl: string; builtinProviderId?: string }, info: Pick<ModelInfo, 'pricing' | 'listPrice'> | undefined, id: string): Cost {
   // A gateway on this PC (LiteLLM) still bills for the hosted models behind it, and lists what they cost.
   if (isLocalUrl(provider.baseUrl) && !info?.listPrice && !(info?.pricing && (info.pricing.input > 0 || info.pricing.output > 0))) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   const listed: Cost = info?.listPrice ? { ...info.listPrice } : catalogCost(provider, id)
@@ -525,7 +904,7 @@ export function serverPrice(p: Record<string, string | number | undefined> | und
   return c.input > 0 || c.output > 0 ? c : null
 }
 
-function catalogLimits(provider: { kind: ProviderKind; baseUrl: string }, id: string): Partial<ModelInfo> {
+function catalogLimits(provider: { kind: ProviderKind; baseUrl: string; builtinProviderId?: string }, id: string): Partial<ModelInfo> {
   const known = catalogModel(provider, id)
   return known ? { contextWindow: known.contextWindow, maxTokens: known.maxTokens, contextSource: 'catalog' } : {}
 }
@@ -535,7 +914,7 @@ export function isImageModelId(id: string): boolean {
   return /(^|\/)(gpt-image|dall-e|chatgpt-image|imagen|flux|stable-diffusion|sdxl|sd3|sd-|seedream|recraft|grok-imagine|playground-v|kolors|hidream|qwen-image|mai-image|riverflow)|-image(-|$)|image-(gen|preview)/.test(id.toLowerCase())
 }
 
-export function guessModelInfo(provider: { kind: ProviderKind; baseUrl: string }, id: string): ModelInfo {
+export function guessModelInfo(provider: { kind: ProviderKind; baseUrl: string; builtinProviderId?: string }, id: string): ModelInfo {
   const kind = provider.kind
   const known = catalogModel(provider, id)
   if (known) {
@@ -553,14 +932,17 @@ export function guessModelInfo(provider: { kind: ProviderKind; baseUrl: string }
   const lower = id.toLowerCase()
   if (isImageModelId(lower)) return { id, name: id, contextWindow: 4096, maxTokens: 0, reasoning: false, vision: false, embedding: false, image: true, contextSource: 'guess' }
   const embedding = /embed|bge|e5-|gte-|nomic|minilm/.test(lower)
-  const reasoning = kind === 'anthropic' || isReasoningModelId(lower)
+  // For local URLs, still borrow reasoning/vision hints from the built-in catalog when the model id matches a known family,
+  // while keeping contextSource as 'guess' so the server's loaded context length wins.
+  const localCap = isLocalUrl(provider.baseUrl) ? catalogCapabilities(id) : null
+  const reasoning = kind === 'anthropic' || !!localCap?.reasoning || isReasoningModelId(lower)
   return {
     id,
     name: id,
-    contextWindow: kind === 'anthropic' ? 200_000 : 32_768,
+    contextWindow: kind === 'anthropic' ? 200_000 : kind === 'google' ? 1_048_576 : 32_768,
     maxTokens: kind === 'anthropic' ? 32_000 : 8_192,
     reasoning: !embedding && reasoning,
-    vision: kind === 'anthropic' || /vision|vl|gpt-4o|gpt-5|llava|gemma-3/.test(lower),
+    vision: kind === 'anthropic' || kind === 'google' || !!localCap?.input.includes('image') || /vision|vl|gpt-4o|gpt-5|llava|gemma-3|gemma-4|qwen2\.5-vl|qwen3-vl/.test(lower),
     embedding,
     contextSource: 'guess'
   }
@@ -601,6 +983,81 @@ async function enrichFromLmStudio(baseUrl: string, models: ModelInfo[]): Promise
     }
   } catch {
     // Not LM Studio — ignore.
+  }
+}
+
+/** Ollama exposes exact context_length and capabilities (vision, thinking, tools, embedding) via /api/show. */
+export async function enrichFromOllama(baseUrl: string, models: ModelInfo[]): Promise<void> {
+  if (!isLocalUrl(baseUrl) || !models.length) return
+  try {
+    const origin = new URL(baseUrl).origin
+    const tagsRes = await fetch(`${origin}/api/tags`, { signal: AbortSignal.timeout(2000) })
+    if (!tagsRes.ok) return
+    const tags = (await tagsRes.json()) as { models?: { name: string; model?: string }[] }
+    if (!Array.isArray(tags.models)) return
+    const knownNames = new Set(tags.models.flatMap((t) => [t.name, t.model].filter(Boolean) as string[]))
+    const matching = models.filter((m) => knownNames.has(m.id)).slice(0, 20)
+    await Promise.all(
+      matching.map(async (m) => {
+        try {
+          const res = await fetch(`${origin}/api/show`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model: m.id }),
+            signal: AbortSignal.timeout(2500)
+          })
+          if (!res.ok) return
+          const info = (await res.json()) as {
+            capabilities?: string[]
+            model_info?: Record<string, unknown>
+          }
+          if (Array.isArray(info.capabilities)) {
+            if (info.capabilities.includes('vision')) m.vision = true
+            if (info.capabilities.includes('thinking')) m.reasoning = true
+            if (info.capabilities.includes('embedding') && !info.capabilities.includes('completion')) m.embedding = true
+          }
+          if (info.model_info && typeof info.model_info === 'object') {
+            for (const [k, v] of Object.entries(info.model_info)) {
+              if (k.endsWith('.context_length') && typeof v === 'number' && v > 0) {
+                m.contextWindow = Math.floor(v)
+                m.contextSource = 'server'
+                break
+              }
+            }
+          }
+        } catch {
+          /* skip individual model show failure */
+        }
+      })
+    )
+  } catch {
+    // Not Ollama — ignore.
+  }
+}
+
+/** llama-server exposes live n_ctx and vision modality on GET /props. */
+export async function enrichFromLlamaServer(baseUrl: string, models: ModelInfo[]): Promise<void> {
+  if (!isLocalUrl(baseUrl) || !models.length) return
+  try {
+    const origin = new URL(baseUrl).origin
+    const res = await fetch(`${origin}/props`, { signal: AbortSignal.timeout(2000) })
+    if (!res.ok) return
+    const props = (await res.json()) as {
+      default_generation_settings?: { n_ctx?: number }
+      modalities?: { vision?: boolean }
+    }
+    const nCtx = props.default_generation_settings?.n_ctx
+    const hasVision = props.modalities?.vision === true
+    if (!nCtx && !hasVision) return
+    for (const m of models) {
+      if (nCtx && nCtx > 0 && m.contextSource !== 'server') {
+        m.contextWindow = Math.floor(nCtx)
+        m.contextSource = 'server'
+      }
+      if (hasVision) m.vision = true
+    }
+  } catch {
+    // Not llama-server — ignore.
   }
 }
 
@@ -693,7 +1150,7 @@ export function applyLiteLlmGroup(m: ModelInfo, g: LiteLlmGroup): void {
 
 /** Model families that reason (think) by default. Matches ids and LM Studio `arch` values. */
 export function isReasoningModelId(id: string): boolean {
-  return /(^o\d|gpt-5|reason|think|deepseek-r1|r1-distill|qwq|qwen-?3|qwen35|gpt-oss|magistral|nemotron|phi-4-(mini-)?reasoning|glm-4\.[5-9]|glm-z1|kimi-k2|smollm3|exaone-deep|seed-oss)/.test(id.toLowerCase())
+  return /(^o\d|gpt-5|reason|think|deepseek-r1|r1-distill|qwq|qwen-?3|qwen35|qwen-?4|gpt-oss|magistral|nemotron|phi-4-(mini-)?reasoning|glm-4\.[5-9]|glm-5|glm-z1|kimi-k2|smollm3|exaone-deep|seed-oss)/.test(id.toLowerCase())
 }
 
 /** Provider errors that mean "this model does not accept a custom temperature". */

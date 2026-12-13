@@ -1,32 +1,61 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import type { Provider, ProviderPreset } from '@shared/types'
-import { api } from '@/lib/api'
+import type { DetectedProvider, Provider, ProviderEvent, ProviderPreset } from '@shared/types'
+import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal } from '@/components/ui'
 
-/** Connect a cloud account (or a server on this PC): pick a kind, fill in where and the key, test and add. */
+/** Connect a cloud account (API key or OAuth) or a server on this PC (with auto-detection). */
 export function AddProvider({ open, onClose, onAdded, preset: initial }: { open: boolean; onClose(): void; onAdded(p: Provider): void; preset?: string }) {
   const [presets, setPresets] = useState<ProviderPreset[]>([])
+  const [detected, setDetected] = useState<DetectedProvider[]>([])
   const [preset, setPreset] = useState<ProviderPreset | null>(null)
   const [name, setName] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [busy, setBusy] = useState(false)
+  const [oauthBusy, setOauthBusy] = useState(false)
+  const [oauthNote, setOauthNote] = useState<string | null>(null)
+  const [oauthPrompt, setOauthPrompt] = useState<{ id: string; message: string; placeholder?: string; secret?: boolean } | null>(null)
+  const [oauthInput, setOauthInput] = useState('')
+
   const choose = (p: ProviderPreset) => {
     setPreset(p)
     setName(p.label)
     setBaseUrl(p.baseUrl)
+    setOauthNote(null)
+    setOauthPrompt(null)
   }
+
   useEffect(() => {
     if (!open) return
     setApiKey('')
+    setOauthNote(null)
+    setOauthPrompt(null)
+    setOauthInput('')
     void api.providers.presets().then((list) => {
       setPresets(list)
       const first = (initial && list.find((p) => p.id === initial || p.label.toLowerCase() === initial.toLowerCase())) || list[0]
       if (first) choose(first)
     })
+    void api.providers.detect().then((found) => setDetected(found.filter((d) => !d.alreadyConnected)), () => setDetected([]))
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEvent('providers', (e: ProviderEvent) => {
+    if (!open || e.type !== 'oauth') return
+    if (e.status === 'device_code' && e.userCode) {
+      setOauthNote(`Code: ${e.userCode} — opened ${e.verificationUri ?? 'browser'}`)
+    } else if (e.status === 'auth_url') {
+      setOauthNote(e.message || 'Complete sign-in in your browser…')
+    } else if (e.status === 'progress' || e.status === 'info') {
+      if (e.message) setOauthNote(e.message)
+    } else if (e.status === 'prompt' && e.promptId) {
+      setOauthPrompt({ id: e.promptId, message: e.message || 'Paste sign-in code', placeholder: e.placeholder, secret: e.secret })
+    } else if (e.status === 'done' || e.status === 'error') {
+      setOauthPrompt(null)
+      if (e.status === 'error' && e.message) setOauthNote(e.message)
+    }
+  })
 
   const add = async () => {
     if (!preset) return
@@ -44,26 +73,83 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
     setBusy(false)
   }
 
+  const quickConnect = async (d: DetectedProvider) => {
+    setBusy(true)
+    const p = await attempt(() => api.providers.create({ name: d.name, kind: d.kind, baseUrl: d.baseUrl }))
+    if (p) {
+      const refreshed = await api.providers.refreshModels(p.id).catch(() => p)
+      onAdded(refreshed)
+      onClose()
+    }
+    setBusy(false)
+  }
+
+  const signInOAuth = async () => {
+    if (!preset?.builtinProviderId) return
+    setOauthBusy(true)
+    setOauthNote('Opening browser for sign-in…')
+    const p = await attempt(() => api.providers.loginOAuth(preset.builtinProviderId!))
+    setOauthBusy(false)
+    if (p) {
+      onAdded(p)
+      onClose()
+    }
+  }
+
+  const submitPrompt = async () => {
+    if (!oauthPrompt || !oauthInput.trim()) return
+    await attempt(() => api.providers.submitOAuthInput(oauthPrompt.id, oauthInput.trim()))
+    setOauthPrompt(null)
+    setOauthInput('')
+  }
+
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (oauthBusy && preset?.builtinProviderId) void api.providers.cancelOAuth(preset.builtinProviderId)
+        onClose()
+      }}
       title="Add a provider"
-      width={560}
+      width={620}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              if (oauthBusy && preset?.builtinProviderId) void api.providers.cancelOAuth(preset.builtinProviderId)
+              onClose()
+            }}
+          >
             Cancel
           </Button>
-          <Button variant="primary" loading={busy} disabled={!preset || !name.trim() || !baseUrl.trim() || (preset.needsKey && !apiKey)} onClick={() => void add()}>
+          <Button variant="primary" loading={busy} disabled={oauthBusy || !preset || !name.trim() || !baseUrl.trim() || (preset.needsKey && !apiKey)} onClick={() => void add()}>
             Test and add
           </Button>
         </>
       }
     >
       <div className="grid gap-3.5">
-        <p className="text-caption text-dim">Connect a cloud account. Its models appear in the library once the connection works.</p>
-        <div role="group" aria-label="Kind" className="grid grid-cols-3 gap-2 mobile:grid-cols-2">
+        {detected.length > 0 && (
+          <div className="grid gap-1.5 rounded-lg border border-line bg-card p-2.5">
+            <span className="text-micro font-medium text-muted">Detected on this PC</span>
+            <div className="grid gap-1.5">
+              {detected.slice(0, 4).map((d) => (
+                <div key={`${d.source}:${d.id}`} className="flex items-center justify-between gap-2 text-caption">
+                  <span className="min-w-0 truncate">
+                    <span className="font-medium text-fg">{d.name}</span> <span className="text-dim">· {d.detail}</span>
+                  </span>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void quickConnect(d)}>
+                    Connect
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p className="text-caption text-dim">Connect a cloud account or local server. Models appear in the library once connected.</p>
+        <div role="group" aria-label="Kind" className="grid max-h-[210px] grid-cols-3 gap-2 overflow-y-auto pr-0.5 mobile:grid-cols-2">
           {presets.map((p) => (
             <button
               key={p.id}
@@ -77,19 +163,48 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
               )}
             >
               {p.label}
+              {p.oauth && <span className="ml-1 text-micro text-dim">OAuth</span>}
             </button>
           ))}
         </div>
+
         {preset && (
           <>
+            {preset.oauth && preset.builtinProviderId && (
+              <div className="grid gap-2 rounded-lg border border-line bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-caption text-muted">
+                    Sign in directly with your <span className="font-medium text-fg">{preset.label}</span> account (OAuth).
+                  </div>
+                  <Button size="sm" variant="primary" loading={oauthBusy} onClick={() => void signInOAuth()}>
+                    Sign in with {preset.label}
+                  </Button>
+                </div>
+                {oauthNote && <p className="font-mono text-micro text-dim">{oauthNote}</p>}
+                {oauthPrompt && (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type={oauthPrompt.secret ? 'password' : 'text'}
+                      value={oauthInput}
+                      onChange={(e) => setOauthInput(e.target.value)}
+                      placeholder={oauthPrompt.placeholder || oauthPrompt.message}
+                    />
+                    <Button size="sm" variant="primary" onClick={() => void submitPrompt()}>
+                      Submit
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <Field label="Name">
               <Input value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label="Address" hint={preset.kind === 'anthropic' ? 'Without /v1' : 'Including /v1'}>
+            <Field label="Address" hint={preset.kind === 'anthropic' ? 'Without /v1' : preset.kind === 'google' ? 'Gemini v1beta endpoint' : 'Including /v1'}>
               <Input className="font-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
             </Field>
             <Field label={preset.needsKey ? 'API key' : 'API key (optional)'} hint="Saved in the system keychain, never in Cloth's settings file.">
-              <Input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset.needsKey ? 'Paste your key' : 'Not needed for servers on this PC'} />
+              <Input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset.needsKey ? 'Paste your key' : 'Not needed for local/ambient/OAuth'} />
             </Field>
           </>
         )}

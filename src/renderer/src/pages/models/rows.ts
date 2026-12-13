@@ -1,10 +1,13 @@
 import type { ModelInfo, ModelRef, Provider, Runner, RunnerStatus } from '@shared/types'
-import { runnerRef } from './local'
 import type { SourceFilter } from './ui'
+
+/** The model a runner serves in chats while it runs. */
+export const runnerRef = (r: Runner): ModelRef => ({ providerId: `run-${r.id}`, modelId: r.alias })
 
 /** A server on this PC (Ollama, LM Studio, a llama-server you run yourself) added as a provider. */
 export const isLocalUrl = (url: string) => /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/.test(url)
 export const isOllama = (p: Provider) => /ollama/i.test(p.name) || /:11434\b/.test(p.baseUrl)
+export const isLemonade = (p: Provider) => p.id === 'run-lemonade' || /lemonade/i.test(p.name) || /:13305\b/.test(p.baseUrl)
 
 export type Cap = 'reasoning' | 'vision' | 'tools' | 'embedding' | 'image'
 export const CAP_LABEL: Record<Cap, string> = { reasoning: 'Reasoning', vision: 'Vision', tools: 'Tools', embedding: 'Embeddings', image: 'Images' }

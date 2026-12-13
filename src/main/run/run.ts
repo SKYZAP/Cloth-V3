@@ -42,7 +42,7 @@ import { unzip } from './zip'
 import { isTarGz, untarGz } from './untar'
 import { modelMeta } from './gguf'
 import { groupFiles, listRepoFiles, searchHub, HF_BASE } from './hub'
-import { fromDevices, hardwareFrom, parseMacSysctl, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
+import { fromDevices, hardwareFrom, parseMacSysctl, parseNvidiaSmi, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
 import { assetPatterns, ENGINE_BACKENDS, ENGINE_REPOS, isNewer, newestRelease, type EngineAssets, type EngineTarget, type ReleaseJson as EngineReleaseJson } from './engines'
 import { BUILTIN_ORDER, BUILTIN_SPECS, loadBuiltinPreset, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
 
@@ -1040,6 +1040,15 @@ export class RunService {
         /* none found */
       }
     }
+    if (this.deps.platform === 'linux') {
+      try {
+        const { stdout } = await this.deps.exec('nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'], this.deps.home)
+        const gpus = parseNvidiaSmi(stdout)
+        if (gpus.length) return (this.hw = hardwareFrom(gpus, 'system', undefined, 'linux'))
+      } catch {
+        /* no NVIDIA GPU or nvidia-smi */
+      }
+    }
     return (this.hw = hardwareFrom([], 'none', undefined, this.deps.platform))
   }
 
@@ -1256,12 +1265,16 @@ export class RunService {
 
   // ── Hugging Face ──
 
+  private hfToken(): string | undefined {
+    return this.deps.env.HF_TOKEN?.trim() || this.deps.env.HUGGING_FACE_HUB_TOKEN?.trim() || undefined
+  }
+
   async searchModels(query: string): Promise<HubModel[]> {
-    return searchHub(query, this.deps.fetch, this.deps.hfBase || HF_BASE)
+    return searchHub(query, this.deps.fetch, this.deps.hfBase || HF_BASE, this.hfToken())
   }
 
   async hubFiles(repo: string, params: number | null): Promise<HubFiles> {
-    const [entries, hw] = await Promise.all([listRepoFiles(repo, this.deps.fetch, this.deps.hfBase || HF_BASE), this.hardware()])
+    const [entries, hw] = await Promise.all([listRepoFiles(repo, this.deps.fetch, this.deps.hfBase || HF_BASE, this.hfToken()), this.hardware()])
     return groupFiles(repo, entries, hw, params)
   }
 

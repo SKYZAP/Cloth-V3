@@ -18,6 +18,7 @@ import {
   createBashTool,
   createReadTool,
   createWriteTool,
+  withFileMutationQueue,
   type BashOperations
 } from '@earendil-works/pi-coding-agent'
 import type { ApprovalDecision, AutoApprove, BuiltinToolInfo, ChatEvent, FileAccess, FileChange, PendingApproval, PendingQuestion } from '@shared/types'
@@ -531,7 +532,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     const state = call.getStore()
     const decision = await o.approvals.request({ ...input, ...(risk ? { risk } : {}), sessionId: o.sessionId, toolCallId: state?.toolCallId ?? null }, state?.signal)
     if (decision === 'deny') {
-      const why = o.approvals.consumeReason(o.sessionId)
+      const why = o.approvals?.consumeReason?.(o.sessionId) ?? null
       const note = why ? ` User feedback: "${why}". Follow their feedback.` : ' Do not retry it; ask the user how to proceed.'
       throw new Error(
         input.kind === 'command'
@@ -647,7 +648,10 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
       const p = params as { pattern: string; rewrite: string; language?: string; path?: string }
       const found = await astRewrite(await inside(p.path || '.'), { pattern: p.pattern, rewrite: p.rewrite, lang: resolveLanguage(p.language), signal })
       if (!found.length) return { content: [{ type: 'text', text: 'No matches — nothing changed.' }], details: {} }
-      const changes = await commit(found, 'edit')
+      const paths = [...new Set(found.map((f) => f.abs))].sort()
+      const runSerialized = (idx: number): Promise<FileChange[]> =>
+        idx >= paths.length ? commit(found, 'edit') : withFileMutationQueue(paths[idx]!, () => runSerialized(idx + 1))
+      const changes = await runSerialized(0)
       const total = found.reduce((n, f) => n + f.count, 0)
       return { content: [{ type: 'text', text: `Rewrote ${total} match${total === 1 ? '' : 'es'} in ${changes.length} file${changes.length === 1 ? '' : 's'}: ${changes.map((c) => c.path).join(', ')}` }], details: {} }
     }

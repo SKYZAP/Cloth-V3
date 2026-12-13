@@ -58,8 +58,11 @@ export class UsageService {
       output: u?.output ?? 0,
       cacheRead: u?.cacheRead ?? 0,
       cacheWrite: u?.cacheWrite ?? 0,
+      reasoning: u?.reasoning ?? 0,
+      cacheWrite1h: u?.cacheWrite1h ?? 0,
+      costFromProvider: u?.cost?.totalFromProvider === true,
       cost: u?.cost?.total ?? 0,
-      durationMs,
+      durationMs: m.durationMs ?? durationMs,
       ok: m.stopReason !== 'error'
     })
   }
@@ -110,6 +113,9 @@ export class UsageService {
     output?: number
     cacheRead?: number
     cacheWrite?: number
+    reasoning?: number
+    cacheWrite1h?: number
+    costFromProvider?: boolean
     cost?: number
     durationMs?: number | null
     ok?: boolean
@@ -118,8 +124,8 @@ export class UsageService {
       const o = this.current()
       this.ctx.db
         .prepare(
-          `INSERT INTO usage_events (at, kind, source, ref, provider_id, model_id, name, detail, input_tokens, output_tokens, cache_read, cache_write, cost, duration_ms, ok)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO usage_events (at, kind, source, ref, provider_id, model_id, name, detail, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, cache_write_1h, cost_from_provider, cost, duration_ms, ok)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           Date.now(),
@@ -134,6 +140,9 @@ export class UsageService {
           Math.round(e.output ?? 0),
           Math.round(e.cacheRead ?? 0),
           Math.round(e.cacheWrite ?? 0),
+          Math.round(e.reasoning ?? 0),
+          Math.round(e.cacheWrite1h ?? 0),
+          e.costFromProvider ? 1 : 0,
           e.cost ?? 0,
           e.durationMs ?? null,
           e.ok === false ? 0 : 1

@@ -1,0 +1,213 @@
+import { EventEmitter } from 'node:events'
+import { describe, expect, it } from 'vitest'
+import { assetPatterns } from '../src/main/run/engines'
+import { parseNvidiaSmi } from '../src/main/run/hardware'
+import {
+  buildLemonadeCommand,
+  LEMONADE_PROVIDER_ID,
+  lemonadeModelToInfo,
+  LemonadeService,
+  pickLemonadeAsset,
+  type LemonadeReleaseJson
+} from '../src/main/run/lemonade'
+import type { RunChild } from '../src/main/run/run'
+import { makeServices } from './helpers'
+
+function fakeChild(pid = 4242): RunChild & { emitExit(code: number | null): void; pushOut(s: string): void } {
+  const ee = new EventEmitter()
+  const stdout = new EventEmitter()
+  const stderr = new EventEmitter()
+  return {
+    pid,
+    stdout: stdout as unknown as RunChild['stdout'],
+    stderr: stderr as unknown as RunChild['stderr'],
+    on: (ev: 'exit' | 'error', fn: (...args: any[]) => void) => ee.on(ev, fn),
+    kill: () => {
+      ee.emit('exit', 0, null)
+      return true
+    },
+    emitExit: (code) => ee.emit('exit', code, null),
+    pushOut: (s) => stdout.emit('data', Buffer.from(s))
+  }
+}
+
+describe('Lemonade Server integration', () => {
+  it('picks embeddable release archives per platform and arch, preferring stable releases', () => {
+    const releases: LemonadeReleaseJson[] = [
+      {
+        tag_name: 'v9.9.9-rc1',
+        prerelease: true,
+        assets: [{ name: 'lemonade-embeddable-9.9.9-rc1-macos-arm64.tar.gz', size: 10, browser_download_url: 'https://example/rc' }]
+      },
+      {
+        tag_name: 'v1.4.0',
+        prerelease: false,
+        assets: [
+          { name: 'lemonade-embeddable-1.4.0-macos-arm64.tar.gz', size: 100, browser_download_url: 'https://example/mac' },
+          { name: 'lemonade-embeddable-1.4.0-windows-x64.zip', size: 200, browser_download_url: 'https://example/win' },
+          { name: 'lemonade-embeddable-1.4.0-ubuntu-x64.tar.gz', size: 150, browser_download_url: 'https://example/lin' }
+        ]
+      }
+    ]
+    expect(pickLemonadeAsset(releases, { platform: 'darwin', arch: 'arm64' })?.url).toBe('https://example/mac')
+    expect(pickLemonadeAsset(releases, { platform: 'win32', arch: 'x64' })?.url).toBe('https://example/win')
+    expect(pickLemonadeAsset(releases, { platform: 'linux', arch: 'x64' })?.url).toBe('https://example/lin')
+    expect(pickLemonadeAsset(releases, { platform: 'darwin', arch: 'x64' })).toBeNull()
+  })
+
+  it('builds launch commands for both lemond and lemonade-server CLI', () => {
+    expect(buildLemonadeCommand('/opt/lemonade/lemond', { port: 13305, binaryPath: null, autoStart: false, ctxSize: 16384 })).toEqual({
+      file: '/opt/lemonade/lemond',
+      args: ['--host', '127.0.0.1', '--port', '13305', '--ctx-size', '16384'],
+      cwd: '/opt/lemonade'
+    })
+    expect(buildLemonadeCommand('/usr/local/bin/lemonade-server', { port: 13306, binaryPath: null, autoStart: false })).toEqual({
+      file: '/usr/local/bin/lemonade-server',
+      args: ['serve', '--host', '127.0.0.1', '--port', '13306'],
+      cwd: '/usr/local/bin'
+    })
+  })
+
+  it('maps Lemonade model labels and recipes to Cloth ModelInfo accurately', () => {
+    const vlm = lemonadeModelToInfo({
+      id: 'Qwen3-VL-8B',
+      recipe: 'llamacpp',
+      downloaded: true,
+      loaded: true,
+      labels: ['vision', 'reasoning'],
+      contextWindow: 65_536
+    })
+    expect(vlm).toMatchObject({ id: 'Qwen3-VL-8B', vision: true, reasoning: true, embedding: false, contextWindow: 65_536, contextSource: 'server' })
+
+    const img = lemonadeModelToInfo({ id: 'SDXL-Turbo', recipe: 'sd-cpp', downloaded: true, loaded: false, labels: ['image'] })
+    expect(img.image).toBe(true)
+    expect(img.reasoning).toBe(false)
+
+    const emb = lemonadeModelToInfo({ id: 'nomic-embed-text-v1', recipe: 'llamacpp', downloaded: true, loaded: false, labels: ['embeddings'] })
+    expect(emb.embedding).toBe(true)
+  })
+
+  it('starts managed lemond, exposes downloaded models to ProviderService, supports pull/load/unload, and cleans up on stop', async () => {
+    const { services, events } = makeServices()
+    let healthy = false
+    const loaded = new Set<string>()
+    const downloaded = new Set<string>(['Qwen3-8B-GGUF'])
+    let childRef: ReturnType<typeof fakeChild> | null = null
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/health')) {
+        if (!healthy) throw new Error('ECONNREFUSED')
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            version: '1.4.0',
+            all_models_loaded: [...loaded].map((m) => ({ model_name: m, recipe: 'llamacpp', type: m.includes('rerank') ? 'reranking' : 'llm' }))
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+      if (url.includes('/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'Qwen3-8B-GGUF', recipe: 'llamacpp', size: 4.9, downloaded: downloaded.has('Qwen3-8B-GGUF'), labels: ['reasoning'], ctx_size: 32768 },
+              { id: 'bge-reranker-v2', recipe: 'llamacpp', size: 0.6, downloaded: downloaded.has('bge-reranker-v2'), labels: ['reranking'] }
+            ]
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      }
+      if (url.endsWith('/system-info')) {
+        return new Response(JSON.stringify({ 'OS Version': 'macOS 15', Processor: 'Apple M4 Max', 'Physical Memory': '64 GB' }), { status: 200 })
+      }
+      if (url.endsWith('/pull')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { model_name: string }
+        downloaded.add(body.model_name)
+        const sse = `data: ${JSON.stringify({ file: body.model_name, bytes_downloaded: 50, bytes_total: 100, percent: 50 })}\n\ndata: [DONE]\n\n`
+        return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      }
+      if (url.endsWith('/load')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { model_name: string }
+        loaded.add(body.model_name)
+        return new Response(JSON.stringify({ status: 'loaded' }), { status: 200 })
+      }
+      if (url.endsWith('/unload')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { model_name?: string }
+        if (body.model_name) loaded.delete(body.model_name)
+        else loaded.clear()
+        return new Response(JSON.stringify({ status: 'unloaded' }), { status: 200 })
+      }
+      if (url.endsWith('/delete')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { model_name: string }
+        downloaded.delete(body.model_name)
+        loaded.delete(body.model_name)
+        return new Response(JSON.stringify({ status: 'deleted' }), { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    }
+
+    const lem = new LemonadeService(services.ctx, services.providers, {
+      fetch: mockFetch,
+      findOnPath: (name) => (name === 'lemond' ? '/usr/local/bin/lemond' : null),
+      spawn: () => {
+        childRef = fakeChild()
+        setTimeout(() => {
+          childRef?.pushOut('lemond listening on 127.0.0.1:13305\n')
+          healthy = true
+        }, 15)
+        return childRef
+      },
+      kill: async (c) => {
+        healthy = false
+        c.kill()
+      },
+      healthIntervalMs: 10,
+      healthTimeoutMs: 2000
+    })
+
+    const started = await lem.start()
+    expect(started.state).toBe('running')
+    expect(started.managed).toBe(true)
+    expect(started.version).toBe('1.4.0')
+    expect(lem.logsOf().join('\n')).toContain('lemond listening')
+
+    // Exposed as transient provider in ProviderService with Qwen3-8B-GGUF.
+    const exposed = services.providers.get(LEMONADE_PROVIDER_ID)
+    expect(exposed.local).toBe(true)
+    expect(exposed.models.map((m) => m.id)).toEqual(['Qwen3-8B-GGUF'])
+    expect(exposed.models[0]?.reasoning).toBe(true)
+    expect(exposed.models[0]?.contextWindow).toBe(32768)
+
+    // System info, pull, load, rerank endpoint, unload, delete.
+    const info = await lem.systemInfo()
+    expect(info.processor).toBe('Apple M4 Max')
+
+    await lem.pull({ modelName: 'bge-reranker-v2' })
+    expect(events.some((e) => e.channel === 'lemonade' && (e.payload as { type?: string; state?: string }).type === 'progress')).toBe(true)
+
+    const afterLoad = await lem.load({ modelName: 'bge-reranker-v2' })
+    expect(afterLoad.loadedModels.map((m) => m.model_name)).toContain('bge-reranker-v2')
+    expect(lem.rerankEndpoint()).toEqual({ url: 'http://127.0.0.1:13305/api/v1/reranking', model: 'bge-reranker-v2' })
+
+    const afterUnload = await lem.unload('bge-reranker-v2')
+    expect(afterUnload.loadedModels).toHaveLength(0)
+
+    await lem.deleteModel('bge-reranker-v2')
+    expect((await lem.models(true)).find((m) => m.id === 'bge-reranker-v2')?.downloaded).toBe(false)
+
+    // Stop unexposes transient provider.
+    const stopped = await lem.stop()
+    expect(stopped.state).toBe('stopped')
+    expect(services.providers.list().some((p) => p.id === LEMONADE_PROVIDER_ID)).toBe(false)
+  })
+
+  it('supports Linux llama.cpp release patterns and nvidia-smi GPU parsing', () => {
+    const linux = assetPatterns({ platform: 'linux', arch: 'x64' })
+    expect(linux.vulkan?.test('llama-b12345-bin-ubuntu-vulkan-x64.tar.gz')).toBe(true)
+    expect(linux.cpu?.test('llama-b12345-bin-ubuntu-x64.tar.gz')).toBe(true)
+
+    const gpus = parseNvidiaSmi('NVIDIA GeForce RTX 4090, 24564, 21000\n')
+    expect(gpus).toEqual([{ name: 'NVIDIA GeForce RTX 4090', totalMiB: 24564, freeMiB: 21000, vendor: 'nvidia' }])
+  })
+})

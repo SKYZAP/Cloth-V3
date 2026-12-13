@@ -29,6 +29,15 @@ export function assetPatterns(target: EngineTarget): Partial<Record<EngineBacken
       cuda: /^llama-.*-bin-win-cuda-12\.4-x64\.zip$/,
       cpu: /^llama-.*-bin-win-cpu-x64\.zip$/
     }
+  if (target.platform === 'linux') {
+    const a = target.arch === 'arm64' ? 'arm64' : 'x64'
+    return {
+      vulkan: new RegExp(`^llama-.*-bin-ubuntu-vulkan-${a}\\.(?:tar\\.gz|zip)$`),
+      rocm: new RegExp(`^llama-.*-bin-ubuntu-(?:rocm|hip).*${a}\\.(?:tar\\.gz|zip)$`),
+      cuda: new RegExp(`^llama-.*-bin-ubuntu-cuda.*${a}\\.(?:tar\\.gz|zip)$`),
+      cpu: new RegExp(`^llama-.*-bin-ubuntu-${a}\\.(?:tar\\.gz|zip)$`)
+    }
+  }
   return {}
 }
 

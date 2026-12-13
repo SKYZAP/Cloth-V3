@@ -116,7 +116,31 @@ export function createApi(s: Services): ClothApi {
         } catch (err) {
           return { ok: false, text: err instanceof Error ? err.message : String(err), latencyMs: Date.now() - started }
         }
-      }
+      },
+      detect: () => s.providers.detect(),
+      oauthProviders: () => s.providers.oauthProviders(),
+      loginOAuth: async (providerId) => maskProvider(await s.providers.loginOAuth(providerId)),
+      submitOAuthInput: async (promptId, value) => s.providers.submitOAuthInput(promptId, value),
+      cancelOAuth: async (providerId) => s.providers.cancelOAuth(providerId),
+      logoutOAuth: (providerId) => s.providers.logoutOAuth(providerId)
+    },
+    lemonade: {
+      status: async () => s.lemonade.status(),
+      refreshStatus: () => s.lemonade.refreshStatus(),
+      config: async () => s.lemonade.config(),
+      configure: async (patch) => s.lemonade.configure(patch),
+      install: () => s.lemonade.install(),
+      cancelInstall: async () => s.lemonade.cancelInstall(),
+      start: () => s.lemonade.start(),
+      stop: () => s.lemonade.stop(),
+      logs: async () => s.lemonade.logsOf(),
+      systemInfo: () => s.lemonade.systemInfo(),
+      models: (showAll) => s.lemonade.models(showAll),
+      pull: (input) => s.lemonade.pull(input),
+      cancelPull: async (modelName) => s.lemonade.cancelPull(modelName),
+      load: (input) => s.lemonade.load(input),
+      unload: (modelName) => s.lemonade.unload(modelName),
+      deleteModel: (modelName) => s.lemonade.deleteModel(modelName)
     },
     rag: {
       collections: async () => s.rag.listCollections(),

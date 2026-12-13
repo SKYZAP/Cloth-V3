@@ -262,6 +262,21 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS agent_versions_agent ON agent_versions(agent_id, version);
+  `,
+  /* 16 — ModelRuntime credential/model stores and enriched usage accounting */ `
+  CREATE TABLE IF NOT EXISTS provider_credentials (
+    provider_id TEXT PRIMARY KEY,
+    credential BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS provider_models_store (
+    provider_id TEXT PRIMARY KEY,
+    entry TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  ALTER TABLE usage_events ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_events ADD COLUMN cache_write_1h INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_events ADD COLUMN cost_from_provider INTEGER NOT NULL DEFAULT 0;
   `
 ]
 

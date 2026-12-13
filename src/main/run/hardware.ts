@@ -79,6 +79,21 @@ export function parseWindowsGpus(stdout: string): Hardware['gpus'] {
   return [...byName.values()].sort((a, b) => b.totalMiB - a.totalMiB)
 }
 
+export function parseNvidiaSmi(stdout: string): Hardware['gpus'] {
+  const out: Hardware['gpus'] = []
+  for (const line of stdout.split(/\r?\n/)) {
+    const parts = line.split(',').map((s) => s.trim())
+    if (parts.length < 2) continue
+    const name = parts[0]
+    const totalMiB = Number(parts[1])
+    const freeMiB = parts[2] ? Number(parts[2]) : null
+    if (name && Number.isFinite(totalMiB) && totalMiB >= 1024) {
+      out.push({ name, totalMiB: Math.round(totalMiB), freeMiB: freeMiB !== null && Number.isFinite(freeMiB) ? Math.round(freeMiB) : null, vendor: vendorOf(name) })
+    }
+  }
+  return out.sort((a, b) => b.totalMiB - a.totalMiB)
+}
+
 export function hardwareFrom(gpus: Hardware['gpus'], source: Hardware['source'], ramMiB = Math.round(totalmem() / 1024 / 1024), platform: NodeJS.Platform = process.platform): Hardware {
   return { gpus, ramMiB, recommendedBackend: recommendedBackend(gpus, platform), source: gpus.length ? source : 'none' }
 }

@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
+import { resizeImage } from '@earendil-works/pi-coding-agent'
 import type { ChatAttachment, UiAttachment } from '@shared/types'
 import { extractFile } from '../rag/extract'
 
@@ -26,7 +27,21 @@ export async function attachmentContent(attachments: ChatAttachment[]): Promise<
     const name = basename(a.name || 'file').replace(/["<>\n\r]/g, '_')
     const bytes = Buffer.from(a.data, 'base64')
     if (IMAGE_TYPES.has(a.mimeType)) {
-      if (bytes.length > MAX_IMAGE_BYTES) throw new Error(`${name} is too large (images up to 5 MB)`)
+      if (bytes.length > MAX_IMAGE_BYTES) {
+        try {
+          const resized = await resizeImage(bytes, a.mimeType, { maxWidth: 2000, maxHeight: 2000, maxBytes: MAX_IMAGE_BYTES })
+          if (resized) {
+            const resizedBytes = Buffer.from(resized.data, 'base64')
+            if (resizedBytes.length <= MAX_IMAGE_BYTES) {
+              images.push({ type: 'image', data: resized.data, mimeType: resized.mimeType })
+              continue
+            }
+          }
+        } catch {
+          /* fall through to size error */
+        }
+        throw new Error(`${name} is too large (images up to 5 MB)`)
+      }
       images.push({ type: 'image', data: a.data, mimeType: a.mimeType })
       continue
     }

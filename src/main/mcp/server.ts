@@ -18,6 +18,7 @@ import type { AgentService } from '../agent/agents'
 import type { WorkflowService } from '../workflows/workflows'
 import type { BoardService } from '../boards/boards'
 import type { RunService } from '../run/run'
+import type { LemonadeService } from '../run/lemonade'
 import type { SwatchService } from '../swatches/swatches'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
@@ -55,6 +56,7 @@ export interface McpHostDeps {
   workflows?: WorkflowService
   boards?: BoardService
   runs?: RunService
+  lemonade?: LemonadeService
   swatches?: SwatchService
 }
 
@@ -698,9 +700,16 @@ export class McpHost {
               const st = runs.statusOf(r.id)
               return { id: r.id, name: r.name, mode: r.mode ?? 'chat', state: st.state, port: r.port, url: st.url ?? null, modelPath: r.modelPath }
             })
+            const lemonade = this.deps.lemonade ? this.deps.lemonade.status() : null
+            const lines = runners.map((r) => `- ${r.name} [${r.mode}] (${r.state}, port ${r.port}${r.url ? `, ${r.url}` : ''})`)
+            if (lemonade && (lemonade.state === 'running' || lemonade.state === 'external' || lemonade.installed)) {
+              lines.push(
+                `- Lemonade Server (${lemonade.state}, ${lemonade.url}${lemonade.loadedModels.length ? `, loaded: ${lemonade.loadedModels.map((m) => m.model_name).join(', ')}` : ''})`
+              )
+            }
             return {
-              content: [{ type: 'text', text: runners.map((r) => `- ${r.name} [${r.mode}] (${r.state}, port ${r.port}${r.url ? `, ${r.url}` : ''})`).join('\n') || 'No local runners configured.' }],
-              structuredContent: { runners }
+              content: [{ type: 'text', text: lines.join('\n') || 'No local runners configured.' }],
+              structuredContent: { runners, ...(lemonade ? { lemonade } : {}) }
             }
           })
       )

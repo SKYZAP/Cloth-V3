@@ -12,7 +12,7 @@ import { BACKEND, FLAVOUR, engineStatus, shortTag } from '../run/Engine'
 import { AddProvider } from './AddProvider'
 import { EngineDialog } from './EngineDialog'
 import { ensureLocal, useLocal } from './local'
-import { isOllama } from './rows'
+import { isLemonade, isOllama } from './rows'
 import { useModelsUi } from './ui'
 
 const TABS: { page: Page; label: string }[] = [
@@ -152,8 +152,13 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
   const setSource = useModelsUi((s) => s.setSource)
   const setPage = useApp((s) => s.setPage)
   const [unloading, setUnloading] = useState<string | null>(null)
+  const [lemonadeStatus, setLemonadeStatus] = useState<import('@shared/types').LemonadeStatus | null>(null)
+  useEffect(() => {
+    if (open) void api.lemonade.refreshStatus().then(setLemonadeStatus, () => undefined)
+  }, [open])
   const { cur, build, update } = engineStatus(engines)
   const ollama = providers.find((p) => !p.runnerId && isOllama(p))
+  const lemonadeProvider = providers.find((p) => isLemonade(p))
   const m = meters(usage)
   return (
     <Modal
@@ -197,6 +202,29 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
             </span>
           </span>
           <Button size="sm" onClick={() => openDialog('engine')}>
+            Manage
+          </Button>
+        </div>
+        <div className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
+          <span className="min-w-0 flex-1">
+            <span className="block text-ui">Lemonade Server</span>
+            <span className="mt-0.5 block text-caption text-dim">
+              {lemonadeStatus?.state === 'running' || lemonadeStatus?.state === 'external'
+                ? `Running at ${lemonadeStatus.url}${lemonadeStatus.loadedModels.length ? `, ${lemonadeStatus.loadedModels.length} loaded` : ''}.`
+                : lemonadeStatus?.installed
+                  ? `Installed (${lemonadeStatus.version ?? 'local'}), stopped.`
+                  : lemonadeProvider
+                    ? `Connected at ${lemonadeProvider.baseUrl}.`
+                    : 'Not installed yet. Multi-backend GPU/NPU/CPU local server.'}
+            </span>
+          </span>
+          <Button
+            size="sm"
+            onClick={() => {
+              onClose()
+              setPage('run')
+            }}
+          >
             Manage
           </Button>
         </div>

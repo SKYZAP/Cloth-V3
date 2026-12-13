@@ -237,7 +237,12 @@ else {
       await writeFile(process.env.CLOTH_PAIR_FILE, (await services.remote.pair()).link)
     }
     services.web.warm()
-    if (!process.env.CLOTH_SMOKE) void services.examples.seedIfNeeded()
+    if (!process.env.CLOTH_SMOKE) {
+      void services.examples.seedIfNeeded()
+      void services.lemonade.refreshStatus().then((st) => {
+        if (st.state === 'stopped' && st.installed && services?.lemonade.config().autoStart) void services.lemonade.start().catch(() => undefined)
+      }).catch(() => undefined)
+    }
     console.log(`[cloth] data dir ${app.getPath('userData')}; MCP ${services.mcp.status().url} running=${services.mcp.status().running}`)
     if (process.env.CLOTH_SMOKE && mainWindow) {
       const win = mainWindow
@@ -268,7 +273,7 @@ else {
     services.lsp.disposeAll()
     services.panel.terminals.killAll()
     services.panel.disposeWatchers()
-    void Promise.allSettled([services.mcp.stop(), services.web.stop(), services.remote.stop(), services.swatches.stop(), services.containers.stopAll(), services.mcpClients.stopAll(), services.runs.stopAll(), services.background.stopAll()]).finally(() => app.quit())
+    void Promise.allSettled([services.mcp.stop(), services.web.stop(), services.remote.stop(), services.swatches.stop(), services.containers.stopAll(), services.mcpClients.stopAll(), services.runs.stopAll(), services.lemonade.stopAll(), services.providers.settle(), services.background.stopAll()]).finally(() => app.quit())
   })
 }
 

@@ -1,7 +1,6 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { generateImages } from '@earendil-works/pi-ai/compat'
 import type { ImageModel } from '@earendil-works/pi-ai'
 import type { GeneratedImage, ImageSize, ModelRef } from '@shared/types'
 import { newId, type Ctx } from './core/context'
@@ -141,7 +140,7 @@ export class ImageService {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       headers: Object.keys(provider.headers).length ? provider.headers : undefined
     }
-    const res = await generateImages(model, { input: [{ type: 'text', text: prompt }] }, { apiKey: this.providers.apiKey(provider.id), signal })
+    const res = await this.providers.generateImages(provider.id, model, { input: [{ type: 'text', text: prompt }] }, signal)
     if (res.stopReason !== 'stop') throw new Error(res.errorMessage || `Image generation ${res.stopReason}`)
     const image = res.output.find((o) => o.type === 'image')
     if (!image || image.type !== 'image') throw new Error('The model returned no image')
