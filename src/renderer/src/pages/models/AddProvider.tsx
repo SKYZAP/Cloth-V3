@@ -72,7 +72,7 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
               title={p.hint}
               onClick={() => choose(p)}
               className={clsx(
-                'h-10 truncate rounded-lg border px-2 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                'min-h-10 rounded-lg border px-2 py-1 text-caption leading-tight transition-colors [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
                 preset?.id === p.id ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-bg text-muted hover:border-line-strong hover:text-fg'
               )}
             >

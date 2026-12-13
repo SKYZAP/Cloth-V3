@@ -202,7 +202,7 @@ export function ComposerBar({
               className={clsx('ml-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border pl-2 pr-2.5 text-ui font-semibold transition-colors', ACCESS_TONE[access])}
             >
               <AccessIcon size={15} weight="fill" className="shrink-0" />
-              <span className="hidden @[600px]:inline mobile:inline">{accessLevel(access).name}</span>
+              <span className="hidden @[600px]:inline">{accessLevel(access).name}</span>
               <CaretDown size={10} weight="bold" className={clsx('shrink-0 opacity-70 transition-transform', open && 'rotate-180')} />
             </button>
           )}

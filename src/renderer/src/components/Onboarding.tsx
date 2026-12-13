@@ -484,7 +484,7 @@ function ModelStep({ advance, back, onLocal, network }: StepProps & { onLocal():
         </>
       )}
       <Note tone="info" icon={<Info size={15} className="text-info" />}>
-        <b className="font-semibold text-fg">No API key?</b> You can run an open model on this PC from the <b className="font-semibold text-fg">Run</b> page: Cloth downloads it, starts it and adds it as a provider. Choose “Use a local model” to go there now and finish the rest of setup later.
+        <b className="font-semibold text-fg">No API key?</b> You can run an open model on this PC from <b className="font-semibold text-fg">Models › Local</b>: Cloth downloads it, starts it and adds it as a provider. Choose “Use a local model” to go there now and finish the rest of setup later.
       </Note>
     </Pane>
   )
@@ -1080,7 +1080,7 @@ function ModesStep({ back, done, skipped, onFinish }: { back(): void; done: Set<
       </div>
       {!hasModel && mode !== 'boards' && (
         <Note tone="warn" icon={<Warning size={15} className="text-warn" />}>
-          There’s no default model yet, so the chat will ask you to pick one. Connect one in step 1 or on the Run page.
+          There’s no default model yet, so the chat will ask you to pick one. Connect one in step 1 or on the Models page.
         </Note>
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-caption text-dim">

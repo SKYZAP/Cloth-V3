@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react'
 import { ArrowClockwise, ArrowSquareOut, Bell, ChatCircleDots, Check, Desktop, DotsThreeOutline, FlowArrow, Kanban, Plus, QrCode, SignOut, Swatches, Trash, WarningCircle, WifiSlash, type Icon } from '@phosphor-icons/react'
 import { PageContent, Toasts } from '@/App'
-import { NAV } from '@/lib/nav'
+import { PAGE_NAV } from '@/lib/nav'
 import { api, useEvent } from '@/lib/api'
 import { cardState, type BoardTicket } from '@shared/boards'
 import type { WorkflowRunSummary } from '@shared/types'
@@ -26,7 +26,7 @@ const TABS: { page: Page; label: string; icon: Icon }[] = [
   { page: 'boards', label: 'Boards', icon: Kanban },
   { page: 'swatches', label: 'Swatches', icon: Swatches }
 ]
-const MORE = NAV.filter((n) => !TABS.some((t) => t.page === n.page))
+const MORE = PAGE_NAV.filter((n) => !TABS.some((t) => t.page === n.page))
 
 /** The phone's frame around the shared pages: bottom tabs, Attention Inbox, "More" sheet, and non-destructive reconnects. */
 export function MobileShell() {
@@ -94,7 +94,7 @@ export function MobileShell() {
     setInbox(false)
     setPage(p)
   }
-  const inMore = MORE.some((m) => m.page === page)
+  const inMore = MORE.some((m) => m.matches.includes(page))
 
   return (
     <MotionConfig reducedMotion="user">
@@ -152,13 +152,16 @@ function Rail({ page, attention, onGo, onInbox, onPc }: { page: Page; attention:
   return (
     <nav className="flex w-[76px] shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line bg-panel/95 py-2">
       <LayoutGroup id="rail">
-        {NAV.map((t) => (
-          <button key={t.page} onClick={() => onGo(t.page)} className="relative flex h-[58px] w-full flex-col items-center justify-center gap-1 text-micro font-medium">
-            {page === t.page && <motion.span layoutId="rail-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} className="absolute top-1.5 h-8 w-14 rounded-full bg-crimson-soft" />}
-            <t.icon size={22} weight={page === t.page ? 'fill' : 'regular'} className={clsx('relative transition-colors', page === t.page ? 'text-crimson-hi' : 'text-dim')} />
-            <span className={clsx('relative transition-colors', page === t.page ? 'text-fg' : 'text-dim')}>{t.label}</span>
-          </button>
-        ))}
+        {PAGE_NAV.map((t) => {
+          const on = t.matches.includes(page)
+          return (
+            <button key={t.page} onClick={() => onGo(t.page)} aria-current={on ? 'page' : undefined} className="relative flex h-[58px] w-full flex-col items-center justify-center gap-1 text-micro font-medium">
+              {on && <motion.span layoutId="rail-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} className="absolute top-1.5 h-8 w-14 rounded-full bg-crimson-soft" />}
+              <t.icon size={22} weight={on ? 'fill' : 'regular'} className={clsx('relative transition-colors', on ? 'text-crimson-hi' : 'text-dim')} />
+              <span className={clsx('relative transition-colors', on ? 'text-fg' : 'text-dim')}>{t.label}</span>
+            </button>
+          )
+        })}
       </LayoutGroup>
       <div className="flex-1" />
       <button onClick={onInbox} aria-label="Attention inbox" className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] text-muted active:bg-elev-2">
@@ -393,17 +396,21 @@ function MoreSheet({ page, onGo, pages }: { page: Page; onGo(p: Page): void; pag
     <div className="space-y-5 pb-4">
       {pages && (
       <div className="grid grid-cols-3 gap-2.5">
-        {MORE.map(({ page: p, label, icon: I }) => (
-          <motion.button
-            key={p}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => onGo(p)}
-            className={clsx('flex flex-col items-center gap-2 rounded-[14px] border py-4 text-ui font-medium', page === p ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-elev text-muted')}
-          >
-            <I size={24} weight={page === p ? 'fill' : 'regular'} className={page === p ? 'text-crimson-hi' : ''} />
-            {label}
-          </motion.button>
-        ))}
+        {MORE.map(({ page: p, label, icon: I, matches }) => {
+          const on = matches.includes(page)
+          return (
+            <motion.button
+              key={p}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => onGo(p)}
+              aria-current={on ? 'page' : undefined}
+              className={clsx('flex flex-col items-center gap-2 rounded-[14px] border py-4 text-ui font-medium', on ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-elev text-muted')}
+            >
+              <I size={24} weight={on ? 'fill' : 'regular'} className={on ? 'text-crimson-hi' : ''} />
+              {label}
+            </motion.button>
+          )
+        })}
       </div>
       )}
 

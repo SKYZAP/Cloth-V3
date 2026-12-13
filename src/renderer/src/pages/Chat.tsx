@@ -2779,7 +2779,7 @@ function AssistantTurnView({
           </div>
         )}
         {!streaming && (
-          <motion.div initial={fresh ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="mt-2 flex items-center gap-3 text-caption text-dim">
+          <motion.div initial={fresh ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-dim [&>*]:whitespace-nowrap">
             {version && version.total > 1 && (
               <span className="inline-flex items-center gap-0.5 rounded-md border border-line bg-elev px-1 py-0.5 font-mono text-micro tabular-nums text-muted">
                 <button
@@ -2805,7 +2805,7 @@ function AssistantTurnView({
                 </button>
               </span>
             )}
-            {message.model && <span>{message.model}</span>}
+            {message.model && <span className="min-w-0 max-w-full truncate">{message.model}</span>}
             {message.usage && message.usage.input + message.usage.output > 0 && <TokenCounts usage={message.usage} />}
             {own + agents > 0 && (
               <span title={agents > 0 ? `This reply ${formatCost(own)}, plus ${formatCost(agents)} for agents it handed work to` : 'Cost of this reply'}>{formatCost(own + agents)}</span>

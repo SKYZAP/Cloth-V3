@@ -35,7 +35,7 @@ import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type AppInfo, type Certifica
 import { api, useEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import { isMobile, useSideBySide } from '@/lib/platform'
-import { Button, Card, IconButton, Input, ListPane, Select, Spinner, Switch, Textarea, chooseAction, confirmAction } from '@/components/ui'
+import { Button, Card, IconButton, Input, ListPane, RowLabel, Select, Spinner, Switch, Textarea, chooseAction, confirmAction } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
 import { NetworkFix, NetworkPill, networkSummary } from '@/components/NetworkTrust'
 import { Logo } from '@/components/Logo'
@@ -1274,7 +1274,9 @@ function Row({ label, hint, children, stacked, track }: { label: string; hint?: 
         </div>
         {hint && <div className="mt-0.5 text-caption leading-snug text-dim">{hint}</div>}
       </div>
-      <div className={clsx(!stacked && 'shrink-0')}>{children}</div>
+      <div className={clsx(!stacked && 'shrink-0')}>
+        <RowLabel.Provider value={label}>{children}</RowLabel.Provider>
+      </div>
     </div>
   )
 }

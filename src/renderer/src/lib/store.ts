@@ -161,7 +161,8 @@ export const useApp = create<AppState>((set, get) => ({
       toasts: [...get().toasts, entry],
       notifications: [entry, ...get().notifications].slice(0, 50)
     })
-    if (!action) setTimeout(() => get().dismissToast(id), kind === 'error' ? 7000 : 3500)
+    // One with an action (Undo) stays longer, to be read and used, but still goes: left up, it covers the composer.
+    setTimeout(() => get().dismissToast(id), action ? 10_000 : kind === 'error' ? 7000 : 3500)
   },
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) })
 }))

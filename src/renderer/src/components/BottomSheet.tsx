@@ -47,8 +47,11 @@ export function BottomSheet({
   const drag = useRef<{ startY: number; startSheetY: number; samples: { t: number; y: number }[] } | null>(null)
   useBackHandler(open, onClose)
 
-  const yFor = useCallback((snap: number) => height * (SHEET_HEIGHT - snap), [height])
-  const closedY = height * SHEET_HEIGHT + 40
+  // The sheet is as tall as its highest snap, so fully open shows all of it: a taller sheet pushed down to a lower
+  // snap would leave its bottom (and the end of its scroll area) below the screen, out of reach.
+  const top = Math.min(SHEET_HEIGHT, Math.max(...snapPoints))
+  const yFor = useCallback((snap: number) => height * (top - snap), [height, top])
+  const closedY = height * top + 40
   const backdrop = useTransform(y, (v) => (closedY ? Math.max(0, Math.min(1, 1.6 * (1 - v / closedY))) : 0))
 
   useLayoutEffect(() => {
@@ -145,7 +148,7 @@ export function BottomSheet({
             role="dialog"
             aria-modal="true"
             className="sheet-glass absolute bottom-0 left-1/2 flex w-[min(780px,calc(100%-32px))] -translate-x-1/2 mobile:w-[calc(100%-12px)] touch-none flex-col rounded-t-[26px] border border-b-0 border-line-strong"
-            style={{ height: `${SHEET_HEIGHT * 100}%`, y }}
+            style={{ height: `${top * 100}%`, y }}
           >
             <div className="group flex cursor-grab justify-center pb-1 pt-2.5 active:cursor-grabbing" {...dragProps}>
               <div className="h-[5px] w-10 rounded-full bg-[#3a3a42] transition-all duration-300 group-hover:w-12 group-hover:bg-[#55555f]" />
