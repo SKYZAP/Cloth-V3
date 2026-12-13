@@ -1,0 +1,868 @@
+#!/usr/bin/env node
+// Runs the feature-map journeys against one target and writes evidence + a results table.
+//
+//   node .claude/skills/verify-cloth/scripts/journeys.mjs --target desktop
+//   node .claude/skills/verify-cloth/scripts/journeys.mjs --target web-mobile --label phone-web-412
+//   node .claude/skills/verify-cloth/scripts/journeys.mjs --target android:emulator-5554 --label fold5-inner
+//   ... --only chat,skills        (feature ids from features/README.md)
+//
+// Evidence: .cloth-dev/verify/<run>/evidence/<label>/<feature>-*.png|.aria.txt, results.json, results.md
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { connect } from './control-cloth.mjs'
+import { sleep } from './cdp.mjs'
+
+const argv = process.argv.slice(2)
+const arg = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d }
+const targetName = arg('target', 'desktop')
+const label = arg('label', targetName.replace(/[:]/g, '-'))
+const only = arg('only')?.split(',')
+const st = JSON.parse(readFileSync(new URL('../../../../.cloth-dev/verify/current.json', import.meta.url), 'utf8'))
+const out = join(st.dir, 'evidence', label)
+// A full run replaces this label's evidence; --only adds to it.
+if (!only) rmSync(out, { recursive: true, force: true })
+mkdirSync(out, { recursive: true })
+
+const c = await connect(targetName)
+const phone = targetName !== 'desktop'
+// Viewport emulation lives only as long as a CDP session, so the phone web target sets it on every run.
+// --viewport WxH@dpr (default 412x915@2.625, a common Android phone). Android targets use the real screen.
+if (targetName === 'web-mobile') {
+  const [wh, dpr] = arg('viewport', '412x915@2.625').split('@')
+  const [w, h] = wh.split('x').map(Number)
+  await c.viewport(w, h, { mobile: true, scale: Number(dpr ?? 2) })
+  await sleep(800)
+}
+const touch = phone
+const vw = await c.eval('innerWidth')
+const results = []
+let feature = ''
+
+const T = { touch }
+const click = (role, name, o = {}) => c.click(role, name, { ...T, ...o })
+const fill = (role, name, text, o = {}) => c.fill(role, name, text, { ...T, ...o })
+const has = (role, name, o = {}) => c.locate(role, name, o).then((a) => !!a && !a.covered)
+const main = () => c.text('main')
+const body = () => c.text('body')
+const expect = (cond, msg) => { if (!cond) throw new Error(msg) }
+/** Polls fn() until it returns truthy (slow devices debounce and render later); returns the last value. */
+async function until(fn, timeout = 6000) {
+  const end = Date.now() + timeout
+  let v
+  while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(200) }
+  return v
+}
+const shot = async (name) => writeFileSync(join(out, `${feature}-${name}.png`), await c.screenshot())
+
+async function check(id, what, fn) {
+  const t0 = Date.now()
+  const errsBefore = c.console.length
+  try {
+    const detail = await fn()
+    const newErrs = c.console.slice(errsBefore).filter((e) => !/ResizeObserver|favicon|DevTools/.test(e.text ?? ''))
+    results.push({ feature, id, what, status: newErrs.length ? 'warn' : 'pass', detail: [detail, ...newErrs.map((e) => `console ${e.level}: ${String(e.text).slice(0, 160)}`)].filter(Boolean).join(' | '), ms: Date.now() - t0 })
+  } catch (e) {
+    results.push({ feature, id, what, status: 'fail', detail: e.message.slice(0, 300), ms: Date.now() - t0 })
+    try { writeFileSync(join(out, `${feature}-${id}-FAIL.png`), await c.screenshot()) } catch {}
+    await c.press('Escape').catch(() => {})
+  }
+}
+const skip = (id, what, why) => results.push({ feature, id, what, status: 'skip', detail: why, ms: 0 })
+
+/** Closes any open dialog/sheet so the next journey starts from a clean page. */
+async function settle() {
+  // Phones: an open soft keyboard hides the tab bar. Close it the way tapping outside the field does.
+  if (phone) await c.eval(`(() => { const e = document.activeElement; if (e && /INPUT|TEXTAREA/.test(e.tagName) || e?.isContentEditable) { e.blur(); return true } return false })()`).then((b) => b && sleep(500))
+  // Toasts sit over the bottom of the screen (composer, last list rows); close them with their X.
+  for (let i = 0; i < 3; i++) {
+    const x = await c.eval(`(() => { const b = [...document.querySelectorAll('[role=status] button')].filter((b) => !b.innerText.trim()).pop(); if (!b) return null; const r = b.getBoundingClientRect(); return r.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null })()`)
+    if (!x) break
+    await c.tapAt(Math.round(x.x), Math.round(x.y), touch)
+    await sleep(350)
+  }
+  const count = `document.querySelectorAll('[role=dialog], [role=alertdialog]').length`
+  // After each close, wait for that sheet to finish leaving: a sheet sliding away still has its Close button,
+  // and tapping it again lands on whatever is underneath once the sheet is gone.
+  const gone = async (n) => until(async () => (await c.eval(count)) < n, 2500)
+  for (let i = 0; i < 4; i++) {
+    const n = await c.eval(count)
+    if (!n) break
+    // Phone bottom sheets close from their own Close button.
+    if (phone && (await has('button', 'Close', { exact: true, within: '[role=dialog]' }))) { await click('button', 'Close', { exact: true, within: '[role=dialog]' }); await gone(n); continue }
+    // First-run setup ignores Escape: close it the way a user does (X, then "Finish later").
+    if (await has('button', 'Finish later', { exact: true })) { await click('button', 'Finish later', { exact: true }); await gone(n); continue }
+    if (await has('button', 'Close setup')) { await click('button', 'Close setup'); await sleep(500); continue }
+    await c.press('Escape')
+    await gone(n)
+  }
+  // Wait for closing sheets/dialogs (and their backdrops) to leave the DOM: a tap during the exit animation
+  // lands on the backdrop and is lost.
+  await until(() => c.eval(`!document.querySelector('[role=dialog], [role=alertdialog]')`), 3000)
+  await sleep(150)
+}
+
+/** Goes to a top-level page the way this layout offers it: sidebar, phone rail, tab bar, or More sheet. */
+async function go(page) {
+  await settle()
+  // Phone: a full-screen chat or settings page hides the tab bar; step back out first.
+  for (let i = 0; phone && i < 3; i++) {
+    if (await has('button', 'More', { exact: true }) || await has('button', page, { exact: true, within: 'nav' })) break
+    if (await has('button', 'Back', { exact: true })) { await click('button', 'Back', { exact: true }); await sleep(600) } else break
+  }
+  const alias = { Extensions: ['Extensions', 'MCP', 'Tools'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
+  for (const name of alias) {
+    if (await has('button', name, { exact: true, within: 'nav' })) { await click('button', name, { exact: true, within: 'nav' }); await sleep(900); return 'nav' }
+  }
+  if (phone && (await has('button', 'More', { exact: true }))) {
+    await click('button', 'More', { exact: true })
+    await sleep(600)
+    for (const name of alias) {
+      if (await has('button', name, { exact: true, within: '[role=dialog]' })) { await click('button', name, { exact: true, within: '[role=dialog]' }); await sleep(900); return 'more-sheet' }
+    }
+    // Some sheets aren't role=dialog: fall back to any visible exact button.
+    for (const name of alias) {
+      if (await has('button', name, { exact: true })) { await click('button', name, { exact: true }); await sleep(900); return 'more-sheet' }
+    }
+    await settle()
+  }
+  throw new Error(`no way to reach ${page} in this layout`)
+}
+
+/** Responsive/a11y health of the current page (recorded on phones, informational on desktop). */
+async function layoutCheck(name) {
+  await check(`${name}-layout`, `${name}: no horizontal overflow, readable targets`, async () => {
+    const o = await c.overflow()
+    const small = phone ? await c.smallTargets(24) : []
+    const unnamed = await c.eval(`[...document.querySelectorAll('button, [role=button], a[href]')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && r.height && !b.closest('[aria-hidden=true]') && !(b.getAttribute('aria-label') || b.getAttribute('aria-labelledby') || b.innerText.trim() || b.title || [...(b.labels ?? [])].some((l) => l.innerText.trim())) }).map((b) => (b.closest('[role=status]') ? 'toast close' : b.closest('[role=dialog]') ? 'dialog ' : '') + (b.className.baseVal ?? String(b.className)).split(' ').slice(0, 2).join('.'))`)
+    expect(!o.docOverflow, `page scrolls sideways: scrollWidth ${o.scrollWidth} > ${o.width}`)
+    return `width ${o.width}${o.offenders.length ? `; clipped: ${o.offenders.join(', ')}` : ''}${small.length ? `; ${small.length} targets <24px: ${small.slice(0, 4).join(', ')}` : ''}${unnamed.length ? `; ${unnamed.length} buttons without a name: ${[...new Set(unnamed)].slice(0, 3).join(', ')}` : ''}`
+  })
+  writeFileSync(join(out, `${feature}.aria.txt`), await c.aria())
+  await shot('page')
+}
+
+const FEATURES = {
+  async onboarding() {
+    // A fresh install opens setup a moment after the window is ready.
+    const open = await until(() => c.eval(`/Set up Cloth/.test(document.body.innerText)`), phone ? 1000 : 6000)
+    if (!open) { skip('fresh', 'First-run setup opens on a fresh install', 'instance is not fresh (setup already handled)'); return }
+    await check('fresh', 'First-run setup opens on a fresh install with its steps', async () => {
+      const t = await c.text('[role=dialog]')
+      expect(/Welcome/.test(t) && /Model/.test(t) && /Workspace/.test(t) && /Start chatting/.test(t), 'steps missing')
+      await shot('welcome')
+    })
+    await check('get-started', 'Get started moves to "Connect a model"', async () => {
+      await click('button', 'Get started')
+      await c.waitFor(`/Connect a model|Step 1 of/.test(document.querySelector('[role=dialog]').innerText)`, { what: 'model step' })
+      await shot('model-step')
+      return /Run<\/|Run page/.test(await c.text('[role=dialog]')) ? 'copy mentions a "Run page"' : ''
+    })
+    await check('back', 'Back returns to Welcome', async () => {
+      await click('button', 'Back', { exact: true, within: '[role=dialog]' })
+      await c.waitFor(`/first chat/.test(document.querySelector('[role=dialog]').innerText)`, { what: 'welcome' })
+    })
+    await check('close-confirm', 'Close asks "Finish setup later?"; Keep going stays, Finish later closes', async () => {
+      await click('button', 'Close setup')
+      await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
+      await shot('close-confirm')
+      await click('button', 'Keep going', { exact: true })
+      await sleep(400)
+      expect(await c.eval(`/Set up Cloth/.test(document.body.innerText)`), 'Keep going closed setup')
+      await click('button', 'Close setup')
+      await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
+      await click('button', 'Finish later', { exact: true })
+      await c.waitFor(`!document.querySelector('[role=dialog], [role=alertdialog]')`, { what: 'setup closed' })
+      const s = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => JSON.stringify(r.value.onboarding))`)
+      return `saved onboarding state ${s}`
+    })
+  },
+
+  async shell() {
+    for (const p of ['Chat', 'Boards', 'Automations', 'Agents', 'Knowledge', 'Skills', 'Swatches', 'Models', 'Extensions', 'Dashboard', 'Settings']) {
+      await check(`reach-${p.toLowerCase()}`, `Reach ${p}`, async () => {
+        const how = await go(p)
+        const t = await until(async () => { const x = await main(); return x.trim().length > 20 && x })
+        expect(t, `${p} rendered an empty page`)
+        return `via ${how}`
+      })
+    }
+    if (await has('button', 'Quick jump')) {
+      await check('quick-jump', 'Quick jump palette opens (Ctrl/Cmd+K), finds and opens Skills', async () => {
+        await go('Chat')
+        if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
+        else await c.press('k', { meta: true })
+        await c.waitFor(`!!document.querySelector('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input' })
+        await c.send('Input.insertText', { text: 'Skills' })
+        await sleep(500)
+        await shot('quick-jump')
+        const hit = await c.locate('button', 'Skills', { exact: true, within: '[role=dialog]' }) ?? await c.locate('option', 'Skills', { within: '[role=dialog]' })
+        if (hit) await c.tapAt(hit.x, hit.y); else await c.press('Enter')
+        await sleep(900)
+        const h = await c.eval(`document.querySelector('main h1')?.innerText`)
+        expect(h === 'Skills', `palette landed on "${h}"`)
+      })
+    } else skip('quick-jump', 'Quick jump palette', 'not offered in the phone tab layout')
+    if (!phone) {
+      await check('sidebar-collapse', 'Sidebar collapses and expands (Ctrl+B button)', async () => {
+        const width = `document.querySelector('nav[aria-label=Pages]').getBoundingClientRect().width`
+        // Start expanded whatever an earlier run left behind.
+        if (await has('button', 'Expand the sidebar')) { await click('button', 'Expand the sidebar'); await sleep(500) }
+        const w0 = await c.eval(width)
+        await click('button', 'Collapse the sidebar')
+        await sleep(500)
+        const w1 = await c.eval(width)
+        expect(w1 < w0, `width ${w0} → ${w1}`)
+        await click('button', 'Expand the sidebar')
+        await sleep(500)
+        const w2 = await c.eval(`document.querySelector('nav[aria-label=Pages]').getBoundingClientRect().width`)
+        expect(w2 === w0, `did not expand back: ${w2}`)
+        return `${w0}px → ${w1}px → ${w2}px`
+      })
+      await check('activity-log', 'Notification and error log opens', async () => {
+        await click('button', 'Notification and error log')
+        await sleep(500)
+        const t = await body()
+        await shot('log')
+        await settle()
+        return t.includes('No') ? 'opened (empty)' : 'opened'
+      })
+    } else {
+      await check('phone-inbox', 'Attention inbox sheet opens', async () => {
+        await click('button', 'Inbox', { exact: true })
+        await c.waitFor(`/Attention inbox/.test(document.body.innerText)`, { what: 'inbox sheet' })
+        await shot('inbox')
+        const t = await body()
+        await settle()
+        return /All clear/.test(t) ? 'All clear' : 'has items'
+      })
+      await check('phone-more', 'More sheet lists the remaining pages', async () => {
+        await settle()
+        if (!(await until(() => has('button', 'More', { exact: true }), 4000))) {
+          const rail = await c.eval(`Math.max(0, ...[...document.querySelectorAll('nav')].map((n) => n.querySelectorAll('button').length))`)
+          expect(rail >= 10, `no More tab and no page rail (largest nav has ${rail} buttons); More: ${JSON.stringify(await c.locate('button', 'More', { exact: true }))}; dialogs ${await c.eval(`document.querySelectorAll('[role=dialog]').length`)}`)
+          return `wide layout: rail with ${rail} pages`
+        }
+        const sheet = () => until(async () => { const x = await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ')`); return /Settings/.test(x) ? x : null }, 3000)
+        await click('button', 'More', { exact: true })
+        let t = await sheet()
+        if (!t) { await click('button', 'More', { exact: true }); t = (await sheet()) ?? '' }
+        await shot('more')
+        const missing = ['Agents', 'Knowledge', 'Skills', 'Models', 'Extensions', 'Settings'].filter((p) => !t.includes(p))
+        const stale = ['Tools', 'Run', 'MCP'].filter((p) => new RegExp(`(^|\\n)${p}(\\n|$)`).test(t))
+        await settle()
+        expect(!missing.length, `More sheet lacks ${missing.join(', ')}`)
+        expect(!stale.length, `More sheet still lists old pages: ${stale.join(', ')}`)
+      })
+      await check('phone-forget-pc', 'Your PC: Forget PC is reachable and its confirmation fits the screen (cancelled)', async () => {
+        await settle()
+        const opener = (await until(() => has('button', 'More', { exact: true }), 2000)) ? 'More' : 'Your PC'
+        await click('button', opener, { exact: true })
+        // The sheet must end on screen: scrollIntoView (inside locate) can scroll an overflow:hidden page, which a finger can't.
+        await new Promise((r) => setTimeout(r, 900))
+        const sheetBox = await c.eval(`(() => { const d = [...document.querySelectorAll('section[role=dialog]')].pop(); const r = d.getBoundingClientRect(); return { bottom: Math.round(r.bottom), h: innerHeight } })()`)
+        const btn = await until(() => c.locate('button', 'Forget PC', { within: '[role=dialog]' }), 4000)
+        const pageScrolled = await c.eval(`document.documentElement.scrollTop + document.body.scrollTop`)
+        if (pageScrolled) await c.eval(`document.documentElement.scrollTop = 0; document.body.scrollTop = 0`)
+        if (sheetBox.bottom > sheetBox.h + 1 || pageScrolled) { await settle(); throw new Error(`sheet runs off the screen (bottom ${sheetBox.bottom} of ${sheetBox.h}; page had to scroll ${pageScrolled}px to reach Forget PC)`) }
+        expect(btn && !btn.covered, 'Forget PC cannot be brought on screen inside the sheet')
+        await click('button', 'Forget PC', { within: '[role=dialog]' })
+        const box = await until(() => c.eval(`(() => { const d = document.querySelector('[role=alertdialog]'); if (!d || +getComputedStyle(d).opacity < 0.99) return null; const r = d.getBoundingClientRect(); const b = [...d.querySelectorAll('button')].pop().getBoundingClientRect(); const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return { top: r.top, left: r.left, bottom: r.bottom, right: r.right, w: innerWidth, h: innerHeight, onTop: d.contains(hit) } })()`), 4000)
+        await shot('forget-pc-confirm')
+        expect(box, 'no confirmation appeared')
+        const fits = box.top >= 0 && box.left >= 0 && box.bottom <= box.h + 0.5 && box.right <= box.w + 0.5
+        await click('button', 'Cancel', { exact: true, within: '[role=alertdialog]' })
+        // Let the confirmation finish leaving before closing the sheet: a tap during its fade lands on its backdrop.
+        const closed = await until(() => c.eval(`!document.querySelector('[role=alertdialog]')`), 3000)
+        await sleep(300)
+        await settle()
+        expect(fits, `confirmation cut off: ${JSON.stringify(box)}`)
+        expect(box.onTop, 'confirmation is covered by the sheet')
+        expect(closed, 'confirmation did not close')
+        return `sheet button at y=${Math.round(btn.y)}; dialog ${Math.round(box.right - box.left)}×${Math.round(box.bottom - box.top)} inside ${box.w}×${box.h}`
+      })
+    }
+    await go('Chat')
+    await layoutCheck('shell')
+  },
+
+  async models() {
+    await go('Models')
+    await check('add-provider', 'Add provider → Custom (OpenAI-compatible) → Test and add connects the mock LLM', async () => {
+      if (await c.eval(`document.querySelector('main').innerText.includes('mock-chat')`)) return 'already added'
+      await click('button', 'Add provider')
+      await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'dialog' })
+      await click('button', 'Custom (OpenAI-compatible)')
+      await fill('textbox', 'Name', 'Mock LLM')
+      await fill('textbox', 'Address', 'http://127.0.0.1:5155/v1')
+      await shot('add-provider-filled')
+      await click('button', 'Test and add')
+      await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat') && !document.querySelector('[role=dialog]')`, { timeout: 20000, what: 'mock models listed' })
+      return 'Mock LLM added'
+    })
+    await check('make-default', 'Make default (with confirmation) sets the default chat model', async () => {
+      await click('button', 'mock-chat', { exact: true })
+      await sleep(300)
+      if (!(await has('button', 'Make default', { exact: true, within: 'main' }))) {
+        const d0 = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId ?? null)`)
+        expect(d0 === 'mock-chat', `no Make default button and default is ${d0}`)
+        return 'already the default (button hidden)'
+      }
+      await click('button', 'Make default', { exact: true, within: 'main' })
+      await c.waitFor(`!!document.querySelector('[role=dialog], [role=alertdialog]')`, { what: 'confirm' })
+      await click('button', 'Make default', { exact: true, within: '[role=dialog], [role=alertdialog]' })
+      await sleep(600)
+      const d = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId ?? null)`)
+      expect(d === 'mock-chat', `defaultModel ${d}`)
+    })
+    await check('library', 'Library lists the Mock LLM provider and its models', async () => {
+      await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat')`, { what: 'mock-chat in library' })
+      const t = await main()
+      expect(t.includes('mock-embed'), 'mock-embed missing')
+    })
+    await check('search', 'Search narrows the list', async () => {
+      await settle()
+      await fill('textbox', 'Search', 'embed', { within: 'main' })
+      await sleep(500)
+      let chat, embed
+      await until(async () => { chat = await has('button', 'Favourite mock-chat', { exact: true }); embed = await has('button', 'Favourite mock-embed', { exact: true }); return embed && !chat })
+      expect(embed && !chat, `after "embed": mock-embed ${embed}, mock-chat ${chat}`)
+      await fill('textbox', 'Search', '')
+      await sleep(300)
+    })
+    await check('details', 'Choosing a model opens its details', async () => {
+      await click('button', 'mock-chat', { exact: true })
+      await sleep(500)
+      expect(await has('button', 'Compare in Arena'), 'no details panel actions')
+    })
+    await check('add-provider-dialog', 'Add provider dialog opens with kinds and cancels', async () => {
+      await settle()
+      await click('button', 'Add provider')
+      await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'dialog' })
+      const t = await until(async () => { const x = await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ')`); return /Anthropic/.test(x) && /Ollama/.test(x) ? x : null })
+      expect(t, 'provider kinds missing')
+      const cut = await c.eval(`[...document.querySelectorAll('[role=dialog] button')].filter((b) => b.scrollWidth > b.clientWidth + 1 || [...b.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth + 1)).map((b) => b.innerText.trim()).filter(Boolean)`)
+      await shot('add-provider')
+      await click('button', 'Cancel', { within: '[role=dialog]' })
+      await sleep(300)
+      return cut.length ? `labels cut off: ${cut.join(', ')}` : ''
+    })
+    for (const tab of ['Local', 'Arena', 'Evals', 'Library']) {
+      await check(`tab-${tab.toLowerCase()}`, `${tab} tab renders`, async () => {
+        await click('button', tab, { exact: true, within: 'main' })
+        await sleep(700)
+        const t = await main()
+        expect(t.length > 60, 'empty tab')
+        await shot(`tab-${tab.toLowerCase()}`)
+      })
+    }
+    await layoutCheck('models')
+  },
+
+  async chat() {
+    await go('Chat')
+    const q = `Explain ETag caching ${phone ? 'from phone' : 'from desktop'} ${Date.now() % 10000}`
+    await check('new-chat', 'New chat opens an empty composer', async () => {
+      await click('button', 'New chat', { exact: true })
+      await c.waitLocate('textbox', 'Ask anything')
+    })
+    await check('send', 'Send a message; the reply streams in with sources', async () => {
+      await fill('textbox', 'Ask anything', q)
+      await click('button', 'Send message')
+      await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('(mock-chat response)')`, { timeout: 40000, what: 'mock reply' })
+      await shot('reply')
+      const t = await c.text('[role=log]')
+      expect(t.includes(q), 'the user message is not in the transcript')
+      return /source/.test(t) ? 'reply with sources' : 'reply'
+    })
+    await check('persist', 'The chat is saved on the PC (listed by the API the window uses)', async () => {
+      const titles = await c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.length)`)
+      expect(titles >= 1, 'no chats stored')
+      return `${titles} chats stored`
+    })
+    await check('slash', 'Typing / in the composer opens the command and skill menu', async () => {
+      await fill('textbox', 'Ask anything', '/')
+      await sleep(600)
+      const t = await body()
+      await shot('slash')
+      expect(/verify-guide|3d-modeling|compact|clear|skill/i.test(t), 'no slash menu entries')
+      await fill('textbox', 'Ask anything', '')
+      await c.press('Escape')
+    })
+    await check('composer-menus', 'Mode and Access menus open from the composer', async () => {
+      await click('button', 'Mode:')
+      await sleep(400)
+      const m = await body()
+      await c.press('Escape'); await sleep(200)
+      await click('button', 'Access:')
+      await sleep(400)
+      const a = await body()
+      await c.press('Escape'); await sleep(200)
+      expect(/Plan|Code|Chat/.test(m) && /Manual|Auto/i.test(a), 'menus missing options')
+    })
+    if (!phone) {
+      for (const tab of ['Files', 'Terminal', 'Git', 'Agents', 'Documents']) {
+        await check(`panel-${tab.toLowerCase()}`, `Side panel ${tab} tab opens`, async () => {
+          await click('button', tab, { exact: true, within: 'nav[aria-label="Side panel tabs"]' })
+          await sleep(600)
+          await shot(`panel-${tab.toLowerCase()}`)
+        })
+      }
+    } else skip('side-panel', 'Side panel tabs', 'desktop layout only; phone uses sheets')
+    await check('filter', 'Filter chats narrows the list', async () => {
+      await settle()
+      // Phone: the list sits behind the open conversation; Back shows it.
+      if (phone && !(await has('textbox', 'Filter chats')) && (await has('button', 'Back', { exact: true }))) { await click('button', 'Back', { exact: true }); await sleep(600) }
+      await fill('textbox', 'Filter chats', 'zzzz-no-match')
+      await sleep(400)
+      const listText = `(() => { let e = document.querySelector('input[placeholder="Filter chats"]'); while (e && e.getBoundingClientRect().height < 250) e = e.parentElement; return e ? e.innerText : '' })()`
+      const rows = await c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.map((x) => x.title))`)
+      const during = await until(async () => { const t = await c.eval(listText); return rows.every((r) => !r || !t.includes(r)) ? t : null }) ?? await c.eval(listText)
+      await fill('textbox', 'Filter chats', '')
+      await sleep(300)
+      const after = await c.eval(listText)
+      const shownDuring = rows.filter((t) => t && during.includes(t))
+      const shownAfter = rows.filter((t) => t && after.includes(t))
+      expect(!shownDuring.length, `still lists: ${shownDuring.join(', ')}`)
+      expect(shownAfter.length > 0, 'clearing the filter did not bring chats back')
+      return `${shownAfter.length} chats listed again after clearing`
+    })
+    await layoutCheck('chat')
+  },
+
+  async knowledge() {
+    await go('Knowledge')
+    await check('collections', 'Collections tab lists the bundled Cloth examples', async () => {
+      await c.waitFor(`document.querySelector('main').innerText.includes('Cloth examples')`, { what: 'Cloth examples collection' })
+    })
+    await check('find-passages', 'Find passages returns matching chunks for "ETag"', async () => {
+      await fill('textbox', 'Search all collections', 'ETag If-None-Match')
+      await c.press('Enter')
+      await c.waitFor(`/ETag/i.test(document.querySelector('main').innerText.split('Search options').pop())`, { timeout: 15000, what: 'passages with ETag' })
+      await shot('passages')
+    })
+    await check('ask-sources', 'Ask with sources answers with citations', async () => {
+      await click('button', (await has('button', 'Ask with sources')) ? 'Ask with sources' : 'Ask', { exact: true })
+      await sleep(300)
+      await fill('textbox', 'Ask', 'How do ETags work?')
+      await c.press('Enter')
+      await c.waitFor(`/mock-chat response|source/i.test(document.querySelector('main').innerText)`, { timeout: 30000, what: 'answer' })
+      await shot('ask')
+      await click('button', (await has('button', 'Find passages')) ? 'Find passages' : 'Find', { exact: true })
+    })
+    await check('memories', 'Memories tab renders', async () => {
+      await click('button', 'Memories', { exact: false, within: 'main' })
+      await sleep(600)
+      expect((await main()).length > 40, 'empty')
+      await shot('memories')
+      await click('button', 'Collections', { exact: false, within: 'main' })
+    })
+    await check('new-collection', 'New collection dialog opens and cancels', async () => {
+      await click('button', 'New collection')
+      await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'dialog' })
+      await shot('new-collection')
+      await settle()
+    })
+    await layoutCheck('knowledge')
+  },
+
+  async skills() {
+    await go('Skills')
+    await check('list', 'Lists the built-in skills', async () => {
+      const t = await main()
+      const n = ['3d-modeling', 'threejs-environments', 'verify-guide'].filter((s) => t.includes(s)).length
+      expect(n === 3, `only ${n}/3 built-ins shown`)
+    })
+    await check('search', 'Search filters skills', async () => {
+      await fill('textbox', 'Search', 'three', { within: 'main' })
+      const t = await until(async () => { const x = await main(); return x.includes('threejs-environments') && !x.includes('verify-guide') ? x : null }) ?? await main()
+      await fill('textbox', 'Search', '', { within: 'main' })
+      expect(t.includes('threejs-environments') && !t.includes('verify-guide'), 'search did not filter')
+    })
+    await check('usage-filter', 'Used / Never used filter', async () => {
+      await click('button', 'Never used')
+      await sleep(300)
+      const t = await main()
+      await click('button', 'All', { within: 'main [role=group]' })
+      expect(t.includes('verify-guide'), 'never-used list missing an unused skill')
+    })
+    await check('toggle', 'Turning a skill off for chats persists, then back on', async () => {
+      const sel = `[role=switch][aria-label="Use verify-guide in chats"]`
+      const before = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
+      await click('switch', 'Use verify-guide in chats')
+      await sleep(600)
+      const mid = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
+      await go('Agents'); await go('Skills')
+      const after = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
+      await click('switch', 'Use verify-guide in chats')
+      await sleep(500)
+      const restored = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
+      expect(before !== mid && mid === after && restored === before, `before ${before} → ${mid} → after nav ${after} → ${restored}`)
+      return `${before} → ${mid} (kept after navigation) → ${restored}`
+    })
+    await check('open', 'Opening a skill shows its instructions', async () => {
+      await click('button', 'verify-guide How to write')
+      await c.waitFor(`/verification guide|docs\\/verify/i.test(document.body.innerText)`, { what: 'skill body' })
+      await shot('detail')
+      await settle()
+      if (await has('button', 'Back')) await click('button', 'Back')
+    })
+    await check('write-one', 'Write one opens the skill editor', async () => {
+      // A skill opened on a phone covers the list until Back.
+      if (await has('button', 'Back', { exact: true })) { await click('button', 'Back', { exact: true }); await sleep(500) }
+      await go('Skills')
+      await until(() => has('button', 'Write one'), 4000)
+      await click('button', 'Write one')
+      await sleep(700)
+      const t = await body()
+      await shot('write-one')
+      expect(/name|description|instructions/i.test(t), 'no editor fields')
+      await settle()
+    })
+    await layoutCheck('skills')
+  },
+
+  async agents() {
+    await go('Agents')
+    await check('list', 'Lists the built-in agents', async () => {
+      const t = await main()
+      const want = ['Code reviewer', 'Designer', 'Merge confidence', 'Researcher']
+      const missing = want.filter((a) => !t.includes(a))
+      expect(!missing.length, `missing ${missing.join(', ')}`)
+    })
+    await check('filter', 'Filter agents', async () => {
+      await fill('textbox', 'Filter agents', 'review')
+      const t = await until(async () => { const x = await c.text('main [role=list]').catch(() => main()); return x.includes('Code reviewer') && !x.includes('Designer') ? x : null }) ?? await main()
+      await fill('textbox', 'Filter agents', '')
+      expect(t.includes('Code reviewer') && !t.includes('Designer'), 'filter did not narrow')
+    })
+    await check('open', 'Opening an agent shows its profile', async () => {
+      const opened = async () => /tools|model|instructions|access/i.test(await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ') || document.querySelector('main').innerText.slice(0, 400)`))
+      await click('button', 'Code reviewer Reviews')
+      // A first tap while the filter field still has focus only closes the keyboard; tap again as a person would.
+      if (!(await until(opened, 2500))) await click('button', 'Code reviewer Reviews')
+      await until(opened, 3000)
+      const t = await body()
+      await shot('detail')
+      expect(/tools|model|instructions|access/i.test(t), 'no agent details')
+      await settle()
+    })
+    await check('compare', 'Compare what each agent may use', async () => {
+      await go('Agents')
+      await click('button', 'Compare what each agent may use')
+      await sleep(700)
+      await shot('compare')
+      await settle()
+    })
+    await check('squads', 'Squads view opens', async () => {
+      await go('Agents')
+      await click('button', 'Squads', { exact: true })
+      await sleep(700)
+      expect(/squad/i.test(await main()), 'no squads view')
+      await shot('squads')
+    })
+    await layoutCheck('agents')
+  },
+
+  async automations() {
+    await go('Automations')
+    await check('empty', 'Empty state explains automations', async () => {
+      expect(/Automations/.test(await main()), 'no heading')
+    })
+    await check('new', 'New automation opens the editor', async () => {
+      await click('button', 'New automation')
+      await sleep(900)
+      await shot('new')
+      const t = await body()
+      expect(/trigger|schedule|when|step/i.test(t), 'no editor')
+      await settle()
+    })
+    await check('describe', 'Describe an automation opens the prompt', async () => {
+      await go('Automations')
+      if (!(await has('button', 'Describe an automation'))) return 'not shown once automations exist'
+      await click('button', 'Describe an automation')
+      await sleep(700)
+      await shot('describe')
+      await settle()
+    })
+    await layoutCheck('automations')
+  },
+
+  async boards() {
+    await go('Boards')
+    if (await has('button', 'New ticket')) {
+      await check('board-view', 'An existing board shows its tickets view and filters', async () => {
+        const t = await main()
+        expect(/All/.test(t) && /Waiting for you/.test(t), 'no board filters')
+      })
+      await check('new-ticket', 'New ticket opens the ticket form', async () => {
+        await click('button', 'New ticket')
+        await sleep(800)
+        await shot('new-ticket')
+        const t = await body()
+        expect(/title|describe|ticket/i.test(t), 'no ticket form')
+        await settle()
+      })
+      await check('board-filter', 'Waiting for you filter toggles', async () => {
+        await click('button', 'Waiting for you')
+        await sleep(400)
+        const p = await c.eval(`[...document.querySelectorAll('main button[aria-pressed=true]')].map((b) => b.innerText.trim())`)
+        await click('button', 'All', { exact: true, within: 'main' })
+        expect(p.some((x) => /Waiting/.test(x)), `pressed: ${p}`)
+      })
+      await layoutCheck('boards')
+      return
+    }
+    await check('setup', 'Board setup wizard shows its steps', async () => {
+      const t = await main()
+      expect(/Set up your board/.test(t) && /Tickets/.test(t), 'no setup wizard')
+    })
+    await check('choose-cloth-board', 'Choosing the Cloth board advances to the code folder step', async () => {
+      if (!(await has('button', 'Use the Cloth board')) && /Code folder/.test(await main())) return 'already past the tickets step (earlier run)'
+      await click('button', 'Use the Cloth board')
+      await sleep(900)
+      await shot('after-tickets')
+      const t = await main()
+      expect(/Code folder/.test(t), 'no code folder step')
+      return 'stopped at the folder picker (native dialog)'
+    })
+    await check('agent-look', 'Try another look changes the agent preview', async () => {
+      if (!(await has('button', 'Try another look'))) return 'preview not shown in this layout'
+      const a = await c.eval(`document.querySelector('[aria-label*="preview"]')?.innerHTML.length`)
+      await click('button', 'Try another look')
+      await sleep(500)
+      const b = await c.eval(`document.querySelector('[aria-label*="preview"]')?.innerHTML.length`)
+      return a === b ? 'clicked (markup size unchanged)' : 'look changed'
+    })
+    await layoutCheck('boards')
+  },
+
+  async swatches() {
+    await go('Swatches')
+    await check('tabs', 'Swatches and Design systems tabs', async () => {
+      await click('button', 'Design systems', { exact: false, within: 'main' })
+      await sleep(500)
+      await shot('design-systems')
+      await click('button', 'Swatches', { exact: false, within: 'main' })
+      await sleep(400)
+    })
+    await check('examples', 'See examples shows sample swatches', async () => {
+      if (!(await has('button', 'See examples'))) return 'no empty state (swatches exist)'
+      await click('button', 'See examples')
+      await sleep(900)
+      await shot('examples')
+      await settle()
+    })
+    await check('open-chat', 'Ask a chat to make one goes to Chat', async () => {
+      await go('Swatches')
+      if (!(await has('button', 'Ask a chat to make one'))) return 'button not in this layout'
+      await click('button', 'Ask a chat to make one')
+      await sleep(800)
+      expect(await has('textbox', 'Ask anything'), 'composer not shown')
+    })
+    await go('Swatches')
+    await layoutCheck('swatches')
+  },
+
+  async extensions() {
+    await go('Extensions')
+    await check('mcp-servers', 'MCP servers tab shows presets and import options', async () => {
+      const t = await main()
+      expect(/Often added first/.test(t) && /Paste a config/.test(t), 'presets/import missing')
+    })
+    await check('connect-app', 'Connect an app shows a setup using this instance\'s port', async () => {
+      await click('button', 'Cursor', { exact: true })
+      await sleep(400)
+      const t = await main()
+      expect(t.includes('7911'), 'setup snippet does not mention port 7911')
+      await click('button', 'Claude Code', { exact: true })
+    })
+    await check('paste-config', 'Paste a config opens and cancels', async () => {
+      await click('button', 'Paste a config')
+      await sleep(600)
+      await shot('paste-config')
+      await settle()
+    })
+    await check('tools', 'Tools tab lists Cloth tools', async () => {
+      await click('button', 'Tools', { exact: true, within: 'main' })
+      await sleep(800)
+      const t = await main()
+      await shot('tools')
+      expect(/rag_search|web_search|read|tool/i.test(t), 'no tools listed')
+    })
+    await check('activity', 'Activity tab renders', async () => {
+      await click('button', 'Activity', { exact: true, within: 'main' })
+      await sleep(700)
+      await shot('activity')
+      await click('button', 'MCP servers', { exact: false, within: 'main' })
+    })
+    skip('registry-search', 'Search the MCP registry', 'reaches the public registry over the internet; left to a networked run')
+    await layoutCheck('extensions')
+  },
+
+  async dashboard() {
+    await go('Dashboard')
+    await check('ranges', 'Range buttons switch (24h…All)', async () => {
+      for (const r of ['24h', '30d', 'All', '7d']) {
+        await click('button', r, { exact: true })
+        await sleep(250)
+      }
+      const pressed = await c.eval(`[...document.querySelectorAll('main button[aria-pressed=true]')].map((b) => b.innerText.trim())`)
+      expect(pressed.includes('7d'), `7d not pressed: ${pressed}`)
+    })
+    await check('usage-chart', 'Usage reflects the chats sent', async () => {
+      await click('button', 'Calls', { exact: true })
+      await sleep(400)
+      const t = await main()
+      await shot('usage')
+      const m = t.match(/(\d+)\s+chats?\b/)
+      expect(m && Number(m[1]) > 0, `chat count: ${m?.[0]}`)
+      return m[0].replace(/\s+/, ' ')
+    })
+    await check('counts-link', 'Count tiles open their pages', async () => {
+      await click('button', ' skills', { within: 'main' })
+      await sleep(700)
+      expect(await has('textbox', 'Search skills'), 'did not open Skills')
+    })
+    await check('continue-setup', 'Continue setup reopens first-run setup', async () => {
+      await go('Dashboard')
+      if (!(await has('button', 'Continue setup'))) return 'setup card dismissed or done'
+      await click('button', 'Continue setup')
+      await c.waitFor(`/Set up Cloth/.test(document.body.innerText)`, { what: 'setup dialog' })
+      await shot('onboarding')
+      await click('button', 'Close setup').catch(() => settle())
+      await sleep(300)
+    })
+    await go('Dashboard')
+    await layoutCheck('dashboard')
+  },
+
+  async settings() {
+    await go('Settings')
+    if (phone && (await has('textbox', 'Search settings'))) return phoneSettings()
+    const sections = ['Models', 'Subagents', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Languages', 'Web search', 'Network', 'Phone', 'Swatches', 'MCP server', 'Dependencies', 'Data & about']
+    await check('sections', 'Every settings section opens', async () => {
+      const bad = []
+      for (const s of sections) {
+        const scoped = await has('button', s, { within: '[aria-label="Settings sections"]' })
+        if (!scoped) { bad.push(s); continue }
+        await click('button', s, { within: '[aria-label="Settings sections"]' })
+        await sleep(250)
+      }
+      expect(!bad.length, `missing sections: ${bad.join(', ')}`)
+      return `${sections.length} sections`
+    })
+    await check('find', 'Find a setting filters to matches', async () => {
+      const full = (await main()).length
+      await fill('textbox', 'Find a setting', 'parallel')
+      await sleep(500)
+      const t = await main()
+      await shot('find')
+      await fill('textbox', 'Find a setting', '')
+      // "parallel" lives in Subagents (max parallel jobs): the page narrows to that section.
+      expect(/Subagents/.test(t) && t.length < full * 0.6, `page did not narrow (${t.length} of ${full} chars)`)
+      return `${full} → ${t.length} chars`
+    })
+    await check('toggle-persist', 'A switch change is saved to settings and restored', async () => {
+      await click('button', 'Chat', { exact: true, within: '[aria-label="Settings sections"]' })
+      await sleep(400)
+      const get = `window.cloth.invoke('settings.get', []).then((r) => !r.value.codeChecks.off.includes('prettier'))`
+      const before = await c.eval(get)
+      await click('switch', 'Agents use Prettier')
+      await sleep(600)
+      const mid = await c.eval(get)
+      await click('switch', 'Agents use Prettier')
+      await sleep(600)
+      const after = await c.eval(get)
+      expect(before !== mid && before === after, `Prettier on: before ${before} → ${mid} → ${after}`)
+      return `Prettier on: ${before} → ${mid} → ${after} (saved each time)`
+    })
+    await check('phone-pairing', 'Phone section shows pairing and paired devices', async () => {
+      await click('button', 'Phone', { exact: true, within: '[aria-label="Settings sections"]' })
+      await sleep(600)
+      const t = await main()
+      await shot('phone')
+      expect(/Pair/i.test(t), 'no pairing control')
+      return /Headless|Chrome|Android|device/i.test(t) ? 'devices listed' : 'no devices yet'
+    })
+    await check('mcp-server', 'MCP server section shows this instance\'s port', async () => {
+      await click('button', 'MCP server', { within: '[aria-label="Settings sections"]' })
+      await sleep(500)
+      const ports = await c.eval(`[...document.querySelectorAll('main input')].map((i) => i.value)`)
+      expect(ports.includes('7911'), `port inputs: ${ports.filter((v) => /^\d{4}$/.test(v)).join(', ')}`)
+    })
+    await layoutCheck('settings')
+  }
+}
+
+/** Phone Settings: a list of sections, each opening as its own page with Back. */
+async function phoneSettings() {
+  const want = ['Models', 'Subagents', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Web search', 'Network', 'MCP server', 'Data & about']
+  await check('sections', 'Every phone settings section opens and returns with Back', async () => {
+    const bad = []
+    for (const s of want) {
+      if (!(await has('button', s, { exact: true, within: 'main' }))) { bad.push(`${s} (not listed)`); continue }
+      await click('button', s, { exact: true, within: 'main' })
+      await sleep(500)
+      if (!(await has('button', 'Back', { exact: true }))) bad.push(`${s} (no Back)`)
+      else { await click('button', 'Back', { exact: true }); await sleep(450) }
+    }
+    expect(!bad.length, bad.join(', '))
+    return `${want.length} sections; desktop-only here: Languages, Phone, Swatches, Dependencies`
+  })
+  await check('find', 'Search settings narrows to matches', async () => {
+    await fill('textbox', 'Search settings', 'parallel')
+    await sleep(500)
+    const t = await main()
+    await shot('find')
+    await fill('textbox', 'Search settings', '')
+    expect(/Subagents|parallel/i.test(t), 'no match for "parallel"')
+  })
+  await check('toggle-persist', 'A switch change on the phone is saved on the PC and restored', async () => {
+    const get = `window.cloth.invoke('settings.get', []).then((r) => !r.value.codeChecks.off.includes('prettier'))`
+    for (const s of ['Coding rules', 'Chat']) {
+      await click('button', s, { exact: true, within: 'main' })
+      await sleep(500)
+      if (await has('switch', 'Agents use Prettier')) break
+      await click('button', 'Back', { exact: true }); await sleep(400)
+    }
+    const before = await c.eval(get)
+    await click('switch', 'Agents use Prettier'); await sleep(800)
+    const mid = await c.eval(get)
+    await click('switch', 'Agents use Prettier'); await sleep(800)
+    const after = await c.eval(get)
+    await shot('switch')
+    await click('button', 'Back', { exact: true }).catch(() => {})
+    expect(before !== mid && before === after, `Prettier on: ${before} → ${mid} → ${after}`)
+    return `Prettier on: ${before} → ${mid} → ${after} (saved on the PC each time)`
+  })
+  await check('mcp-server', 'MCP server section shows the PC\'s port', async () => {
+    await click('button', 'MCP server', { exact: true, within: 'main' })
+    await sleep(500)
+    const ports = await c.eval(`[...document.querySelectorAll('main input')].map((i) => i.value)`)
+    const t = await main()
+    await click('button', 'Back', { exact: true })
+    expect(ports.includes('7911') || t.includes('7911'), 'port 7911 not shown')
+  })
+  await layoutCheck('settings')
+}
+
+const order = ['onboarding', 'shell', 'models', 'chat', 'knowledge', 'skills', 'agents', 'automations', 'boards', 'swatches', 'extensions', 'dashboard', 'settings']
+for (const f of order) {
+  if (only && !only.includes(f)) continue
+  feature = f
+  const t0 = Date.now()
+  process.stdout.write(`[journeys] ${label} › ${f} … `)
+  try { await FEATURES[f]() } catch (e) { results.push({ feature: f, id: 'aborted', what: 'feature run', status: 'fail', detail: e.message, ms: 0 }) }
+  const mine = results.filter((r) => r.feature === f)
+  console.log(`${mine.filter((r) => r.status === 'pass').length}/${mine.length} pass (${Date.now() - t0}ms)`)
+}
+
+const env = { target: targetName, label, viewport: await c.eval(`({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, ua: navigator.userAgent })`), at: new Date().toISOString() }
+writeFileSync(join(out, 'results.json'), JSON.stringify({ env, results }, null, 2))
+const md = [`# ${label} (${env.viewport.w}×${env.viewport.h} @${env.viewport.dpr}x)`, '', '| Feature | Check | Status | Detail |', '|---|---|---|---|',
+  ...results.map((r) => `| ${r.feature} | ${r.what} | ${r.status.toUpperCase()} | ${String(r.detail ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')} |`)].join('\n')
+writeFileSync(join(out, 'results.md'), md)
+const tally = results.reduce((a, r) => ((a[r.status] = (a[r.status] ?? 0) + 1), a), {})
+console.log(`[journeys] ${label}: ${JSON.stringify(tally)} → ${join(out, 'results.md')}`)
+c.close()
+process.exit(0)
