@@ -9,7 +9,7 @@ unloads. The read-only page checks live in [models.md](./models.md) (`local-tabl
 
 Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, upscaling, transcription, classification):
 
-- `<kind>-download` Lemonade catalog › choose the model › Download: the pill shows `Downloading N%`, then `On this PC`;
+- `<kind>-download` Add local model › Lemonade catalog › search and choose the model › Download to Lemonade: the dialog closes, Local selects it, the pill shows `Downloading N%`, then `On this PC`;
   Lemonade's `/models` lists it as downloaded.
 - `<kind>-listed` chat, embedding and image models reach the `run-lemonade` provider with the right flags
   (`reasoning`, `vision`, `embedding`, `image`); rerankers, speech, classifiers and upscalers are in no model list,

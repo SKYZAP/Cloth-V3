@@ -364,12 +364,21 @@ const FEATURES = {
       const info = await lemModel(m.id)
       if (!info) { skip(m.kind, `Lemonade ${m.kind} model`, `${m.id} is no longer in Lemonade's catalog`); continue }
       downloadedBefore[m.id] = !!info.downloaded
-      await check(`${m.kind}-download`, `${m.kind}: Download from the Lemonade catalog (${m.id})`, async () => {
+      await check(`${m.kind}-download`, `${m.kind}: Add local model › Lemonade catalog › Download to Lemonade (${m.id})`, async () => {
         await openLocal()
-        await select(m.id, info.downloaded ? 'All' : 'Lemonade catalog')
-        if (info.downloaded) return 'already on this PC (download not exercised)'
-        expect(/In the catalog/.test(await pill(m.id)), `pill: ${await pill(m.id)}`)
-        await click('button', 'Download', { exact: true, within: panelSel(m.id) })
+        if (info.downloaded) {
+          await select(m.id, 'All')
+          return 'already on this PC (download not exercised)'
+        }
+        // The catalog lives in Add local model; Local lists only what's on this PC.
+        await click('button', 'Add local model', { exact: true })
+        await click('button', 'Lemonade catalog', { exact: true, within: '[role=dialog]' })
+        await fill('textbox', 'Search Lemonade’s catalog', m.id)
+        await sleep(400)
+        await click('button', m.id, { within: '[role=dialog] ul[aria-label="Lemonade catalog"]' })
+        await click('button', 'Download to Lemonade', { exact: true, within: '[role=dialog]' })
+        // The dialog closes and Local selects the model, its download under way.
+        await c.waitFor(`!!document.querySelector(${JSON.stringify(panelSel(m.id))})`, { what: `${m.id} settings`, timeout: 15000 })
         let sawProgress = false
         const done = await until(async () => { const p = (await pill(m.id)) ?? ''; if (/Downloading/.test(p)) sawProgress = true; return /On this PC|Loaded/.test(p) ? p : null }, 20 * 60_000)
         expect(done, 'download did not finish')

@@ -13,8 +13,8 @@ model, and the Local, Arena and Evals tabs.
 - `add-provider-dialog` the dialog lists provider kinds (OpenAI, Anthropic, LM Studio, Ollama, …) and cancels.
 - `tab-local`, `tab-arena`, `tab-evals`, `tab-library` each tab renders.
 - `local-table` Models › Local lists every local model in one table, whichever engine runs it (Cloth's llama.cpp
-  runners and Lemonade Server's models), grouped Running / On this PC, with All / Running / On disk filters (and
-  Lemonade catalog while Lemonade runs).
+  runners and Lemonade Server's models on this PC), grouped Running / On this PC, with All / Running / On disk
+  filters. Lemonade's catalog is in Add local model (Hugging Face / Lemonade catalog switch while Lemonade runs).
 - `local-settings` choosing a model opens its settings panel beside the table (stacked under it on narrow windows
   and phones): llama.cpp models get Memory, Context, Hardware, Speed, Reasoning, Sampling, Server; Lemonade models
   get Memory, Load options, Model, Lemonade server. The section tabs jump and follow the scroll; Save is pinned.
