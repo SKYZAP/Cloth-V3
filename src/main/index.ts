@@ -222,6 +222,8 @@ else {
     services.boards.start()
     void services.updates.checkIfDue()
     await Promise.all([services.mcp.restart(), services.remote.restart(), services.swatches.restart()])
+    // The MCP servers chats use run from start-up, so their tools are there for the first message.
+    void services.mcpClients.startAll()
     mark('servers')
     if (process.env.CLOTH_STARTUP_TRACE && mainWindow) {
       // When the page first drew, on the same clock (its timeOrigin is wall-clock time too).

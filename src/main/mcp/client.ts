@@ -136,14 +136,17 @@ export class McpClientService {
     private approvals?: ApprovalService,
     private openUrl: (url: string) => void = (url) => this.ctx.log('mcp-client', 'open this address to sign in:', url)
   ) {
-    // A server whose connection changed restarts; a removed or disabled one stops. Other changes (whether to
-    // ask before its tools run, on in new chats) apply to the running server as they are.
+    // Servers run whenever they are switched on: an added or turned-on server starts, one whose connection
+    // changed restarts, a removed or turned-off one stops. Other changes (whether to ask before its tools run,
+    // on in new chats) apply to the running server as they are.
     settings.onChange((next, prev) => {
       const before = new Map(prev.mcpClients.map((c) => [c.id, c]))
       for (const c of next.mcpClients) {
         const old = before.get(c.id)
-        if (!old) continue
-        if (connectionKey(old) !== connectionKey(c) || !c.enabled) void this.stop(c.id)
+        if (!c.enabled) {
+          if (old) void this.stop(c.id)
+        } else if (!old || !old.enabled) void this.start(c.id).catch(() => undefined)
+        else if (connectionKey(old) !== connectionKey(c)) void this.stop(c.id).then(() => this.start(c.id).catch(() => undefined))
         else {
           const conn = this.conns.get(c.id)
           if (conn) conn.config = c
@@ -152,8 +155,8 @@ export class McpClientService {
       for (const id of before.keys()) if (!next.mcpClients.some((c) => c.id === id)) void this.stop(id)
       // Servers added, changed or removed anywhere (a chat's add_mcp_server, setup's import, the phone): pages showing them reload.
       if (JSON.stringify(next.mcpClients) !== JSON.stringify(prev.mcpClients)) this.changed()
-      // A new certificate applies on the next start: running servers restart with it when a chat uses them.
-      if (next.webCaCertPath !== prev.webCaCertPath) for (const id of [...this.conns.keys()]) void this.stop(id)
+      // A new certificate applies on the next start: running servers restart with it.
+      if (next.webCaCertPath !== prev.webCaCertPath) for (const id of [...this.conns.keys()]) void this.stop(id).then(() => this.start(id).catch(() => undefined))
     })
   }
 
@@ -199,6 +202,11 @@ export class McpClientService {
         /* listener errors stay isolated */
       }
     }
+  }
+
+  /** Start every switched-on server (Cloth's start-up). Errors are kept in each server's status. */
+  startAll(): Promise<void> {
+    return this.ensure(this.configs().filter((c) => c.enabled).map((c) => c.id))
   }
 
   /** Start the given servers if they aren't running (errors are kept in their status, not thrown). */

@@ -28,7 +28,7 @@ export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; 
           ? `Sign in to ${c.name} to use its tools.`
           : state === 'error'
             ? `${look.short}.`
-            : 'Not running. It starts when a chat uses one of its tools.'
+            : 'Stopped. Restart it to give chats its tools again.'
 
   return (
     <>
@@ -69,8 +69,8 @@ export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; 
               )}
               {c.enabled ? (
                 state !== 'auth' && (
-                  <Button size="sm" icon={state === 'ready' || state === 'error' ? <ArrowClockwise size={12} /> : undefined} disabled={state === 'starting'} onClick={() => servers.restart(c.id)}>
-                    {state === 'ready' ? 'Restart' : state === 'error' ? 'Try again' : 'Start now'}
+                  <Button size="sm" icon={<ArrowClockwise size={12} />} disabled={state === 'starting'} onClick={() => servers.restart(c.id)}>
+                    Restart
                   </Button>
                 )
               ) : (
@@ -141,7 +141,7 @@ export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; 
                 </li>
               ))}
             </ul>
-            {!tools.length && <p className="px-1.5 py-2 text-caption text-dim">{state === 'auth' ? 'Sign in to see its tools.' : 'Start it to see its tools.'}</p>}
+            {!tools.length && <p className="px-1.5 py-2 text-caption text-dim">{state === 'auth' ? 'Sign in to see its tools.' : state === 'starting' ? 'Starting…' : 'Restart it to see its tools.'}</p>}
             {tools.length > 0 && !shown.length && <p className="px-1.5 py-2 text-caption text-dim">No tool matches “{filter.trim()}”.</p>}
           </div>
 

@@ -105,6 +105,65 @@ describe('external MCP servers', () => {
       faux.unregister()
     }
   }, 30_000)
+
+  it('starts servers when they are added or turned on, and stops them when turned off', async () => {
+    const { services } = makeServices()
+    stop = () => services.mcpClients.stopAll()
+    const state = () => services.mcpClients.status().find((s) => s.id === 'mcs_echo')?.state
+    const until = async (want: string) => {
+      for (let i = 0; i < 200 && state() !== want; i++) await new Promise((r) => setTimeout(r, 50))
+      return state()
+    }
+    services.settings.update({ mcpClients: [echo()] })
+    expect(await until('ready')).toBe('ready')
+    services.settings.update({ mcpClients: [echo({ enabled: false })] })
+    expect(await until('off')).toBe('off')
+    services.settings.update({ mcpClients: [echo()] })
+    expect(await until('ready')).toBe('ready')
+    // Start-up starts every switched-on server.
+    await services.mcpClients.stopAll()
+    expect(state()).toBe('off')
+    await services.mcpClients.startAll()
+    expect(state()).toBe('ready')
+  }, 30_000)
+
+  it('lets a chat call a big server\'s tools in the same turn it loads them with mcp_discover', async () => {
+    const { services } = makeServices()
+    stop = () => services.mcpClients.stopAll()
+    services.settings.update({ mcpClients: [echo({ env: { EXTRA_TOOLS: '30' } })] })
+    await services.mcpClients.start('mcs_echo')
+    const seen: Context[] = []
+    const faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux-mcp' })
+    faux.setResponses([
+      (ctx) => {
+        seen.push(ctx)
+        return fauxAssistantMessage([fauxToolCall('mcp_discover', { server: 'echo' })], { stopReason: 'toolUse' })
+      },
+      (ctx) => {
+        seen.push(ctx)
+        return fauxAssistantMessage([fauxToolCall('mcp__echo__echo', { text: 'after discover' })], { stopReason: 'toolUse' })
+      },
+      (ctx) => {
+        seen.push(ctx)
+        return fauxAssistantMessage('done')
+      }
+    ])
+    try {
+      const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
+      const chat = services.chat.create({ model: { providerId: provider.id, modelId: 'faux-1' }, knowledgeEnabled: false })
+      // The chat's setup lists the server's tools even while they wait behind mcp_discover.
+      const setup = await services.chat.setup(chat.id)
+      expect(setup.tools.filter((t) => t.name.startsWith('mcp__echo__'))).toHaveLength(33)
+      await services.chat.send(chat.id, 'use the echo tool')
+      for (let i = 0; i < 200 && services.chat.isRunning(chat.id); i++) await new Promise((r) => setTimeout(r, 50))
+      // The tool runs (before the fix it was missing until the next message, so the call failed).
+      expect(seen).toHaveLength(3)
+      const results = JSON.stringify(seen[2].messages.filter((m) => m.role === 'toolResult'))
+      expect(results).toContain('echo: after discover')
+    } finally {
+      faux.unregister()
+    }
+  }, 30_000)
 })
 
 describe('skills written for Claude Code', () => {

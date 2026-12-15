@@ -271,7 +271,8 @@ describe('Phase 4: Deferred MCP, Mid-Turn Tool Hot-Reload & Outbound Hub', () =>
       mcpServers: ['srv1']
     }
     const deferred = services.mcpClients.deferredServers(scope)
-    expect(deferred).toEqual([{ id: 'srv1', name: 'demo-mcp', state: 'off', toolCount: 1 }])
+    // Adding a switched-on server starts it; until it is ready its tools count from what it offered before.
+    expect(deferred).toEqual([{ id: 'srv1', name: 'demo-mcp', state: 'starting', toolCount: 1 }])
 
     const discovered = await services.mcpClients.discover(['srv1'], { query: 'screenshot', load: false })
     expect(discovered).toHaveLength(1)

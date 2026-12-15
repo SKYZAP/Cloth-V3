@@ -669,7 +669,9 @@ export function ServersView({ back, target: session, update, m, status }: { back
               ? 'Failed to start. See MCP servers'
               : st?.state === 'starting'
                 ? 'Starting…'
-                : 'Lists its tools once it starts'
+                : st?.state === 'auth'
+                  ? 'Needs sign-in. See MCP servers'
+                  : 'Stopped. Restart it in MCP servers'
         return { c, own, onTools, st, on, desc, tokens: sum(onTools), toolNames: own.map((t) => t.name.split('__')[2] ?? t.name) }
       }),
     [configs, external, serverOf, isOn, status, chosen]
@@ -687,18 +689,6 @@ export function ServersView({ back, target: session, update, m, status }: { back
     <Drill title="MCP" back={back} total={total} search={q} onSearch={setQ} placeholder="Filter MCP servers" filters={configs.length ? <OnOffChips value={chip} onChange={setChip} counts={counts} /> : undefined}>
       {shown.map((r) => (
         <Row key={r.c.id} mono title={r.c.name} sub={r.desc} tokens={r.on && r.own.length ? r.tokens : undefined} dim={!r.on} onClick={() => setOpenId(r.c.id)}>
-          {r.st?.state !== 'ready' && r.st?.state !== 'starting' && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                void api.mcp.startClient(r.c.id).catch(() => undefined)
-              }}
-              onKeyDown={(e) => e.stopPropagation()}
-              className="shrink-0 rounded-md px-1.5 py-0.5 text-caption text-dim hover:bg-elev-2 hover:text-fg"
-            >
-              Start
-            </button>
-          )}
           <Toggle on={r.on} onChange={() => setServer(r.c.id, !r.on)} label={`Use ${r.c.name} in this chat`} />
           <CaretRight size={12} className="shrink-0 text-dim" />
         </Row>
@@ -745,11 +735,6 @@ function ServerPage({ row, m, initialQuery, back, setServer }: { row: ServerRow;
       {!own.length && (
         <Nothing>
           {row.desc}
-          {row.st?.state !== 'ready' && row.st?.state !== 'starting' && (
-            <button onClick={() => void api.mcp.startClient(c.id).catch(() => undefined)} className="ml-2 rounded-md px-1.5 py-0.5 text-caption text-muted hover:bg-elev-2 hover:text-fg">
-              Start
-            </button>
-          )}
         </Nothing>
       )}
     </Drill>

@@ -22,7 +22,7 @@ export function stateOf(c: McpClientConfig, servers: ExternalServers): { short: 
     case 'error':
       return { short: c.transport === 'http' ? 'Couldn’t connect' : 'Couldn’t start', tone: 'bad', group: 'needs', dot: STATE.error.dot }
     default:
-      return { short: 'Starts when used', tone: 'dim', group: 'ready', dot: 'bg-info' }
+      return { short: 'Stopped', tone: 'dim', group: 'ready', dot: STATE.off.dot }
   }
 }
 

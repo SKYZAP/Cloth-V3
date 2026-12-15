@@ -14,7 +14,8 @@ const FAKE_CA = `-----BEGIN CERTIFICATE-----\nMIIBfakeprivateca\n-----END CERTIF
 describe('MCP servers list', () => {
   it('tells pages when servers are added anywhere, not only from the MCP page', () => {
     const { services, events } = makeServices()
-    const server: McpClientConfig = { id: 'mcp_x', name: 'x', transport: 'stdio', command: 'npx', args: [], env: {}, enabled: true, defaultOn: false, approval: 'ask' }
+    const server: McpClientConfig = { id: 'mcp_x', name: 'x', transport: 'stdio', command: 'npx', args: [], env: {}, enabled: false, defaultOn: false, approval: 'ask' }
+    // Switched off, so adding it starts nothing (a start would report its own changes).
     const changed = () => events.filter((e) => e.channel === 'mcpClients').length
     services.settings.update({ mcpClients: [server] })
     expect(changed()).toBe(1)

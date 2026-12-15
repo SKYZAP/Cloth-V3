@@ -877,7 +877,7 @@ export class AgentRuntime {
     const est = (s: string) => Math.ceil(s.length / 4)
     const model = { providerId: '', modelId: '' }
     const live = new Set(this.toolset({ model, scope }).map((t) => t.name))
-    const full: ToolScope = { ...scope, webEnabled: true, customTools: true, subagents: true, images: true, skillsEnabled: true, knowledgeEnabled: true, codeIntel: true, disabledTools: [], skillsOff: [], mcpServers: servers }
+    const full: ToolScope = { ...scope, webEnabled: true, customTools: true, subagents: true, images: true, skillsEnabled: true, knowledgeEnabled: true, codeIntel: true, disabledTools: [], skillsOff: [], mcpServers: servers, mcpLoaded: new Set(servers) }
     const tools = this.toolset({ model, scope: full }).map((t) => ({
       name: t.name,
       description: t.description,
@@ -2985,6 +2985,12 @@ export class ChatService {
       return
     }
     const history = this.rawMessages(id)
+    // Set before the agent is made: its tools get a copy of the scope, so a hook added later never reaches
+    // mcp_discover or tool_create, and tools they load would only arrive on the next message.
+    let toolsDirty = false
+    scope.onToolsChanged = () => {
+      toolsDirty = true
+    }
     const agent = this.runtime.createAgent({ model: session.model, scope, thinking: session.thinking, history, systemPrompt })
     // Tell the agent the chat's permission mode when it is new or changed since the last run.
     const mode = permissionSection(session.permissions, { workspace: session.workspace, container: session.container })
@@ -3026,10 +3032,6 @@ export class ChatService {
     const model = session.model
     // Mid-turn tool hot-reload: when tool_create, mcp_discover, or a late-starting MCP server changes the
     // available tools, rebuild the toolset before the next LLM call so pi-agent-core announces the diff.
-    let toolsDirty = false
-    scope.onToolsChanged = () => {
-      toolsDirty = true
-    }
     const offMcpTools = this.runtime.mcpClients?.onToolsChanged((serverId) => {
       if (scope.mcpServers?.includes(serverId)) toolsDirty = true
     })
