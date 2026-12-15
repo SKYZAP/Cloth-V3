@@ -198,6 +198,8 @@
         }
       ],
       "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "hardenedRuntime": false,
       "artifactName": "Cloth-${version}-mac-${arch}.${ext}"
     },
     "linux": {
