@@ -19,7 +19,7 @@ import { diffusionKit, imageModelName } from '@shared/diffusion'
 import { errorMessage, type Ctx } from '../core/context'
 import { isImageModelId, isReasoningModelId, type ProviderService } from '../providers/providers'
 import { findOnPath } from '../agent/lsp'
-import { killTree } from '../web/process'
+import { stopTree } from '../web/process'
 import { downloadFile, USER_AGENT, type Fetch } from './download'
 import { isTarGz, untarGz } from './untar'
 import { unzip } from './zip'
@@ -138,8 +138,9 @@ export function defaultLemonadeDeps(): LemonadeDeps {
   return {
     spawn: (file, args, opts) =>
       nodeSpawn(file, args, { cwd: opts.cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' }),
+    // Lemonade takes seconds to shut down (longer with models loaded): wait for it, so it doesn't outlive Cloth.
     kill: async (child) => {
-      if (child.pid) await killTree(child.pid)
+      if (child.pid) await stopTree(child.pid, 8000)
       else child.kill()
     },
     fetch: (...a) => fetch(...a),

@@ -20,6 +20,37 @@ export function killTree(pid: number): Promise<void> {
   })
 }
 
+/** Whether a process is still alive (signal 0 only checks; a process we may not signal still counts as alive). */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
+ * Stop a process and its children and wait until it has gone: ask first (SIGTERM), then force it (SIGKILL)
+ * if it is still running after `graceMs`. For servers that take a while to shut down and must not outlive Cloth.
+ */
+export async function stopTree(pid: number, graceMs: number): Promise<void> {
+  await killTree(pid)
+  if (process.platform === 'win32') return
+  const until = Date.now() + graceMs
+  while (alive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
+  if (!alive(pid)) return
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
 export function run(file: string, args: string[], opts: { timeoutMs: number; cwd?: string; signal?: AbortSignal; maxBuffer?: number; env?: NodeJS.ProcessEnv }): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve, reject) => {
     const child = execFile(
