@@ -14,7 +14,7 @@ import type {
   ModelInfo,
   Provider
 } from '@shared/types'
-import { lemonadeListId, lemonadeRole } from '@shared/lemonade'
+import { buildLemonadeLlamaArgs, lemonadeListId, lemonadeRole, lemonadeUserModelName } from '@shared/lemonade'
 import { diffusionKit, imageModelName } from '@shared/diffusion'
 import { errorMessage, type Ctx } from '../core/context'
 import { isImageModelId, isReasoningModelId, type ProviderService } from '../providers/providers'
@@ -196,6 +196,8 @@ export class LemonadeService {
   private logs: string[] = []
   private partial = { out: '', err: '' }
   private activeDownloads = new Map<string, AbortController>()
+  /** Optional hook invoked once Lemonade transitions into a healthy running/external state. */
+  onReady: (() => void) | null = null
 
   constructor(
     private ctx: Ctx,
@@ -296,12 +298,14 @@ export class LemonadeService {
   async refreshStatus(): Promise<LemonadeStatus> {
     try {
       const h = await this.fetchHealth(2500)
+      const wasReady = this.state === 'running' || this.state === 'external'
       this.version = h.version ?? this.version
       this.loadedModels = parseLoadedModels(h)
       this.maxLoadedModels = h.max_models
       this.error = undefined
       this.state = this.child ? 'running' : 'external'
       await this.syncProvider().catch(() => undefined)
+      if (!wasReady) this.onReady?.()
     } catch {
       if (!this.child) {
         if (this.state === 'external' || this.state === 'running') {
@@ -386,6 +390,7 @@ export class LemonadeService {
       this.error = undefined
       await this.syncProvider().catch(() => undefined)
       this.emitStatus()
+      this.onReady?.()
       return this.status()
     } catch {
       /* not running yet — proceed to spawn */
@@ -654,9 +659,136 @@ export class LemonadeService {
     return name
   }
 
+  /** Ensure Lemonade Server is running (auto-starts it if installed and stopped). */
+  async ensureRunning(): Promise<LemonadeStatus> {
+    const st = await this.refreshStatus()
+    if (st.state === 'running' || st.state === 'external') return st
+    if (st.installed) {
+      const started = await this.start()
+      if (started.state === 'running' || started.state === 'external') return started
+      throw new Error(started.error || 'Lemonade Server did not start.')
+    }
+    throw new Error('Install Lemonade Server first (Models › Local).')
+  }
+
+  /**
+   * Pulls a Hugging Face GGUF (chat, vision, embedding, reranking, or preset) directly into Lemonade Server
+   * under a `user.<name>` entry. Resolves once registered & downloading; returns the Lemonade model name.
+   */
+  async addHubModel(input: {
+    repo: string
+    quant?: string
+    file?: string
+    projector?: string | null
+    name?: string
+    reasoning?: boolean
+    embedding?: boolean
+    reranking?: boolean
+    recipeOptions?: Record<string, string | number>
+  }): Promise<string> {
+    await this.ensureRunning()
+    const repoName = input.repo.split('/')[1] ?? input.repo
+    const rawName = input.name?.trim() || `${repoName.replace(/[-_]?GGUF$/i, '')}${input.quant ? `-${input.quant}` : ''}`
+    const baseName = lemonadeUserModelName(rawName)
+    const checkpoint = `${input.repo}:${(input.quant || input.file || '').trim()}`
+    if (!input.quant?.trim() && !input.file?.trim()) throw new Error('Choose a GGUF file or quantization to download.')
+
+    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string }[] }).data ?? []) : []
+    let name = baseName
+    for (let n = 2; ; n++) {
+      const hit = known.find((m) => m.id === name || `user.${m.id}` === name)
+      if (!hit) break
+      if (hit.checkpoint === checkpoint) {
+        name = hit.id.startsWith('user.') ? hit.id : `user.${hit.id}`
+        break
+      }
+      name = `${baseName}-${n}`
+    }
+
+    const labels: string[] = []
+    if (input.embedding) labels.push('embeddings')
+    if (input.reranking) labels.push('reranking')
+    if (input.reasoning) labels.push('reasoning')
+    if (input.projector) labels.push('vision')
+
+    const defaultArgs = buildLemonadeLlamaArgs({ flashAttention: true, kvQuant: 'q8_0', cacheReuse: 256 })
+    const recipeOptions: Record<string, string | number> = {
+      ctx_size: 32768,
+      ...(defaultArgs ? { llamacpp_args: defaultArgs } : {}),
+      ...(input.recipeOptions ?? {})
+    }
+
+    const done = this.pull({
+      modelName: name,
+      checkpoint,
+      recipe: 'llamacpp',
+      ...(input.projector ? { mmproj: basename(input.projector), vision: true } : {}),
+      ...(labels.length ? { labels } : {}),
+      ...(input.reasoning ? { reasoning: true } : {}),
+      ...(input.embedding ? { embedding: true } : {}),
+      ...(input.reranking ? { reranking: true } : {}),
+      recipeOptions
+    })
+    done.catch((err) => this.ctx.log('lemonade', `download of ${name} failed: ${errorMessage(err)}`))
+    // Give Lemonade a moment to register the `user.*` entry so it appears in the table right away.
+    await new Promise((r) => setTimeout(r, 1200))
+    this.emitStatus()
+    return name
+  }
+
+  /**
+   * Registers an existing local `.gguf` file on disk into Lemonade Server (`source: 'local_path'`, zero copy).
+   * Idempotent: if the same file path is already registered, returns its existing Lemonade name.
+   */
+  async registerLocalGguf(input: {
+    path: string
+    mmprojPath?: string | null
+    name?: string
+    reasoning?: boolean
+    embedding?: boolean
+    reranking?: boolean
+    recipeOptions?: Record<string, string | number>
+  }): Promise<string> {
+    await this.ensureRunning()
+    const baseName = lemonadeUserModelName(input.name?.trim() || basename(input.path))
+    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string; checkpoints?: Record<string, string> }[] }).data ?? []) : []
+    const existing = known.find((m) => m.checkpoint === input.path || m.checkpoints?.main === input.path)
+    if (existing) {
+      await this.syncProvider().catch(() => undefined)
+      this.emitStatus()
+      return existing.id
+    }
+    let name = baseName
+    for (let n = 2; ; n++) {
+      const hit = known.find((m) => m.id === name || `user.${m.id}` === name)
+      if (!hit) break
+      name = `${baseName}-${n}`
+    }
+    const labels: string[] = []
+    if (input.embedding) labels.push('embeddings')
+    if (input.reranking) labels.push('reranking')
+    if (input.reasoning) labels.push('reasoning')
+    if (input.mmprojPath) labels.push('vision')
+
+    await this.pull({
+      modelName: name,
+      recipe: 'llamacpp',
+      source: 'local_path',
+      checkpoint: input.path,
+      ...(input.mmprojPath ? { mmproj: input.mmprojPath, vision: true } : {}),
+      ...(labels.length ? { labels } : {}),
+      ...(input.reasoning ? { reasoning: true } : {}),
+      ...(input.embedding ? { embedding: true } : {}),
+      ...(input.reranking ? { reranking: true } : {}),
+      ...(input.recipeOptions ? { recipeOptions: input.recipeOptions } : {})
+    })
+    return name
+  }
+
   private async requireUp(): Promise<void> {
-    const s = await this.refreshStatus()
-    if (s.state !== 'running' && s.state !== 'external') throw new Error('Start Lemonade first: it runs image models (Models › Local › Lemonade).')
+    await this.ensureRunning()
   }
 
   cancelPull(modelName: string): void {
@@ -765,6 +897,7 @@ export class LemonadeService {
         await this.syncProvider().catch(() => undefined)
         this.ctx.log('lemonade', `Lemonade Server ready at ${this.baseUrl()}`)
         this.emitStatus()
+        this.onReady?.()
         return
       } catch {
         /* still starting */

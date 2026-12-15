@@ -138,6 +138,8 @@ export function createApi(s: Services): ClothApi {
       models: (showAll) => s.lemonade.models(showAll),
       pull: (input) => s.lemonade.pull(input),
       addImageModel: (input) => s.lemonade.addImageModel(input),
+      addHubModel: (input) => s.lemonade.addHubModel(input),
+      registerLocalGguf: (input) => s.lemonade.registerLocalGguf(input),
       cancelPull: async (modelName) => s.lemonade.cancelPull(modelName),
       load: (input) => s.lemonade.load(input),
       unload: (modelName) => s.lemonade.unload(modelName),
@@ -475,7 +477,12 @@ export function createApi(s: Services): ClothApi {
       searchModels: (query) => s.runs.searchModels(query),
       hubFiles: (repo, params) => s.runs.hubFiles(repo, params),
       addHubModel: (input) => s.runs.addHubModel(input),
-      setUpImageModel: (id) => s.runs.setUpImageModel(id)
+      setUpImageModel: (id) => s.runs.setUpImageModel(id),
+      featured: async () => s.runs.featuredModels(),
+      addLocalFile: (input) => s.runs.addLocalFile(input),
+      migrateToLemonade: () => s.runs.migrateStandardRunnersToLemonade(),
+      migratedNotice: async () => s.runs.migratedNotice(),
+      dismissMigratedNotice: async () => s.runs.dismissMigratedNotice()
     },
     containers: {
       status: (force) => s.containers.status(force),

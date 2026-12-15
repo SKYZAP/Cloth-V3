@@ -45,7 +45,7 @@ function readHidden(): boolean {
 export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner: { id: string; name: string } | null; prefer: Source; lemonade: boolean; lemonadeExternal?: boolean }) {
   const runnerLines = useRunnerLog(runner?.id ?? null)
   const lemonadeLines = useLemonade((s) => s.logs)
-  const sources = useMemo(() => [...(runner ? (['runner'] as const) : []), ...(lemonade ? (['lemonade'] as const) : [])], [runner, lemonade])
+  const sources = useMemo(() => [...(lemonade ? (['lemonade'] as const) : []), ...(runner ? (['runner'] as const) : [])], [runner, lemonade])
   const [source, setSource] = useState<Source>(prefer)
   const [hidden, setHidden] = useState(readHidden)
   const [filter, setFilter] = useState('')
@@ -99,7 +99,7 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
     setTimeout(() => setCopied(false), 1200)
   }
 
-  const label = (s: Source) => (s === 'runner' ? (runner?.name ?? 'Model') : 'Lemonade Server')
+  const label = (s: Source) => (s === 'runner' ? `${runner?.name ?? 'Model'} (PrismML)` : 'Lemonade Server')
 
   return (
     <section aria-label="Logs" className={clsx('flex min-w-0 shrink-0 flex-col overflow-hidden rounded-[12px] border border-line bg-panel', hidden ? '' : 'h-[300px] min-[1100px]:h-[220px]')}>

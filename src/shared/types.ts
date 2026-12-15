@@ -2377,3 +2377,38 @@ export type LemonadeEvent =
       state: 'downloading' | 'extracting' | 'done' | 'cancelled' | 'error'
       error?: string
     }
+
+/** Curated local model preset offered in Add local model › Featured (and pinned in Local when PrismML). */
+export interface FeaturedLocalModel {
+  id: RunnerBuiltin
+  name: string
+  /** 'prism' runs on Cloth's managed PrismML llama.cpp backend; 'lemonade' pulls directly into Lemonade Server. */
+  backend: 'prism' | 'lemonade'
+  /** Pinned directly in Models › Local even before its weights are downloaded. */
+  pinned: boolean
+  repo: string
+  quant: string
+  /** Relative filename inside the HF repo (first shard for split GGUFs), used for Lemonade pulls. */
+  modelFile: string
+  /** Optional relative vision projector filename inside the HF repo. */
+  mmprojFile: string | null
+  weightsGB: number
+  visionGB: number
+  kvPer32K: number
+  contextSize: number
+  estSpeed: string
+  note: string
+  /** Tuned Lemonade llamacpp_args when `backend === 'lemonade'`. */
+  llamacppArgs?: string
+}
+
+/** Result of automatically registering legacy non-PrismML llama.cpp runners into Lemonade on upgrade. */
+export interface LemonadeMigrationResult {
+  migrated: { runnerName: string; lemonadeName: string }[]
+  skipped: number
+}
+
+/** Result of importing a local `.gguf` file from disk (auto-routed to Lemonade or PrismML). */
+export type LocalImportResult =
+  | { backend: 'lemonade'; name: string }
+  | { backend: 'prism'; runner: Runner }

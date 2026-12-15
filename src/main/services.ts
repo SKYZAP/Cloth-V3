@@ -148,6 +148,10 @@ export function createServices(opts: {
   const runs = new RunService(ctx, providers, opts.run)
   const lemonade = new LemonadeService(ctx, providers, opts.lemonade)
   runs.imageRegistrar = (def) => lemonade.registerImageModel(def)
+  runs.localGgufRegistrar = (def) => lemonade.registerLocalGguf(def)
+  lemonade.onReady = () => {
+    void runs.migrateStandardRunnersToLemonade().catch((err) => ctx.log('lemonade', `runner migration skipped: ${err instanceof Error ? err.message : String(err)}`))
+  }
   const web = new WebService(ctx, settings)
   const rag = new RagService(
     ctx,

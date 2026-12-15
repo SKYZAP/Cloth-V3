@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { assetPatterns } from '../src/main/run/engines'
 import { parseNvidiaSmi } from '../src/main/run/hardware'
 import {
+  buildLemonadeLlamaArgs,
+  isPrismTernaryRef,
+  lemonadeUserModelName,
+  parseLemonadeLlamaArgs
+} from '../src/shared/lemonade'
+import {
   buildLemonadeCommand,
   LEMONADE_PROVIDER_ID,
   lemonadeModelToInfo,
@@ -285,5 +291,72 @@ describe('Lemonade Server integration', () => {
 
     const gpus = parseNvidiaSmi('NVIDIA GeForce RTX 4090, 24564, 21000\n')
     expect(gpus).toEqual([{ name: 'NVIDIA GeForce RTX 4090', totalMiB: 24564, freeMiB: 21000, vendor: 'nvidia' }])
+  })
+
+  it('round-trips structured Lemonade llamacpp_args and strips router-owned flags', () => {
+    const raw = '-m /ignore.gguf --port 8080 --jinja -fa on -ctk q8_0 -ctv q8_0 --cache-reuse 256 --temp 1.0 --min-p 0 --top-p 0.95 --top-k 20 --reasoning-preserve --lazy-mode on -ot per_layer_token_embd=CPU'
+    const parsed = parseLemonadeLlamaArgs(raw)
+    expect(parsed).toMatchObject({
+      flashAttention: true,
+      kvQuant: 'q8_0',
+      cacheReuse: 256,
+      temp: 1,
+      minP: 0,
+      topP: 0.95,
+      topK: 20,
+      reasoningPreserve: true,
+      extra: '--lazy-mode on -ot per_layer_token_embd=CPU'
+    })
+    const built = buildLemonadeLlamaArgs(parsed)
+    expect(built).toBe('-fa on -ctk q8_0 -ctv q8_0 --cache-reuse 256 --temp 1 --top-p 0.95 --top-k 20 --min-p 0 --reasoning-preserve --lazy-mode on -ot per_layer_token_embd=CPU')
+    expect(built).not.toContain('--port')
+    expect(built).not.toContain('--jinja')
+    expect(built).not.toContain('-m ')
+
+    expect(isPrismTernaryRef('prism-ml/Ternary-Bonsai-2.5-27B-GGUF')).toBe(true)
+    expect(isPrismTernaryRef('PTQ1_0-mtp')).toBe(true)
+    expect(isPrismTernaryRef('unsloth/Qwen3-14B-GGUF')).toBe(false)
+    expect(lemonadeUserModelName('Qwen 3 14B.gguf')).toBe('user.Qwen-3-14B')
+  })
+
+  it('registers local GGUFs into Lemonade idempotently via source: local_path', async () => {
+    const { services } = makeServices()
+    const pulls: Record<string, unknown>[] = []
+    const known = [{ id: 'Existing-Model', checkpoint: '/models/existing.gguf', recipe: 'llamacpp', downloaded: true, labels: [] }]
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok', version: '9.2.0', all_models_loaded: [] }), { status: 200 })
+      if (url.includes('/models')) return new Response(JSON.stringify({ data: known }), { status: 200 })
+      if (url.endsWith('/pull')) {
+        pulls.push(JSON.parse(String(init?.body ?? '{}')))
+        return new Response(JSON.stringify({ status: 'success' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('not found', { status: 404 })
+    }
+    const lem = new LemonadeService(services.ctx, services.providers, { fetch: mockFetch, findOnPath: () => null })
+
+    // Reuses existing registration for the same path.
+    expect(await lem.registerLocalGguf({ path: '/models/existing.gguf', name: 'Existing Model' })).toBe('Existing-Model')
+    expect(pulls).toHaveLength(0)
+
+    // Registers a new path with local_path + mmproj + recipe_options.
+    const added = await lem.registerLocalGguf({
+      path: '/models/qwen3-14b.gguf',
+      mmprojPath: '/models/mmproj.gguf',
+      name: 'Qwen3 14B',
+      reasoning: true,
+      recipeOptions: { ctx_size: 32768, llamacpp_args: '-fa on -ctk q8_0 -ctv q8_0' }
+    })
+    expect(added).toBe('user.Qwen3-14B')
+    expect(pulls[0]).toMatchObject({
+      model_name: 'user.Qwen3-14B',
+      recipe: 'llamacpp',
+      source: 'local_path',
+      checkpoint: '/models/qwen3-14b.gguf',
+      mmproj: '/models/mmproj.gguf',
+      vision: true,
+      reasoning: true,
+      recipe_options: { ctx_size: 32768, llamacpp_args: '-fa on -ctk q8_0 -ctv q8_0' }
+    })
   })
 })

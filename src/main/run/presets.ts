@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { EngineFlavour, Runner, RunnerBuiltin, RunnerReasoning, RunnerSampling } from '@shared/types'
+import type { EngineFlavour, FeaturedLocalModel, Runner, RunnerBuiltin, RunnerReasoning, RunnerSampling } from '@shared/types'
+import { buildLemonadeLlamaArgs } from '@shared/lemonade'
 
 export type RunnerConfig = Omit<Runner, 'id' | 'name' | 'builtin' | 'createdAt' | 'updatedAt'>
 
@@ -87,8 +88,56 @@ export const BUILTIN_SPECS: Record<RunnerBuiltin, BuiltinSpec> = {
 
 export const BUILTIN_ORDER: RunnerBuiltin[] = ['bonsai-2.5-27b', 'bonsai-2-27b', 'qwen4-35b-a3b']
 
+/** Built-in PrismML ternary models kept pinned directly in Models › Local. */
+export const PINNED_BUILTINS: RunnerBuiltin[] = ['bonsai-2.5-27b', 'bonsai-2-27b']
+
 export function builtinRequiresPrism(builtin: RunnerBuiltin | null | undefined): boolean {
   return builtin ? BUILTIN_SPECS[builtin]?.engine === 'prism' : false
+}
+
+const FEATURED_SIZES: Record<RunnerBuiltin, { weightsGB: number; visionGB: number; kvPer32K: number; estSpeed: string }> = {
+  'bonsai-2.5-27b': { weightsGB: 6.23, visionGB: 0.63, kvPer32K: 2.2, estSpeed: '~55–95 tok/s with MTP' },
+  'bonsai-2-27b': { weightsGB: 5.95, visionGB: 0.63, kvPer32K: 2.2, estSpeed: '~55–62 tok/s' },
+  'qwen4-35b-a3b': { weightsGB: 24.72, visionGB: 0.9, kvPer32K: 1.4, estSpeed: 'MoE 3B active + lazy Engram' }
+}
+
+/** Curated local models shown in Add local model › Featured (Bonsai 2/2.5 on PrismML, Qwen 4 on Lemonade). */
+export function featuredLocalModels(): FeaturedLocalModel[] {
+  return BUILTIN_ORDER.map((id) => {
+    const { spec, config } = loadBuiltinPreset(id)
+    const sz = FEATURED_SIZES[id]
+    const isPrism = spec.engine === 'prism'
+    const llamacppArgs = isPrism
+      ? undefined
+      : buildLemonadeLlamaArgs({
+          flashAttention: config.flashAttention,
+          kvQuant: config.kvQuant ?? 'q8_0',
+          cacheReuse: config.cacheReuse,
+          temp: config.sampling.temp,
+          topP: config.sampling.topP,
+          topK: config.sampling.topK,
+          minP: config.sampling.minP,
+          reasoningPreserve: /--reasoning-preserve\b/i.test(config.extraArgs),
+          extra: config.extraArgs
+        })
+    return {
+      id,
+      name: spec.name,
+      backend: isPrism ? 'prism' : 'lemonade',
+      pinned: isPrism,
+      repo: spec.repo,
+      quant: spec.quant,
+      modelFile: spec.modelFiles[0],
+      mmprojFile: spec.mmprojFile,
+      weightsGB: sz.weightsGB,
+      visionGB: sz.visionGB,
+      kvPer32K: sz.kvPer32K,
+      contextSize: config.contextSize,
+      estSpeed: sz.estSpeed,
+      note: spec.note,
+      ...(llamacppArgs ? { llamacppArgs } : {})
+    }
+  })
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url))

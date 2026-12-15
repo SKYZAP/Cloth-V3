@@ -1,25 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { CloudArrowDown, Cpu, Play, Stop } from '@phosphor-icons/react'
+import { CloudArrowDown, Cpu, GearSix, Play, Stop } from '@phosphor-icons/react'
 import type { LemonadeModel, Runner, RunnerStatus } from '@shared/types'
+import { lemonadeRole } from '@shared/lemonade'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Spinner } from '@/components/ui'
-import { FLAVOUR, engineStatus, shortTag } from '../run/Engine'
 import { ProgressBar, active, live, progressKey, stopped, tokens, type Progress } from '../run/shared'
 import { ModelsHeader, useUsage } from './ModelsHeader'
-import { RunnerInspector } from './RunnerInspector'
-import { LemonadeInspector } from './LemonadeInspector'
+import { LocalModelInspector, type LocalInspectorTarget } from './LocalModelInspector'
 import { LogDock } from './LogDock'
 import { ensureLemonade, isUp, useLemonade } from './lemonade'
 import { ensureLocal, useLocal } from './local'
 import { useModelsUi } from './ui'
 
-type Filter = 'all' | 'running' | 'disk'
+type Filter = 'all' | 'loaded' | 'disk'
 
 type Row =
-  | { key: string; kind: 'runner'; name: string; runner: Runner; status: RunnerStatus; dl: Progress | null; running: boolean; onDisk: boolean }
-  | { key: string; kind: 'lemonade'; name: string; model: LemonadeModel; dl: Progress | null; running: boolean; onDisk: boolean }
+  | { key: string; kind: 'runner'; name: string; runner: Runner; status: RunnerStatus; dl: Progress | null; loaded: boolean; pinnedDownload: boolean }
+  | { key: string; kind: 'lemonade'; name: string; model: LemonadeModel; dl: Progress | null; loaded: boolean; pinnedDownload: boolean }
 
 const SEGMENT_COLORS = ['bg-crimson', 'bg-series-2', 'bg-series-3', 'bg-series-4', 'bg-series-5', 'bg-series-7']
 
@@ -31,14 +30,14 @@ function RowStatus({ row }: { row: Row }) {
   if (row.kind === 'runner') {
     const st = row.status
     if (st.state === 'running' && st.lastTokensPerSecond !== undefined) return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 font-mono tabular-nums text-ok')}>{st.lastTokensPerSecond.toFixed(1)} tok/s</span>
-    if (st.state === 'running') return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 text-ok')}>Running</span>
-    if (st.state === 'starting') return <span className={clsx(pillBase, 'border-warn/35 bg-warn/10 text-warn')}>Starting…</span>
+    if (st.state === 'running') return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 text-ok')}>Loaded</span>
+    if (st.state === 'starting') return <span className={clsx(pillBase, 'border-warn/35 bg-warn/10 text-warn')}>Loading…</span>
     if (st.state === 'error') return <span className={clsx(pillBase, 'border-danger-line bg-danger-soft text-danger-hi')}>Error</span>
     if (!row.runner.modelPath) return <span className={clsx(pillBase, 'border-crimson-line bg-crimson-soft font-medium text-crimson-text')}>{row.runner.builtin ? 'Download' : 'No file'}</span>
-    return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>Stopped</span>
+    return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>On disk</span>
   }
   if (row.model.loaded) return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 text-ok')}>Loaded</span>
-  if (row.model.downloaded) return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>Ready</span>
+  if (row.model.downloaded) return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>On disk</span>
   return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>{row.model.sizeGB ? `${row.model.sizeGB.toFixed(1)} GB` : 'Not downloaded'}</span>
 }
 
@@ -58,13 +57,29 @@ function rowDetail(row: Row): string {
   if (row.kind === 'runner') {
     const r = row.runner
     if (row.dl) return 'Downloading…'
-    return [r.builtin ? 'Cloth preset' : null, r.source?.quant ?? 'GGUF', tokens(r.contextSize)].filter(Boolean).join(' · ')
+    return [r.source?.quant ?? 'GGUF', tokens(r.contextSize), r.mmprojPath || r.builtin ? 'Vision' : null].filter(Boolean).join(' · ')
   }
   const m = row.model
-  return [m.sizeGB ? `${m.sizeGB.toFixed(1)} GB` : null, ...m.labels.slice(0, 2)].filter(Boolean).join(' · ') || (m.checkpoint ?? '')
+  return [m.sizeGB ? `${m.sizeGB.toFixed(1)} GB` : null, ...m.labels.slice(0, 3)].filter(Boolean).join(' · ') || (m.checkpoint ?? '')
 }
 
-/** What is using the GPU now: Cloth's llama.cpp models and Lemonade's loaded GPU models, against its memory. */
+/** Concise capability/hardware type label (replaces raw engine names in the table). */
+function rowType(row: Row): string {
+  if (row.kind === 'runner') return 'Ternary · 1-bit'
+  const m = row.model
+  const role = lemonadeRole(m)
+  const labels = m.labels.map((l) => l.toLowerCase())
+  const isNpu = /oga-npu|flm|ryzen/i.test(m.recipe ?? '') || labels.includes('npu')
+  if (role === 'image') return 'Image · GPU'
+  if (role === 'embedding') return 'Embedding'
+  if (role === 'reranking') return 'Reranker'
+  if (role === 'other') return m.recipe ? m.recipe : 'Other'
+  if (isNpu) return 'Chat · NPU'
+  if (labels.includes('vision') || m.mmproj) return 'Vision · GPU'
+  return 'Chat · GPU'
+}
+
+/** What is using the GPU now: loaded Lemonade GPU models and any loaded PrismML models, against VRAM. */
 function MemoryBar() {
   const usage = useUsage(5000)
   const hardware = useLocal((s) => s.hardware)
@@ -119,57 +134,49 @@ function MemoryBar() {
   )
 }
 
-/** llama.cpp and Lemonade Server: whether each is ready, and the one action that gets it there. */
-function EngineChips() {
-  const engines = useLocal((s) => s.engines)
+/** Single unified local server control (Lemonade Server + Settings button; PrismML is managed automatically). */
+function ServerStrip() {
   const openDialog = useModelsUi((s) => s.open)
   const status = useLemonade((s) => s.status)
   const [busy, setBusy] = useState<string | null>(null)
-  const { cur, build, update } = engineStatus(engines)
   const up = isUp(status)
 
   const lem = async (key: 'install' | 'start' | 'stop') => {
     setBusy(key)
     await attempt(() => (key === 'install' ? api.lemonade.install() : key === 'start' ? api.lemonade.start() : api.lemonade.stop()))
     await useLemonade.getState().refresh()
+    await useLocal.getState().load().catch(() => undefined)
     await useApp.getState().loadProviders().catch(() => undefined)
     setBusy(null)
   }
 
-  const chip = 'inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-line bg-card px-2 text-caption text-muted'
+  const chip = 'inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-line bg-card px-2.5 text-caption text-muted'
   const lemState =
     status === null
       ? 'Checking…'
       : status.state === 'external'
-        ? 'Running (not started by Cloth)'
+        ? 'Running (external)'
         : status.state === 'running'
           ? 'Running'
           : status.state === 'starting'
             ? 'Starting…'
             : status.state === 'error'
-              ? 'Stopped with an error'
+              ? 'Error'
               : status.installed
                 ? 'Stopped'
                 : 'Not installed'
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <button type="button" onClick={() => openDialog('engine')} className={clsx(chip, 'hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line')}>
-        <span aria-hidden="true" className={clsx('h-[7px] w-[7px] rounded-full', build ? 'bg-ok' : 'bg-warn')} />
-        <span className="text-fg">llama.cpp</span>
-        {build && cur ? (
-          <span className="font-mono text-dim" translate="no">
-            {build.tag === 'local' ? FLAVOUR[cur.flavour].name : shortTag(build.tag)}
-          </span>
-        ) : (
-          <span className="text-warn">Install</span>
-        )}
-        {update && <span className="text-warn">· update</span>}
-      </button>
-
       <span className={chip}>
-        <span aria-hidden="true" className={clsx('h-[7px] w-[7px] rounded-full', up ? 'bg-ok' : status?.state === 'starting' ? 'bg-warn animate-pulse motion-reduce:animate-none' : status?.state === 'error' ? 'bg-danger' : 'bg-line-strong')} />
-        <span className="text-fg">Lemonade</span>
+        <span
+          aria-hidden="true"
+          className={clsx(
+            'h-[7px] w-[7px] rounded-full',
+            up ? 'bg-ok' : status?.state === 'starting' ? 'bg-warn animate-pulse motion-reduce:animate-none' : status?.state === 'error' ? 'bg-danger' : 'bg-line-strong'
+          )}
+        />
+        <span className="font-medium text-fg">Lemonade Server</span>
         {status?.version && (
           <span className="font-mono text-dim" translate="no">
             {status.version}
@@ -178,20 +185,23 @@ function EngineChips() {
         <span className="text-dim">· {lemState}</span>
       </span>
       {status && !up && !status.installed && (
-        <Button size="sm" variant="outline" icon={<CloudArrowDown size={13} aria-hidden="true" />} loading={busy === 'install'} onClick={() => void lem('install')}>
+        <Button size="sm" variant="primary" icon={<CloudArrowDown size={13} aria-hidden="true" />} loading={busy === 'install'} onClick={() => void lem('install')}>
           Install Lemonade
         </Button>
       )}
       {status?.installed && !up && status.state !== 'starting' && (
         <Button size="sm" variant="outline" icon={<Play size={13} aria-hidden="true" />} loading={busy === 'start'} onClick={() => void lem('start')}>
-          Start Lemonade
+          Start
         </Button>
       )}
       {up && (
         <Button size="sm" variant="ghost" icon={<Stop size={13} aria-hidden="true" />} loading={busy === 'stop'} onClick={() => void lem('stop')}>
-          {status?.managed ? 'Stop Lemonade' : 'Disconnect'}
+          {status?.managed ? 'Stop' : 'Disconnect'}
         </Button>
       )}
+      <Button size="sm" variant="ghost" icon={<GearSix size={13} aria-hidden="true" />} onClick={() => openDialog('engine')}>
+        Settings
+      </Button>
     </div>
   )
 }
@@ -199,8 +209,8 @@ function EngineChips() {
 const wide = () => window.matchMedia('(min-width: 1100px)').matches
 
 /**
- * Models › Local: every local model in one table, whichever engine runs it (Cloth's llama.cpp runners and
- * Lemonade Server), the selected model's full settings beside it, and its log docked underneath.
+ * Models › Local: unified Lemonade-first local model table (with pinned PrismML Bonsai 2 & 2.5),
+ * single unified inspector, and simplified LogDock.
  */
 export function LocalPage() {
   const runners = useLocal((s) => s.runners)
@@ -215,24 +225,43 @@ export function LocalPage() {
   const openDialog = useModelsUi((s) => s.open)
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
+  const [migrated, setMigrated] = useState<{ runnerName: string; lemonadeName: string }[]>([])
   const inspectorRef = useRef<HTMLDivElement>(null)
   const up = isUp(lemStatus)
 
   useEffect(ensureLocal, [])
   useEffect(ensureLemonade, [])
 
+  useEffect(() => {
+    void api.runs.migratedNotice().then(setMigrated, () => undefined)
+  }, [up, lemModels.length])
+
+  const dismissMigration = () => {
+    setMigrated([])
+    void api.runs.dismissMigratedNotice()
+  }
+
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = []
     for (const r of runners ?? []) {
       const status = statuses[r.id] ?? stopped(r.id)
-      out.push({ key: `r:${r.id}`, kind: 'runner', name: r.name, runner: r, status, dl: active(progress[progressKey('model', r.id)]), running: live(status), onDisk: true })
+      const dl = active(progress[progressKey('model', r.id)])
+      out.push({
+        key: `r:${r.id}`,
+        kind: 'runner',
+        name: r.name,
+        runner: r,
+        status,
+        dl,
+        loaded: live(status),
+        pinnedDownload: !!r.builtin && !r.modelPath && !dl
+      })
     }
-    // Lemonade's catalog lives in Add local model: only what's on this PC, or downloading to it, is listed here.
+    // Lemonade's catalog lives in Add local model: only what's on disk, loaded, or downloading shows here.
     for (const m of lemModels) {
       const dl = active(pulls[m.id])
-      // A download that failed stays too, so its error and Download again are at hand.
       if (!m.downloaded && !m.loaded && !dl && pulls[m.id]?.state !== 'error') continue
-      out.push({ key: `l:${m.id}`, kind: 'lemonade', name: m.id, model: m, dl, running: m.loaded, onDisk: true })
+      out.push({ key: `l:${m.id}`, kind: 'lemonade', name: m.id, model: m, dl, loaded: m.loaded, pinnedDownload: false })
     }
     return out
   }, [runners, statuses, progress, lemModels, pulls])
@@ -241,38 +270,45 @@ export function LocalPage() {
   const matches = (r: Row) =>
     !q ||
     (r.kind === 'runner'
-      ? `${r.name} ${r.runner.source?.repo ?? ''} ${r.runner.source?.quant ?? ''}`
-      : `${r.name} ${r.model.checkpoint ?? ''} ${r.model.recipe ?? ''} ${r.model.labels.join(' ')}`
+      ? `${r.name} ${r.runner.source?.repo ?? ''} ${r.runner.source?.quant ?? ''} ternary prism`
+      : `${r.name} ${r.model.checkpoint ?? ''} ${r.model.recipe ?? ''} ${r.model.labels.join(' ')} ${rowType(r)}`
     )
       .toLowerCase()
       .includes(q)
 
-  const runningRows = rows.filter((r) => r.running && r.onDisk && matches(r))
-  const diskRows = rows.filter((r) => !r.running && r.onDisk && matches(r))
+  const loadedRows = rows.filter((r) => r.loaded && matches(r))
+  const diskRows = rows.filter((r) => !r.loaded && !r.pinnedDownload && matches(r))
+  const pinnedRows = rows.filter((r) => !r.loaded && r.pinnedDownload && matches(r))
   const groups: { title: string; rows: Row[] }[] = [
-    ...(filter !== 'disk' ? [{ title: 'Running', rows: runningRows }] : []),
-    ...(filter !== 'running' ? [{ title: 'On this PC', rows: diskRows }] : [])
+    ...(filter !== 'disk' ? [{ title: 'Loaded', rows: loadedRows }] : []),
+    ...(filter !== 'loaded' ? [{ title: 'On this PC', rows: diskRows }] : []),
+    ...(filter !== 'loaded' ? [{ title: 'Pinned · PrismML Ternary', rows: pinnedRows }] : [])
   ].filter((g) => g.rows.length > 0)
   const visible = groups.flatMap((g) => g.rows)
 
-  const selected = rows.find((r) => r.key === selectedKey) ?? visible[0] ?? rows.find((r) => r.onDisk) ?? null
+  const selected = rows.find((r) => r.key === selectedKey) ?? visible[0] ?? rows[0] ?? null
   const selectedRunner = selected?.kind === 'runner' ? selected.runner : null
-  // The log keeps showing the last llama.cpp model you looked at while a Lemonade model is selected.
-  const lastRunner = useRef<Runner | null>(null)
-  if (selectedRunner) lastRunner.current = selectedRunner
-  const logRunner = selectedRunner ?? (lastRunner.current && runners?.some((r) => r.id === lastRunner.current?.id) ? lastRunner.current : (runners?.[0] ?? null))
+  const activePrismRunner = (runners ?? []).find((r) => live(statuses[r.id] ?? stopped(r.id))) ?? null
+  // Only expose a second PrismML log tab when a PrismML model is selected or actively running.
+  const logRunner = selectedRunner ?? activePrismRunner
 
   const pick = (key: string) => {
     select(key)
     if (!wide()) requestAnimationFrame(() => inspectorRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
 
-  const counts = { all: runningRows.length + diskRows.length, running: runningRows.length, disk: diskRows.length }
+  const counts = { all: loadedRows.length + diskRows.length + pinnedRows.length, loaded: loadedRows.length, disk: diskRows.length + pinnedRows.length }
   const filters: { id: Filter; label: string }[] = [
     { id: 'all', label: `All ${counts.all}` },
-    { id: 'running', label: `Running ${counts.running}` },
+    { id: 'loaded', label: `Loaded ${counts.loaded}` },
     { id: 'disk', label: `On disk ${counts.disk}` }
   ]
+
+  const inspectorTarget: LocalInspectorTarget | null = selected
+    ? selected.kind === 'lemonade'
+      ? { kind: 'lemonade', model: selected.model }
+      : { kind: 'prism', runner: selected.runner, status: selected.status, download: selected.dl }
+    : null
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -280,18 +316,31 @@ export function LocalPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 mobile:px-3 mobile:py-3">
         <div className="mx-auto flex max-w-[1680px] flex-col gap-3 min-[1100px]:h-full min-[1100px]:min-h-[640px]">
-          <section aria-label="Engines and memory" className="grid gap-3 rounded-[12px] border border-line bg-panel px-4 py-3">
+          <section aria-label="Memory and local server" className="grid gap-3 rounded-[12px] border border-line bg-panel px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-[240px] flex-1">
                 <MemoryBar />
               </div>
-              <EngineChips />
+              <ServerStrip />
             </div>
             {installProgress && <ProgressBar p={installProgress} label="Installing Lemonade Server" onCancel={() => void api.lemonade.cancelInstall()} />}
             {lemStatus?.error && (
               <p role="alert" className="rounded-[8px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
                 Lemonade: {lemStatus.error}
               </p>
+            )}
+            {migrated.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-line bg-card px-3 py-1.5 text-caption text-muted">
+                <span>
+                  <strong className="font-medium text-fg">Upgraded to unified Local Models:</strong>{' '}
+                  {migrated.length === 1
+                    ? `${migrated[0].runnerName} was auto-registered into Lemonade in place (no files copied).`
+                    : `${migrated.length} existing GGUF models (${migrated.map((m) => m.runnerName).join(', ')}) were auto-registered into Lemonade in place.`}
+                </span>
+                <Button size="sm" variant="ghost" onClick={dismissMigration}>
+                  Dismiss
+                </Button>
+              </div>
             )}
           </section>
 
@@ -314,7 +363,17 @@ export function LocalPage() {
                     </button>
                   ))}
                 </div>
-                <Input type="search" name="local-filter" aria-label="Filter models" autoComplete="off" spellCheck={false} className="h-7 w-full min-w-[180px] flex-1 basis-[180px] min-[700px]:max-w-[240px]" placeholder="Filter by name or label…" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <Input
+                  type="search"
+                  name="local-filter"
+                  aria-label="Filter models"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="h-7 w-full min-w-[180px] flex-1 basis-[180px] min-[700px]:max-w-[240px]"
+                  placeholder="Filter by name or capability…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto">
@@ -327,14 +386,14 @@ export function LocalPage() {
                     <p className="max-w-[44ch] text-ui text-muted">
                       {q
                         ? 'No models match that filter.'
-                        : filter === 'running'
-                            ? 'Nothing is running. Select a model and start or load it.'
-                            : 'No local models yet. Add a Cloth preset or a Hugging Face GGUF, or install Lemonade to run models on your GPU, NPU or CPU.'}
+                        : filter === 'loaded'
+                          ? 'Nothing is loaded. Select a model and click Load.'
+                          : 'No local models yet. Add a Featured model, browse Lemonade’s catalog, or search Hugging Face GGUFs.'}
                     </p>
-                    {!q && filter !== 'running' && (
+                    {!q && filter !== 'loaded' && (
                       <div className="flex flex-wrap justify-center gap-2">
                         <Button size="sm" variant="primary" onClick={() => openDialog('addLocal')}>
-                          Add model
+                          Add local model
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => openDialog('addLocal', { fromDisk: true })}>
                           Import from disk
@@ -350,7 +409,7 @@ export function LocalPage() {
                           Model
                         </th>
                         <th scope="col" className="px-3 py-2 font-medium max-[700px]:hidden">
-                          Engine
+                          Type
                         </th>
                         <th scope="col" className="w-[1%] px-3 py-2 text-right font-medium">
                           Status
@@ -391,20 +450,7 @@ export function LocalPage() {
                                   <span className="truncate pl-[15px] text-caption text-dim">{rowDetail(row)}</span>
                                 </button>
                               </td>
-                              <td className="whitespace-nowrap px-3 py-2 text-caption text-muted max-[700px]:hidden">
-                                {row.kind === 'runner' ? (
-                                  'llama.cpp'
-                                ) : (
-                                  <>
-                                    Lemonade{' '}
-                                    {row.model.recipe && (
-                                      <span className="font-mono text-dim" translate="no">
-                                        · {row.model.recipe}
-                                      </span>
-                                    )}
-                                  </>
-                                )}
-                              </td>
+                              <td className="whitespace-nowrap px-3 py-2 text-caption text-muted max-[700px]:hidden">{rowType(row)}</td>
                               <td className="px-3 py-2 text-right">
                                 <RowStatus row={row} />
                               </td>
@@ -419,20 +465,23 @@ export function LocalPage() {
             </section>
 
             <div ref={inspectorRef} className="flex min-w-0 scroll-mt-3 flex-col min-[1100px]:min-h-0">
-              {selected?.kind === 'runner' ? (
-                <RunnerInspector key={selected.key} runner={selected.runner} status={selected.status} download={selected.dl} />
-              ) : selected?.kind === 'lemonade' ? (
-                <LemonadeInspector key={selected.key} model={selected.model} />
+              {inspectorTarget ? (
+                <LocalModelInspector key={selected!.key} target={inspectorTarget} />
               ) : (
                 <div className="grid flex-1 place-content-center justify-items-center gap-2 rounded-[12px] border border-line bg-panel p-8 text-center">
                   <Cpu size={22} className="text-dim" aria-hidden="true" />
-                  <p className="max-w-[36ch] text-ui text-muted">Select a model to see and change its settings.</p>
+                  <p className="max-w-[36ch] text-ui text-muted">Select a model to view and adjust its settings.</p>
                 </div>
               )}
             </div>
           </div>
 
-          <LogDock runner={logRunner ? { id: logRunner.id, name: logRunner.name } : null} prefer={selected?.kind === 'lemonade' ? 'lemonade' : 'runner'} lemonade={!!lemStatus?.installed || up} lemonadeExternal={lemStatus?.state === 'external'} />
+          <LogDock
+            runner={logRunner ? { id: logRunner.id, name: logRunner.name } : null}
+            prefer={selected?.kind === 'runner' ? 'runner' : 'lemonade'}
+            lemonade={!!lemStatus?.installed || up || !logRunner}
+            lemonadeExternal={lemStatus?.state === 'external'}
+          />
         </div>
       </div>
     </div>

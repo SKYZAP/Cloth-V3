@@ -1,11 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createServices } from '../src/main/services'
 import { buildCommand, RunService } from '../src/main/run/run'
-import { BUILTIN_ORDER, BUILTIN_SPECS, loadBuiltinPreset, parseLlamaPresetIni, presetFilePath } from '../src/main/run/presets'
+import { BUILTIN_ORDER, BUILTIN_SPECS, loadBuiltinPreset, parseLlamaPresetIni, PINNED_BUILTINS, presetFilePath } from '../src/main/run/presets'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -60,10 +59,11 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(sections['qwen4-35b-a3b']['override-tensor']).toBe('per_layer_token_embd=CPU')
   })
 
-  it('builds optimal llama-server flags for Bonsai 2, Bonsai 2.5 (MTP + non-MTP fallback), and Qwen 4 35B', () => {
+  it('pins PrismML Bonsai 2 & Bonsai 2.5 in runs.list() and exposes Qwen 4 35B as a Featured Lemonade model', () => {
     const { runs } = makeRuns()
     const all = runs.list()
-    expect(all.map((r) => r.builtin)).toEqual(expect.arrayContaining(['bonsai-2-27b', 'bonsai-2.5-27b', 'qwen4-35b-a3b']))
+    expect(all.map((r) => r.builtin)).toEqual(expect.arrayContaining(PINNED_BUILTINS))
+    expect(all.some((r) => r.builtin === 'qwen4-35b-a3b')).toBe(false)
     // Models are downloadable only (not packaged on disk)
     for (const r of all) expect(r.modelPath).toBeNull()
 
@@ -83,11 +83,19 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(b25Plain.args).not.toContain('--spec-type')
     expect(b25Plain.args).not.toContain('draft-mtp')
 
-    const q4 = all.find((r) => r.builtin === 'qwen4-35b-a3b')!
-    const q4Cmd = buildCommand({ ...q4, modelPath: '/m/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf' }, '/bin/llama-server')
-    expect(q4Cmd.args.join(' ')).toContain('--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU')
-    expect(q4Cmd.args.join(' ')).toContain('--spec-type draft-mtp')
-    expect(q4Cmd.args.join(' ')).toContain('-np 1 -ctk q8_0 -ctv q8_0')
+    // Featured list exposes Bonsai 2.5 & Bonsai 2 (prism, pinned) + Qwen 4 35B (lemonade, featured with tuned args).
+    const featured = runs.featuredModels()
+    expect(featured.map((f) => [f.id, f.backend, f.pinned])).toEqual([
+      ['bonsai-2.5-27b', 'prism', true],
+      ['bonsai-2-27b', 'prism', true],
+      ['qwen4-35b-a3b', 'lemonade', false]
+    ])
+    const q4 = featured.find((f) => f.id === 'qwen4-35b-a3b')!
+    expect(q4.llamacppArgs).toContain('--load-mode mmap')
+    expect(q4.llamacppArgs).toContain('--lazy-mode on')
+    expect(q4.llamacppArgs).toContain('-ot per_layer_token_embd=CPU')
+    expect(q4.llamacppArgs).toContain('-ctk q8_0 -ctv q8_0')
+    expect(q4.llamacppArgs).toContain('--spec-type draft-mtp')
   })
 
   it('self-heals stale missing modelPath (Bonsai 2 deleted HF cache) and detects models inside repo subfolders', () => {
@@ -136,32 +144,55 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(upgraded.extraArgs).toContain('--reasoning-preserve')
   })
 
-  it('downloads multi-shard Qwen 4 35B built-in preset and points modelPath at shard 1', async () => {
-    const s1 = Buffer.alloc(1024, 1)
-    const s2 = Buffer.alloc(2048, 2)
-    const mm = Buffer.alloc(512, 3)
-    const files: Record<string, Buffer> = {
-      '/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf': s1,
-      '/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf': s2,
-      '/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-BF16.gguf': mm
-    }
-    const srv = createServer((req, res) => {
-      const buf = files[req.url ?? '']
-      if (!buf) return void res.writeHead(404).end()
-      res.writeHead(200, { 'content-length': String(buf.length) })
-      if (req.method === 'HEAD') res.end()
-      else res.end(buf)
-    })
-    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()))
-    cleanup.push(() => srv.close())
-    const port = (srv.address() as { port: number }).port
+  it('auto-migrates existing downloaded standard llama.cpp runners into Lemonade while leaving PrismML Bonsai pinned', async () => {
+    const { runs, dataDir } = makeRuns()
+    const stdModel = join(dataDir, 'Qwen3-8B-Q4_K_M.gguf')
+    const bonsaiModel = join(dataDir, 'Ternary-Bonsai-2-27B-PTQ1_0.gguf')
+    writeFileSync(stdModel, 'GGUF')
+    writeFileSync(bonsaiModel, 'GGUF')
 
-    const { runs, dataDir } = makeRuns({ hfBase: `http://127.0.0.1:${port}` })
-    const q4 = runs.list().find((r) => r.builtin === 'qwen4-35b-a3b')!
-    const updated = await runs.downloadModel(q4.id)
-    const baseDir = join(dataDir, 'models', 'unsloth__Qwen4-35B-A3B-GGUF')
-    expect(updated.modelPath).toBe(join(baseDir, 'UD-Q4_K_XL', 'Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf'))
-    expect(existsSync(join(baseDir, 'UD-Q4_K_XL', 'Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf'))).toBe(true)
-    expect(updated.mmprojPath).toBe(join(baseDir, 'mmproj-BF16.gguf'))
+    const b2 = runs.list().find((r) => r.builtin === 'bonsai-2-27b')!
+    runs.update(b2.id, { modelPath: bonsaiModel })
+    const custom = runs.create({ name: 'Qwen3 8B', modelPath: stdModel, contextSize: 40960, kvQuant: 'q8_0', flashAttention: true, sampling: { temp: 0.7 } })
+
+    const registered: { path: string; name?: string; recipeOptions?: Record<string, string | number> }[] = []
+    runs.localGgufRegistrar = async (def) => {
+      registered.push({ path: def.path, name: def.name, recipeOptions: def.recipeOptions })
+      return 'user.Qwen3-8B'
+    }
+
+    const res = await runs.migrateStandardRunnersToLemonade()
+    expect(res.migrated).toEqual([{ runnerName: 'Qwen3 8B', lemonadeName: 'user.Qwen3-8B' }])
+    expect(registered).toHaveLength(1)
+    expect(registered[0].path).toBe(stdModel)
+    expect(registered[0].recipeOptions?.ctx_size).toBe(40960)
+    expect(String(registered[0].recipeOptions?.llamacpp_args)).toContain('-fa on -ctk q8_0 -ctv q8_0')
+    expect(String(registered[0].recipeOptions?.llamacpp_args)).toContain('--temp 0.7')
+
+    // Legacy standard runner removed; PrismML Bonsai 2 & 2.5 remain pinned.
+    const remaining = runs.list()
+    expect(remaining.some((r) => r.id === custom.id)).toBe(false)
+    expect(remaining.some((r) => r.builtin === 'bonsai-2-27b')).toBe(true)
+    expect(remaining.some((r) => r.builtin === 'bonsai-2.5-27b')).toBe(true)
+    expect(runs.migratedNotice()).toEqual([{ runnerName: 'Qwen3 8B', lemonadeName: 'user.Qwen3-8B' }])
+    runs.dismissMigratedNotice()
+    expect(runs.migratedNotice()).toEqual([])
+  })
+
+  it('auto-routes addLocalFile() to Lemonade for standard GGUFs and PrismML for ternary GGUFs', async () => {
+    const { runs, dataDir } = makeRuns()
+    const stdPath = join(dataDir, 'gemma-3-12b-Q4_K_M.gguf')
+    const ternaryPath = join(dataDir, 'Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf')
+    writeFileSync(stdPath, 'GGUF')
+    writeFileSync(ternaryPath, 'GGUF')
+
+    runs.localGgufRegistrar = async (def) => `user.${(def.name ?? 'model').replace(/\s+/g, '-')}`
+
+    const stdRes = await runs.addLocalFile({ path: stdPath })
+    expect(stdRes).toEqual({ backend: 'lemonade', name: 'user.gemma-3-12b-Q4-K-M' })
+
+    const prismRes = await runs.addLocalFile({ path: ternaryPath })
+    expect(prismRes.backend).toBe('prism')
+    if (prismRes.backend === 'prism') expect(prismRes.runner.modelPath).toBe(ternaryPath)
   })
 })

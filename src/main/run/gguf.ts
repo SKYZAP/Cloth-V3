@@ -1,5 +1,6 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { REASONING_LEVELS, type ModelMeta, type ReasoningKind, type ReasoningLevel } from '@shared/types'
+import { isPrismTernaryRef } from '@shared/lemonade'
 
 /**
  * Reads a GGUF file's header (its key/value metadata) without loading the tensors: the trained
@@ -204,4 +205,25 @@ function safeSize(p: string): number {
   } catch {
     return 0
   }
+}
+
+/**
+ * Whether a local GGUF file uses PrismML's custom ternary quantization (`PTQ1_0` / `PQ2_0`) that requires
+ * PrismML's llama.cpp fork rather than upstream llama.cpp / Lemonade.
+ */
+export function isPrismTernaryGguf(path: string): boolean {
+  if (isPrismTernaryRef(path)) return true
+  try {
+    const meta = readGgufMeta(path)
+    const name = typeof meta['general.name'] === 'string' ? meta['general.name'] : ''
+    const baseName = typeof meta['general.basename'] === 'string' ? meta['general.basename'] : ''
+    const quant = typeof meta['general.size_label'] === 'string' ? meta['general.size_label'] : ''
+    const tags = Array.isArray(meta['general.tags']) ? meta['general.tags'].join(' ') : ''
+    if (isPrismTernaryRef(`${name} ${baseName} ${quant} ${tags}`)) return true
+    // PrismML ternary GGUFs write custom file_type values (>= 200) or prism metadata keys.
+    if (Object.keys(meta).some((k) => /prism|ptq1|ternary/i.test(k))) return true
+  } catch {
+    /* unreadable header — fall back to filename check above */
+  }
+  return false
 }

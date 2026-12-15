@@ -10,9 +10,12 @@ import type {
   EngineBuild,
   EngineFlavour,
   EnginesState,
+  FeaturedLocalModel,
   Hardware,
   HubFiles,
   HubModel,
+  LemonadeMigrationResult,
+  LocalImportResult,
   ModelDownloadInfo,
   ModelInfo,
   ModelMeta,
@@ -34,6 +37,7 @@ import type {
 } from '@shared/types'
 import { REASONING_LEVELS, RUNNER_LEVELS } from '@shared/types'
 import { diffusionKit, IMAGE_MODEL_HINT, imageModelName, isImageArch } from '@shared/diffusion'
+import { buildLemonadeLlamaArgs } from '@shared/lemonade'
 import { json } from '../core/db'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import { isReasoningModelId, type ProviderService } from '../providers/providers'
@@ -41,11 +45,11 @@ import { killTree, run } from '../web/process'
 import { downloadFile, remoteSize, USER_AGENT, type Fetch } from './download'
 import { unzip } from './zip'
 import { isTarGz, untarGz } from './untar'
-import { modelMeta } from './gguf'
+import { isPrismTernaryGguf, modelMeta } from './gguf'
 import { groupFiles, listRepoFiles, searchHub, HF_BASE } from './hub'
 import { fromDevices, hardwareFrom, parseMacSysctl, parseNvidiaSmi, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
 import { assetPatterns, ENGINE_BACKENDS, ENGINE_REPOS, isNewer, newestRelease, type EngineAssets, type EngineTarget, type ReleaseJson as EngineReleaseJson } from './engines'
-import { BUILTIN_ORDER, BUILTIN_SPECS, loadBuiltinPreset, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
+import { BUILTIN_SPECS, builtinRequiresPrism, featuredLocalModels, loadBuiltinPreset, PINNED_BUILTINS, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -838,10 +842,20 @@ export class RunService {
   private seed(): void {
     if (this.seeded) return
     this.seeded = true
-    const existingRows = this.ctx.db.prepare('SELECT builtin, config FROM runners').all() as unknown as { builtin: string | null; config: string }[]
-    const haveBuiltins = new Set(existingRows.map((r) => r.builtin).filter(Boolean))
-    const takenPorts = new Set(existingRows.map((r) => json<Partial<RunnerConfig>>(r.config, {}).port).filter((p): p is number => typeof p === 'number'))
-    for (const kind of BUILTIN_ORDER) {
+    const existingRows = this.ctx.db.prepare('SELECT id, builtin, config FROM runners').all() as unknown as { id: string; builtin: string | null; config: string }[]
+    // Clean up legacy un-downloaded Qwen 4 placeholder rows: Qwen 4 now lives in Add local model › Featured (via Lemonade).
+    for (const row of existingRows) {
+      if (row.builtin === 'qwen4-35b-a3b') {
+        const cfg = json<Partial<RunnerConfig>>(row.config, {})
+        if (!cfg.modelPath || !existsSync(cfg.modelPath)) {
+          this.ctx.db.prepare('DELETE FROM runners WHERE id = ?').run(row.id)
+        }
+      }
+    }
+    const freshRows = this.ctx.db.prepare('SELECT builtin, config FROM runners').all() as unknown as { builtin: string | null; config: string }[]
+    const haveBuiltins = new Set(freshRows.map((r) => r.builtin).filter(Boolean))
+    const takenPorts = new Set(freshRows.map((r) => json<Partial<RunnerConfig>>(r.config, {}).port).filter((p): p is number => typeof p === 'number'))
+    for (const kind of PINNED_BUILTINS) {
       if (haveBuiltins.has(kind)) continue
       const b = builtinPreset(kind)
       let port = b.config.port
@@ -852,6 +866,11 @@ export class RunService {
         .prepare('INSERT INTO runners (id, name, builtin, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(newId('rnr_'), b.name, kind, JSON.stringify({ ...b.config, port }), now, now)
     }
+  }
+
+  /** Curated local models for Add local model › Featured (Bonsai 2/2.5 on PrismML, Qwen 4 on Lemonade). */
+  featuredModels(): FeaturedLocalModel[] {
+    return featuredLocalModels()
   }
 
   /** Re-apply Cloth's packaged optimized llama.cpp preset (.ini) to a built-in runner without losing paths/device/port. */
@@ -951,6 +970,17 @@ export class RunService {
     const r = this.get(id)
     const builtin = this.builtinFor(id)
     const spec = BUILTIN_SPECS[builtin]
+    // Best-effort: if this is a PrismML ternary preset and no PrismML runtime is installed yet, fetch it automatically.
+    if (builtinRequiresPrism(builtin) && !resolveServer(r.serverPath, this.deps.platform)) {
+      const existing = this.bestEngineFor(builtin)
+      if (existing) {
+        this.update(r.id, { serverPath: existing })
+      } else if (Object.keys(assetPatterns(this.target())).length > 0) {
+        const hw = await this.hardware().catch(() => null)
+        const backend = hw?.recommendedBackend ?? (this.deps.platform === 'darwin' ? 'metal' : 'vulkan')
+        await this.installEngine('prism', backend).catch((err) => this.ctx.log('run', `auto-install PrismML runtime skipped: ${errorMessage(err)}`))
+      }
+    }
     return this.download(id, 'model', async (signal, progress) => {
       const info = await this.modelDownloadInfo(id)
       const total = info.files.reduce((n, f) => n + f.size, 0)
@@ -1329,6 +1359,164 @@ export class RunService {
 
   /** Registers an image model's files in Lemonade (set by the services wiring; absent without Lemonade). */
   imageRegistrar: ((def: { name: string; main: string; textEncoder: string; vae: string; options: Record<string, string | number> }) => Promise<string>) | null = null
+
+  /** Registers a standard local GGUF file in Lemonade via `source: 'local_path'` (set by services wiring). */
+  localGgufRegistrar:
+    | ((def: {
+        path: string
+        mmprojPath?: string | null
+        name?: string
+        reasoning?: boolean
+        embedding?: boolean
+        reranking?: boolean
+        recipeOptions?: Record<string, string | number>
+      }) => Promise<string>)
+    | null = null
+
+  private migrating = false
+
+  /**
+   * Automatically registers existing downloaded non-PrismML `llama.cpp` runners into Lemonade Server
+   * (`source: 'local_path'`, keeping model files in place) and cleans up their legacy runner rows.
+   */
+  async migrateStandardRunnersToLemonade(): Promise<LemonadeMigrationResult> {
+    if (!this.localGgufRegistrar || this.migrating) return { migrated: [], skipped: 0 }
+    this.migrating = true
+    const migrated: { runnerName: string; lemonadeName: string }[] = []
+    let skipped = 0
+    try {
+      const all = this.list()
+      for (const r of all) {
+        if (builtinRequiresPrism(r.builtin)) continue
+        if (!r.modelPath || !existsSync(r.modelPath)) continue
+        if (this.downloads.has(r.id)) {
+          skipped++
+          continue
+        }
+        if (isPrismTernaryGguf(r.modelPath)) {
+          skipped++
+          continue
+        }
+        const meta = this.metaOf(r)
+        if (isImageArch(meta?.architecture) || diffusionKit(r.source?.repo) || diffusionKit(basename(r.modelPath))) {
+          skipped++
+          continue
+        }
+        try {
+          if (this.live.has(r.id)) await this.stop(r.id)
+          const args = buildLemonadeLlamaArgs({
+            flashAttention: r.flashAttention,
+            kvQuant: r.kvQuant ?? 'q8_0',
+            cacheReuse: r.cacheReuse,
+            temp: r.sampling?.temp,
+            topP: r.sampling?.topP,
+            topK: r.sampling?.topK,
+            minP: r.sampling?.minP,
+            reasoningPreserve: /--reasoning-preserve\b/i.test(r.extraArgs ?? ''),
+            extra: r.extraArgs
+          })
+          const recipeOptions: Record<string, string | number> = {
+            ctx_size: r.contextSize > 0 ? r.contextSize : 32768,
+            ...(args ? { llamacpp_args: args } : {})
+          }
+          const lemonadeName = await this.localGgufRegistrar({
+            path: r.modelPath,
+            mmprojPath: r.mmprojPath && existsSync(r.mmprojPath) ? r.mmprojPath : null,
+            name: r.name,
+            reasoning: !!meta?.reasoning || (r.reasoning !== 'off' && r.reasoning !== 'default'),
+            embedding: r.mode === 'embedding',
+            reranking: r.mode === 'reranking',
+            recipeOptions
+          })
+          this.ctx.db.prepare('DELETE FROM runners WHERE id = ?').run(r.id)
+          this.last.delete(r.id)
+          this.logs.delete(r.id)
+          migrated.push({ runnerName: r.name, lemonadeName })
+          this.ctx.log('run', `auto-migrated ${r.name} to Lemonade as ${lemonadeName}`)
+        } catch (err) {
+          skipped++
+          this.ctx.log('run', `couldn't migrate ${r.name} to Lemonade: ${errorMessage(err)}`)
+        }
+      }
+      if (migrated.length) {
+        const prev = this.ctx.kv.get<{ runnerName: string; lemonadeName: string }[]>('run.lemonadeMigrated', [])
+        const merged = [...prev, ...migrated].filter((x, i, arr) => arr.findIndex((y) => y.lemonadeName === x.lemonadeName) === i)
+        this.ctx.kv.set('run.lemonadeMigrated', merged)
+      }
+      return { migrated, skipped }
+    } finally {
+      this.migrating = false
+    }
+  }
+
+  /** Models recently auto-migrated from legacy llama.cpp runners to Lemonade (for the dismissible notice). */
+  migratedNotice(): { runnerName: string; lemonadeName: string }[] {
+    return this.ctx.kv.get<{ runnerName: string; lemonadeName: string }[]>('run.lemonadeMigrated', [])
+  }
+
+  dismissMigratedNotice(): void {
+    this.ctx.kv.set('run.lemonadeMigrated', [])
+  }
+
+  /**
+   * Smart disk import: inspects the `.gguf` header and routes it automatically:
+   * - PrismML ternary (`PTQ1_0` / `PQ2_0`) → managed PrismML runner
+   * - Diffusion / image GGUF → Lemonade `sd-cpp` (downloads text encoder & VAE if kit is known)
+   * - Standard LLM / embedding / reranker GGUF → Lemonade `llamacpp` (`source: 'local_path'`, zero copy)
+   */
+  async addLocalFile(input: { path: string; mmprojPath?: string | null; name?: string }): Promise<LocalImportResult> {
+    const filePath = input.path.trim()
+    if (!filePath || !existsSync(filePath)) throw new Error(`Model file not found: ${filePath || '(none chosen)'}`)
+    const mmprojPath = input.mmprojPath?.trim() || null
+    if (mmprojPath && !existsSync(mmprojPath)) throw new Error(`Vision projector not found: ${mmprojPath}`)
+    const cleanName = input.name?.trim() || basename(filePath).replace(/\.gguf$/i, '').replace(/[-_]+/g, ' ').trim()
+
+    if (isPrismTernaryGguf(filePath)) {
+      const serverPath = this.bestEngineFor('bonsai-2-27b') ?? this.currentBuild()?.path ?? null
+      const runner = this.create({
+        name: cleanName,
+        modelPath: filePath,
+        mmprojPath,
+        serverPath,
+        gpuLayers: 99,
+        contextSize: 32768,
+        flashAttention: true,
+        kvQuant: 'q8_0',
+        useInChats: true
+      })
+      return { backend: 'prism', runner }
+    }
+
+    const meta = modelMeta(filePath, mmprojPath)
+    const isImage = isImageArch(meta.architecture) || !!diffusionKit(basename(filePath))
+    if (isImage) {
+      const runner = this.create({ name: cleanName, modelPath: filePath, mmprojPath: null, serverPath: null, useInChats: false })
+      try {
+        const name = await this.setUpImageModel(runner.id)
+        return { backend: 'lemonade', name }
+      } catch (err) {
+        await this.remove(runner.id).catch(() => undefined)
+        throw err
+      }
+    }
+
+    if (!this.localGgufRegistrar) throw new Error('Lemonade Server isn’t available here.')
+    const defaultArgs = buildLemonadeLlamaArgs({ flashAttention: true, kvQuant: 'q8_0', cacheReuse: 256 })
+    const lower = basename(filePath).toLowerCase()
+    const name = await this.localGgufRegistrar({
+      path: filePath,
+      mmprojPath,
+      name: cleanName,
+      reasoning: !!meta.reasoning,
+      embedding: /embed|bge-|e5-|nomic-embed/i.test(lower),
+      reranking: /rerank/i.test(lower),
+      recipeOptions: {
+        ctx_size: Math.min(meta.trainedContext ?? 32768, 32768),
+        ...(defaultArgs ? { llamacpp_args: defaultArgs } : {})
+      }
+    })
+    return { backend: 'lemonade', name }
+  }
 
   /**
    * An image model that was added as a llama.cpp runner (which can't run it): downloads the text encoder

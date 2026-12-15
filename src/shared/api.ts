@@ -139,6 +139,28 @@ export interface ClothApi {
     pull(input: import('./types').LemonadePullInput): Promise<void>
     /** Adds a Hugging Face image model to Lemonade with the text encoder and VAE it needs; returns its Lemonade name. */
     addImageModel(input: { repo: string; file: string }): Promise<string>
+    /** Pulls a Hugging Face GGUF (chat, vision, embedding, or preset) directly into Lemonade; returns its Lemonade name. */
+    addHubModel(input: {
+      repo: string
+      quant?: string
+      file?: string
+      projector?: string | null
+      name?: string
+      reasoning?: boolean
+      embedding?: boolean
+      reranking?: boolean
+      recipeOptions?: Record<string, string | number>
+    }): Promise<string>
+    /** Registers a local `.gguf` file on disk in Lemonade (`source: 'local_path'`, no copy); returns its Lemonade name. */
+    registerLocalGguf(input: {
+      path: string
+      mmprojPath?: string | null
+      name?: string
+      reasoning?: boolean
+      embedding?: boolean
+      reranking?: boolean
+      recipeOptions?: Record<string, string | number>
+    }): Promise<string>
     cancelPull(modelName: string): Promise<void>
     load(input: import('./types').LemonadeLoadInput): Promise<import('./types').LemonadeStatus>
     unload(modelName?: string): Promise<import('./types').LemonadeStatus>
@@ -515,6 +537,15 @@ export interface ClothApi {
     addHubModel(input: { repo: string; quant: string; projector?: string | null; name?: string; params?: number | null }): Promise<import('./types').Runner>
     /** Moves an image model added as a llama.cpp runner to Lemonade; returns its Lemonade name. */
     setUpImageModel(id: string): Promise<string>
+    /** Curated Featured local models (PrismML Bonsai 2/2.5 + Qwen 4 via Lemonade). */
+    featured(): Promise<import('./types').FeaturedLocalModel[]>
+    /** Smart disk import: routes standard/image GGUFs to Lemonade and PrismML ternary GGUFs to PrismML. */
+    addLocalFile(input: { path: string; mmprojPath?: string | null; name?: string }): Promise<import('./types').LocalImportResult>
+    /** Manually trigger migration of legacy non-PrismML llama.cpp runners into Lemonade. */
+    migrateToLemonade(): Promise<import('./types').LemonadeMigrationResult>
+    /** Models recently auto-migrated from legacy runners into Lemonade (for the dismissible banner). */
+    migratedNotice(): Promise<{ runnerName: string; lemonadeName: string }[]>
+    dismissMigratedNotice(): Promise<void>
   }
   /** A chat working in its own git worktree, on a branch of its own. */
   /** Squads (experimental): saved agents, one per role, that run Spec → Ship together. */

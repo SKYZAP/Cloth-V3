@@ -1,17 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { ArrowLeft, ArrowSquareOut, Brain, DownloadSimple, FolderOpen, Heart, Lock, MagnifyingGlass, Monitor, UploadSimple } from '@phosphor-icons/react'
-import type { EnginesState, Hardware, HubFileGroup, HubFiles, HubFit, HubModel, LocalModelFile, Runner } from '@shared/types'
+import { ArrowLeft, ArrowSquareOut, Brain, CloudArrowDown, DownloadSimple, FolderOpen, Heart, Lock, MagnifyingGlass, Monitor, Play, Sparkle, UploadSimple } from '@phosphor-icons/react'
+import type { EnginesState, FeaturedLocalModel, Hardware, HubFileGroup, HubFiles, HubFit, HubModel, LocalModelFile, Runner } from '@shared/types'
+import { diffusionKit, IMAGE_MODEL_HINT } from '@shared/diffusion'
+import { isPrismTernaryRef } from '@shared/lemonade'
 import { api } from '@/lib/api'
-import { attempt } from '@/lib/store'
+import { attempt, useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
 import { Button, Input, Modal, Segmented, Spinner } from '@/components/ui'
-import { FitPill, GB, MiB, compact, fileSize, message, paramCount, tokens, useNarrow } from './shared'
-import { diffusionKit, IMAGE_MODEL_HINT } from '@shared/diffusion'
+import { FitPill, GB, MiB, active, compact, fileSize, message, paramCount, progressKey, tokens, useNarrow } from './shared'
 import { ensureLemonade, isUp, useLemonade } from '../models/lemonade'
+import { useLocal } from '../models/local'
 import { LemonadeCatalogDetail, LemonadeCatalogList, LemonadePullForm } from '../models/LemonadeCatalog'
 
-type Source = 'hub' | 'lemonade'
+type Source = 'featured' | 'catalog' | 'hub'
+
+/** Where a model of this download size fits on this PC (with ~15% cache headroom). */
+function sizeFit(gb: number | undefined, hw: Hardware | null): HubFit | null {
+  if (!gb || !hw) return null
+  const need = gb * 1.15
+  const vram = (hw.gpus[0]?.totalMiB ?? 0) / 1024
+  if (vram && need <= vram) return 'gpu'
+  if (hw.gpus[0]?.vendor === 'apple') return 'too-big'
+  return need <= vram + (hw.ramMiB / 1024) * 0.6 ? 'ram' : 'too-big'
+}
 
 /** Says whether the chosen size fits this PC's GPU and, if it doesn't, which size does. */
 function FitSummary({ group, groups, hardware }: { group: HubFileGroup; groups: HubFileGroup[]; hardware: Hardware | null }) {
@@ -40,9 +52,47 @@ export function hardwareLine(hw: Hardware): string {
   return gpu ? `${gpu.name}, ${Math.round(gpu.totalMiB / 1024)} GB · ${ram}` : `No GPU found · ${ram}`
 }
 
+/** Inline Lemonade install/start prompt when a Lemonade action needs the server ready. */
+function LemonadeSetupPrompt({ compact: isCompact = false }: { compact?: boolean }) {
+  const status = useLemonade((s) => s.status)
+  const [busy, setBusy] = useState<'install' | 'start' | null>(null)
+  const run = async (kind: 'install' | 'start') => {
+    setBusy(kind)
+    await attempt(() => (kind === 'install' ? api.lemonade.install() : api.lemonade.start()))
+    await useLemonade.getState().refresh()
+    await useApp.getState().loadProviders().catch(() => undefined)
+    setBusy(null)
+  }
+  const installed = !!status?.installed
+  return (
+    <div className={clsx('flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-card', isCompact ? 'px-3 py-2' : 'p-4')}>
+      <div className="min-w-0 flex-1">
+        <div className="text-ui font-medium text-fg">{installed ? 'Lemonade Server is stopped' : 'Install Lemonade Server'}</div>
+        <p className="mt-0.5 text-caption text-dim">
+          {installed
+            ? 'Start Lemonade to browse its catalog and download Hugging Face or local GGUF models into it.'
+            : 'Cloth uses Lemonade Server to run local chat, vision, embedding, and image models on your GPU, NPU, or CPU.'}
+        </p>
+      </div>
+      {installed ? (
+        <Button size="sm" variant="primary" icon={<Play size={13} />} loading={busy === 'start'} onClick={() => void run('start')}>
+          Start Lemonade
+        </Button>
+      ) : (
+        <Button size="sm" variant="primary" icon={<CloudArrowDown size={13} />} loading={busy === 'install'} onClick={() => void run('install')}>
+          Install Lemonade
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /**
- * Search Hugging Face for GGUF models, see which sizes suit this PC, and add one as a runner; download a model
- * from Lemonade Server's catalog into Lemonade; or add a .gguf file already on disk (`fromDisk` opens on that side).
+ * Unified "Add local model" modal:
+ * - Featured: PrismML Bonsai 2.5 & Bonsai 2 (managed PrismML runtime), Qwen 4 35B (Lemonade), and Lemonade picks
+ * - Catalog: Full Lemonade catalog (Chat / Images / Embeddings / Other)
+ * - Hugging Face: Search any GGUF, check hardware fit, and pull straight into Lemonade (or PrismML for ternary)
+ * - From disk: Auto-routes standard & image GGUFs to Lemonade (`local_path`) and ternary GGUFs to PrismML
  */
 export function AddModelModal({
   open,
@@ -52,18 +102,16 @@ export function AddModelModal({
   onLemonadeAdded,
   fromDisk = false,
   runners = [],
-  engines = null
+  engines: _engines = null
 }: {
   open: boolean
   hardware: Hardware | null
   onClose(): void
   onAdded(r: Runner): void
-  /** A model went to Lemonade instead of a runner (from its catalog, or an image model): its Lemonade name. */
+  /** A model went to Lemonade: its Lemonade name. */
   onLemonadeAdded?(name: string): void
   fromDisk?: boolean
-  /** Runners there are already, to pick a free port for a file from disk. */
   runners?: Runner[]
-  /** The llama.cpp build a file from disk runs on. */
   engines?: EnginesState | null
 }) {
   const narrow = useNarrow()
@@ -76,16 +124,15 @@ export function AddModelModal({
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [picked, setPicked] = useState<HubModel | null>(null)
-  const [source, setSource] = useState<Source>('hub')
+  const [source, setSource] = useState<Source>('featured')
   const [lemQuery, setLemQuery] = useState('')
   const [lemPicked, setLemPicked] = useState<string | null>(null)
   const [lemCustom, setLemCustom] = useState(false)
   const lemonadeUp = useLemonade((s) => isUp(s.status))
-  const lemonade = source === 'lemonade' && lemonadeUp
   const seq = useRef(0)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || source !== 'hub') return
     const n = ++seq.current
     setSearching(true)
     const t = setTimeout(
@@ -106,7 +153,7 @@ export function AddModelModal({
       query ? 350 : 0
     )
     return () => clearTimeout(t)
-  }, [query, open])
+  }, [query, open, source])
 
   useEffect(() => {
     if (open) return
@@ -121,8 +168,10 @@ export function AddModelModal({
     if (open && lemonadeUp) void useLemonade.getState().loadModels()
   }, [open, lemonadeUp])
 
-  // Every result is listed; whether a model fits this PC shows when you choose it (by size, in its details).
   const shown = results ?? []
+  const isCatalog = !disk && source === 'catalog'
+  const isHub = !disk && source === 'hub'
+  const isFeatured = !disk && source === 'featured'
 
   const list = (
     <div className="flex min-h-0 flex-col">
@@ -158,6 +207,7 @@ export function AddModelModal({
                     <span className="min-w-0 flex-1 truncate text-ui font-semibold" translate="no">
                       {m.name}
                     </span>
+                    {isPrismTernaryRef(m.id) && <span className="rounded-[5px] border border-crimson-line bg-crimson-soft px-1.5 py-px text-micro text-crimson-text">Ternary</span>}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-dim">
                     <span className="truncate" translate="no">
@@ -211,54 +261,67 @@ export function AddModelModal({
   )
 
   return (
-    <Modal open={open} onClose={onClose} title="Add a model" width={Math.min(1240, Math.round(window.innerWidth * 0.86))}>
+    <Modal open={open} onClose={onClose} title="Add local model" width={Math.min(1240, Math.round(window.innerWidth * 0.86))}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <label className="relative min-w-[240px] flex-1">
-            <span className="sr-only">{lemonade ? 'Search Lemonade’s catalog' : 'Search Hugging Face'}</span>
-            <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
-            <Input
-              autoFocus={!isMobile}
-              type="search"
-              name="model-search"
-              spellCheck={false}
-              autoComplete="off"
-              placeholder={lemonade ? 'Search Lemonade’s catalog, e.g. qwen, image, whisper…' : 'Search models on Hugging Face, e.g. qwen3, gemma, llama…'}
-              value={lemonade ? lemQuery : query}
-              onChange={(e) => (lemonade ? setLemQuery : setQuery)(e.target.value)}
-              className="w-full pl-8 pr-8"
-            />
-            {!lemonade && searching && <Spinner size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-dim" />}
-          </label>
-          {lemonadeUp && (
-            <Segmented
-              value={source}
-              onChange={(v) => {
-                setSource(v)
-                setDisk(false)
-              }}
-              items={[
-                { value: 'hub', label: 'Hugging Face' },
-                { value: 'lemonade', label: 'Lemonade catalog' }
-              ]}
-            />
-          )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Segmented
+            value={disk ? 'featured' : source}
+            onChange={(v) => {
+              setSource(v)
+              setDisk(false)
+            }}
+            items={[
+              { value: 'featured', label: 'Featured' },
+              { value: 'catalog', label: 'Lemonade catalog' },
+              { value: 'hub', label: 'Hugging Face' }
+            ]}
+          />
           <Button icon={<FolderOpen size={14} />} aria-pressed={disk} className={clsx(disk && '!border-crimson-line !bg-crimson-soft')} onClick={() => setDisk(true)}>
-            Add from disk
+            From disk
           </Button>
+          {(isCatalog || isHub) && (
+            <label className="relative min-w-[220px] flex-1">
+              <span className="sr-only">{isCatalog ? 'Search Lemonade’s catalog' : 'Search Hugging Face'}</span>
+              <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+              <Input
+                autoFocus={!isMobile}
+                type="search"
+                name="model-search"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={isCatalog ? 'Search Lemonade’s catalog, e.g. qwen, image, whisper…' : 'Search GGUFs on Hugging Face, e.g. qwen3, gemma, llama…'}
+                value={isCatalog ? lemQuery : query}
+                onChange={(e) => (isCatalog ? setLemQuery : setQuery)(e.target.value)}
+                className="w-full pl-8 pr-8"
+              />
+              {isHub && searching && <Spinner size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-dim" />}
+            </label>
+          )}
           {hardware && (
-            <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
+            <span className="ml-auto flex min-w-0 items-center gap-1.5 text-caption text-muted">
               <Monitor size={14} className="shrink-0 text-dim" aria-hidden="true" />
               <span className="truncate">This PC: {hardwareLine(hardware)}</span>
             </span>
           )}
         </div>
 
-        {narrow ? (
+        {disk ? (
+          <div className="flex h-[min(680px,64vh)] min-h-0 flex-col rounded-[12px] border border-line bg-elev">
+            <DiskPane hardware={hardware} onBack={narrow ? () => setDisk(false) : undefined} onAdded={onAdded} onLemonadeAdded={onLemonadeAdded} />
+          </div>
+        ) : isFeatured ? (
+          <div className="h-[min(700px,66vh)] min-h-0 overflow-y-auto overscroll-contain pr-1">
+            <FeaturedPane hardware={hardware} runners={runners} onAdded={onAdded} onLemonadeAdded={onLemonadeAdded} />
+          </div>
+        ) : isCatalog && !lemonadeUp ? (
+          <div className="grid h-[min(420px,54vh)] place-content-center px-4">
+            <div className="max-w-[520px]">
+              <LemonadeSetupPrompt />
+            </div>
+          </div>
+        ) : narrow ? (
           <div className="flex h-[60vh] min-h-0 flex-col">
-            {disk ? (
-              <DiskPane hardware={hardware} runners={runners} engines={engines} onBack={() => setDisk(false)} onAdded={onAdded} />
-            ) : lemonade ? (
+            {isCatalog ? (
               lemPicked ? (
                 <LemonadeCatalogDetail key={lemPicked} id={lemPicked} hardware={hardware} onBack={() => setLemPicked(null)} onStarted={(n) => onLemonadeAdded?.(n)} />
               ) : lemCustom ? (
@@ -267,27 +330,25 @@ export function AddModelModal({
                 <LemonadeCatalogList query={lemQuery} picked={null} onPick={setLemPicked} onCustom={() => setLemCustom(true)} />
               )
             ) : picked ? (
-              <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} onImageAdded={onLemonadeAdded} />
+              <ModelDetail key={picked.id} model={picked} hardware={hardware} onBack={() => setPicked(null)} onAdded={onAdded} onLemonadeAdded={onLemonadeAdded} />
             ) : (
               list
             )}
           </div>
         ) : (
           <div className="grid h-[min(760px,68vh)] min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4">
-            {lemonade ? lemList : list}
+            {isCatalog ? lemList : list}
             <div className="flex min-h-0 flex-col rounded-[12px] border border-line bg-elev">
-              {disk ? (
-                <DiskPane hardware={hardware} runners={runners} engines={engines} onAdded={onAdded} />
-              ) : lemonade ? (
+              {isCatalog ? (
                 lemPicked ? (
                   <LemonadeCatalogDetail key={lemPicked} id={lemPicked} hardware={hardware} onStarted={(n) => onLemonadeAdded?.(n)} />
                 ) : (
                   <LemonadePullForm onStarted={(n) => onLemonadeAdded?.(n)} />
                 )
               ) : picked ? (
-                <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} onImageAdded={onLemonadeAdded} />
+                <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} onLemonadeAdded={onLemonadeAdded} />
               ) : (
-                <p className="m-auto max-w-[260px] text-center text-ui text-dim">Choose a model to see its sizes and how each fits this PC.</p>
+                <p className="m-auto max-w-[280px] text-center text-ui text-dim">Choose a Hugging Face GGUF to check how each size fits this PC and download it into Lemonade.</p>
               )}
             </div>
           </div>
@@ -297,21 +358,264 @@ export function AddModelModal({
   )
 }
 
+/** Curated local models: PrismML Bonsai 2.5 & Bonsai 2 (managed PrismML runtime), Qwen 4 35B (Lemonade), and Lemonade picks. */
+function FeaturedPane({
+  hardware,
+  runners,
+  onAdded,
+  onLemonadeAdded
+}: {
+  hardware: Hardware | null
+  runners: Runner[]
+  onAdded(r: Runner): void
+  onLemonadeAdded?(name: string): void
+}) {
+  const [featured, setFeatured] = useState<FeaturedLocalModel[]>([])
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const progress = useLocal((s) => s.progress)
+  const lemStatus = useLemonade((s) => s.status)
+  const lemModels = useLemonade((s) => s.models)
+  const pulls = useLemonade((s) => s.pulls)
+  const lemonadeUp = isUp(lemStatus)
+  const lemonadeReady = lemonadeUp || !!lemStatus?.installed
+
+  useEffect(() => {
+    void api.runs.featured().then(setFeatured, () => undefined)
+  }, [])
+
+  const prismModels = featured.filter((f) => f.backend === 'prism')
+  const lemonadeFeatured = featured.filter((f) => f.backend === 'lemonade')
+  const suggested = lemModels.filter((m) => m.suggested && !m.downloaded && !m.loaded).slice(0, 6)
+
+  const startPrismDownload = async (item: FeaturedLocalModel) => {
+    const runner = runners.find((r) => r.builtin === item.id)
+    if (!runner) {
+      useApp.getState().toast(`Couldn't find ${item.name} preset`, 'error')
+      return
+    }
+    if (runner.modelPath) {
+      onAdded(runner)
+      return
+    }
+    setBusyId(item.id)
+    void api.runs
+      .downloadModel(runner.id)
+      .then((updated) => {
+        useLocal.getState().replace(updated)
+        useApp.getState().toast(`${updated.name} downloaded and ready`, 'ok')
+      })
+      .catch((err) => {
+        if (!/cancel|abort/i.test(message(err))) useApp.getState().toast(message(err), 'error')
+      })
+    useApp.getState().toast(`Downloading ${item.name}…`, 'ok')
+    setBusyId(null)
+    onAdded(runner)
+  }
+
+  const startLemonadeFeatured = async (item: FeaturedLocalModel) => {
+    setBusyId(item.id)
+    const name = await attempt(() =>
+      api.lemonade.addHubModel({
+        repo: item.repo,
+        quant: item.quant,
+        file: item.modelFile,
+        projector: item.mmprojFile,
+        name: item.name,
+        reasoning: true,
+        recipeOptions: {
+          ctx_size: item.contextSize,
+          ...(item.llamacppArgs ? { llamacpp_args: item.llamacppArgs } : {})
+        }
+      })
+    )
+    setBusyId(null)
+    if (name) {
+      useApp.getState().toast(`Downloading ${item.name} into Lemonade`, 'ok')
+      onLemonadeAdded?.(name)
+    }
+  }
+
+  const startSuggested = (id: string) => {
+    void attempt(() => api.lemonade.pull({ modelName: id })).then(() => useLemonade.getState().loadModels())
+    useApp.getState().toast(`Downloading ${id}`, 'ok')
+    onLemonadeAdded?.(id)
+  }
+
+  return (
+    <div className="grid gap-5 py-1">
+      {/* Section 1: PrismML Ternary Models (Bonsai 2.5 & Bonsai 2) */}
+      <div className="grid gap-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-ui font-semibold text-fg">
+            <Sparkle size={14} className="text-crimson-text" aria-hidden="true" />
+            PrismML Ternary Models (1-bit)
+          </h3>
+          <span className="text-caption text-dim">Pinned in Models › Local · managed PrismML runtime auto-configured</span>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2">
+          {prismModels.map((item) => {
+            const runner = runners.find((r) => r.builtin === item.id)
+            const dl = runner ? active(progress[progressKey('model', runner.id)]) : null
+            const downloaded = !!runner?.modelPath
+            const fit = sizeFit(item.weightsGB + item.visionGB + item.kvPer32K * 0.52, hardware)
+            return (
+              <div key={item.id} className="flex flex-col justify-between gap-3 rounded-[12px] border border-line bg-elev p-4">
+                <div className="grid gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-body font-semibold text-fg" translate="no">
+                      {item.name}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {downloaded && <span className="rounded-[5px] border border-ok/30 bg-ok/10 px-1.5 py-px text-micro font-medium text-ok">On disk</span>}
+                      {fit && <FitPill fit={fit} />}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-caption text-dim" translate="no">
+                    <span>{item.quant}</span>
+                    <span>·</span>
+                    <span>
+                      {item.weightsGB.toFixed(1)} GB{item.visionGB ? ` + ${item.visionGB.toFixed(1)} GB vision` : ''}
+                    </span>
+                    <span>·</span>
+                    <span>{item.estSpeed}</span>
+                  </div>
+                  <p className="text-caption text-muted">{item.note}</p>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="truncate font-mono text-micro text-dim" translate="no">
+                    {item.repo}
+                  </span>
+                  {downloaded ? (
+                    <Button size="sm" variant="outline" onClick={() => runner && onAdded(runner)}>
+                      Open in Local
+                    </Button>
+                  ) : dl ? (
+                    <Button size="sm" variant="outline" onClick={() => runner && onAdded(runner)}>
+                      Downloading {dl.total ? `${Math.floor((dl.received / dl.total) * 100)}%` : '…'}
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="primary" icon={<DownloadSimple size={13} />} loading={busyId === item.id} onClick={() => void startPrismDownload(item)}>
+                      Download {item.name.replace(' 27B', '')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Section 2: Featured Lemonade Presets (Qwen 4 35B + Lemonade Suggested) */}
+      <div className="grid gap-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-ui font-semibold text-fg">Featured Lemonade Models</h3>
+          <span className="text-caption text-dim">Pulled &amp; managed directly by Lemonade Server</span>
+        </div>
+        {!lemonadeReady && <LemonadeSetupPrompt compact />}
+        <div className="grid gap-3 md:grid-cols-2">
+          {lemonadeFeatured.map((item) => {
+            const fit = sizeFit(item.weightsGB + item.visionGB, hardware)
+            const existing = lemModels.find((m) => m.id.toLowerCase().includes('qwen4-35b') || m.checkpoint?.includes(item.repo))
+            const dl = existing ? active(pulls[existing.id]) : null
+            return (
+              <div key={item.id} className="flex flex-col justify-between gap-3 rounded-[12px] border border-line bg-elev p-4">
+                <div className="grid gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-body font-semibold text-fg" translate="no">
+                      {item.name}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {existing?.downloaded && <span className="rounded-[5px] border border-ok/30 bg-ok/10 px-1.5 py-px text-micro font-medium text-ok">On disk</span>}
+                      {fit && <FitPill fit={fit} />}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-caption text-dim" translate="no">
+                    <span>{item.quant}</span>
+                    <span>·</span>
+                    <span>{item.weightsGB.toFixed(1)} GB</span>
+                    <span>·</span>
+                    <span>{item.estSpeed}</span>
+                  </div>
+                  <p className="text-caption text-muted">{item.note}</p>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="truncate font-mono text-micro text-dim" translate="no">
+                    {item.repo}
+                  </span>
+                  {existing?.downloaded ? (
+                    <Button size="sm" variant="outline" onClick={() => onLemonadeAdded?.(existing.id)}>
+                      Open in Local
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<DownloadSimple size={13} />}
+                      loading={busyId === item.id}
+                      disabled={!lemonadeReady || !!dl}
+                      title={!lemonadeReady ? 'Install Lemonade Server above first' : undefined}
+                      onClick={() => void startLemonadeFeatured(item)}
+                    >
+                      {dl ? 'Downloading…' : 'Download to Lemonade'}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+
+          {suggested.map((m) => {
+            const fit = sizeFit(m.sizeGB, hardware)
+            const dl = active(pulls[m.id])
+            return (
+              <div key={m.id} className="flex flex-col justify-between gap-3 rounded-[12px] border border-line bg-elev p-4">
+                <div className="grid gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="truncate font-mono text-ui font-semibold text-fg" translate="no">
+                      {m.id}
+                    </span>
+                    {fit && <FitPill fit={fit} />}
+                  </div>
+                  <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-caption text-dim">
+                    {m.sizeGB ? <span className="tabular-nums">{m.sizeGB.toFixed(1)} GB</span> : null}
+                    {m.recipe && (
+                      <span className="font-mono" translate="no">
+                        {m.recipe}
+                      </span>
+                    )}
+                    {m.labels.length > 0 && <span className="truncate">{m.labels.slice(0, 3).join(' · ')}</span>}
+                  </div>
+                </div>
+                <div className="flex items-center justify-end pt-1">
+                  <Button size="sm" variant="outline" icon={<DownloadSimple size={13} />} disabled={!!dl} onClick={() => startSuggested(m.id)}>
+                    {dl ? 'Downloading…' : 'Download'}
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function ModelDetail({
   model,
   hardware,
   onBack,
   onAdded,
-  onImageAdded
+  onLemonadeAdded
 }: {
   model: HubModel
   hardware: Hardware | null
   onBack?(): void
   onAdded(r: Runner): void
-  onImageAdded?(name: string): void
+  onLemonadeAdded?(name: string): void
 }) {
   const kit = model.image ? diffusionKit(model.id) : null
-  const lemonadeUp = useLemonade((s) => isUp(s.status))
+  const lemStatus = useLemonade((s) => s.status)
+  const lemonadeReady = isUp(lemStatus) || !!lemStatus?.installed
   const [files, setFiles] = useState<HubFiles | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [quant, setQuant] = useState<string | null>(null)
@@ -335,6 +639,7 @@ function ModelDetail({
   const group = files?.groups.find((g) => g.quant === quant)
   const proj = files?.projectors.find((p) => p.path === projector)
   const need = group ? group.needGB * GB + (proj?.size ?? 0) : 0
+  const isTernary = isPrismTernaryRef(model.id) || isPrismTernaryRef(group?.quant)
 
   const add = async () => {
     if (!group) return
@@ -342,13 +647,35 @@ function ModelDetail({
       setAdding(true)
       const name = await attempt(() => api.lemonade.addImageModel({ repo: model.id, file: group.files[0].path }))
       setAdding(false)
-      if (name) onImageAdded?.(name)
+      if (name) onLemonadeAdded?.(name)
       return
     }
+    if (isTernary) {
+      setAdding(true)
+      const r = await attempt(() => api.runs.addHubModel({ repo: model.id, quant: group.quant, projector, name: model.name, params: model.params }))
+      setAdding(false)
+      if (r) onAdded(r)
+      return
+    }
+    // All standard GGUFs route straight into Lemonade Server.
     setAdding(true)
-    const r = await attempt(() => api.runs.addHubModel({ repo: model.id, quant: group.quant, projector, name: model.name, params: model.params }))
+    const name = await attempt(() =>
+      api.lemonade.addHubModel({
+        repo: model.id,
+        quant: group.quant,
+        file: group.files[0].path,
+        projector,
+        name: model.name,
+        reasoning: !!model.reasoning,
+        embedding: /embed|bge-|e5-|nomic-embed/i.test(model.id),
+        reranking: /rerank/i.test(model.id)
+      })
+    )
     setAdding(false)
-    if (r) onAdded(r)
+    if (name) {
+      useApp.getState().toast(`Downloading ${model.name} into Lemonade`, 'ok')
+      onLemonadeAdded?.(name)
+    }
   }
 
   return (
@@ -439,10 +766,10 @@ function ModelDetail({
               ? `Lemonade also downloads the ${kit.textEncoder.file.replace(/\.gguf$/i, '')} text encoder and the VAE it needs.`
               : 'Cloth doesn’t know which text encoder and VAE this model needs yet, so it can’t set it up.'}
           </p>
-          {!lemonadeUp && kit && <p className="text-caption text-warn">Start Lemonade first (Models › Local).</p>}
+          {!lemonadeReady && kit && <LemonadeSetupPrompt compact />}
           <div className="flex items-center justify-end gap-2">
-            <Button variant="primary" icon={<DownloadSimple size={13} />} loading={adding} disabled={!kit || !lemonadeUp} onClick={() => void add()}>
-              Download and add to Lemonade
+            <Button variant="primary" icon={<DownloadSimple size={13} />} loading={adding} disabled={!kit || !lemonadeReady} onClick={() => void add()}>
+              Download to Lemonade
             </Button>
           </div>
         </div>
@@ -451,9 +778,20 @@ function ModelDetail({
       {group && !model.image && (
         <div className="grid gap-3 border-t border-line px-4 py-3">
           {hardware && <MemoryPreview need={need} hardware={hardware} />}
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="primary" icon={<DownloadSimple size={13} />} loading={adding} disabled={group.fit === 'too-big'} title={group.fit === 'too-big' ? 'Too big for this PC: pick a smaller size' : undefined} onClick={() => void add()}>
-              Download and add
+          {!isTernary && !lemonadeReady && <LemonadeSetupPrompt compact />}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-caption text-dim">
+              {isTernary ? 'Runs on Cloth’s managed PrismML ternary runtime.' : 'Downloads and runs through Lemonade Server.'}
+            </span>
+            <Button
+              variant="primary"
+              icon={<DownloadSimple size={13} />}
+              loading={adding}
+              disabled={group.fit === 'too-big' || (!isTernary && !lemonadeReady)}
+              title={group.fit === 'too-big' ? 'Too big for this PC: pick a smaller size' : !isTernary && !lemonadeReady ? 'Install Lemonade Server first' : undefined}
+              onClick={() => void add()}
+            >
+              {isTernary ? 'Download & add' : 'Download to Lemonade'}
             </Button>
           </div>
         </div>
@@ -484,7 +822,6 @@ function MemoryPreview({ need, hardware }: { need: number; hardware: Hardware })
   )
 }
 
-const FIRST_PORT = 8091
 const GGUF = [{ name: 'GGUF model', extensions: ['gguf'] }]
 
 /** A model a file this size needs with a 32K context, roughly (same rule as the Hugging Face sizes). */
@@ -499,8 +836,20 @@ function fitFor(bytes: number, hw: Hardware | null): HubFit | null {
   return need <= vram + hw.ramMiB * MiB * 0.6 ? 'ram' : 'too-big'
 }
 
-/** Add a .gguf already on this PC: Cloth runs it where it is, without copying it. */
-function DiskPane({ hardware, runners, engines, onBack, onAdded }: { hardware: Hardware | null; runners: Runner[]; engines: EnginesState | null; onBack?(): void; onAdded(r: Runner): void }) {
+/** Add a .gguf already on this PC: auto-routes standard & image GGUFs to Lemonade in place, ternary GGUFs to PrismML. */
+function DiskPane({
+  hardware,
+  onBack,
+  onAdded,
+  onLemonadeAdded
+}: {
+  hardware: Hardware | null
+  onBack?(): void
+  onAdded(r: Runner): void
+  onLemonadeAdded?(name: string): void
+}) {
+  const lemStatus = useLemonade((s) => s.status)
+  const lemonadeReady = isUp(lemStatus) || !!lemStatus?.installed
   const [files, setFiles] = useState<LocalModelFile[] | null>(null)
   const [chosen, setChosen] = useState<{ path: string; size: number | null } | null>(null)
   const [mmproj, setMmproj] = useState('')
@@ -522,19 +871,15 @@ function DiskPane({ hardware, runners, engines, onBack, onAdded }: { hardware: H
     const path = await pick('Choose a model')
     if (path) setChosen({ path, size: files?.find((f) => f.path === path)?.size ?? null })
   }
+  const chosenTernary = chosen ? isPrismTernaryRef(chosen.path) : false
   const add = async () => {
     if (!chosen) return
     setAdding(true)
-    const taken = new Set(runners.map((r) => r.port))
-    let port = FIRST_PORT
-    while (taken.has(port)) port++
-    const name = (chosen.path.split(/[\\/]/).pop() ?? 'Model').replace(/\.gguf$/i, '').replace(/[-_]+/g, ' ')
-    const serverPath = engines?.installed.find((b) => b.flavour === engines.current?.flavour && b.backend === engines.current.backend)?.path ?? null
-    const r = await attempt(() =>
-      api.runs.create({ name, modelPath: chosen.path, mmprojPath: mmproj.trim() || null, serverPath, port, gpuLayers: 99, contextSize: 32768, flashAttention: true, useInChats: true })
-    )
+    const res = await attempt(() => api.runs.addLocalFile({ path: chosen.path, mmprojPath: mmproj.trim() || null }))
     setAdding(false)
-    if (r) onAdded(r)
+    if (!res) return
+    if (res.backend === 'lemonade') onLemonadeAdded?.(res.name)
+    else onAdded(res.runner)
   }
   const outside = chosen && !models.some((f) => f.path === chosen.path)
   return (
@@ -543,14 +888,16 @@ function DiskPane({ hardware, runners, engines, onBack, onAdded }: { hardware: H
         {onBack && <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} />} onClick={onBack} aria-label="Back to results" />}
         <div className="min-w-0 flex-1">
           <div className="text-body font-semibold">Add from disk</div>
-          <p className="mt-0.5 text-caption text-dim">Use a GGUF file you already have. Cloth reads it in place and doesn't copy it.</p>
+          <p className="mt-0.5 text-caption text-dim">
+            Use a GGUF file you already have without copying it. Standard &amp; image GGUFs register in Lemonade; PrismML ternary GGUFs use the managed PrismML runtime.
+          </p>
         </div>
       </div>
       <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto overscroll-contain px-4 py-3">
         <button
           type="button"
           onClick={() => void choose()}
-          className="flex h-[120px] flex-col items-center justify-center gap-2 rounded-[10px] border border-dashed border-line-strong bg-bg text-ui text-muted transition-colors hover:border-crimson-line hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+          className="flex h-[110px] flex-col items-center justify-center gap-2 rounded-[10px] border border-dashed border-line-strong bg-bg text-ui text-muted transition-colors hover:border-crimson-line hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
         >
           <UploadSimple size={20} aria-hidden="true" />
           Choose a .gguf file
@@ -571,7 +918,7 @@ function DiskPane({ hardware, runners, engines, onBack, onAdded }: { hardware: H
             <Spinner size={12} /> Looking…
           </p>
         ) : !models.length ? (
-          <p className="text-caption text-dim">No .gguf files there yet. Models you download from Hugging Face land there too.</p>
+          <p className="text-caption text-dim">No .gguf files there yet.</p>
         ) : (
           <fieldset className="grid gap-1">
             <legend className="sr-only">Models folder</legend>
@@ -616,8 +963,12 @@ function DiskPane({ hardware, runners, engines, onBack, onAdded }: { hardware: H
       </div>
       <div className="grid gap-3 border-t border-line px-4 py-3">
         {hardware && chosen?.size ? <MemoryPreview need={needFor(chosen.size)} hardware={hardware} /> : null}
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="primary" loading={adding} disabled={!chosen} onClick={() => void add()}>
+        {chosen && !chosenTernary && !lemonadeReady && <LemonadeSetupPrompt compact />}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-caption text-dim">
+            {!chosen ? 'Pick a .gguf file to add.' : chosenTernary ? 'Detected PrismML ternary format → managed PrismML runtime.' : 'Registers in Lemonade Server (zero file copy).'}
+          </span>
+          <Button variant="primary" loading={adding} disabled={!chosen || (!chosenTernary && !lemonadeReady)} onClick={() => void add()}>
             Add model
           </Button>
         </div>

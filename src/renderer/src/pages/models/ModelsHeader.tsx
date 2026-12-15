@@ -8,14 +8,13 @@ import { attempt, useApp, type Page } from '@/lib/store'
 import { Button, Modal } from '@/components/ui'
 import { SectionHeader } from '@/components/SectionHeader'
 import { AddModelModal } from '../run/AddModel'
-import { BACKEND, FLAVOUR, engineStatus, shortTag } from '../run/Engine'
 import { AddProvider } from './AddProvider'
-import { EngineDialog } from './EngineDialog'
+import { ServerSettingsDialog } from './ServerSettingsDialog'
 import { ensureLocal, useLocal } from './local'
 import { isLemonade, isOllama } from './rows'
 import { useModelsUi } from './ui'
 import { lemonadeListId } from '@shared/lemonade'
-import { useLemonade } from './lemonade'
+import { ensureLemonade, useLemonade } from './lemonade'
 
 const TABS: { page: Page; label: string }[] = [
   { page: 'providers', label: 'Library' },
@@ -42,15 +41,16 @@ export function useUsage(every: number): SystemUsage | null {
 
 const GiB = (mib: number) => (mib / 1024).toFixed(mib >= 10240 ? 0 : 1)
 
-function meters(u: SystemUsage | null) {
-  const gpuPct = u?.gpu ? Math.round((u.gpu.usedMiB / u.gpu.totalMiB) * 100) : 0
+function meters(u: SystemUsage | null, extraGpuMiB = 0) {
+  const usedGpu = u?.gpu ? Math.min(u.gpu.totalMiB, u.gpu.usedMiB + extraGpuMiB) : 0
+  const gpuPct = u?.gpu && u.gpu.totalMiB ? Math.round((usedGpu / u.gpu.totalMiB) * 100) : 0
   const ramPct = u ? Math.round((u.ramUsedMiB / u.ramTotalMiB) * 100) : 0
   return [
     {
       label: 'GPU',
       name: u?.gpu ? `GPU memory, ${u.gpu.name}` : 'GPU memory',
       pct: gpuPct,
-      detail: u?.gpu ? `about ${GiB(u.gpu.usedMiB)} / ${GiB(u.gpu.totalMiB)} GB` : 'No GPU found',
+      detail: u?.gpu ? `about ${GiB(usedGpu)} / ${GiB(u.gpu.totalMiB)} GB` : 'No GPU found',
       color: 'bg-crimson'
     },
     { label: 'CPU', name: u ? `CPU, ${u.cores} threads` : 'CPU', pct: u?.cpuPct ?? 0, detail: `${u?.cpuPct ?? 0}% busy`, color: 'bg-series-7' },
@@ -76,9 +76,15 @@ export function ModelsHeader() {
   const hardware = useLocal((s) => s.hardware)
   const engines = useLocal((s) => s.engines)
   const runners = useLocal((s) => s.runners)
+  const lemStatus = useLemonade((s) => s.status)
+  const lemModels = useLemonade((s) => s.models)
   const usage = useUsage(dialog === 'pc' ? 2000 : 5000)
   useEffect(ensureLocal, [])
-  const m = meters(usage)
+  useEffect(ensureLemonade, [])
+  const lemGpuMiB = (lemStatus?.loadedModels ?? [])
+    .filter((l) => !/npu|cpu/i.test(l.device ?? ''))
+    .reduce((n, l) => n + (lemModels.find((x) => x.id === l.model_name)?.sizeGB ?? 0) * 1024, 0)
+  const m = meters(usage, lemGpuMiB)
 
   return (
     <header className="shrink-0 border-b border-line px-6 py-5 mobile:px-3 mobile:py-3">
@@ -117,7 +123,7 @@ export function ModelsHeader() {
       />
 
       <PcDialog open={dialog === 'pc'} usage={usage} onClose={close} />
-      <EngineDialog open={dialog === 'engine'} onClose={close} />
+      <ServerSettingsDialog open={dialog === 'engine'} onClose={close} />
       <AddModelModal
         open={dialog === 'addLocal'}
         fromDisk={fromDisk}
@@ -152,22 +158,42 @@ export function ModelsHeader() {
   )
 }
 
-/** This PC: fuller bars, the engines, and the local models loaded now. */
+/** This PC: fuller bars, local server status, and all loaded local models (Lemonade + PrismML). */
 function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage | null; onClose(): void }) {
-  const engines = useLocal((s) => s.engines)
   const providers = useApp((s) => s.providers)
   const openDialog = useModelsUi((s) => s.open)
   const setSource = useModelsUi((s) => s.setSource)
   const setPage = useApp((s) => s.setPage)
+  const lemStatus = useLemonade((s) => s.status)
+  const lemModels = useLemonade((s) => s.models)
   const [unloading, setUnloading] = useState<string | null>(null)
-  const [lemonadeStatus, setLemonadeStatus] = useState<import('@shared/types').LemonadeStatus | null>(null)
   useEffect(() => {
-    if (open) void api.lemonade.refreshStatus().then(setLemonadeStatus, () => undefined)
+    if (open) void useLemonade.getState().refresh()
   }, [open])
-  const { cur, build, update } = engineStatus(engines)
   const ollama = providers.find((p) => !p.runnerId && isOllama(p))
   const lemonadeProvider = providers.find((p) => isLemonade(p))
-  const m = meters(usage)
+  const lemLoaded = (lemStatus?.loadedModels ?? []).map((l) => ({
+    key: `lem:${l.model_name}`,
+    kind: 'lemonade' as const,
+    id: l.model_name,
+    name: l.model_name,
+    aboutMiB: Math.round((lemModels.find((x) => x.id === l.model_name)?.sizeGB ?? 0) * 1024),
+    device: l.device,
+    label: l.recipe === 'sd-cpp' ? 'Image · GPU' : l.device ? `Lemonade · ${l.device}` : 'Lemonade'
+  }))
+  const prismLoaded = (usage?.loaded ?? []).map((l) => ({
+    key: `r:${l.id}`,
+    kind: 'prism' as const,
+    id: l.id,
+    name: l.name,
+    aboutMiB: l.aboutMiB,
+    device: undefined,
+    label: 'Ternary · PrismML'
+  }))
+  const allLoaded = [...lemLoaded, ...prismLoaded]
+  const lemGpuMiB = lemLoaded.filter((l) => !/npu|cpu/i.test(l.device ?? '')).reduce((n, l) => n + l.aboutMiB, 0)
+  const m = meters(usage, lemGpuMiB)
+
   return (
     <Modal
       open={open}
@@ -192,48 +218,24 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
             </div>
           </div>
         ))}
-        {usage?.gpu && <p className="-mt-1.5 text-caption text-dim">GPU memory counts Cloth's own local models, worked out from their files and context.</p>}
+        {usage?.gpu && <p className="-mt-1.5 text-caption text-dim">GPU memory counts loaded Lemonade and PrismML models on this PC.</p>}
 
-        <div className="pt-1 text-caption text-dim">Engines</div>
-        <div className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
-          <span className="min-w-0 flex-1">
-            <span className="block text-ui">llama.cpp</span>
-            <span className="mt-0.5 block text-caption text-dim">
-              {build && cur ? (
-                <>
-                  {build.tag === 'local' ? 'Your own build' : shortTag(build.tag)}, {BACKEND[cur.backend]} ({FLAVOUR[cur.flavour].name}).{' '}
-                  {update && <span className="text-warn">Update available</span>}
-                </>
-              ) : (
-                'Not installed yet.'
-              )}
-            </span>
-          </span>
-          <Button size="sm" onClick={() => openDialog('engine')}>
-            Manage
-          </Button>
-        </div>
+        <div className="pt-1 text-caption text-dim">Local server</div>
         <div className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
           <span className="min-w-0 flex-1">
             <span className="block text-ui">Lemonade Server</span>
             <span className="mt-0.5 block text-caption text-dim">
-              {lemonadeStatus?.state === 'running' || lemonadeStatus?.state === 'external'
-                ? `Running at ${lemonadeStatus.url}${lemonadeStatus.loadedModels.length ? `, ${lemonadeStatus.loadedModels.length} loaded` : ''}.`
-                : lemonadeStatus?.installed
-                  ? `Installed (${lemonadeStatus.version ?? 'local'}), stopped.`
+              {lemStatus?.state === 'running' || lemStatus?.state === 'external'
+                ? `Running at ${lemStatus.url}${lemStatus.loadedModels.length ? `, ${lemStatus.loadedModels.length} loaded` : ''}.`
+                : lemStatus?.installed
+                  ? `Installed (${lemStatus.version ?? 'local'}), stopped.`
                   : lemonadeProvider
                     ? `Connected at ${lemonadeProvider.baseUrl}.`
                     : 'Not installed yet. Multi-backend GPU/NPU/CPU local server.'}
             </span>
           </span>
-          <Button
-            size="sm"
-            onClick={() => {
-              onClose()
-              setPage('run')
-            }}
-          >
-            Manage
+          <Button size="sm" onClick={() => openDialog('engine')}>
+            Settings
           </Button>
         </div>
         <div className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
@@ -262,19 +264,27 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
         </div>
 
         <div className="pt-1 text-caption text-dim">Loaded now</div>
-        {usage?.loaded.length ? (
-          usage.loaded.map((l) => (
-            <div key={l.id} className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
+        {allLoaded.length ? (
+          allLoaded.map((l) => (
+            <div key={l.key} className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
               <span className="min-w-0 flex-1 truncate font-mono text-caption" translate="no">
                 {l.name}
               </span>
-              <span className="text-caption text-dim">about {GiB(l.aboutMiB)} GB, llama.cpp</span>
+              <span className="text-caption text-dim">
+                {l.aboutMiB > 0 ? `about ${GiB(l.aboutMiB)} GB, ` : ''}
+                {l.label}
+              </span>
               <Button
                 size="sm"
-                loading={unloading === l.id}
+                loading={unloading === l.key}
                 onClick={async () => {
-                  setUnloading(l.id)
-                  await attempt(() => api.runs.stop(l.id))
+                  setUnloading(l.key)
+                  if (l.kind === 'lemonade') {
+                    await attempt(() => api.lemonade.unload(l.id))
+                    await useLemonade.getState().refresh()
+                  } else {
+                    await attempt(() => api.runs.stop(l.id))
+                  }
                   setUnloading(null)
                 }}
               >
