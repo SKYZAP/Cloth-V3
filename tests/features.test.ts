@@ -51,8 +51,10 @@ describe('custom tools', () => {
     services.custom.create({ name: 'ping_tool', description: 'x', kind: 'javascript', params: [], config: { code: 'return "pong"' } })
     const deps = { rag: services.rag, skills: services.skills, web: services.web, custom: services.custom }
     const names = (scope: Parameters<typeof buildTools>[1]) => buildTools(deps, scope).map((t) => t.name)
-    expect(names({ collectionIds: [], skillsEnabled: false, workspace: null })).toEqual(['ping_tool'])
-    expect(names({ collectionIds: [], skillsEnabled: true, webEnabled: true, customTools: false, workspace: null })).toEqual(['web_search', 'web_fetch', 'skill_list', 'skill_use'])
+    // run_script comes with custom tools; the Sculta 3D tools are offered everywhere.
+    const modeling = ['sculta_eval', 'sculta_inspect', 'sculta_tx', 'sculta_export']
+    expect(names({ collectionIds: [], skillsEnabled: false, workspace: null })).toEqual(['run_script', ...modeling, 'ping_tool'])
+    expect(names({ collectionIds: [], skillsEnabled: true, webEnabled: true, customTools: false, workspace: null })).toEqual(['web_search', 'web_fetch', 'skill_list', 'skill_use', ...modeling])
     expect(describeBuiltins().map((b) => b.name)).toContain('grep')
   })
 })

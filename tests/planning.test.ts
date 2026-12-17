@@ -66,12 +66,14 @@ describe('conversation summarising', () => {
   })
 
   it('summarises automatically near the context limit and keeps the old turns visible', async () => {
-    const env = setup(6000)
+    // The empty conversation (system prompt and tools) is about 9k tokens. Each reply is about 3k: the window fits the
+    // second turn without overflowing, and the third crosses the auto-compact threshold.
+    const env = setup(18_000)
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     let summaryPrompt = ''
     faux.setResponses([
-      fauxAssistantMessage(long(700, 'alpha')),
-      fauxAssistantMessage(long(700, 'beta')),
+      fauxAssistantMessage(long(1200, 'alpha')),
+      fauxAssistantMessage(long(1200, 'beta')),
       (ctx: TranscriptContext) => {
         summaryPrompt = JSON.stringify(ctx.messages)
         return fauxAssistantMessage('## Goal\n- Discuss alpha and beta\n\n## Next Steps\n1. Continue with gamma')

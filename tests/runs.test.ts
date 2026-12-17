@@ -61,6 +61,16 @@ function tmp(prefix = 'cloth-run-'): string {
   return mkdtempSync(join(tmpdir(), prefix))
 }
 
+/**
+ * Requests to this machine's test servers go through; anything else (GitHub releases, Hugging Face) is refused at
+ * once, so a step that would fetch from the internet, like installing a missing PrismML runtime, fails as it does offline.
+ */
+const localFetch: typeof fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input))
+  if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return Promise.reject(new Error(`Tests don't reach ${url.host}`))
+  return fetch(input, init)
+}
+
 function setup(deps: Partial<RunDeps> = {}) {
   const dataDir = tmp()
   const events: { channel: string; payload: unknown }[] = []
@@ -85,6 +95,7 @@ function setup(deps: Partial<RunDeps> = {}) {
       home,
       env: {},
       healthIntervalMs: 20,
+      fetch: localFetch,
       ...deps
     }
   })
@@ -296,7 +307,7 @@ describe('runners', () => {
   it('seeds the built-in default runners once; they can be edited but not deleted', async () => {
     const { runs, s } = setup()
     const all = runs.list()
-    expect(all).toHaveLength(3)
+    expect(all).toHaveLength(2)
     const b = all.find((r) => r.builtin === 'bonsai-2-27b')!
     expect(b).toMatchObject({
       name: 'Bonsai 2 27B',
@@ -316,13 +327,13 @@ describe('runners', () => {
     expect(runs.update(b.id, { device: 'Vulkan0', contextSize: 16384 })).toMatchObject({ device: 'Vulkan0', contextSize: 16384, name: 'Bonsai 2 27B' })
     await expect(runs.remove(b.id)).rejects.toThrow(/built in/)
     // A second service on the same database doesn't seed again.
-    expect(new RunService(s.ctx, s.providers, { home: tmp(), env: {} }).list()).toHaveLength(3)
+    expect(new RunService(s.ctx, s.providers, { home: tmp(), env: {} }).list()).toHaveLength(2)
 
     const mine = runs.create({ name: 'Qwen 3 8B' })
-    expect(mine).toMatchObject({ builtin: null, alias: 'qwen-3-8b', port: 8093 })
+    expect(mine).toMatchObject({ builtin: null, alias: 'qwen-3-8b', port: 8092 })
     expect(() => runs.update(mine.id, { port: 70000 })).toThrow(/Port/)
     await runs.remove(mine.id)
-    expect(runs.list()).toHaveLength(3)
+    expect(runs.list()).toHaveLength(2)
   })
 
   it('detects the model in an HF cache (HF_HUB_CACHE) and llama-prism in the home folder, and fills the built-in', () => {
