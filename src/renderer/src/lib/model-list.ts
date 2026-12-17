@@ -1,7 +1,6 @@
 import type { ModelInfo, ModelRef, Provider } from '@shared/types'
 import { fuzzyBest } from './fuzzy'
 
-/** One model a picker offers. `key` is `providerId::modelId`. */
 export interface ModelOption {
   key: string
   ref: ModelRef
@@ -13,10 +12,8 @@ export interface ModelOption {
 export type ModelListRow =
   | { kind: 'none' }
   | { kind: 'unavailable'; ref: ModelRef }
-  /** `showProvider`: the row isn't under its provider's heading, so it names the provider itself. */
   | { kind: 'model'; option: ModelOption; hits: number[]; showProvider: boolean }
 
-/** A run of rows under one heading (none for the rows above the first heading). */
 export interface ModelListSection {
   id: string
   title: string | null
@@ -24,18 +21,9 @@ export interface ModelListSection {
   rows: ModelListRow[]
 }
 
-/**
- * The picker's list, top to bottom:
- * - the "default model" choice and an unavailable current model, when not searching;
- * - Favourites (starred models, in the order they were starred);
- * - without a search, every other model under its provider's heading (no headings when there is one provider);
- * - with a search, the other matches best first under "Matches".
- * Rows outside their provider's heading say which provider they come from.
- */
 export function modelSections(input: {
   options: ModelOption[]
   query: string
-  /** Every filter the option must pass. */
   tests: ((option: ModelOption) => boolean)[]
   starred: string[]
   none: string | null

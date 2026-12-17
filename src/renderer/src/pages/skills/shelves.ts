@@ -2,7 +2,6 @@ import type { Skill, SkillGroup } from '@shared/types'
 
 export type Usage = Record<string, { total: number; lastUsedAt: number }>
 
-/** A shelf of the library: the skills from one repository, or every skill that isn't part of a set. */
 export interface Shelf {
   key: string
   title: string
@@ -15,7 +14,6 @@ export interface Shelf {
 export const usesOf = (used: Usage, name: string) => used[name]?.total ?? 0
 const byUse = (used: Usage) => (a: Skill, b: Skill) => usesOf(used, b.name) - usesOf(used, a.name) || a.name.localeCompare(b.name)
 
-/** Repositories two or more skills came from are sets; everything else shares the single-skills shelf. Most used first. */
 export function buildShelves(skills: Skill[], groups: SkillGroup[], used: Usage): Shelf[] {
   const named = new Map(skills.map((s) => [s.name, s]))
   const inSet = new Set<string>()
@@ -31,5 +29,4 @@ export function buildShelves(skills: Skill[], groups: SkillGroup[], used: Usage)
   return shelves.sort((a, b) => b.uses - a.uses || Number(!a.repo) - Number(!b.repo) || a.title.localeCompare(b.title))
 }
 
-/** A skill whose upstream moved it elsewhere says so in its description. */
 export const movedOf = (s: Skill) => /^moved to\b/i.test(s.description.trim())

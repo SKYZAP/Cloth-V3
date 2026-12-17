@@ -48,7 +48,6 @@ export interface PanelState extends PanelStack {
   width: number
 }
 
-/** Whether the side panel is open, which tabs it stacks, and how big — remembered across chats and restarts. */
 export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] {
   const [state, setState] = useState<PanelState>(() => {
     try {
@@ -64,21 +63,18 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
       try {
         localStorage.setItem(KEY, JSON.stringify(next))
       } catch {
-        /* storage unavailable */
       }
       return next
     })
   const set = (p: Partial<PanelState>) => write((cur) => ({ ...cur, ...p }))
-  // openSetupSection() / openAgentRun(): open the panel with Setup or Agents shown (the tab then shows the section or run itself).
   const navSeq = useSetupNav((s) => s.seq)
   const handledSeq = useRef(navSeq)
   useEffect(() => {
     if (navSeq === handledSeq.current) return
     handledSeq.current = navSeq
     const tab = useSetupNav.getState().tab
-    // open last: focusOrReplace returns the whole state, including open: false.
     write((cur) => ({ ...cur, ...(isMobile ? { stack: [tab], sizes: [1], focus: 0 } : focusOrReplace(cur, tab)), open: true }))
-  }, [navSeq]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [navSeq])
   return [state, set]
 }
 
@@ -96,7 +92,6 @@ const HEADER = 28
 const HANDLE = 4
 const FULL = 'Up to three can be stacked'
 
-/** The chat's side panel: what the chat can use, the folder's files, terminals, git changes and agent runs — up to three stacked. */
 export const SidePanel = memo(function SidePanel({
   session,
   messages,
@@ -108,7 +103,6 @@ export const SidePanel = memo(function SidePanel({
   onPickFolder
 }: {
   session: ChatSession
-  /** The chat's messages (the Agents tab lists their agent runs). */
   messages: UiMessage[]
   update(p: Partial<ChatSession>): Promise<void>
   state: PanelState
@@ -123,16 +117,13 @@ export const SidePanel = memo(function SidePanel({
   const stack: PanelStack = { stack: state.stack, sizes: state.sizes, focus: state.focus }
   const apply = (s: PanelStack) => set({ stack: s.stack, sizes: s.sizes, focus: s.focus })
 
-  // Tabs mount on first show and then stay mounted (terminals keep running, trees stay expanded).
   const [seen, setSeen] = useState<Set<PanelTab>>(() => new Set(shown))
   const shownKey = shown.join(',')
   useEffect(() => {
     const tabs = shownKey.split(',') as PanelTab[]
     setSeen((s) => (tabs.every((t) => s.has(t)) ? s : new Set([...s, ...tabs])))
   }, [shownKey])
-  // Clicking Setup again goes back to its overview from a section.
   const [setupKey, setSetupKey] = useState(0)
-  // Files and git start afresh on another folder (files also when the chat moves in or out of a container).
   const folder = session.workspace ?? ''
   const filesKey = `${folder}|${!!session.container}`
 
@@ -152,16 +143,12 @@ export const SidePanel = memo(function SidePanel({
     if (!isMobile && i !== state.focus) apply(focusSection(stack, i))
   }
 
-  // Drag the left edge to resize.
   const drag = useRef<{ x: number; w: number } | null>(null)
   const max = () => Math.max(360, Math.floor(window.innerWidth * 0.6))
 
-  // Drag the handle between two sections to share their height.
   const body = useRef<HTMLDivElement>(null)
   const split = useRef<{ i: number; y: number; sizes: number[]; total: number } | null>(null)
 
-  // Every tab's content is one element in a fixed place in the tree; showing it in a section only sets its grid row,
-  // so moving a tab between sections never remounts it (terminals keep running).
   const rows = multi ? shown.map((_, i) => `${HEADER}px minmax(0, ${state.sizes[i] ?? 1}fr)`).join(` ${HANDLE}px `) : 'minmax(0, 1fr)'
   const row = (i: number) => (multi ? 3 * i + 2 : 1)
   const place = (tab: PanelTab): CSSProperties | undefined => {
@@ -181,7 +168,7 @@ export const SidePanel = memo(function SidePanel({
         'relative flex h-full shrink-0 flex-col',
         isMobile
           ? 'fixed inset-0 z-50 w-full bg-bg pt-[env(safe-area-inset-top)]'
-          : // Below 1180px it floats over the conversation (beside the dock) so the message column keeps its width.
+          :
             'overflow-hidden rounded-xl border border-line bg-card max-[1180px]:absolute max-[1180px]:top-0 max-[1180px]:right-14 max-[1180px]:bottom-2 max-[1180px]:z-40 max-[1180px]:h-auto max-[1180px]:shadow-[-30px_0_60px_-20px_rgb(0_0_0/0.8)]'
       )}
       style={isMobile ? undefined : { width: Math.min(state.width, max()) }}
@@ -229,7 +216,6 @@ export const SidePanel = memo(function SidePanel({
         </button>
       </div>
       ) : null}
-      {/* One panel on a wide screen has no title bar: the dock beside it shows which it is and hides it (as does Ctrl+.). */}
       <div ref={body} className="relative grid min-h-0 flex-1" style={{ gridTemplateRows: rows, gridTemplateColumns: 'minmax(0, 1fr)' }}>
         {multi &&
           shown.map((tab, i) => {
@@ -336,7 +322,6 @@ export const SidePanel = memo(function SidePanel({
   )
 })
 
-/** What the dock shows on each tab while the panel is closed or showing something else: running shells, git changes, running agents. */
 function useDockBadges(session: ChatSession, messages: UiMessage[]) {
   const agents = useMemo(() => chatAgents(messages).runs.filter((r) => r.status === 'running').length, [messages])
   const [terminals, setTerminals] = useState<TerminalInfo[] | null>(() => dockTerminalsCache.get(session.id) ?? null)
@@ -405,11 +390,6 @@ function useDockBadges(session: ChatSession, messages: UiMessage[]) {
   return { agents, terminals: terminals?.filter((t) => t.running).length ?? 0, changes }
 }
 
-/**
- * The side panel's tabs on the window frame, to the right of the panel: always visible, with what each tab has going on.
- * Clicking a tab shows it (in the focused section); clicking the tab already in front closes the panel.
- * Right-click or Shift+Enter stacks a tab below the others (up to three).
- */
 export function PanelDock({ session, messages, state, set }: { session: ChatSession; messages: UiMessage[]; state: PanelState; set(p: Partial<PanelState>): void }) {
   const shown = state.open ? shownTabs(state, false) : []
   const focus = Math.min(state.focus, Math.max(0, shown.length - 1))
@@ -426,7 +406,6 @@ export function PanelDock({ session, messages, state, set }: { session: ChatSess
   const stackable = (tab: PanelTab) => stack.stack.includes(tab) || canStack(stack)
   const stackTab = (tab: PanelTab) => {
     preloadPanelTab(tab)
-    // Closed: the panel comes back as it was, with this tab added below.
     if (stackable(tab)) startTransition(() => set({ ...stackBelow(stack, tab), open: true }))
   }
 

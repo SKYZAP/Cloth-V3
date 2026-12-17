@@ -10,15 +10,8 @@ import { installedJdtls, installedProgram, jdtlsJavaArgs } from './lsp-install'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { StreamMessageReader, StreamMessageWriter, createMessageConnection, type MessageConnection } from 'vscode-jsonrpc/node'
 
-/**
- * Code intelligence over the Language Server Protocol. Servers are bundled and start lazily per
- * workspace + language: TypeScript 7's native `tsc --lsp` (TS/JS) and Pyright (Python). gopls,
- * rust-analyzer, clangd and jdtls (Java) run from PATH when installed.
- */
-
 const require = createRequire(import.meta.url)
 const IDLE_MS = 10 * 60_000
-/** jdtls answers `initialize` slowly on a cold JVM, then imports Maven/Gradle projects before it reports problems. */
 const JAVA_START_MS = 120_000
 const JAVA_IMPORT_MS = 5 * 60_000
 const JAVA_MIN = 21
@@ -62,16 +55,13 @@ interface DocumentSymbol {
 
 type ServerId = 'typescript' | 'python' | 'go' | 'rust' | 'cpp' | 'java'
 
-/** Servers Cloth doesn't ship: run from PATH when found, and only for languages the user works in. */
 export const PATH_SERVERS: Record<'go' | 'rust' | 'cpp' | 'java', { program: string; args: string[]; language: LanguageId; url: string }> = {
   go: { program: 'gopls', args: [], language: 'go', url: 'https://pkg.go.dev/golang.org/x/tools/gopls' },
   rust: { program: 'rust-analyzer', args: [], language: 'rust', url: 'https://rust-analyzer.github.io/book/installation.html' },
   cpp: { program: 'clangd', args: [], language: 'cpp', url: 'https://clangd.llvm.org/installation' },
-  // Eclipse JDT Language Server. Its launcher also needs Java 21+, and Python to run the launcher script.
   java: { program: 'jdtls', args: [], language: 'java', url: 'https://github.com/eclipse-jdtls/eclipse.jdt.ls#installation' }
 }
 
-/** A program's full path when it's on PATH (with Windows' PATHEXT), else null. */
 export function findOnPath(program: string): string | null {
   const dirs = (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean)
   const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').map((e) => e.toLowerCase()) : ['']
@@ -110,10 +100,8 @@ export function lspLanguage(file: string): { server: ServerId; languageId: strin
   return LANGUAGE_IDS[extname(file).toLowerCase()] ?? null
 }
 
-/** Paths inside app.asar can't be executed; electron-builder unpacks these packages next to it. */
 const unpacked = (p: string) => p.replace(`app.asar${sep}`, `app.asar.unpacked${sep}`)
 
-/** The java that jdtls' launcher will use (JAVA_HOME first, then PATH) and its major version, if it could be read. */
 export function findJava(env: NodeJS.ProcessEnv = process.env): { path: string; major: number | null } | null {
   const home = env.JAVA_HOME && join(env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')
   const path = home && existsSync(home) ? home : findOnPath('java')
@@ -122,14 +110,12 @@ export function findJava(env: NodeJS.ProcessEnv = process.env): { path: string; 
   return { path, major: javaMajor(`${out.stderr ?? ''}${out.stdout ?? ''}`) }
 }
 
-/** `openjdk version "21.0.7"` -> 21; `java version "1.8.0_402"` -> 8. */
 export function javaMajor(versionText: string): number | null {
   const m = /version "(\d+)(?:\.(\d+))?/.exec(versionText)
   if (!m) return null
   return m[1] === '1' && m[2] ? Number(m[2]) : Number(m[1])
 }
 
-/** jdtls' per-project workspace (index, build state): in Cloth's data folder, never in the user's project. */
 export function jdtlsDataDir(base: string, root: string): string {
   const key = process.platform === 'win32' ? root.toLowerCase() : root
   const name = basename(root).replace(/[^\w.-]/g, '_').slice(0, 40) || 'project'
@@ -139,8 +125,6 @@ export function jdtlsDataDir(base: string, root: string): string {
 function command(id: ServerId, root: string, dataDir: string): { cmd: string; args: string[]; env?: NodeJS.ProcessEnv } {
   if (id === 'typescript') {
     const exe = process.platform === 'win32' ? 'tsc.exe' : 'tsc'
-    // Packaged app: the native compiler ships as an extra resource together with its lib/*.d.ts
-    // (electron-builder strips .d.ts files from node_modules).
     const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
     if (resources && existsSync(join(resources, 'typescript', 'lib', exe))) return { cmd: join(resources, 'typescript', 'lib', exe), args: ['--lsp', '--stdio'] }
     const pkg = `@typescript/typescript-${process.platform}-${process.arch}`
@@ -154,7 +138,6 @@ function command(id: ServerId, root: string, dataDir: string): { cmd: string; ar
   }
   if (id !== 'python') {
     const { program, args } = PATH_SERVERS[id]
-    // Cloth's own copy (Settings → Languages, or setup) comes first, then one on PATH.
     const servers = join(dataDir, 'servers')
     const managedJdtls = id === 'java' ? installedJdtls(servers) : null
     const cmd = id === 'java' ? (managedJdtls ? 'java' : findOnPath(program)) : (installedProgram(servers, id) ?? findOnPath(program))
@@ -168,14 +151,11 @@ function command(id: ServerId, root: string, dataDir: string): { cmd: string; ar
       if (managedJdtls) return { cmd: java.path, args: jdtlsJavaArgs(managedJdtls, data) }
       return { cmd, args: [...args, '-data', data] }
     }
-    // .cmd/.bat shims need a shell on Windows.
     return { cmd, args }
   }
-  // Pyright is JavaScript: run it on Electron's own Node.
   return { cmd: process.execPath, args: [unpacked(require.resolve('pyright/langserver.index.js')), '--stdio'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }
 }
 
-/** Servers differ in URI casing/encoding (e.g. `file:///e%3A/...`); compare by normalised path. */
 export function uriKey(uri: string): string {
   const p = fileURLToPath(uri)
   return process.platform === 'win32' ? p.toLowerCase() : p
@@ -189,7 +169,6 @@ class LspServer {
   private waiters = new Set<() => void>()
   private pull = false
   private dead: string | null = null
-  /** False while jdtls is still importing the project (its diagnostics until then are incomplete). */
   ready = true
   private readyWaiters = new Set<() => void>()
   lastUsed = Date.now()
@@ -205,7 +184,6 @@ class LspServer {
   async start(): Promise<void> {
     const { cmd, args, env } = command(this.id, this.root, this.dataDir)
     const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd)
-    // Through a shell the arguments become one command line: quote those with spaces (the jdtls data folder).
     const argv = shell ? args.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : args
     this.proc = spawn(shell ? `"${cmd}"` : cmd, argv, { cwd: this.root, env: env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell })
     this.proc.on('exit', (code) => {
@@ -222,11 +200,9 @@ class LspServer {
       this.pushed.set(uriKey(p.uri), { version: p.version ?? null, items: p.diagnostics })
       for (const w of this.waiters) w()
     })
-    // jdtls reports `Started` / `ServiceReady` once the Maven/Gradle import is done.
     this.conn.onNotification('language/status', (p: { type?: string }) => {
       if (p.type === 'Started' || p.type === 'ServiceReady') this.markReady()
     })
-    // Answer server->client requests (configuration, capability registration, progress) with defaults.
     this.conn.onRequest(() => null)
     this.conn.onNotification(() => undefined)
     this.conn.listen()
@@ -252,7 +228,6 @@ class LspServer {
       this.id === 'java' ? JAVA_START_MS : 30_000,
       this.id === 'java' ? 'starting jdtls' : 'starting the language server'
     ).catch((err) => {
-      // Don't leave a half-started server running.
       this.proc.kill()
       throw this.dead ? new Error(this.dead) : err
     })) as { capabilities: { diagnosticProvider?: unknown } }
@@ -261,7 +236,6 @@ class LspServer {
     if (!this.ready) setTimeout(() => this.markReady(), JAVA_IMPORT_MS).unref()
   }
 
-  /** The project import finished (or we stopped waiting): re-send open files so they're checked against the imported project. */
   private markReady(): void {
     if (this.ready) return
     this.ready = true
@@ -276,7 +250,6 @@ class LspServer {
     this.readyWaiters.clear()
   }
 
-  /** Wait (up to ms) for jdtls to finish importing the project. */
   private untilReady(ms: number): Promise<void> {
     if (this.ready) return Promise.resolve()
     return new Promise((resolve) => {
@@ -297,7 +270,6 @@ class LspServer {
     }
   }
 
-  /** Open the file, or send its new contents if it changed on disk since we last looked. */
   async sync(abs: string): Promise<string> {
     if (this.dead) throw new Error(this.dead)
     this.lastUsed = Date.now()
@@ -317,7 +289,6 @@ class LspServer {
     return uri
   }
 
-  /** timeoutMs counts from when the server is ready: a first Java request also waits out the project import. */
   async diagnostics(abs: string, timeoutMs = 10_000): Promise<Diagnostic[]> {
     let uri = await this.sync(abs)
     if (!this.ready) {
@@ -329,7 +300,6 @@ class LspServer {
       const res = (await this.timed(this.conn.sendRequest('textDocument/diagnostic', { textDocument: { uri } }), timeoutMs, 'waiting for diagnostics')) as { items?: Diagnostic[] }
       return res.items ?? []
     }
-    // Push model: wait for a report for the current version, then briefly for a settled one.
     const key = process.platform === 'win32' ? abs.toLowerCase() : abs
     const version = this.docs.get(key)!.version
     const fresh = () => {
@@ -366,21 +336,15 @@ class LspServer {
       void this.conn.sendRequest('shutdown').catch(() => undefined)
       this.conn.sendNotification('exit')
     } catch {
-      /* already gone */
     }
     setTimeout(() => this.proc.kill(), 500).unref()
   }
 }
 
-/** One server per workspace root and language; started on first use, stopped when idle. */
 export class LspManager {
   private servers = new Map<string, Promise<LspServer>>()
   private timer: NodeJS.Timeout | null = null
 
-  /**
-   * languages: the ones the user works in (settings.languages); empty = any server found on PATH may run.
-   * dataDir: where servers keep per-project state (jdtls' workspaces), normally `<Cloth data>/lsp`.
-   */
   constructor(
     private languages: () => LanguageId[] = () => [],
     private dataDir: string = join(tmpdir(), 'cloth-lsp')
@@ -407,7 +371,6 @@ export class LspManager {
     return s
   }
 
-  /** Every currently active language server for `root`, or detected project servers when none have started yet. */
   async workspaceServers(root: string): Promise<LspServer[]> {
     const norm = process.platform === 'win32' ? root.toLowerCase() : root
     const running: Promise<LspServer | null>[] = []
@@ -418,7 +381,6 @@ export class LspManager {
       const live = (await Promise.all(running)).filter((s): s is LspServer => !!s && s.ready)
       if (live.length) return live
     }
-    // Cold workspace: detect language markers so non-TS repos (Python, Go, Rust, Java) get project-wide symbols too.
     const probes: string[] = []
     if (existsSync(join(root, 'tsconfig.json')) || existsSync(join(root, 'package.json'))) probes.push('index.ts')
     if (existsSync(join(root, 'pyproject.toml')) || existsSync(join(root, 'requirements.txt')) || existsSync(join(root, 'setup.py'))) probes.push('main.py')
@@ -441,12 +403,10 @@ export class LspManager {
     }
   }
 
-  /** Where Cloth installs language servers of its own (lsp-install.ts). */
   get serversDir(): string {
     return join(this.dataDir, 'servers')
   }
 
-  /** Stop every running server for a language (before its copy is replaced or removed). Waits for them to exit. */
   async stopServer(id: ServerId): Promise<void> {
     const stopping: Promise<void>[] = []
     for (const [key, p] of [...this.servers]) {
@@ -455,7 +415,6 @@ export class LspManager {
       stopping.push(p.then((s) => s.dispose()).catch(() => undefined))
     }
     await Promise.all(stopping)
-    // Let the processes exit and release their files (Windows keeps a running .exe locked).
     if (stopping.length) await new Promise((r) => setTimeout(r, 1500))
   }
 
@@ -467,8 +426,6 @@ export class LspManager {
   }
 }
 
-// ─── Formatting helpers used by the `lsp` tool ────────────────────────────────
-
 const SEVERITY = ['', 'error', 'warning', 'info', 'hint']
 
 export function formatDiagnostics(rel: string, items: Diagnostic[], opts: { errorsOnly?: boolean; max?: number } = {}): string {
@@ -477,7 +434,6 @@ export function formatDiagnostics(rel: string, items: Diagnostic[], opts: { erro
   return [`${rel}:`, ...list.map((d) => `  ${d.range.start.line + 1}:${d.range.start.character + 1} ${SEVERITY[d.severity ?? 1] ?? 'error'}${d.code !== undefined ? ` ${d.source ?? ''}${d.code}` : ''}: ${d.message.split('\n')[0]}`)].join('\n')
 }
 
-/** 0-based position of `symbol` on `line` (1-based), or its first whole-word occurrence in the file. */
 export function findPosition(text: string, symbol: string | undefined, line: number | undefined): { line: number; character: number } {
   const lines = text.split(/\r?\n/)
   const word = symbol ? new RegExp(`(?<![\\w$])${symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`) : null
@@ -486,7 +442,6 @@ export function findPosition(text: string, symbol: string | undefined, line: num
     if (!word) return { line: i, character: Math.max(0, lines[i].search(/\S/)) }
     const m = word.exec(lines[i])
     if (m) return { line: i, character: m.index }
-    // Models are often off by a line or two: look nearby before giving up.
     for (let d = 1; d <= 3; d++) {
       for (const j of [i - d, i + d]) {
         const mm = j >= 0 && j < lines.length ? word.exec(lines[j]) : null
@@ -542,7 +497,6 @@ export function outline(symbols: DocumentSymbol[], depth = 0, out: string[] = []
   return out
 }
 
-/** Apply LSP text edits to a document's text (edits must not overlap). */
 export function applyEdits(text: string, edits: TextEdit[]): string {
   const lineStarts = [0]
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') lineStarts.push(i + 1)

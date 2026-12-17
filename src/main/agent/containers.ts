@@ -16,7 +16,6 @@ export interface DockerResult {
 
 export type DockerRun = (args: string[], opts?: { onData?: (chunk: Buffer) => void; signal?: AbortSignal; timeout?: number }) => Promise<DockerResult>
 
-/** Runs the docker CLI. Rejects only when docker itself can't be started (ENOENT). */
 export function dockerCli(bin = 'docker'): DockerRun {
   return (args, opts = {}) =>
     new Promise((resolve, reject) => {
@@ -44,25 +43,17 @@ export function dockerCli(bin = 'docker'): DockerRun {
     })
 }
 
-/** Not copied into the container (rebuilt there instead); the heavy ones get their own volume. Files the folder's .gitignore excludes aren't copied either. */
 const COPY_SKIP = new Set(['node_modules', '.venv', 'venv', '__pycache__', '.next', '.turbo', 'target', '.cache', '.pnpm-store'])
-/** Never offered back to the real folder. */
 const DIFF_SKIP = new Set([...COPY_SKIP, '.git'])
 const DEP_VOLUMES = ['/workspace/node_modules', '/workspace/.venv']
 const MAX_FILES = 200_000
 const MAX_TEXT = 2_000_000
 
-/** Copy files as last seen: [size, mtimeMs, sha1]. */
 type StatCache = Record<string, [number, number, string]>
-/**
- * Whether a file's size and modified time can stand in for its contents next time. Not when it was modified just
- * now: file times tick in steps (a few ms on Linux), so a same-size edit in the same tick would look unchanged.
- */
 const settled = (mtimeMs: number) => Date.now() - mtimeMs > 2000
 
 interface Manifest {
   folder: string | null
-  /** Each copied file's hash when the copy was made: the baseline changes are measured from. */
   files: Record<string, string>
 }
 
@@ -76,10 +67,8 @@ interface Walked {
   mtimeMs: number
 }
 
-/** A .gitignore and the folder (relative, '' = root) its patterns are relative to. */
 type Rules = { base: string; ig: Ignore }[]
 
-/** Files under `root` (posix relative paths), skipping `skip` folders and whatever the .gitignore files exclude. */
 async function walk(root: string, skip: Set<string>, rel = '', rules: Rules = [], out: Walked[] = []): Promise<Walked[]> {
   const dir = join(root, ...rel.split('/').filter(Boolean))
   const own = await readFile(join(dir, '.gitignore'), 'utf8').catch(() => null)
@@ -104,7 +93,6 @@ async function walk(root: string, skip: Set<string>, rel = '', rules: Rules = []
   return out
 }
 
-/** Empty `dir` except for the paths in `keep` (files, and the folders holding them). */
 async function clear(dir: string, keep: Set<string>, rel = ''): Promise<void> {
   for (const e of await readdir(join(dir, ...rel.split('/').filter(Boolean)), { withFileTypes: true }).catch(() => [])) {
     const r = rel ? `${rel}/${e.name}` : e.name
@@ -113,29 +101,20 @@ async function clear(dir: string, keep: Set<string>, rel = ''): Promise<void> {
   }
 }
 
-/** Told when a chat's container starts, runs a command and stops (port forwarding follows it). */
 export interface ContainerWatcher {
   started(sessionId: string, name: string, settings: ContainerSettings): void
   ran(sessionId: string): void
-  /** No session: every container stopped. */
   stopped(sessionId?: string): void
-  /** Still serving something: don't stop the container for idling. */
   busy(sessionId: string): boolean
 }
 
 const hashOf = async (abs: string): Promise<string | null> => (existsSync(abs) ? sha1(await readFile(abs)) : null)
 
-/**
- * Linux containers for chats: each chat works on a private copy of its folder (kept under the data
- * folder and mounted at /workspace), runs commands inside the container, and nothing reaches the
- * real folder until the user applies it.
- */
 export class ContainerService {
   private idle = new Map<string, NodeJS.Timeout>()
   private cached: { at: number; status: ContainerStatus } | null = null
   watcher: ContainerWatcher | null = null
 
-  /** The container program to start directly (terminals): Docker's or Rancher's, as last found. */
   cliBin: () => string = () => 'docker'
 
   constructor(
@@ -170,10 +149,6 @@ export class ContainerService {
     return status
   }
 
-  /**
-   * Make the chat's private copy of `folder` (once). When the chat's folder changed since, the copy is
-   * made again from the new folder, keeping the changes that still wait for review. Returns its path.
-   */
   async prepare(sessionId: string, folder: string | null): Promise<string> {
     return this.serial(sessionId, () => this.copyFrom(sessionId, folder))
   }
@@ -181,14 +156,11 @@ export class ContainerService {
   private async copyFrom(sessionId: string, folder: string | null): Promise<string> {
     const copy = this.copyDir(sessionId)
     const current = await this.manifest(sessionId)
-    // Written while the copy is being remade: if that stopped halfway, the next try picks it up from here.
     const marker = join(this.root(sessionId), 'moving.json')
     let plan = await readFile(marker, 'utf8').then((t) => JSON.parse(t) as { pending: string[]; keep: string[] }, () => null)
     if (!plan && current && current.folder === folder && existsSync(copy)) return copy
     const listed = folder ? await walk(folder, COPY_SKIP) : []
     if (!plan) {
-      // Changes not applied or discarded yet stay as they are (a deleted file stays deleted) and are then
-      // measured against the new folder; everything else is replaced by the new folder's files.
       plan = { pending: [], keep: [] }
       if (current && existsSync(copy)) {
         const now = await this.scan(sessionId)
@@ -203,7 +175,6 @@ export class ContainerService {
       await writeFile(marker, JSON.stringify(plan))
     }
     const pending = new Set(plan.pending)
-    // Emptied in place rather than removed: a running container keeps its mount of it.
     await mkdir(copy, { recursive: true })
     await clear(copy, new Set(plan.keep))
     const files: Record<string, string> = {}
@@ -233,7 +204,6 @@ export class ContainerService {
 
   private queue = new Map<string, Promise<void>>()
 
-  /** One copy job per chat at a time: a turn, a terminal and the review sheet can all ask at once. */
   private serial<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
     const next = (this.queue.get(sessionId) ?? Promise.resolve()).then(fn)
     const done = next.then(() => undefined, () => undefined)
@@ -242,14 +212,11 @@ export class ContainerService {
     return next
   }
 
-  /** With the chat's folder now: a copy made from another folder (or none) is first moved onto it. No copy yet: nothing to do. */
   private async follow(sessionId: string, folder: string | null | undefined): Promise<void> {
     if (folder !== undefined && (await this.manifest(sessionId))) await this.copyFrom(sessionId, folder)
   }
 
-  /** Start (or create) the chat's container. Settings changed since it was made: it is recreated. */
   async ensureRunning(sessionId: string, settings: ContainerSettings): Promise<void> {
-    // Commands run in parallel (several in one turn) would each try to create the same container: one at a time.
     const prev = this.starting.get(sessionId) ?? Promise.resolve()
     const next = prev.catch(() => undefined).then(() => this.startOne(sessionId, settings))
     this.starting.set(sessionId, next)
@@ -278,12 +245,10 @@ export class ContainerService {
     } else {
       this.watcher?.stopped(sessionId)
       if (inspect.code === 0) await this.docker(['rm', '-f', '-v', name])
-      // --init reaps what the agent's commands leave behind (PID 1 is otherwise `sleep`, which never does).
       const args = ['run', '-d', '--init', '--name', name, '--label', `cloth.session=${sessionId}`, '-v', `${this.copyDir(sessionId)}:/workspace`]
       for (const v of DEP_VOLUMES) args.push('-v', v)
       if (!settings.network) args.push('--network', 'none')
       args.push('-w', '/workspace', settings.image, 'sleep', 'infinity')
-      // The first run may pull the image, which can take a while.
       const run = await this.docker(args, { timeout: 15 * 60 })
       if (run.code !== 0) throw new Error(`Couldn't start a ${settings.image} container: ${(run.stderr || run.stdout).trim().split('\n').at(-1)}`)
       await mkdir(this.root(sessionId), { recursive: true })
@@ -293,7 +258,6 @@ export class ContainerService {
     this.watcher?.started(sessionId, name, settings)
   }
 
-  /** Run a shell command in the chat's container, with `cwd` relative to /workspace. */
   async exec(
     sessionId: string,
     settings: ContainerSettings,
@@ -305,10 +269,7 @@ export class ContainerService {
     await this.ensureRunning(sessionId, settings)
     const name = this.name(sessionId)
     const wd = posix.join('/workspace', cwd.split(sep).join('/'))
-    // Killing the docker client leaves the command running in the container, so the command's pid is
-    // recorded: `docker exec` makes it a process-group leader, and stop() kills that group.
     const pidFile = `/tmp/.cloth-cmd-${randomBytes(6).toString('hex')}`
-    // bash when the image has it (most do), plain sh otherwise (alpine).
     const shell = 'echo $$ > "$1"; if command -v bash >/dev/null 2>&1; then bash -lc "$2"; else sh -lc "$2"; fi; c=$?; rm -f "$1"; exit $c'
     const ctl = new AbortController()
     let timedOut = false
@@ -334,21 +295,14 @@ export class ContainerService {
     }
   }
 
-  /** Stop a command started by exec() and everything it started: TERM its process group, then KILL after a grace period. */
   private async stopCommand(name: string, pidFile: string): Promise<void> {
-    // The command may not have written its pid yet; give it a moment. Plain POSIX sh, for busybox images.
     const script =
       'i=0; while [ ! -s "$1" ] && [ $i -lt 3 ]; do sleep 1; i=$((i+1)); done; p=$(cat "$1" 2>/dev/null); [ -n "$p" ] || exit 0; ' +
-      // The group's members come from /proc: busybox and dash disagree on how `kill` takes a negative pid.
       'grp() { for s in /proc/[0-9]*/stat; do set -- $(cat "$s" 2>/dev/null); [ "$5" = "$p" ] && [ "$3" != Z ] && echo "$1"; done; }; ' +
       'for x in $(grp); do kill -TERM "$x" 2>/dev/null; done; sleep 2; for x in $(grp); do kill -KILL "$x" 2>/dev/null; done; rm -f "$1"'
     await this.docker(['exec', name, 'sh', '-c', script, 'sh', pidFile], { timeout: 30 }).catch(() => undefined)
   }
 
-  /**
-   * Files that differ between the copy and the real folder, measured from when the copy was made.
-   * `folder` is the chat's folder now (see follow); left out, the copy's own folder is used.
-   */
   async changes(sessionId: string, folder?: string | null): Promise<ContainerChanges> {
     return this.serial(sessionId, async () => {
       await this.follow(sessionId, folder)
@@ -356,7 +310,6 @@ export class ContainerService {
     })
   }
 
-  /** The copy's files now (path → hash). Only files whose size or modified time changed since the last look are read again. */
   private async scan(sessionId: string): Promise<Map<string, string>> {
     const copy = this.copyDir(sessionId)
     const cache = await this.cache(sessionId)
@@ -399,7 +352,6 @@ export class ContainerService {
     return { folder: m.folder, changes: out }
   }
 
-  /** Copy changes (all, or just `paths`) from the container copy into the real folder (`folder`: as in changes). */
   async apply(sessionId: string, paths?: string[], folder?: string | null): Promise<ContainerChanges> {
     return this.serial(sessionId, async () => {
       await this.follow(sessionId, folder)
@@ -423,7 +375,6 @@ export class ContainerService {
     })
   }
 
-  /** Undo changes in the copy (all, or just `paths`), back to what the real folder has now (`folder`: as in changes). */
   async discard(sessionId: string, paths?: string[], folder?: string | null): Promise<ContainerChanges> {
     return this.serial(sessionId, async () => {
       await this.follow(sessionId, folder)
@@ -447,14 +398,12 @@ export class ContainerService {
     })
   }
 
-  /** Throw the container away (the copy is kept); the next command starts a fresh one. */
   async reset(sessionId: string): Promise<void> {
     this.watcher?.stopped(sessionId)
     await this.docker(['rm', '-f', '-v', this.name(sessionId)]).catch(() => undefined)
     await rm(join(this.root(sessionId), 'container.json'), { force: true })
   }
 
-  /** The chat was deleted: remove its container and copy. */
   async remove(sessionId: string): Promise<void> {
     this.clearIdle(sessionId)
     this.watcher?.stopped(sessionId)
@@ -462,7 +411,6 @@ export class ContainerService {
     await rm(this.root(sessionId), { recursive: true, force: true })
   }
 
-  /** Stop every container Cloth started (on quit); copies stay for next time. */
   async stopAll(): Promise<void> {
     for (const t of this.idle.values()) clearTimeout(t)
     this.idle.clear()
@@ -472,12 +420,10 @@ export class ContainerService {
     if (ids.length) await this.docker(['stop', '-t', '2', ...ids]).catch(() => undefined)
   }
 
-  /** The chat's container name (for `docker exec` from a terminal). */
   containerName(sessionId: string): string {
     return this.name(sessionId)
   }
 
-  /** Something is still using the container (an open terminal): push back the idle stop. */
   keepAlive(sessionId: string): void {
     this.touch(sessionId)
   }

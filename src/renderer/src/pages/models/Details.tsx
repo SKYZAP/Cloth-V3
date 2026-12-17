@@ -16,7 +16,6 @@ import { useModelsUi } from './ui'
 
 type DetailDialog = 'default' | 'compare' | 'eval' | 'conn' | 'configure' | null
 
-/** The selected model: what it is, and what you can do with it. */
 export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: Row[]; evals: EvalSuiteReport[]; onEvalsChanged(): void }) {
   const settings = useApp((s) => s.settings)
   const [dialog, setDialog] = useState<DetailDialog>(null)
@@ -134,7 +133,6 @@ function PriceEdit({ row }: { row: Row }) {
   )
 }
 
-/** A local model's status with Start or Stop, then Configure and Show logs. */
 function RunBox({ row, onConfigure }: { row: Row; onConfigure(): void }) {
   const runner = row.runner!
   const status = useLocal((s) => s.statuses[runner.id])
@@ -322,7 +320,6 @@ function CompareDialog({ open, row, rows, onClose }: { open: boolean; row: Row; 
   const defaultModel = useApp((s) => s.settings?.defaultModel)
   const [picked, setPicked] = useState<string[]>([])
   const [q, setQ] = useState('')
-  // Models the Arena can call now: enabled cloud models, and local ones while they run.
   const callable = (r: Row) => !r.model?.embedding && !r.model?.image && (r.runner ? providers.some((p) => p.runnerId === r.runner!.id) : r.provider?.enabled)
   const candidates = useMemo(() => {
     const stars = new Set(starred ?? [])
@@ -333,7 +330,7 @@ function CompareDialog({ open, row, rows, onClose }: { open: boolean; row: Row; 
     if (!open) return
     setQ('')
     setPicked(candidates.filter(callable).slice(0, MAX_ARENA).map((r) => r.key))
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   const shown = candidates.filter((r) => !q || `${r.id} ${r.source}`.toLowerCase().includes(q.toLowerCase())).slice(0, 40)
   const toggle = (key: string) => setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : p.length >= MAX_ARENA ? p : [...p, key]))
   return (
@@ -459,7 +456,6 @@ function EvalDialog({ open, row, evals, onDone, onClose }: { open: boolean; row:
   )
 }
 
-/** Where Cloth sends a provider's requests: address, key, headers, on or off; test, save or remove it. */
 function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider: Provider; onClose(): void }) {
   const loadProviders = useApp((s) => s.loadProviders)
   const [name, setName] = useState(provider.name)
@@ -478,7 +474,7 @@ function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider
     setEnabled(provider.enabled)
     setHeaders(Object.keys(provider.headers).length ? JSON.stringify(provider.headers, null, 2) : '')
     setTest(null)
-  }, [open, provider.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, provider.id])
 
   const save = async (): Promise<boolean> => {
     let parsed: Record<string, string>

@@ -3,12 +3,6 @@ import { RemoteClient, type RemoteInfo, type RemoteState } from '@shared/remote-
 import { decodePairing, type PairingPayload } from '@shared/remote'
 import { deviceName, getPref, native, onResume, openExternal, setPref, shareImage } from './native'
 
-/**
- * The phone's window.cloth: the same invoke/onEvent bridge the desktop preload exposes, carried over
- * the encrypted remote connection instead of Electron IPC. installBridge() runs from the phone entry
- * (./install) before anything else loads.
- */
-
 const PAIRING_KEY = 'cloth.pairing'
 const PAIRINGS_KEY = 'cloth.pairings'
 const HOST_KEY = 'cloth.lastHost'
@@ -18,10 +12,8 @@ export type ConnectionState = RemoteState | 'loading' | 'unconfigured'
 interface Connection {
   state: ConnectionState
   pairing: PairingPayload | null
-  /** All saved PC pairings on this phone so users can switch between machines without re-pairing. */
   pairings: PairingPayload[]
   info: RemoteInfo | null
-  /** Bumped after a reconnect so views can refresh quietly without remounting or losing drafts. */
   generation: number
 }
 
@@ -45,10 +37,8 @@ async function persistPairings(list: PairingPayload[], active: PairingPayload | 
 
 const listeners = new Set<(channel: string, payload: unknown) => void>()
 let client: RemoteClient | null = null
-/** A call failed while the PC was unreachable, so what's on screen may be incomplete: reload when it's back. */
 let missedCalls = false
 
-/** Phone replacements for desktop-only calls, registered by UI hosts (folder picker, image viewer). */
 export const mobileHooks: {
   pickPaths: ((opts: { directory?: boolean; multiple?: boolean; title?: string }) => Promise<string[]>) | null
   openImage: ((id: string) => void) | null
@@ -91,7 +81,6 @@ export async function initConnection(): Promise<void> {
   }
 }
 
-/** Pairs with the code from the desktop's QR. Resolves once connected; throws with the reason otherwise. */
 export async function pairWith(text: string): Promise<void> {
   const prevPairing = useConnection.getState().pairing
   const pairing = decodePairing(text)
@@ -122,7 +111,6 @@ export async function pairWith(text: string): Promise<void> {
   useConnection.setState({ pairing, pairings })
 }
 
-/** Switch to another previously paired PC without losing saved credentials. */
 export async function switchPairing(id: string): Promise<void> {
   const { pairings, pairing } = useConnection.getState()
   const target = pairings.find((p) => p.id === id)

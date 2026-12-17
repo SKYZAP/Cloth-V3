@@ -3,21 +3,13 @@ import { join } from 'node:path'
 import { goalOf, type Detail, type TicketDetails, type TicketDetailsEdit, type TicketPipeline } from '@shared/boards'
 import { git, repoRoot } from '../panel/git'
 
-/*
- * A ticket's details. The tracker's description gives the goal, acceptance criteria and links when it has them;
- * the gaps are inferred: criteria from the requirements agent, earlier specs from docs/specs in the code folder,
- * likely files from the repository's file names. Each detail says where it came from, and your edits win.
- */
-
 const STOP = new Set('a an and are as at be by for from has have in into is it its of on or that the this to was were will with when add make fix use new can should not without show allow update support change'.split(' '))
 
-/** The words of a title worth searching for: lower case, 3+ letters, no stop words. */
 export function keywords(text: string): string[] {
   const words = text.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/[\s-]+/).filter((w) => w.length >= 3 && !STOP.has(w))
   return [...new Set(words)].slice(0, 8)
 }
 
-/** Acceptance criteria written in the description: under an "Acceptance criteria" heading, or as a checklist. */
 export function criteriaIn(description: string): string[] {
   const lines = description.split(/\r?\n/)
   const out: string[] = []
@@ -37,12 +29,10 @@ export function criteriaIn(description: string): string[] {
   return [...new Set(out)].slice(0, 20)
 }
 
-/** Links in the description. */
 export function linksIn(description: string): string[] {
   return [...new Set(description.match(/https?:\/\/[^\s)<>\]"']+/g) ?? [])].map((u) => u.replace(/[.,;:]+$/, '')).slice(0, 12)
 }
 
-/** Earlier specs (docs/specs/<slug>/spec.md) whose folder name or title shares at least two keywords, or one for a one-word title. */
 export function relatedSpecs(folder: string, words: string[]): string[] {
   const dir = join(folder, 'docs', 'specs')
   if (!words.length || !existsSync(dir)) return []
@@ -60,10 +50,8 @@ export function relatedSpecs(folder: string, words: string[]): string[] {
   return scored.sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p]) => p)
 }
 
-/** Files whose paths share the most keywords, tests and docs last. */
 export async function likelyFiles(folder: string, words: string[]): Promise<string[]> {
   if (!words.length || !(await repoRoot(folder))) return []
-  // Run in the folder itself: only its files, relative to it (it may be one part of a bigger repository).
   const r = await git(folder, ['-c', 'core.quotepath=false', 'ls-files', '-z'], { timeoutMs: 20_000 })
   if (r.code !== 0) return []
   const scored: [string, number][] = []
@@ -82,7 +70,6 @@ export async function likelyFiles(folder: string, words: string[]): Promise<stri
   return scored.sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).slice(0, 8).map(([p]) => p)
 }
 
-/** Put the details together: the tracker's first, inferred for the gaps, your edits over both. */
 export async function ticketDetails(input: { title: string; description: string; pipeline: TicketPipeline | null; folder: string | null; edits?: TicketDetailsEdit }): Promise<TicketDetails> {
   const { title, description, pipeline: p, folder, edits = {} } = input
   const you = <T>(value: T): Detail<T> => ({ value, source: 'you' })
@@ -98,7 +85,6 @@ export async function ticketDetails(input: { title: string; description: string;
   return { goal, acceptance, links: { value: linksIn(description), source: 'tracker' }, specs, files }
 }
 
-/** The details as context for the agents that write requirements and build: what's known, and where it came from. */
 export function detailsBrief(d: TicketDetails): string {
   const mark = (x: Detail<unknown>) => (x.source === 'you' ? ' (set by the user)' : x.source === 'inferred' ? ' (inferred, may be wrong)' : '')
   const lines: string[] = []

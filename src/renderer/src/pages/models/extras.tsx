@@ -5,7 +5,6 @@ import { api } from '@/lib/api'
 import { Button, Modal, Textarea } from '@/components/ui'
 import { GeneratedImageCard } from '@/components/GeneratedImageCard'
 
-/** Inline editor for a model's price (USD per 1M tokens). Empty = use the built-in price list. */
 export function PriceCell({ value, onChange }: { value: { input: number; output: number } | null; onChange(v: { input: number; output: number } | null): void }) {
   const [editing, setEditing] = useState(false)
   const [input, setInput] = useState('')
@@ -65,7 +64,6 @@ const SIZES: { value: ImageSize; label: string }[] = [
   { value: '1024x1536', label: 'Portrait' }
 ]
 
-/** Try an image model: prompt in, image out, shown with the same card chat uses. */
 export function ImagePlayground({ model, onClose }: { model: ModelRef | null; onClose(): void }) {
   const [prompt, setPrompt] = useState('A lighthouse on a rocky coast at dusk, warm light in the window, long exposure sea, cinematic')
   const [size, setSize] = useState<ImageSize>('1024x1024')

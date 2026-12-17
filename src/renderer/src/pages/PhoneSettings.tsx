@@ -8,7 +8,6 @@ import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
 import { Badge, Button, Card, CopyButton, Field, Input, Modal, Switch, confirmAction } from '@/components/ui'
 
-/** Settings → Phone: pair the Android app over home Wi-Fi or Tailscale, and manage paired phones. */
 export function PhoneSettings() {
   const settings = useApp((s) => s.settings)!
   const update = useApp((s) => s.updateSettings)
@@ -21,7 +20,6 @@ export function PhoneSettings() {
   const pair = async () => {
     const p = await attempt(() => api.remote.pair())
     if (p) setPairing(p)
-    // Pairing switches the server on.
     void useApp.getState().loadSettings()
   }
   const revoke = async (id: string, name: string) => {
@@ -114,7 +112,6 @@ export function PhoneSettings() {
   )
 }
 
-/** Wi-Fi/LAN and Tailscale addresses; virtual adapters (WSL, Hyper-V…) only when there's nothing else. The QR carries them all. */
 function reachable(hosts: RemoteHostAddress[]): RemoteHostAddress[] {
   const good = hosts.filter((h) => h.kind !== 'other')
   return good.length ? good : hosts

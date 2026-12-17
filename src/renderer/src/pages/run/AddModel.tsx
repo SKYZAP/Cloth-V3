@@ -15,7 +15,6 @@ import { LemonadeCatalogDetail, LemonadeCatalogList, LemonadePullForm } from '..
 
 type Source = 'featured' | 'catalog' | 'hub'
 
-/** Where a model of this download size fits on this PC (with ~15% cache headroom). */
 function sizeFit(gb: number | undefined, hw: Hardware | null): HubFit | null {
   if (!gb || !hw) return null
   const need = gb * 1.15
@@ -25,10 +24,8 @@ function sizeFit(gb: number | undefined, hw: Hardware | null): HubFit | null {
   return need <= vram + (hw.ramMiB / 1024) * 0.6 ? 'ram' : 'too-big'
 }
 
-/** Says whether the chosen size fits this PC's GPU and, if it doesn't, which size does. */
 function FitSummary({ group, groups, hardware }: { group: HubFileGroup; groups: HubFileGroup[]; hardware: Hardware | null }) {
   const gpu = hardware?.gpus[0]
-  // "your Apple M2 Pro GPU (11 GB)": say GPU once, whether or not the name has it.
   const yourGpu = gpu ? `your ${/gpu/i.test(gpu.name) ? gpu.name : `${gpu.name} GPU`} (${Math.round(gpu.totalMiB / 1024)} GB)` : 'your GPU'
   const biggestOnGpu = groups.filter((g) => g.fit === 'gpu' && g.quant !== group.quant).sort((a, b) => b.size - a.size)[0]
   const alt = biggestOnGpu ? ` ${biggestOnGpu.quant} fits on the GPU.` : ''
@@ -52,7 +49,6 @@ export function hardwareLine(hw: Hardware): string {
   return gpu ? `${gpu.name}, ${Math.round(gpu.totalMiB / 1024)} GB · ${ram}` : `No GPU found · ${ram}`
 }
 
-/** Inline Lemonade install/start prompt when a Lemonade action needs the server ready. */
 function LemonadeSetupPrompt({ compact: isCompact = false }: { compact?: boolean }) {
   const status = useLemonade((s) => s.status)
   const [busy, setBusy] = useState<'install' | 'start' | null>(null)
@@ -87,13 +83,6 @@ function LemonadeSetupPrompt({ compact: isCompact = false }: { compact?: boolean
   )
 }
 
-/**
- * Unified "Add local model" modal:
- * - Featured: PrismML Bonsai 2.5 & Bonsai 2 (managed PrismML runtime), Qwen 4 35B (Lemonade), and Lemonade picks
- * - Catalog: Full Lemonade catalog (Chat / Images / Embeddings / Other)
- * - Hugging Face: Search any GGUF, check hardware fit, and pull straight into Lemonade (or PrismML for ternary)
- * - From disk: Auto-routes standard & image GGUFs to Lemonade (`local_path`) and ternary GGUFs to PrismML
- */
 export function AddModelModal({
   open,
   hardware,
@@ -108,7 +97,6 @@ export function AddModelModal({
   hardware: Hardware | null
   onClose(): void
   onAdded(r: Runner): void
-  /** A model went to Lemonade: its Lemonade name. */
   onLemonadeAdded?(name: string): void
   fromDisk?: boolean
   runners?: Runner[]
@@ -358,7 +346,6 @@ export function AddModelModal({
   )
 }
 
-/** Curated local models: PrismML Bonsai 2.5 & Bonsai 2 (managed PrismML runtime), Qwen 4 35B (Lemonade), and Lemonade picks. */
 function FeaturedPane({
   hardware,
   runners,
@@ -443,7 +430,6 @@ function FeaturedPane({
 
   return (
     <div className="grid gap-5 py-1">
-      {/* Section 1: PrismML Ternary Models (Bonsai 2.5 & Bonsai 2) */}
       <div className="grid gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-ui font-semibold text-fg">
@@ -505,7 +491,6 @@ function FeaturedPane({
         </div>
       </div>
 
-      {/* Section 2: Featured Lemonade Presets (Qwen 4 35B + Lemonade Suggested) */}
       <div className="grid gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-ui font-semibold text-fg">Featured Lemonade Models</h3>
@@ -628,13 +613,12 @@ function ModelDetail({
       (f) => {
         setFiles(f)
         setQuant((f.groups.find((g) => g.recommended) ?? f.groups.find((g) => g.fit !== 'too-big') ?? f.groups[0])?.quant ?? null)
-        // The smallest vision file is as good as the larger ones for most uses.
         setProjector([...f.projectors].sort((a, b) => a.size - b.size)[0]?.path ?? null)
       },
       (err) => setError(message(err))
     )
   }
-  useEffect(load, [model.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [model.id])
 
   const group = files?.groups.find((g) => g.quant === quant)
   const proj = files?.projectors.find((p) => p.path === projector)
@@ -657,7 +641,6 @@ function ModelDetail({
       if (r) onAdded(r)
       return
     }
-    // All standard GGUFs route straight into Lemonade Server.
     setAdding(true)
     const name = await attempt(() =>
       api.lemonade.addHubModel({
@@ -800,7 +783,6 @@ function ModelDetail({
   )
 }
 
-/** How much of the GPU (and system memory past it) a size would take with a 32K context. */
 function MemoryPreview({ need, hardware }: { need: number; hardware: Hardware }) {
   const gpu = hardware.gpus[0]
   const cap = gpu ? gpu.totalMiB * MiB : hardware.ramMiB * MiB
@@ -824,7 +806,6 @@ function MemoryPreview({ need, hardware }: { need: number; hardware: Hardware })
 
 const GGUF = [{ name: 'GGUF model', extensions: ['gguf'] }]
 
-/** A model a file this size needs with a 32K context, roughly (same rule as the Hugging Face sizes). */
 const needFor = (bytes: number) => bytes + 0.6 * GB + Math.min(bytes / (5 * GB), 6) * 1.5 * GB
 
 function fitFor(bytes: number, hw: Hardware | null): HubFit | null {
@@ -836,7 +817,6 @@ function fitFor(bytes: number, hw: Hardware | null): HubFit | null {
   return need <= vram + hw.ramMiB * MiB * 0.6 ? 'ram' : 'too-big'
 }
 
-/** Add a .gguf already on this PC: auto-routes standard & image GGUFs to Lemonade in place, ternary GGUFs to PrismML. */
 function DiskPane({
   hardware,
   onBack,

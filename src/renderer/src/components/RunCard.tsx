@@ -12,17 +12,11 @@ import { BackgroundJobLine } from './JobLine'
 import { describeTools, liveStep, ToolTraceCard } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
-/** While a step is live, only its latest blocks show; the rest are one click away. */
 const RECENT = 3
 
 const lowerFirst = (s: string) => s && s[0].toLowerCase() + s.slice(1)
 const tracesOf = (blocks: UiBlock[], indices: number[]): ToolTrace[] => indices.flatMap((i) => (blocks[i]?.type === 'tool' ? [(blocks[i] as { trace: ToolTrace }).trace] : []))
 
-/**
- * A turn that keeps a todo list, shown as its plan: one row per step, with the thinking and tool calls done for
- * that step under it. While it runs, the card is open on the current step and shows its latest actions; once it
- * is done it folds into one line, like an activity group.
- */
 export function RunCard({
   plan,
   blocks,
@@ -33,7 +27,6 @@ export function RunCard({
 }: {
   plan: RunPlan
   blocks: UiBlock[]
-  /** The turn is still streaming. */
   live: boolean
   fresh?: boolean
   awaiting: Set<string>
@@ -47,7 +40,6 @@ export function RunCard({
   const waiting = stepTraces.findIndex((ts) => ts.some((t) => awaiting.has(t.id)))
   const done = plan.steps.filter((s) => s.status === 'completed').length
   const [open, setOpen] = useState(false)
-  // Open while it runs or needs the person; folded once done, until opened.
   const shown = running || waiting >= 0 || open
 
   return (
@@ -108,7 +100,6 @@ export function RunCard({
   )
 }
 
-/** One cell per step: done, current or still to do. */
 function Segments({ steps, cur, waiting, small }: { steps: RunStep[]; cur: number; waiting?: boolean; small?: boolean }) {
   return (
     <span aria-hidden="true" className={clsx('grid shrink-0 gap-[3px]', small ? 'w-auto' : 'w-full')} style={{ gridTemplateColumns: `repeat(${steps.length}, ${small ? '10px' : 'minmax(0, 1fr)'})` }}>
@@ -126,9 +117,7 @@ function Segments({ steps, cur, waiting, small }: { steps: RunStep[]; cur: numbe
   )
 }
 
-/** The live card's top: what it is doing now, which step, a timer and the step meter. */
 function LiveHeader({ plan, cur, waiting, traces, start, startKey, stats }: { plan: RunPlan; cur: number; waiting: boolean; traces: ToolTrace[]; start: number | undefined; startKey: string; stats: ReturnType<typeof activityStats> }) {
-  // Since the run's first step began, so switching tabs doesn't start it again from 0.
   const timer = useSince(start, `run:${startKey}`)
   const step = plan.steps[cur]
   const doing = [...traces].reverse().find((t) => t.status === 'running')
@@ -177,7 +166,6 @@ function StepIcon({ status, current, waiting }: { status: RunStep['status']; cur
   return <Circle size={15} className="text-dim" />
 }
 
-/** A step: its status, what it took, and (opened) the work done for it. The current and waiting steps open by themselves. */
 function StepRow({
   step,
   traces,
@@ -199,7 +187,6 @@ function StepRow({
   const [all, setAll] = useState(false)
   const stats = useMemo(() => activityStats(traces), [traces])
   const canOpen = step.indices.length > 0
-  // Follows the run (open while current or waiting) until the person opens or closes it themselves.
   const shown = canOpen && (open ?? (current || waiting))
   const live = current && !waiting
   const hidden = live && !all ? Math.max(0, step.indices.length - RECENT) : 0
@@ -254,7 +241,6 @@ function StepRow({
   )
 }
 
-/** A step's thinking, tool calls (each opens to its card) and agent runs. */
 function StepBlocks({ blocks, indices, awaiting, onUndo }: { blocks: UiBlock[]; indices: number[]; awaiting: Set<string>; onUndo?(toolCallId: string): Promise<void> }) {
   const [rows, setRows] = useState<Set<string>>(new Set())
   const toggle = (id: string) =>

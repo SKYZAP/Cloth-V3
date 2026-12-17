@@ -103,7 +103,6 @@ describe('automation commands', () => {
     expect(wf.workspace).toMatch(/automations[\\/].+[\\/]files$/)
     expect(existsSync(wf.workspace!)).toBe(true)
     expect(readdirSync(wf.workspace!)).toEqual([])
-    // Back to no folder: commands need one again.
     expect(() => services.workflows.saveAutomation(wf.id, { automation: { ...base, commands: { mode: 'allowlist', allow: ['ls'] } }, workspace: null })).toThrow(/folder/)
     services.workflows.remove(wf.id)
     expect(existsSync(wf.workspace!)).toBe(false)
@@ -175,7 +174,6 @@ describe('automation triggers', () => {
   it('retires file-change watches: such an automation runs on its schedule or by hand, and is listed once', () => {
     const { services } = setup()
     const wf = services.workflows.createAutomation({ name: 'Watch', automation: { ...base, watch: { kind: 'url', url: 'https://example.test/', everyMinutes: 60 } } })
-    // Saved by an older Cloth: watching its folder's files.
     services.ctx.db.prepare('UPDATE workflows SET graph = ? WHERE id = ?').run(JSON.stringify({ nodes: [], edges: [], workspace: null, automation: { ...base, watch: { kind: 'files' } } }), wf.id)
     expect(services.workflows.retireFileWatches()).toEqual(['Watch'])
     expect(services.workflows.get(wf.id).automation?.watch).toBeNull()
@@ -199,7 +197,6 @@ describe('automation triggers', () => {
       }
     ])
     const wf = services.workflows.createAutomation({ name: 'Price', automation: { ...base, watch: { kind: 'url', url, everyMinutes: 60 } }, cronEnabled: true })
-    // The first look only remembers the page.
     for (let i = 0; i < 30 && !services.workflows.watchState(wf.id).checkedAt; i++) await wait(50)
     expect(services.workflows.runs(wf.id)).toHaveLength(0)
     await services.workflows.checkNow(wf.id)

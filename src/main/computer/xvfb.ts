@@ -22,10 +22,6 @@ export type ContainerExec = (args: string[]) => Promise<ContainerExecResult>
 
 const BUTTON_NUM: Record<Button, number> = { left: 1, middle: 2, right: 3 }
 
-/**
- * Docker CLI arguments to launch an isolated headless GUI container running Xvfb + fluxbox + x11vnc + noVNC.
- * Strictly binds noVNC to 127.0.0.1 so unattended automations never expose the virtual desktop to the LAN.
- */
 export function buildXvfbRunArgs(cfg: XvfbContainerConfig): { args: string[]; novncUrl: string; display: string } {
   const width = cfg.width ?? 1280
   const height = cfg.height ?? 720
@@ -61,10 +57,6 @@ export function buildXvfbRunArgs(cfg: XvfbContainerConfig): { args: string[]; no
   return { args, novncUrl: `http://127.0.0.1:${vncPort}/vnc.html?autoconnect=true&resize=scale`, display }
 }
 
-/**
- * Create a `ComputerController` that drives an isolated Docker Xvfb virtual display via `xdotool` and `scrot`,
- * leaving the user's host mouse, keyboard, and windows completely untouched.
- */
 export function createContainerComputerController(opts: {
   containerName: string
   exec: ContainerExec

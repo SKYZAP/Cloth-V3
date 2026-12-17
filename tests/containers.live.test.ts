@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeServices } from './helpers'
 
-// Real Docker: CLOTH_LIVE_DOCKER=1 npx vitest run tests/containers.live.test.ts
 describe.skipIf(!process.env.CLOTH_LIVE_DOCKER)('containers (live Docker)', () => {
   it('runs commands in a Linux container on the copy, and applies the result', async () => {
     const { services } = makeServices()
@@ -32,7 +31,6 @@ describe.skipIf(!process.env.CLOTH_LIVE_DOCKER)('containers (live Docker)', () =
       await c.apply(id)
       expect(readFileSync(join(folder, 'dist.txt'), 'utf8')).toMatch(/^v22\./)
 
-      // Offline: the same container is recreated without a network.
       expect((await c.exec(id, { ...settings, network: false }, 'wget -q -T 3 -O- https://registry.npmjs.org >/dev/null', '', { onData: () => undefined, timeout: 60 })).exitCode).not.toBe(0)
     } finally {
       await c.remove(id)

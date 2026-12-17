@@ -16,12 +16,10 @@ const IDEAS: { title: string; sub: string; text: string }[] = [
 
 const emptyAutomation = (prompt: string): Automation => ({ prompt, agentId: null, tools: [], servers: [], collectionIds: [], skills: [], watch: null, commands: null })
 
-/** A new automation: say what should happen and when; Cloth drafts the rest and creates it paused. */
 export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(w: Workflow, drafted: boolean): void }) {
   const [text, setText] = useState('')
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /** "Draft it" was pressed with nothing in the box. */
   const [empty, setEmpty] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const settings = useApp((s) => s.settings)
@@ -49,7 +47,6 @@ export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(
     }
   }
   const fromScratch = async () => {
-    // The backend needs a prompt; an empty box starts from a placeholder to fill in.
     const description = text.trim() || 'Describe what this automation should do.'
     try {
       const w = await api.workflows.createAutomation({ name: 'New automation', automation: emptyAutomation(description), cron: null, cronEnabled: false, workspace: null })

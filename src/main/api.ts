@@ -26,10 +26,6 @@ import { languageServers, OnboardingService, scanFolder } from './onboarding'
 import { findOnPath, PATH_SERVERS } from './agent/lsp'
 import { installServer, uninstallServer, type InstallableServer } from './agent/lsp-install'
 
-/*
- * Secrets in settings (MCP servers' tokens) and providers' headers never leave the main process: the app
- * and paired phones get masks, and masks sent back are swapped for what's saved (core/secret-fields.ts).
- */
 const maskSettings = (st: Settings): Settings => ({ ...st, mcpClients: st.mcpClients.map((c) => mapClient(c, masker)) })
 const maskProvider = (p: Provider): Provider => ({ ...p, headers: mapSecrets(p.headers, masker) })
 
@@ -41,7 +37,6 @@ function restoreSettings(s: Services, patch: Partial<Settings>): Partial<Setting
   return { ...patch, mcpClients: patch.mcpClients.map((c) => restoreClient(c, known(c))) }
 }
 
-/** The installable server for a language (Go, Rust, C/C++ or Java), or an error for the rest. */
 function serverFor(id: string): InstallableServer {
   const key = (Object.keys(PATH_SERVERS) as InstallableServer[]).find((k) => PATH_SERVERS[k].language === id)
   if (!key) throw new Error('Cloth installs language servers for Go, Rust, C/C++ and Java; this language’s server ships with Cloth or has none yet')
@@ -84,7 +79,6 @@ export function createApi(s: Services): ClothApi {
       openPrivacySettings: async (kind) => openPermissionPane(kind === 'accessibility' ? 'accessibility' : 'screen'),
       reset: async (opts) => {
         scheduleReset(s.ctx.dataDir, { keepModels: opts?.keepModels === true })
-        // After the reply reaches the window: quit (sidecars stop as usual) and start again, empty.
         setTimeout(() => {
           app.relaunch()
           app.quit()
@@ -284,11 +278,8 @@ export function createApi(s: Services): ClothApi {
       setSharedSkills: async (names, mode) => s.chat.setSharedSkills(names, mode),
       reorder: async (ids, clear) => s.chat.reorder(ids, clear),
       update: async (id, patch, opts) => {
-        // When `opts.local` is true (per-chat Setup edits), keep changes local to this chat until the user clicks "Save as default".
         const share = opts?.local ? false : true
         const next = s.chat.update(id, s.chat.rememberPicks(id, patch), { share })
-        // A different model: fetch its current context size in the background (a slow provider must not hold up the
-        // switch); the meter is told to look again once it's known.
         if (patch.model) s.chat.refreshLimits(id, patch.model, true)
         return next
       },
@@ -385,7 +376,6 @@ export function createApi(s: Services): ClothApi {
       languageServers: async (ids) => languageServers(ids, s.lsp.serversDir),
       installLanguageServer: async (id) => {
         const key = serverFor(id)
-        // A running copy keeps its files locked (Windows): stop this language's servers first.
         await s.lsp.stopServer(key)
         await installServer(s.lsp.serversDir, key, {
           findOnPath,
@@ -486,7 +476,6 @@ export function createApi(s: Services): ClothApi {
     },
     containers: {
       status: (force) => s.containers.status(force),
-      // Against the chat's folder now: one picked or changed after the copy was made is where changes go.
       changes: async (sessionId) => s.containers.changes(sessionId, s.chat.get(sessionId).workspace),
       apply: async (sessionId, paths) => s.containers.apply(sessionId, paths, s.chat.get(sessionId).workspace),
       discard: async (sessionId, paths) => s.containers.discard(sessionId, paths, s.chat.get(sessionId).workspace),
@@ -524,7 +513,6 @@ export function createApi(s: Services): ClothApi {
         if (!idea.trim()) throw new Error('Pitch the feature first')
         const chat = s.chat.create({ workspace })
         s.chat.update(chat.id, { title: `${squad.name}: ${idea.trim().slice(0, 50)}` })
-        // Starts the first stage; the chat shows it running.
         void s.chat.startWorkflow(chat.id, idea, id).catch((err) => s.ctx.log('squads', `couldn't start ${squad.name}: ${err instanceof Error ? err.message : String(err)}`))
         return s.chat.get(chat.id)
       },
@@ -699,7 +687,6 @@ export function createApi(s: Services): ClothApi {
   }
 }
 
-/** Which agents and automations can call each tool. An agent counts with the folder access it really has. */
 async function toolUsers(s: Services): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {}
   const add = (tool: string, who: string) => {
@@ -733,7 +720,6 @@ async function toolUsers(s: Services): Promise<Record<string, string[]>> {
   return out
 }
 
-/** Run a call and report it the way the Tools page's test panel shows results. */
 async function timedRun(fn: () => Promise<string>): Promise<ToolRunResult> {
   const started = Date.now()
   try {

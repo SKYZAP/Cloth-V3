@@ -25,16 +25,10 @@ function Source({ d }: { d: Detail<unknown> }) {
   )
 }
 
-/**
- * What's known about a ticket: the tracker's details, the gaps Cloth inferred from the code folder (criteria,
- * earlier specs, likely files), each marked with where it came from. Edit any list; Reset goes back to the
- * tracker's or the inferred one. The requirements agent starts from these.
- */
 export function TicketDetailsBox({ ticket: t, editable }: { ticket: BoardTicket; editable: boolean }) {
   const [d, setD] = useState<TicketDetails | null>(null)
   const [editing, setEditing] = useState<ListKey | null>(null)
   const [draft, setDraft] = useState('')
-  // Reload when the agents change the requirements or the goal.
   const stamp = `${t.pipeline?.requirements.length ?? 0}:${t.pipeline?.goal ?? ''}:${t.description.length}`
   useEffect(() => {
     let live = true
@@ -123,7 +117,6 @@ export function TicketDetailsBox({ ticket: t, editable }: { ticket: BoardTicket;
   )
 }
 
-/** A pull request someone else opened for the ticket (its title or branch names the key): checks and review. */
 export function LinkedPrBox({ ticket: t }: { ticket: BoardTicket }) {
   const pr = t.linkedPr
   if (!pr) return null
@@ -145,7 +138,6 @@ export function LinkedPrBox({ ticket: t }: { ticket: BoardTicket }) {
   )
 }
 
-/** The merge confidence of the agents' PR, when it has been scored. */
 export function ConfidenceRow({ ticket: t, onOpen }: { ticket: BoardTicket; onOpen?(): void }) {
   const c = t.pipeline?.pr?.confidence
   if (!c) return null

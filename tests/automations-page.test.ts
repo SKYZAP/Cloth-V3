@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cronOf, daySlots, formatDuration, nextRuns, nextUp, readSchedule, relativeIn, runChat, runOutcome, runSummary, runWhen, runsInLast30Days, scheduleSentence, shortWhen } from '../src/renderer/src/pages/automation/schedule'
 
-// Tue 14 Oct 2026, 20:42 local time.
 const NOW = new Date(2026, 9, 14, 20, 42).getTime()
 const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m).getTime()
 
@@ -92,7 +91,6 @@ describe('run lines', () => {
     expect(runWhen(at(13, 8, 30), NOW, 'en-GB')).toBe('yesterday, 08:30')
     expect(runWhen(at(12, 20, 7), NOW, 'en-GB')).toBe('Mon 12 Oct, 20:07')
     expect(runWhen(at(5, 9), NOW, 'en-GB')).toBe('Mon 5 Oct, 09:00')
-    // Yesterday across a month boundary still reads as yesterday.
     expect(runWhen(new Date(2026, 8, 30, 23, 59).getTime(), new Date(2026, 9, 1, 0, 5).getTime(), 'en-GB')).toBe('yesterday, 23:59')
     expect(formatDuration(9_400)).toBe('9s')
     expect(formatDuration(130_000)).toBe('2m 10s')

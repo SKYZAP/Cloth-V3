@@ -6,11 +6,9 @@ export interface Chunk {
 export interface ChunkOptions {
   size: number
   overlap: number
-  /** Treat input as source code: no heading detection. */
   code?: boolean
 }
 
-/** A heading and what sits under it, down to the next heading of the same or a higher level. */
 interface Section {
   level: number
   title: string
@@ -19,13 +17,6 @@ interface Section {
   children: Section[]
 }
 
-/**
- * Markdown-aware chunker that follows the document's own structure (files, and web pages once converted to Markdown).
- * Every chunk carries its heading path. A section that fits in `size` is one chunk, sub-sections and all; small
- * neighbouring sections share a chunk under their parent's path; only a section too big for one chunk is split, its
- * sub-sections first, then its text by paragraphs with `overlap`. Code fences, lists and tables stay whole where they
- * fit, and a table split across chunks repeats its header row. Source code (`code`) has no headings: paragraphs only.
- */
 export function chunkText(input: string, opts: ChunkOptions): Chunk[] {
   const text = input.replace(/\r\n?/g, '\n').trim()
   if (!text) return []
@@ -70,18 +61,14 @@ function parseTree(text: string): Section {
   return root
 }
 
-/** A section's text under its heading: its own body, then its sub-sections with their headings. */
 const inner = (s: Section): string => [s.body, ...s.children.map(withHeading)].filter(Boolean).join('\n\n')
 const withHeading = (s: Section): string => `${'#'.repeat(s.level)} ${s.title}\n\n${inner(s)}`.trim()
 
 function emit(s: Section, opts: ChunkOptions, push: (path: string[], body: string) => void): void {
-  // A heading with nothing of its own but one sub-section (often the document's title) adds no context: go down.
   if (!s.body && s.children.length === 1) return emit(s.children[0], opts, push)
   const whole = inner(s)
-  // A chunk of several sections with no text of their parent's names them all, so keyword search still sees their titles.
   const named = (sections: Section[]): string[] => (sections.length > 1 ? [...s.path, sections.map((c) => c.title).join(' / ')] : s.path)
   if (whole.length <= opts.size) return push(s.body ? s.path : named(s.children), whole)
-  // Too big: the body and the sub-sections, in order, grouped while they fit; anything still too big goes down a level.
   type Unit = { text: string; child?: Section }
   const units: Unit[] = [...(s.body ? [{ text: s.body }] : []), ...s.children.map((c) => ({ text: withHeading(c), child: c }))]
   let group: Unit[] = []
@@ -106,7 +93,6 @@ function emit(s: Section, opts: ChunkOptions, push: (path: string[], body: strin
   flush()
 }
 
-/** Paragraph blocks; fenced code stays one block. */
 function splitBlocks(text: string): string[] {
   const blocks: string[] = []
   let buf: string[] = []
@@ -132,7 +118,6 @@ function pack(blocks: string[], { size, overlap }: ChunkOptions): string[] {
   for (const piece of pieces) {
     if (len + piece.length > size && cur.length) {
       out.push(cur.join('\n\n'))
-      // Carry trailing blocks forward as overlap.
       const carry: string[] = []
       let carried = 0
       for (let i = cur.length - 1; i >= 0 && carried + cur[i].length <= overlap; i--) {
@@ -149,10 +134,8 @@ function pack(blocks: string[], { size, overlap }: ChunkOptions): string[] {
   return out
 }
 
-/** A Markdown table: a header row, then a |---| separator row. */
 const isTable = (block: string): boolean => /^\s*\|.*\|\s*\n\s*\|?\s*:?-{3,}/.test(block)
 
-/** Split an oversized table by rows, repeating its header and separator rows at the top of every piece. */
 function splitTable(block: string, size: number): string[] {
   const [head, sep, ...rows] = block.split('\n')
   const top = `${head}\n${sep}`
@@ -169,7 +152,6 @@ function splitTable(block: string, size: number): string[] {
   return out
 }
 
-/** Split an oversized block on line boundaries, then sentences, then raw characters. */
 function hardSplit(block: string, size: number): string[] {
   const units = block.includes('\n') ? block.split('\n') : block.split(/(?<=[.!?])\s+/)
   const out: string[] = []
@@ -193,7 +175,6 @@ function hardSplit(block: string, size: number): string[] {
   return out
 }
 
-/** Strip Markdown links/anchors and emphasis from a heading: `Binding guards[#](/guards#binding)` → `Binding guards`. */
 export function cleanHeading(raw: string): string {
   return raw
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')

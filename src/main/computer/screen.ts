@@ -5,7 +5,6 @@ export * from './coords'
 
 const JPEG_ABOVE = 1024 * 1024
 
-/** Every display, in Electron's order. */
 export function listDisplays(): ScreenDisplay[] {
   const primary = screen.getPrimaryDisplay()
   const dip = process.platform === 'win32' ? (r: Rect) => screen.dipToScreenRect(null, r) : undefined
@@ -17,7 +16,6 @@ export interface Shot {
   mimeType: 'image/png' | 'image/jpeg'
   width: number
   height: number
-  /** A small JPEG data URL for the chat's trace. */
   thumbnail: string
 }
 
@@ -39,16 +37,13 @@ function encode(img: NativeImage): Shot {
   return { data: data.toString('base64'), mimeType: big ? 'image/jpeg' : 'image/png', width, height, thumbnail: `data:image/jpeg;base64,${thumb.toJPEG(70).toString('base64')}` }
 }
 
-/** A screenshot of the display at the model's size. */
 export async function capture(display: ScreenDisplay): Promise<Shot> {
   let img = await grab(display, display.shot)
   const got = img.getSize()
-  // The capturer fits the thumbnail in the asked size: make it exact so coordinates map 1:1.
   if (got.width !== display.shot.width || got.height !== display.shot.height) img = img.resize({ width: display.shot.width, height: display.shot.height, quality: 'best' })
   return encode(img)
 }
 
-/** A region of the screenshot captured at full resolution, scaled to fit the model's limits. */
 export async function zoom(display: ScreenDisplay, region: readonly number[]): Promise<Shot> {
   const [x0, y0, x1, y1] = region
   const full = await grab(display, display.pixels)

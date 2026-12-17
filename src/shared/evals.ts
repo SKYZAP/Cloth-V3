@@ -4,15 +4,10 @@ export interface EvalCase {
   id: string
   prompt: string
   system?: string
-  /** Substrings that must appear in the output (case-insensitive). */
   contains?: string[]
-  /** Substrings that must NOT appear in the output (case-insensitive). */
   notContains?: string[]
-  /** Regex pattern that must match. */
   regex?: string
-  /** Require valid JSON in the reply. */
   jsonValid?: boolean
-  /** Optional rubric for LLM-as-judge grading (0–10). */
   rubric?: string
 }
 

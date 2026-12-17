@@ -9,10 +9,6 @@ import { openWorkspaceFile } from './setupNav'
 export { invokedSkills, slashAt, unknownSkills } from '@shared/slash'
 export { agentSlug, mentionAt, mentionedAgents } from '@shared/mention'
 
-/**
- * Text with each invoked skill's "/name" in the skill colour and each tagged agent's "@slug" in the
- * agent colour. `agents` maps the slugs it knows to agent names; any other "@word" stays plain text.
- */
 export function SkillText({ text, known, agents, className }: { text: string; known: ReadonlySet<string>; agents?: ReadonlyMap<string, string>; className?: string }) {
   const tokens: { at: number; length: number; node: (key: string) => React.ReactNode }[] = []
   for (const m of text.matchAll(SKILL_TOKEN)) {
@@ -26,7 +22,6 @@ export function SkillText({ text, known, agents, className }: { text: string; kn
       tokens.push({ at: m.index! + m[1].length, length: m[2].length + 1, node: (key) => <AgentToken key={key} slug={m[2]} name={name} /> })
     }
   }
-  // `path` (as the Files tab inserts it): opens the file in the viewer when the chat has a folder.
   for (const m of text.matchAll(/`([^`\n]+)`/g)) {
     if (!filePathIn(m[1])) continue
     tokens.push({ at: m.index!, length: m[0].length, node: (key) => <PathToken key={key} text={m[1]} /> })
@@ -53,7 +48,6 @@ export function SkillToken({ name, slash = true, className }: { name: string; sl
   )
 }
 
-/** A tagged agent's "@slug", as written. */
 export function AgentToken({ slug, name, className }: { slug: string; name: string; className?: string }) {
   return (
     <span title={`Hands this to the ${name} agent`} className={clsx('rounded-[4px] bg-agent-soft text-agent shadow-[0_0_0_2px_var(--color-agent-soft)]', className)}>
@@ -62,7 +56,6 @@ export function AgentToken({ slug, name, className }: { slug: string; name: stri
   )
 }
 
-/** A `path` in a sent message: a button that opens the file, or the text as written when it can't. */
 function PathToken({ text }: { text: string }) {
   const rel = useFileTarget(text)
   if (!rel) return <>{`\`${text}\``}</>

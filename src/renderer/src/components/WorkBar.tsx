@@ -9,7 +9,6 @@ import type { StageItem, StageRecord } from '@/lib/stages'
 import { STAGE_LABEL, STAGE_YOU } from '@/pages/chat/Workflow'
 import { barSegments, runCardId, shortfall, type BarRow, type RunInfo, type StepStatus, type WorkBar as Bar } from '@/lib/workbar'
 
-/** Scroll the chat to a run's card and flash it briefly. */
 export function scrollToRun(cardId: string) {
   const el = document.getElementById(runCardId(cardId))
   if (!el) return
@@ -21,7 +20,6 @@ export function scrollToRun(cardId: string) {
   )
 }
 
-/** The run's name: the saved agent, else Explorer or Builder (the effort is in the Agents tab). */
 export const runLabel = (r: RunInfo) => r.name
 
 function StatusIcon({ status }: { status: StepStatus }) {
@@ -76,7 +74,6 @@ function Row({ row }: { row: BarRow }) {
 
 const TONE = { ok: 'text-ok', warn: 'text-warn', danger: 'text-danger-hi' } as const
 
-/** One line under a finished stage: a round, an agent run, a step or a line of the stage's summary. */
 function ItemRow({ item }: { item: StageItem }) {
   const body = (
     <>
@@ -95,14 +92,12 @@ function ItemRow({ item }: { item: StageItem }) {
   )
 }
 
-/** A stage in the Spec → Ship list: a row that opens to what the stage did (the current one opens to its live steps). */
 function StageRow({ n, stage, status, record, live, note }: { n: number; stage: Exclude<WorkflowStage, 'done'>; status: StepStatus; record?: StageRecord; live: Bar | null; note: string }) {
   const current = status === 'in_progress'
   const items = record?.items ?? []
   const files = record?.files ?? []
   const canOpen = current ? !!live?.rows.length || items.length > 0 : items.length > 0 || files.length > 0
   const [open, setOpen] = useState(current)
-  // The stage being worked on opens; one that just finished folds away.
   useEffect(() => setOpen(current), [current])
   const shown = open && canOpen
   const summary = [record?.summary, current && live?.mode === 'todos' ? `${live.done} of ${live.total} steps` : ''].filter(Boolean).join(' · ')
@@ -145,10 +140,8 @@ function StageRow({ n, stage, status, record, live, note }: { n: number; stage: 
   )
 }
 
-/** Above this many steps the meter is one continuous bar instead of segments. */
 const MAX_SEGMENTS = 12
 
-/** The header's step meter: one segment per step, or a continuous bar for long lists. */
 function Meter({ bar }: { bar: Bar }) {
   const segments = barSegments(bar)
   if (!segments.length) return null
@@ -179,7 +172,6 @@ function Meter({ bar }: { bar: Bar }) {
   )
 }
 
-/** The current turn's plan and agent runs, pinned above the message box. */
 export function WorkBar({
   bar,
   flow,
@@ -188,14 +180,12 @@ export function WorkBar({
 }: {
   bar: Bar | null
   flow?: SpecWorkflow | null
-  /** What each stage reached so far did and cost (Spec → Ship only). */
   stages?: Partial<Record<WorkflowStage, StageRecord>>
   onAutoContinue?(on: boolean): void
 }) {
   const [open, setOpen] = useState(false)
   const stage = flow && flow.stage !== 'done' ? flow.stage : null
   const stages = FLOW_STAGES
-  // An older chat may still be at the Spec or Tickets stage, which Grill does now.
   const at = stage ? flowIndex(stage) : -1
   const autoContinue = flow?.autoContinue !== false
   const title = bar ? (bar.mode === 'todos' ? (bar.current ?? 'All steps done') : 'Agents at work') : ''

@@ -21,7 +21,6 @@ const OPTIONS = [
   option(OPENROUTER, 'qwen/qwen3-coder-480b-a35b-instruct', 'Qwen3 Coder 480B')
 ]
 
-/** Each section as "Title: model ids", with (provider) after rows that name their provider. */
 const outline = (sections: ModelListSection[]) =>
   sections.map((s) => `${s.title ?? '-'}: ${s.rows.map((r) => (r.kind === 'model' ? r.option.model.id + (r.showProvider ? ` (${r.option.provider.name})` : '') : r.kind)).join(', ')}`)
 

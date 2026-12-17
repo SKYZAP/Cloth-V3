@@ -17,7 +17,6 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** Five plain controls; every other setting follows from them. */
 export function SimpleControls({ input, set }: { input: DesignInput; set(next: DesignInput): void }) {
   const feel = textFeelOf(input)
   const corners = cornersOf(input)
@@ -90,11 +89,6 @@ export function SimpleControls({ input, set }: { input: DesignInput; set(next: D
   )
 }
 
-/**
- * Pick the projects that use this design. Their chats follow it; a project with a folder also gets the
- * design files, except files someone edited by hand (those wait in the Projects tab). Opened for a
- * project (`forProjectId`), the list starts open with that project marked.
- */
 export function UseInProject({ designId, version, forProjectId = null }: { designId: string; version: number; forProjectId?: string | null }) {
   const [open, setOpen] = useState(() => !!forProjectId)
   const [projects, setProjects] = useState<Project[]>([])
@@ -109,7 +103,6 @@ export function UseInProject({ designId, version, forProjectId = null }: { desig
   }
   useEffect(() => {
     if (open) void load().catch(() => undefined)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, version])
   useEffect(() => {
     if (!open) return

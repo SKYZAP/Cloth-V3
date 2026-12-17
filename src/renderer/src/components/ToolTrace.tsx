@@ -121,14 +121,12 @@ const refLabel = (r: RagHit) => {
     try {
       return new URL(r.source).hostname.replace(/^www\./, '')
     } catch {
-      /* fall through */
     }
   }
   return r.headingPath ? `${r.title} › ${r.headingPath.split(' › ').pop()}` : r.title
 }
 
-/** `fresh` animates the card in — only for traces that appear live, not when loading history. */
-export const ToolTraceCard = memo(function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, compact, defaultOpen }: { trace: Trace; fresh?: boolean; awaiting?: boolean; onUndo?(toolCallId: string): Promise<void>; superseded?: boolean; /** Inside a group: tighter. */ compact?: boolean; defaultOpen?: boolean }) {
+export const ToolTraceCard = memo(function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, compact, defaultOpen }: { trace: Trace; fresh?: boolean; awaiting?: boolean; onUndo?(toolCallId: string): Promise<void>; superseded?: boolean; compact?: boolean; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(!!defaultOpen)
   const [undoing, setUndoing] = useState(false)
   const changes = trace.changes ?? []
@@ -318,7 +316,6 @@ export const ToolTraceCard = memo(function ToolTraceCard({ trace, fresh, awaitin
   )
 })
 
-/** A subagent's run: its own tool calls as a compact timeline, then its report. */
 function SubagentBody({ trace }: { trace: Trace }) {
   const [full, setFull] = useState(false)
   const run = trace.subagent!
@@ -423,11 +420,8 @@ export function ReferenceCard({ hit, n }: { hit: RagHit; n?: number }) {
   )
 }
 
-// ─── Activity ────────────────────────────────────────────────────────────────
-
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-/** What a run of tool calls did, in plain words: "Read 3 files, searched the code, edited 2 files". */
 export function describeTools(traces: Trace[]): string {
   const count = (pred: (t: Trace) => boolean) => traces.filter(pred).length
   const files = (names: string[]) => new Set(traces.filter((t) => names.includes(t.name)).map((t) => String((t.args as { path?: unknown })?.path ?? ''))).size
@@ -494,7 +488,6 @@ const VERBS: Record<string, string> = {
   computer: 'Used computer'
 }
 
-/** One step in plain words: a short verb and what it acted on ("Ran", "npm run build"). */
 export function toolVerb(t: Trace): { verb: string; target: string } {
   const [, server, ...tool] = t.name.split('__')
   const verb = VERBS[t.name] ?? (t.name.startsWith('mcp__') && tool.length ? `${server} ${tool.join(' ').replace(/_/g, ' ')}` : t.name.replace(/_/g, ' '))
@@ -502,7 +495,6 @@ export function toolVerb(t: Trace): { verb: string; target: string } {
   return { verb, target }
 }
 
-/** What a step is doing while it runs, in the present tense. */
 const LIVE: Record<string, string> = {
   read: 'Reading',
   read_file: 'Reading',
@@ -560,22 +552,15 @@ const LIVE: Record<string, string> = {
   openspec_step: 'Updating the spec'
 }
 
-/** Steps whose target says nothing a person needs while it runs. */
 const NO_TARGET = new Set(['todo_write', 'present_plan', 'skill_list', 'rag_collections', 'session_list', 'shell_output', 'shell_stop', 'terminal_read', 'git_diff', 'merge_confidence'])
 
 const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1)
 
-/** A tool's present-tense verb by name: "Reading", "Using playwright", "Do the thing" for one Cloth doesn't know. */
 export function liveVerb(name: string): string {
   if (name.startsWith('mcp__')) return `Using ${name.split('__')[1] ?? 'a server'}`
   return LIVE[name] ?? cap(name.replace(/_/g, ' '))
 }
 
-/**
- * The step in progress, in the present tense, with what it acts on: "Reading" src/App.tsx, "Running" npm test,
- * "Using playwright" browser navigate · http://localhost:5173. A step the model is still writing shows the same
- * way, its target filling in as the arguments stream.
- */
 export function liveStep(t: Trace): { verb: string; target: string } {
   const verb = liveVerb(t.name)
   if (NO_TARGET.has(t.name)) return { verb, target: '' }
@@ -592,11 +577,9 @@ export function liveStep(t: Trace): { verb: string; target: string } {
   if (t.name === 'task') return { verb, target: typeof a.description === 'string' ? a.description : '' }
   if (t.name === 'agent_mention') return { verb, target: typeof a.name === 'string' ? a.name : '' }
   const s = summarize(t)
-  // Unknown tools summarise as JSON: nothing worth reading while it runs.
   return { verb, target: s.startsWith('{') ? '' : s }
 }
 
-/** An MCP call's arguments as their values ("http://127.0.0.1:4173"), not JSON. */
 function argValues(args: unknown): string {
   if (!args || typeof args !== 'object') return ''
   return Object.values(args as Record<string, unknown>)
@@ -605,7 +588,6 @@ function argValues(args: unknown): string {
     .join(' · ')
 }
 
-/** A changed file's path on its chip: opens the file in the viewer (unless the change was undone). */
 function ChangedPath({ path, undone }: { path: string; undone: boolean }) {
   const ctx = useContext(FileLinks)
   const rel = ctx && !undone ? relativeTo(ctx.root, path) : null
@@ -619,7 +601,6 @@ function ChangedPath({ path, undone }: { path: string; undone: boolean }) {
 
 const SWATCH_KIND: Record<SwatchTrace['format'], string> = { html: 'Page', react: 'App', mermaid: 'Diagram', '3d': '3D model', markdown: 'Document', svg: 'Image', mockup: 'Mockup' }
 
-/** A swatch inside a tool card (agent runs): shows it in the side panel, or opens it on the Swatches page. In the chat itself it shows as a SwatchBlock. */
 function SwatchCard({ swatch }: { swatch: SwatchTrace }) {
   const showing = useSwatchNav((s) => s.panelVisible && s.panel === swatch.id)
   return (

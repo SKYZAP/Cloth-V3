@@ -13,13 +13,11 @@ describe('Swarm blackboard, bounded recursion and multi-root workspaces', () => 
     const scope1: ToolScope = { ...scope0, depth: 1 }
     const scope2: ToolScope = { ...scope0, depth: 2 }
 
-    // Depth 0 & 1 get `task`, depth 2 is strictly a leaf
     const m = { providerId: '', modelId: '' }
     expect(services.runtime.toolset({ model: m, scope: scope0 }).some((t) => t.name === 'task')).toBe(true)
     expect(services.runtime.toolset({ model: m, scope: scope1 }).some((t) => t.name === 'task')).toBe(true)
     expect(services.runtime.toolset({ model: m, scope: scope2 }).some((t) => t.name === 'task')).toBe(false)
 
-    // Blackboard write, claim conflict detection, and read
     const toolsA = buildTools({ rag: services.rag, skills: services.skills, web: services.web, custom: services.custom, blackboard: services.runtime.blackboard }, { ...scope1, agentId: 'worker-a' })
     const toolsB = buildTools({ rag: services.rag, skills: services.skills, web: services.web, custom: services.custom, blackboard: services.runtime.blackboard }, { ...scope1, agentId: 'worker-b' })
     const writeA = toolsA.find((t) => t.name === 'blackboard_write')!
@@ -43,12 +41,9 @@ describe('Swarm blackboard, bounded recursion and multi-root workspaces', () => 
       writeFileSync(f2, 'export const shared = 42')
       writeFileSync(f3, 'nope')
 
-      // Allowed for read with extraRoots
       const resolved = await confine(primary, f2, { read: true, extraRoots: [secondary] })
       expect(resolved.toLowerCase()).toContain('shared.ts')
-      // Blocked for write even with extraRoots
       await expect(confine(primary, f2, { read: false, extraRoots: [secondary] })).rejects.toThrow(/outside the workspace/)
-      // Blocked for unrelated directory
       await expect(confine(primary, f3, { read: true, extraRoots: [secondary] })).rejects.toThrow(/outside the workspace/)
     } finally {
       rmSync(primary, { recursive: true, force: true })

@@ -38,4 +38,5 @@ with a case in `tests/lint.test.ts` instead of writing it here.
 
 - Commit messages: `type(area): what now happens`, in plain words, for example
   `fix(lemonade): quitting Cloth waits for Lemonade to stop`.
-- Comments say why, not what. UI text is plain and short.
+- Code has no comments (`npm run lint` checks). The why goes in the commit message body.
+- UI text is plain and short.

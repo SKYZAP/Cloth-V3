@@ -70,18 +70,15 @@ describe('Batched and UI-grounded computer use', () => {
       consent: { granted: () => true, ask: async () => true }
     })
 
-    // 1. ui_tree inspection
     const tree = await tool.execute('t1', { action: 'ui_tree', text: 'Submit' })
     const treeText = tree.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n')
     expect(treeText).toContain('[Button] "Submit" center=[360, 70]')
     expect(captures).toBe(0)
 
-    // 2. Grounded element click
     await tool.execute('t2', { action: 'left_click', element: 'Submit' })
     expect(calls).toContain('move:360,70')
     expect(captures).toBe(1)
 
-    // 3. Batch of 3 actions takes ONLY 1 additional screenshot!
     calls.length = 0
     const batched = await tool.execute('t3', {
       action: 'batch',

@@ -63,7 +63,6 @@ flange = box(w, d, h, z0=0)
     expect(r1.text).toContain('NM=0')
     expect(r1.images).toHaveLength(1)
     expect(r1.images[0].mimeType).toBe('image/png')
-    // PNG magic header in base64 starts with iVBORw0KGgo
     expect(r1.images[0].data.startsWith('iVBORw0KGgo')).toBe(true)
     expect(written).toHaveLength(4)
 
@@ -74,7 +73,6 @@ flange = box(w, d, h, z0=0)
     const svg = await readFile(join(workspace, 'out/flange.svg'), 'utf8')
     expect(svg).toContain('<svg')
 
-    // Persistent scalar `w` from turn 1 is still available on turn 2.
     const r2 = await manager.eval(
       'chat-1',
       {
@@ -84,13 +82,11 @@ flange = box(w, d, h, z0=0)
     )
     expect(r2.text).toContain('cap')
 
-    // Inspect single part CAD features & craftsmanship lint.
     const partInfo = await manager.inspect('chat-1', { part: 'flange' })
     expect(partInfo.text).toContain('flange')
     const lintInfo = await manager.inspect('chat-1', { lint: true })
     expect(lintInfo.text.length).toBeGreaterThan(0)
 
-    // Multi-part scene export with non-vision model omits inline PNG base64.
     const exp = await manager.export(
       'chat-1',
       { paths: ['out/assembly.glb', 'out/assembly.png'], scene: true, view: 'iso', size: 256 },
@@ -99,7 +95,6 @@ flange = box(w, d, h, z0=0)
     expect(exp.text).toContain('parts=2')
     expect(exp.images).toHaveLength(0)
 
-    // Snapshot checkpoint / rollback / reset.
     const ck = await manager.tx('chat-1', { action: 'checkpoint', tag: 'v1' })
     expect(ck.text).toContain('v1')
     await manager.eval('chat-1', { code: `extra = sphere(5, at=(30, 0, 5))` }, io)

@@ -48,7 +48,6 @@ import { BOARD_KEY_RULE, boardKeyError, normaliseBoardKey, suggestBoardKey } fro
 
 type Layout = 'gather' | 'columns'
 const LAYOUT_KEY = 'cloth.boards.layout'
-/** Set while board setup is under way, so connecting a provider doesn't end it. */
 const SETUP_KEY = 'cloth.boards.setup'
 const stored = (k: string) => {
   try {
@@ -62,15 +61,9 @@ const store = (k: string, v: string | null) => {
     if (v === null) localStorage.removeItem(k)
     else localStorage.setItem(k, v)
   } catch {
-    /* storage unavailable */
   }
 }
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-
-/*
- * Boards: one tracker's project as columns of agent stages. Each stage moves the ticket to its mapped tracker
- * state; the planner writes requirements back into the ticket, the reviewer comments, the implementer opens a PR.
- */
 
 const STAGE_LOOK: Record<Stage, { icon: ReactNode; color: string }> = {
   new: { icon: <Tray size={15} />, color: 'text-dim' },
@@ -88,7 +81,6 @@ const TRACKER_TAG: Record<TrackerKind, { letter: string; className: string }> = 
   jira: { letter: 'J', className: 'bg-agent/15 text-agent' }
 }
 
-/** Cloth may change the board's tickets: a Cloth board always, a tracker when the project allows ticket updates. */
 const writesTo = (kind: TrackerKind, s: BoardProjectSettings) => kind === 'cloth' || s.trackerUpdates
 
 const GIT_MODES: { value: GitMode; label: string; hint: string }[] = [
@@ -97,7 +89,6 @@ const GIT_MODES: { value: GitMode; label: string; hint: string }[] = [
   { value: 'pr', label: 'Commit and open a PR', hint: 'The branch is pushed and a pull request opened through the GitHub CLI. Failing checks get fixed and the PR waits for you.' }
 ]
 
-/** The ticket's finished changes wait, uncommitted, in their own copy of the code (a worktree or a plain copy). */
 const inCopy = (m: string | undefined) => m === 'none' || m === 'copy'
 
 type Filter = 'all' | 'agents' | 'you'
@@ -134,7 +125,6 @@ export function BoardsPage() {
     }
   }
 
-  // A board with no provider starts setup, which stays open until it's finished.
   useEffect(() => {
     if (data && !data.connection && !setup) {
       store(SETUP_KEY, 'open')
@@ -169,7 +159,6 @@ export function BoardsPage() {
   const shown = o.tickets.filter((t) => filter === 'all' || (filter === 'agents' && t.pipeline) || (filter === 'you' && waitingForYou(t)))
   const local = conn.kind === 'cloth'
   const writes = !!o.settings && writesTo(conn.kind, o.settings)
-  // Past LIVE_LIMIT cards, or with reduced motion, cards stay flat and still.
   const still = o.tickets.length > LIVE_LIMIT || reducedMotion()
   const addTicket = () => setModal('new')
 
@@ -301,9 +290,6 @@ function ago(at: number): string {
   return RELATIVE.format(-Math.round(s / 86400), 'day')
 }
 
-// ---- Tracker connection ----
-
-/** Open state for a header popover menu: closes on an outside click or Escape. */
 function usePopover() {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -330,7 +316,6 @@ function ProjectMenu({ overview: o, tracker, onSelect, onCreate }: { overview: B
   const { open, setOpen, ref } = usePopover()
   const current = o.projects.find((p) => p.id === o.projectId)
   const [name, setName] = useState<string | null>(null)
-  // The ticket key follows the name until the person types their own.
   const [ownKey, setOwnKey] = useState<string | null>(null)
   const taken = o.projects.map((p) => p.key)
   const key = ownKey ?? suggestBoardKey(name ?? '', taken)
@@ -505,9 +490,6 @@ function ConnectForm({ onConnected, compact, initialKind = 'cloth', current }: {
   )
 }
 
-// ---- Board ----
-
-/** `tracker` is null when Cloth doesn't move tickets in one (a Cloth board, or ticket updates off). */
 function Column({ stage, label, tracker, stateName, tickets, selected, onSelect, agents, still }: { stage: Stage; label: string; tracker: string | null; stateName: string; tickets: BoardTicket[]; selected: string | null; onSelect(id: string): void; agents: Agent[]; still: boolean }) {
   const look = STAGE_LOOK[stage]
   return (
@@ -528,9 +510,6 @@ function Column({ stage, label, tracker, stateName, tickets, selected, onSelect,
   )
 }
 
-// ---- Ticket panel ----
-
-/** What a chat opened from a ticket starts with in its message box: the ticket, and where the agents got to. */
 export function ticketPrompt(t: BoardTicket, tracker: string): string {
   const p = t.pipeline
   const lines = [`Let's work on ${t.key}: ${t.title}`, ...(t.url ? [`${tracker} ticket: ${t.url}`] : [])]
@@ -552,7 +531,6 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
   const writes = writesTo(kind, settings)
   const busy = p?.status === 'running' || p?.status === 'queued'
   const ready = p?.stage === 'pr' && p.local && p.status === 'needsYou'
-  // A PR waiting for you opens on its tab; everything else on the overview.
   const [tab, setTab] = useState<PanelTab>(p?.pr && p.status === 'needsYou' ? 'pr' : 'overview')
   const open = () => void api.app.openExternal(t.url)
   const markDone = async () => {
@@ -565,7 +543,6 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
     await run(() => api.boards.deleteTicket(t.id), `Deleted ${t.key}`)
     onClose()
   }
-  // In the linked chat project when there is one (its folder and settings), else in the board's code folder.
   const openInChat = async () => {
     const chat = await attempt(() => api.chat.create({ title: `${t.key}: ${t.title}`, ...(chatProjectId ? { projectId: chatProjectId } : { workspace: settings.repo }) }))
     if (!chat) return
@@ -573,7 +550,6 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
     try {
       localStorage.setItem('cloth.chat', chat.id)
     } catch {
-      /* storage unavailable */
     }
     useApp.getState().setPage('chat')
   }
@@ -725,7 +701,6 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
 
 type PanelTab = 'overview' | 'details' | 'pr' | 'activity'
 
-/** The agents' pull request: its merge confidence and what each point cost, its checks and its review. */
 function PrTab({ ticket: t }: { ticket: BoardTicket }) {
   const pr = t.pipeline!.pr!
   const c = pr.confidence
@@ -755,7 +730,6 @@ function PrTab({ ticket: t }: { ticket: BoardTicket }) {
   )
 }
 
-/** The ticket's goal, editable while no agent is working on it. */
 function GoalBox({ ticket: t, editable, run }: { ticket: BoardTicket; editable: boolean; run(fn: () => Promise<BoardOverview>, done?: string): Promise<void> }) {
   const goal = t.pipeline?.goal ?? goalOf(t.description)
   const [draft, setDraft] = useState<string | null>(null)
@@ -794,7 +768,6 @@ type StepState = 'done' | 'now' | 'wait' | 'you' | 'back' | 'merge' | 'stopped'
 
 function Steps({ ticket: t, tracker, kind, settings }: { ticket: BoardTicket; tracker: string; kind: TrackerKind; settings: BoardProjectSettings }) {
   const p = t.pipeline!
-  // Where the agents' notes go: "into the Plane ticket", or nowhere outside Cloth.
   const written = writesTo(kind, settings) && kind !== 'cloth'
   const into = written ? ` into the ${tracker} ticket` : ''
   const posted = written ? ` Posted as a comment in ${tracker}.` : ''
@@ -932,7 +905,6 @@ function AgentPicks({ value, onChange, agents }: { value: BoardAgents; onChange(
   )
 }
 
-/** One step's agent: a card that opens a themed menu (a native select's list ignores the app's colours). */
 function AgentPick({ label, dot, fallback, value, agents, onChange }: { label: string; dot: string; fallback: string; value: string | null; agents: Agent[]; onChange(id: string | null): void }) {
   const { open, setOpen, ref } = usePopover()
   const current = agents.find((a) => a.id === value)
@@ -972,8 +944,6 @@ function AgentPick({ label, dot, fallback, value, agents, onChange }: { label: s
   )
 }
 
-// ---- Modals ----
-
 function NewTicketModal({ open, onClose, projectName, tracker, local, settings, repoGit, agents, onCreate }: { open: boolean; onClose(): void; projectName: string; tracker: string; local: boolean; settings: BoardProjectSettings; repoGit: boolean | null; agents: Agent[]; onCreate(input: { title: string; goal: string; auto: boolean; agents: BoardAgents }): Promise<void> }) {
   const end = repoGit === false ? 'leaves the changes in a copy for you to apply' : settings.git === 'pr' ? 'opens a PR' : settings.git === 'commit' ? 'commits it to a local branch' : 'leaves the changes uncommitted for you to apply'
   const [title, setTitle] = useState('')
@@ -990,7 +960,7 @@ function NewTicketModal({ open, onClose, projectName, tracker, local, settings, 
       setPicks(settings.agents)
       setError(null)
     }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   const submit = async () => {
     if (!title.trim()) return setError('Enter a title')
     if (auto && !goal.trim()) return setError('Enter a goal: the planner writes the requirements from it')
@@ -1044,7 +1014,7 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
       setName(project?.name ?? '')
       setKey(project?.key ?? '')
     }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   const noGit = o.repoGit === false
   const renamed = !!onRename && !!name.trim() && name.trim() !== project?.name
   const rekeyed = !!onRekey && key !== project?.key
@@ -1193,7 +1163,6 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
   )
 }
 
-/** A setting inside a card: title and hint on the left, its control on the right. */
 function SettingRow({ title, hint, children }: { title: string; hint: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 border-t border-line p-3">

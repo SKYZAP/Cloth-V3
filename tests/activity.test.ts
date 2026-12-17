@@ -98,7 +98,6 @@ describe('activityStats', () => {
   })
 
   it('times a finished stretch like its live timer: first reply began to last result back, model time included', () => {
-    // Three steps a few seconds apart, each tool quick: the tools alone add up to 2.5s, the stretch took 40s.
     const s = activityStats([
       trace('a', { startedAt: 10_000, endedAt: 10_500, durationMs: 500 }),
       trace('b', { startedAt: 20_000, endedAt: 21_800, durationMs: 1800 }),
@@ -177,11 +176,9 @@ describe('planRun: a turn with a todo list as its plan', () => {
     expect(plan.steps.map((s) => [s.text, s.status, s.indices])).toEqual([
       ['Check', 'completed', [2, 3]],
       ['Test', 'completed', [5, 7]],
-      // Nothing in progress: the next step not done is current.
       ['Commit', 'pending', [9]]
     ])
     expect(currentStep(plan)).toBe(2)
-    // The card sits where the list first appeared; text and the work before the plan stay in the reply.
     expect(groupTurn(blocks, 8, plan)).toEqual([
       { kind: 'group', key: 'pre', indices: [0] },
       { kind: 'run', key: 'run:t1', plan },

@@ -56,9 +56,7 @@ describe('Prompt caching and observation masking', () => {
 
     expect(t1).toContain('omitted — a newer read appears later')
     expect(t2).toContain('earlier grep output omitted')
-    // Interactive tool output is never masked
     expect(t3).toContain('IMPORTANT_USER_ANSWER')
-    // Latest read of src/a.ts is preserved in full
     expect(t4).toContain('NEW_CONTENT')
   })
 
@@ -77,10 +75,8 @@ describe('Prompt caching and observation masking', () => {
     const countImages = (ms: AgentMessage[]) =>
       ms.filter((m) => m.role === 'toolResult' && m.content.some((c) => c.type === 'image')).length
 
-    // keep=3, batch=3: 4 or 5 screenshots -> keep all (wait for wave of 3 to accumulate)
     expect(countImages(pruneScreenshots([shot(1), shot(2), shot(3), shot(4)], 3, 3))).toBe(4)
     expect(countImages(pruneScreenshots([shot(1), shot(2), shot(3), shot(4), shot(5)], 3, 3))).toBe(5)
-    // 6 screenshots -> prune oldest 3 in one wave, leaving 3
     expect(countImages(pruneScreenshots([shot(1), shot(2), shot(3), shot(4), shot(5), shot(6)], 3, 3))).toBe(3)
   })
 })

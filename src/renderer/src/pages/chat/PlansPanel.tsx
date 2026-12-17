@@ -27,10 +27,6 @@ function usePlanText(file: string | null): string | null {
   return text
 }
 
-/**
- * The Documents tab's Plans: every plan Plan mode presented, saved as Markdown in ~/.cloth/plans. This chat's come
- * first. A plan opened from its box in the chat reads here in the panel; one picked from the list opens in a window.
- */
 export function PlansPanel({ sessionId, focus, version }: { sessionId: string; focus: string | null; version: number }) {
   const [plans, setPlans] = useState<PlanFile[] | null>(null)
   const [reading, setReading] = useState<string | null>(focus)
@@ -113,7 +109,6 @@ function PlanList({ label, plans, onOpen }: { label: string; plans: PlanFile[]; 
   )
 }
 
-/** A plan in a window, for reading at full width. */
 function PlanWindow({ file, onClose }: { file: string | null; onClose(): void }) {
   const text = usePlanText(file)
   return (

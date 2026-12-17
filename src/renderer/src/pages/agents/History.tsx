@@ -7,7 +7,6 @@ import { attempt } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
 import { confirmAction } from '@/components/ui'
 
-/** How many versions show before "Show all". */
 const FIRST = 6
 
 const LABELS: Record<string, string> = {
@@ -54,7 +53,6 @@ function who(v: AgentVersion): string {
   return 'in Cloth'
 }
 
-/** A setting's value in a line: "Write", "Claude Opus 5.5", "On". */
 function show(k: string, v: unknown): string {
   if (v === null || v === undefined) return k === 'model' ? "The chat's model" : k === 'thinking' ? "The chat's" : k === 'mcpServers' ? 'All' : 'None'
   if (typeof v === 'boolean') return v ? 'On' : 'Off'
@@ -65,11 +63,9 @@ function show(k: string, v: unknown): string {
   return JSON.stringify(v)
 }
 
-/** Lines removed and added between two texts (longest common subsequence), with a little context around each change. */
 function lineDiff(a: string, b: string): { kind: ' ' | '-' | '+'; text: string }[] {
   const x = a.split('\n')
   const y = b.split('\n')
-  // Long instructions: a plain before/after is enough.
   if (x.length * y.length > 250_000) return [...x.map((t) => ({ kind: '-' as const, text: t })), ...y.map((t) => ({ kind: '+' as const, text: t }))]
   const n = x.length
   const m = y.length
@@ -85,7 +81,6 @@ function lineDiff(a: string, b: string): { kind: ' ' | '-' | '+'; text: string }
   }
   while (i < n) out.push({ kind: '-', text: x[i++] })
   while (j < m) out.push({ kind: '+', text: y[j++] })
-  // Keep two lines of context around changes.
   const near = out.map((_, k) => out.slice(Math.max(0, k - 2), k + 3).some((l) => l.kind !== ' '))
   const kept: typeof out = []
   out.forEach((l, k) => {
@@ -126,16 +121,12 @@ function Change({ k, before, after }: { k: string; before: unknown; after: unkno
   )
 }
 
-/**
- * The agent's history: each version, who made it (here, a chat, an app through Cloth's MCP server, or its file) and
- * what it changed. A version opens to show the changes, and any earlier one can be rolled back to (as a new version).
- */
 export function AgentHistory({ agent, onRolledBack }: { agent: Agent; onRolledBack(a: Agent): void }) {
   const [versions, setVersions] = useState<AgentVersion[] | null>(null)
   const [open, setOpen] = useState<number | null>(null)
   const [all, setAll] = useState(false)
   const load = () => void api.agents.history(agent.id).then(setVersions, () => setVersions([]))
-  useEffect(load, [agent.id, agent.updatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [agent.id, agent.updatedAt])
   useEvent('agents', (e) => e.type === 'history' && e.agentId === agent.id && load())
 
   if (!versions) return null

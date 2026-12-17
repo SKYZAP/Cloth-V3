@@ -28,13 +28,9 @@ export interface ScultaToolOutput {
 }
 
 export interface ScultaIoOpts {
-  /** Workspace root when the chat/flow has one; writes are strictly confined inside it. */
   workspace: string | null
-  /** Whether writing files to the workspace is permitted in this scope. */
   writable: boolean
-  /** Include base64 PNG previews in the tool result (enabled for vision-capable models). */
   includeImages: boolean
-  /** Notifies Cloth when a file is written inside the workspace. */
   onFile?: (abs: string) => void
 }
 
@@ -57,11 +53,6 @@ async function getEngine(): Promise<ScultaEngine> {
   return enginePromise
 }
 
-/**
- * Manages per-chat stateful Sculta WASM modeling sessions with bounded LRU eviction so
- * iterative 3D edits keep scalars, named parts, and copy-on-write checkpoints across turns
- * without leaking WASM memory.
- */
 export class ScultaManager {
   private sessions = new Map<string, SessionEntry>()
 
@@ -70,7 +61,6 @@ export class ScultaManager {
     const existing = this.sessions.get(sessionKey)
     if (existing) {
       existing.lastUsed = Date.now()
-      // Refresh insertion order for LRU eviction.
       this.sessions.delete(sessionKey)
       this.sessions.set(sessionKey, existing)
       return { engine, session: existing.session }
@@ -91,7 +81,6 @@ export class ScultaManager {
     try {
       entry.session.free()
     } catch {
-      // Ignore already-freed or trapped WASM session handles.
     }
   }
 
@@ -290,7 +279,6 @@ async function resolveExportTarget(sessionKey: string, rawPath: string, io: Scul
     const rel = relative(io.workspace, absPath).split(sep).join('/')
     return { absPath, displayPath: rel || rawPath, inWorkspace: true }
   }
-  // No workspace attached to this chat: write into a confined per-session scratch folder so the user still gets real files.
   const scratchRoot = join(tmpdir(), 'cloth-3d', sanitizeKey(sessionKey))
   await mkdir(scratchRoot, { recursive: true })
   const absPath = await confine(scratchRoot, rawPath)
@@ -309,7 +297,6 @@ async function exportSinglePath(
     throw new Error(`Unsupported export format '.${ext || '?'}'. Supported: .glb, .step, .stp, .3mf, .stl, .obj, .svg, .png`)
   }
 
-  // Allow read-only in-memory PNG preview even when workspace writes are disabled (e.g. Plan mode).
   const canWrite = io.workspace ? io.writable : true
   const writeToDisk = canWrite || ext !== 'png'
   const target = writeToDisk ? await resolveExportTarget(sessionKey, rawPath, io) : null
@@ -419,7 +406,6 @@ async function preloadWorkspaceAssets(session: ScultaSession, workspace: string,
       const bytes = await readFile(abs)
       session.insertAsset(key, new Uint8Array(bytes))
     } catch {
-      // Let Sculta report missing/invalid load() files cleanly.
     }
   }
 }

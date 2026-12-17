@@ -4,27 +4,16 @@ import { posix, win32 } from 'node:path'
 import type { ContainerRuntime } from '@shared/types'
 import { dockerCli, type DockerRun } from './containers'
 
-/*
- * Which container program Cloth drives: Docker Desktop's `docker`, or Rancher Desktop's. Rancher runs either dockerd
- * (moby), with its own `docker`, or containerd, with `nerdctl`, whose commands match docker's for everything Cloth
- * uses except the server-version check. Both apps install their programs outside the PATH a desktop app gets
- * (especially on macOS, where an app opened from Finder doesn't see the shell's PATH), so the usual places are tried.
- */
-
 export interface ResolvedRuntime {
   kind: 'docker' | 'nerdctl'
-  /** The program to run: a full path, or a bare name found on the PATH. */
   bin: string
-  /** Docker Desktop, Rancher Desktop, or Docker for one found on the PATH (either app may have put it there). */
   name: string
 }
 
 interface Candidate extends ResolvedRuntime {
-  /** Run it even when no file is found there (a bare name on the PATH). */
   onPath?: boolean
 }
 
-/** Where each app puts its programs on this system, in the order they're tried. */
 export function runtimeCandidates(pref: ContainerRuntime, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home = homedir()): Candidate[] {
   const exe = platform === 'win32' ? '.exe' : ''
   const join = platform === 'win32' ? win32.join : posix.join
@@ -49,19 +38,13 @@ export function runtimeCandidates(pref: ContainerRuntime, platform: NodeJS.Platf
   return [onPath, ...rancher, ...docker]
 }
 
-/** The command that says whether the program's engine is running (prints its version). */
 export const serverCheck = (kind: ResolvedRuntime['kind']): string[] => (kind === 'nerdctl' ? ['info', '--format', '{{.ServerVersion}}'] : ['version', '--format', '{{.Server.Version}}'])
 
-/** docker's arguments as `nerdctl` takes them: only the version check differs. */
 export function forRuntime(kind: ResolvedRuntime['kind'], args: string[]): string[] {
   if (kind === 'nerdctl' && args[0] === 'version' && args.includes('{{.Server.Version}}')) return serverCheck('nerdctl')
   return args
 }
 
-/**
- * The first candidate whose engine answers; else the first that's installed (so errors say it isn't running);
- * else plain `docker` (so they say nothing is installed).
- */
 export async function resolveRuntime(
   pref: ContainerRuntime,
   exec: (bin: string, args: string[]) => Promise<{ code: number | null; stdout: string }>,
@@ -80,10 +63,6 @@ export async function resolveRuntime(
   return installed ?? { kind: 'docker', bin: 'docker', name: 'Docker' }
 }
 
-/**
- * A DockerRun that drives whichever runtime the setting picks, found again when the setting changes (and, until
- * one answers, at most once a minute). `current()` is the last one found, for code that must start a program at once.
- */
 export function runtimeCli(pref: () => ContainerRuntime): { run: DockerRun; current: () => ResolvedRuntime; resolve: () => Promise<ResolvedRuntime> } {
   let cache: { pref: ContainerRuntime; at: number; rt: ResolvedRuntime; ok: boolean } | null = null
   let last: ResolvedRuntime = { kind: 'docker', bin: 'docker', name: 'Docker' }

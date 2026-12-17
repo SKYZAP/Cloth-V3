@@ -19,14 +19,11 @@ import { type SessionConfig, type SessionInput, withoutCaps, type SessionRow, DE
 export function toSession(row: SessionRow): ChatSession {
   const stored = json<SessionInput>(row.config, {})
   const config: SessionConfig = { ...DEFAULT_CONFIG, ...withoutCaps(stored) }
-  // Efforts saved before the four levels ('off', 'minimal') read as Light.
   config.thinking = normalizeEffort(config.thinking)
-  // Chats saved before permission modes carry the old switches: they map to a mode (and keep it once saved).
   if (!isPermissions(stored.permissions)) config.permissions = legacyPermissions(stored, config)
   return { id: row.id, title: row.title, ...config, ...permissionCaps(config.permissions), ...(row.preview ? { preview: row.preview } : {}), createdAt: row.created_at, updatedAt: row.updated_at }
 }
 
-/** One line from the latest turn: the reply's opening, or what was asked when there's no reply yet. */
 export function previewOf(messages: AgentMessage[]): string {
   const text = (m: AgentMessage): string => {
     const c = (m as { content?: unknown }).content
@@ -50,7 +47,6 @@ export function previewOf(messages: AgentMessage[]): string {
   return ''
 }
 
-/** A hand-off (`task`) as an agent run before it has reported anything: what its arguments say it is. */
 export function pendingRun(args: unknown): SubagentRun {
   const a = (args ?? {}) as { description?: unknown; agent?: unknown; access?: unknown; kind?: unknown }
   const access = a.access === 'writer' || a.access === 'operator' ? a.access : 'reader'
@@ -64,11 +60,6 @@ export function pendingRun(args: unknown): SubagentRun {
   }
 }
 
-/**
- * Collapse pi agent messages into UI turns: each user message becomes one bubble, and every
- * assistant/toolResult message until the next user message is folded into a single assistant
- * turn with interleaved thinking, text and tool traces.
- */
 export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<string>, partials?: ReadonlyMap<string, ToolDetails>, streaming?: AgentMessage): UiMessage[] {
   const out: UiMessage[] = []
   const results = new Map<string, ToolResultMessage<ToolDetails>>()
@@ -78,7 +69,6 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
   for (const m of messages) {
     if (m.role === 'user') {
       turn = null
-      // Skill blocks from /name invocations and agent blocks from @name tags are listed; only the user's own text is shown.
       const skills: string[] = []
       const agents: string[] = []
       const parts: string[] = []
@@ -116,7 +106,6 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
         if (block.thinking && !block.redacted) pushText(turn.blocks, 'thinking', block.thinking)
       } else if (block.type === 'toolCall') {
         const r = results.get(block.id)
-        // A call in the reply still streaming in: the model is writing it, so it's under way, not failed.
         const writing = !r && m === streaming && !pending?.has(block.id)
         const trace: ToolTrace = {
           id: block.id,
@@ -126,7 +115,6 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
           ...(writing ? { writing: true } : {}),
           ...(a.timestamp ? { startedAt: a.timestamp } : {}),
           ...(r?.timestamp ? { endedAt: r.timestamp } : {}),
-          // A stripped result shows its original output; only the model sees the note.
           result: r ? ((r as StrippedResult).stripped ?? r.content).map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n') : '',
           durationMs: r?.details?.durationMs ?? null,
           references: r?.details?.references ?? [],
@@ -134,7 +122,7 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
           ...((r?.details?.subagent ?? partials?.get(block.id)?.subagent)
             ? { subagent: (r?.details?.subagent ?? partials?.get(block.id)?.subagent) as unknown as SubagentRun }
             : block.name === 'task' && !r && (writing || pending?.has(block.id))
-              ? // A hand-off still running with nothing reported yet (it just started, or the window reloaded): an agent run from its own arguments.
+              ?
                 { subagent: pendingRun(block.arguments) }
               : {}),
           ...(block.name === 'generate_image' ? { image: imageTrace(block.arguments, r, partials?.get(block.id)) } : {}),
@@ -151,12 +139,10 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
       }
     }
     if (a.usage) {
-      // Tokens written to the provider's cache are new input too: providers report them apart from `input`.
       turn.usage!.input += a.usage.input + (a.usage.cacheWrite ?? 0)
       turn.usage!.output += a.usage.output
       turn.usage!.cached = (turn.usage!.cached ?? 0) + (a.usage.cacheRead ?? 0)
       turn.usage!.cost += a.usage.cost?.total ?? 0
-      // Only steps that were timed and streamed for a while count toward the speed (a reply sent in one piece has no rate).
       const genMs = (a as AssistantMessage & { genMs?: number }).genMs
       if (genMs && genMs >= 250 && a.usage.output > 0) {
         turn.usage!.genMs = (turn.usage!.genMs ?? 0) + genMs
@@ -169,7 +155,6 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
   return out
 }
 
-/** The image card's state: final details, live progress, or an error built from the call. */
 function imageTrace(args: unknown, r: ToolResultMessage<ToolDetails> | undefined, partial: ToolDetails | undefined): GeneratedImage {
   const a = (args ?? {}) as { prompt?: string; size?: string }
   const done = r?.details?.image as unknown as GeneratedImage | undefined

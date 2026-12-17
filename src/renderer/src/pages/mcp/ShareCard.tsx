@@ -17,7 +17,6 @@ const APP_NAMES: [RegExp, string][] = [
   [/^vscode|visual studio code/i, 'VS Code'],
   [/^curl/i, 'curl']
 ]
-/** A readable name for what an app calls itself in the MCP handshake. */
 export const appName = (raw: string) => APP_NAMES.find(([re]) => re.test(raw))?.[1] ?? raw
 
 const RECENT = 60 * 60_000
@@ -32,11 +31,6 @@ function readOpen(fallback: boolean): boolean {
   }
 }
 
-/**
- * Cloth's own server, at the top of the MCP page: one line saying whether other apps can use Cloth, which opens
- * to how to connect an app, which apps have, access, and the tools they get. Folded by default once Cloth has
- * servers of its own, so they get the room; the choice is remembered.
- */
 export function ShareCard({ status, setStatus, foldByDefault }: { status: McpStatus; setStatus(s: McpStatus): void; foldByDefault: boolean }) {
   const settings = useApp((s) => s.settings)!
   const updateSettings = useApp((s) => s.updateSettings)
@@ -46,7 +40,6 @@ export function ShareCard({ status, setStatus, foldByDefault }: { status: McpSta
     try {
       localStorage.setItem(OPEN_KEY, v ? '1' : '0')
     } catch {
-      /* not kept */
     }
   }
   const on = settings.mcpEnabled

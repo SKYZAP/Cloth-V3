@@ -1,7 +1,3 @@
-// What a chat's agent can do with Cloth itself: read other chats, and set up agents, automations,
-// MCP servers and model providers the way the app's own pages do. Built once the services exist
-// (services.ts) and handed to the runtime, so tools.ts stays free of the services graph.
-
 import type { AgentInput, ChatSession, McpClientConfig, ProviderKind, UiMessage } from '@shared/types'
 import { newId } from '../core/context'
 import type { SettingsService } from '../core/settings'
@@ -12,9 +8,7 @@ import type { ChatService } from './chat'
 import type { ProjectService } from './projects'
 
 export interface HubAdmin {
-  /** Chats, newest first, matching a query on their title or last line. `self` is marked "(this chat)", or left out with `hideSelf`. */
   listChats(query: string, limit: number, self: string | null, hideSelf?: boolean): string
-  /** One chat's conversation as plain text: messages, what tools were called, from `from` (0 = first message). */
   readChat(id: string, from: number, limit: number, tools: boolean): string
   createAgent(input: AgentInput): string
   createAutomation(input: { description: string; name?: string; cron?: string | null; workspace?: string | null }): Promise<string>
@@ -25,7 +19,6 @@ export interface HubAdmin {
 const when = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ')
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
-/** One message as plain text: its words, and (optionally) a line per tool call. */
 function messageText(m: UiMessage, tools: boolean): string {
   const parts: string[] = []
   for (const b of m.blocks) {

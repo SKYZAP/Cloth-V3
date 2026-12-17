@@ -46,7 +46,6 @@ describe('settings.json', () => {
     const file = services.settings.files.path('settings.json')
     services.settings.update({ webResults: 9 })
     expect(json(file)).toEqual({ aiTitles: false, webResults: 9 })
-    // Bookkeeping stays out of the file.
     services.settings.update({ examplesLoaded: true })
     expect(json(file)).not.toHaveProperty('examplesLoaded')
     expect(services.settings.get().examplesLoaded).toBe(true)
@@ -58,7 +57,6 @@ describe('settings.json', () => {
     expect(services.settings.get().webResults).toBe(3)
     expect(services.settings.get().aiTitles).toBe(true)
     expect(changed).toBe(1)
-    // A key Cloth doesn't know stays in the file when Cloth saves.
     services.settings.update({ webResults: 4 })
     expect(json(file)).toMatchObject({ $schema: 'x', webResults: 4 })
   })
@@ -102,7 +100,6 @@ describe('mcp.json', () => {
         playwright: { command: 'npx', args: ['-y', '@playwright/mcp'], env: { API_KEY: '${secret:playwright.env.API_KEY}', MODE: 'fast' }, disabled: true, approval: 'auto' }
       }
     })
-    // Read back, with the secrets filled in and the ids kept.
     services.settings.reload()
     expect(services.settings.get().mcpClients).toEqual([server({ url: 'https://pen.test/mcp?userToken=pp-1&x=1' }), local])
   })

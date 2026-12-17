@@ -12,31 +12,20 @@ import { errorMessage, newId, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
 import { hostAddresses } from '../remote/server'
 
-/** A swatch on disk: its details and the secret in its link. */
 interface Stored extends Swatch {
   key: string
 }
 
 export const SWATCH_LIMIT = 5 * 1024 * 1024
 export const SWATCH_STORAGE_LIMIT = 512 * 1024
-/** Formats publish takes; a mockup comes from publishMockup. */
 const FORMATS: SwatchFormat[] = ['html', 'react', 'mermaid', '3d', 'markdown', 'svg']
 const EXT: Record<SwatchFormat, string> = { html: 'html', react: 'tsx', mermaid: 'mmd', '3d': 'sculta', markdown: 'md', svg: 'svg', mockup: 'json' }
-/** Versions kept on disk per swatch or mockup (older ones are pruned). */
 const MOCKUP_VERSIONS = 20
 const SWATCH_VERSIONS = 20
 const THUMB_PX = 560
-/** The size a page is rendered at for its card: a desktop window. */
 const COVER_W = 1280
 const COVER_H = 800
 
-/**
- * Every swatch page runs sandboxed: an opaque origin, so it can't read Cloth's or another swatch's data, and
- * markdown and SVG can't run scripts at all. HTML/React/Mermaid may load libraries from the web (charts, maps,
- * esm.sh) and talk to their own secret-keyed `/storage` endpoint via `connect-src`.
- * No frame-ancestors: `frame-ancestors *` doesn't match the installed app's file:// page, which then can't show
- * swatches at all. Any page may frame one; the link's key is what keeps it private.
- */
 const SCRIPTED_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' http: https: data: blob:"
 const CSP: Record<SwatchFormat, string> = {
   html: SCRIPTED_CSP,
@@ -45,13 +34,11 @@ const CSP: Record<SwatchFormat, string> = {
   '3d': SCRIPTED_CSP,
   markdown: "sandbox allow-popups; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'",
   svg: "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
-  // The overview a mockup's link opens: its boards in frames, each a board page with the html policy.
   mockup: "sandbox allow-scripts allow-popups; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src *"
 }
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-/** A markdown swatch as a readable page, light or dark with the viewer's device. */
 export function markdownPage(title: string, md: string): string {
   const body = marked.parse(md, { async: false, gfm: true }) as string
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>
@@ -69,7 +56,6 @@ hr{border:0;border-top:1px solid var(--line);margin:2em 0}
 </style></head><body><main>${body}</main></body></html>`
 }
 
-/** True when the request comes from this PC. */
 function local(req: IncomingMessage): boolean {
   const a = req.socket.remoteAddress ?? ''
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'
@@ -86,15 +72,10 @@ export class SwatchService {
   private error: string | null = null
   private boundPort = 0
   private op: Promise<unknown> = Promise.resolve()
-  /** Thumbnails being made, by mockup id and version. */
   private thumbing = new Map<string, Promise<void>>()
-  /** Versions whose thumbnails were tried already: one that failed isn't tried again (each try ends in an event that asks again). */
   private thumbsTried = new Set<string>()
-  /** The design system a chat's mockups follow (its project's), set once the services are built. */
   designFor: (sessionId: string | null) => MockupVersion['design'] = () => null
-  /** Write-through in-memory index of swatch metadata so list()/read() avoid synchronous disk scans on every event. */
   private index: Map<string, Stored> | null = null
-  /** Scales a rendered page down for its card (Electron's image tools; swapped out in tests). */
   private shrink = shrinkPng
 
   constructor(
@@ -117,7 +98,6 @@ export class SwatchService {
         try {
           map.set(id, JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as Stored)
         } catch {
-          // Ignore corrupt or incomplete directories.
         }
       }
     }
@@ -183,7 +163,6 @@ export class SwatchService {
     return null
   }
 
-  /** Every saved version number for a swatch or mockup, oldest first. */
   listVersions(id: string): number[] {
     const s = this.read(id)
     if (!s) throw new Error('That swatch no longer exists')
@@ -220,7 +199,6 @@ export class SwatchService {
     return this.readContentVersion(s, version).content
   }
 
-  /** Make a swatch, or a new version of one (by id, with full content or incremental patches). */
   publish(input: { title?: string; content?: string; patches?: SwatchPatch[]; format?: string; sessionId?: string | null; id?: string | null }): Swatch {
     const prev = input.id ? this.read(input.id) : null
     if (input.id && !prev) throw new Error(`There's no swatch ${input.id}. Leave id out to make a new one.`)
@@ -249,7 +227,6 @@ export class SwatchService {
       ? { ...prev, title, format, updatedAt: now, version: prev.version + 1, bytes }
       : { id: newId('sw'), key: randomBytes(18).toString('base64url'), title, format, sessionId: input.sessionId ?? null, createdAt: now, updatedAt: now, version: 1, bytes }
 
-    // Preserve previous version on disk before updating if it predates versioned storage.
     const vDir = this.contentVersionDir(s.id)
     mkdirSync(vDir, { recursive: true })
     if (prev && !this.findVersionFile(s.id, prev.version)) {
@@ -257,14 +234,12 @@ export class SwatchService {
         const oldContent = readFileSync(join(this.dir, s.id, `content.${EXT[prev.format]}`), 'utf8')
         writeFileSync(this.contentVersionFile(s.id, prev.version, prev.format), oldContent)
       } catch {
-        // Ignore if legacy file wasn't present.
       }
     }
 
     this.write(s, nextContent)
     writeFileSync(this.contentVersionFile(s.id, s.version, s.format), nextContent)
 
-    // Prune older versions beyond SWATCH_VERSIONS.
     const allVers = this.listVersions(s.id)
     for (const old of allVers.slice(0, -SWATCH_VERSIONS)) {
       const hit = this.findVersionFile(s.id, old)
@@ -275,13 +250,10 @@ export class SwatchService {
     return this.public(s)
   }
 
-  // ─── Mockups ──────────────────────────────────────────────────────────────────
-
   private versionFile(id: string, v: number): string {
     return join(this.dir, id, `mockup.v${v}.json`)
   }
 
-  /** The versions of a mockup still on disk, oldest first. */
   private versions(id: string): number[] {
     try {
       return readdirSync(join(this.dir, id))
@@ -309,10 +281,6 @@ export class SwatchService {
     return s
   }
 
-  /**
-   * Make a mockup, or its next version (by id): boards given replace those of the same name (only the fields given),
-   * new names are added, `remove` takes boards out. The chat's project design goes into every board as CSS.
-   */
   publishMockup(input: { title?: string; id?: string | null; sessionId?: string | null; boards: BoardInput[]; remove?: string[] }): { swatch: Swatch; mockup: MockupInfo } {
     const now = Date.now()
     const prev = input.id ? this.read(input.id) : null
@@ -337,7 +305,6 @@ export class SwatchService {
     return { swatch: this.public(s), mockup: this.mockup(s.id) }
   }
 
-  /** A mockup at a version (default: its latest), without the boards' markup. */
   mockup(id: string, v?: number): MockupInfo {
     const s = this.mockupOf(id)
     const at = v ?? s.version
@@ -354,7 +321,6 @@ export class SwatchService {
     return { s, at, board }
   }
 
-  /** The local address of one board (as served, with the design and tweaks put in), with tweak values in its hash. */
   boardUrl(id: string, name: string, v?: number, tweaks?: Record<string, unknown>): string {
     const { s, at } = this.board(id, name, v)
     if (!this.server) throw new Error(this.error ?? 'The swatch server is not running')
@@ -362,7 +328,6 @@ export class SwatchService {
     return `http://127.0.0.1:${this.boundPort}/s/${s.id}/${s.key}/b/${name}?v=${at}${hash}`
   }
 
-  /** A board rendered to a PNG, at its size or another width (a phone, say), with tweak values set. */
   async snapshot(id: string, name: string, opts: { width?: number; height?: number; tweaks?: Record<string, unknown>; version?: number; maxSide?: number } = {}): Promise<{ png: Buffer; width: number; height: number }> {
     const { board } = this.board(id, name, opts.version)
     const width = Math.round(opts.width ?? board.width)
@@ -371,7 +336,6 @@ export class SwatchService {
     return { png: opts.maxSide ? await this.shrink(png, opts.maxSide) : png, width, height }
   }
 
-  /** Render a regular swatch page to a full desktop PNG (1280x800) using Cloth's headless renderer. */
   async renderSwatchPng(id: string, version?: number): Promise<Buffer> {
     const s = this.read(id)
     if (!s) throw new Error('That swatch no longer exists')
@@ -382,10 +346,6 @@ export class SwatchService {
     return this.render(url, COVER_W, COVER_H)
   }
 
-  /**
-   * Render any published swatch (html, react, 3d, mermaid, markdown, svg) to a PNG + console errors
-   * so vision models can visually inspect & critique live Three.js/WebGL/React/HTML pages.
-   */
   async snapshotSwatch(
     id: string,
     opts: { width?: number; height?: number; version?: number; query?: string; click?: string; settleMs?: number; maxSide?: number } = {}
@@ -412,10 +372,6 @@ export class SwatchService {
     }
   }
 
-  /**
-   * Render a local HTML file inside the chat's workspace (e.g. a standalone Three.js/WebGL artifact)
-   * over an ephemeral 127.0.0.1 static server confined strictly to the workspace root, returning PNG + console errors.
-   */
   async snapshotWorkspaceHtml(
     workspace: string,
     relPath: string,
@@ -505,14 +461,12 @@ export class SwatchService {
     }
   }
 
-  /** Compile a Sculta-Pipe 3D swatch to binary .glb bytes (cached per version on disk). */
   private async compile3dGlb(s: Stored, v: number, source: string): Promise<Uint8Array> {
     const cacheDir = join(this.dir, s.id, 'glb')
     const cacheFile = join(cacheDir, `v${v}.glb`)
     try {
       return new Uint8Array(readFileSync(cacheFile))
     } catch {
-      // Compile on first request for this version.
     }
     const { loadSculta } = await import('sculta-3d')
     const engine = await loadSculta()
@@ -528,15 +482,10 @@ export class SwatchService {
       try {
         session.free()
       } catch {
-        // Ignore cleanup errors.
       }
     }
   }
 
-  /**
-   * A picture of the swatch for its card in the library, as a data URL: a mockup's first board, or the page as it
-   * renders at a desktop size. Null until made: it's made in the background, then a 'thumbs' event says to ask again.
-   */
   cover(id: string): string | null {
     const s = this.read(id)
     if (!s) return null
@@ -549,7 +498,6 @@ export class SwatchService {
     try {
       return `data:image/png;base64,${readFileSync(file).toString('base64')}`
     } catch {
-      // Not made yet.
     }
     const key = `${id}:cover:${s.version}`
     if (this.server && !this.thumbing.has(key) && !this.thumbsTried.has(key)) {
@@ -573,10 +521,6 @@ export class SwatchService {
     return null
   }
 
-  /**
-   * Each board's thumbnail at a version, as data URLs (null where not made yet). Missing ones are made in the
-   * background, one board at a time, then a 'thumbs' event says to ask again.
-   */
   thumbs(id: string, v?: number): Record<string, string | null> {
     const s = this.mockupOf(id)
     const at = v ?? s.version
@@ -614,7 +558,6 @@ export class SwatchService {
     return out
   }
 
-  /** A mockup's link: its overview, one board (/b/<name>, ?v= for an older version), or its source as JSON. */
   private serveMockup(req: IncomingMessage, res: ServerResponse, s: Stored, rest: string, url: URL, common: Record<string, string>, notFound: () => void): void {
     const v = Number(url.searchParams.get('v')) || s.version
     let ver: MockupVersion
@@ -641,7 +584,6 @@ export class SwatchService {
     return this.public(s)
   }
 
-  /** A new secret for its link: links handed out before stop working. */
   newLink(id: string): SwatchLink[] {
     const s = this.read(id)
     if (!s) throw new Error('That swatch no longer exists')
@@ -658,7 +600,6 @@ export class SwatchService {
     this.ctx.emit('swatches', { type: 'changed', id })
   }
 
-  /** Where it can be opened: on this PC, and from other devices when network sharing is on. */
   links(id: string): SwatchLink[] {
     const s = this.read(id)
     if (!s) throw new Error('That swatch no longer exists')
@@ -705,7 +646,6 @@ export class SwatchService {
         this.error = err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Pick another in Settings › Swatches.` : errorMessage(err)
         resolve()
       })
-      // Only this PC can connect unless network sharing is on.
       srv.listen(port, network ? '0.0.0.0' : '127.0.0.1', () => {
         this.server = srv
         this.boundPort = port
@@ -792,7 +732,6 @@ export class SwatchService {
     const m = /^\/s\/(sw[a-f0-9]{16})\/([\w-]{16,64})(\/source|\/storage|\/model\.glb|\/b\/[a-z0-9][a-z0-9-]{0,39})?$/.exec(url.pathname)
     const s = m ? this.read(m[1]) : null
     if (!m || !s || !sameKey(m[2], s.key)) return notFound()
-    // Network sharing turned off since the server started: only this PC.
     if (!local(req) && !this.settings.get().swatchNetwork) return notFound()
     if (m[3] === '/storage') return this.handleStorage(req, res, s, url)
     if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
@@ -837,7 +776,6 @@ export class SwatchService {
     if (format === '3d') {
       const at = reqVersion ?? s.version
       const modelUrl = `http://${host}/s/${s.id}/${s.key}/model.glb?v=${at}`
-      // Pre-validate script so compile errors render cleanly and trigger Fix in chat.
       void this.compile3dGlb(s, at, content)
         .then(() => {
           const html = model3dPage(s.title, modelUrl, s.id, storageUrl, null)
@@ -866,7 +804,6 @@ export class SwatchService {
 
 const MERMAID_RE = /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|pie|mindmap|timeline|gitGraph|quadrantChart|xychart-beta|journey|requirementDiagram|C4Context|C4Container|C4Component|sankey-beta|block-beta)\b/
 
-/** The format of content given without one: svg, html, mermaid, react JSX/TSX, else markdown. */
 export function guessFormat(content: string): SwatchFormat {
   const trimmed = content.trimStart()
   const head = trimmed.slice(0, 500)

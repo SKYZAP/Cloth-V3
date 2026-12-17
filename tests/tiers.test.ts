@@ -75,10 +75,8 @@ describe('agent tiers', () => {
     const next = env.services.settings.update({ agentTiers: [{ ...tiers[0], name: 'Quick' }, { id: '', name: 'Mine', model: null, thinking: 'minimal', purpose: 'x', instructions: '' }] }).agentTiers
     expect(next[0]).toMatchObject({ id: 'light', name: 'Quick' })
     expect(next[1].id).toMatch(/^tier_/)
-    // An old effort ('minimal') reads as Light.
     expect(next[1].thinking).toBe('low')
     expect(env.services.settings.get().agentTiers).toHaveLength(2)
-    // Agents and chats carry their tier settings.
     const agent = env.services.agents.create({ name: 'Fixer', tier: 'light' })
     expect(agent.tier).toBe('light')
     expect(env.services.agents.update(agent.id, { tier: null }).tier).toBeNull()
@@ -95,7 +93,6 @@ describe('agent tiers', () => {
     const legacy = tiers.map(({ instructions: _, ...t }) => t) as AgentTier[]
     const saved = env.services.settings.update({ agentTiers: [legacy[0], { ...legacy[2], instructions: '' }, { ...legacy[3], instructions: '  Be brief.  ' }, { id: 'mine', name: 'Mine', model: null, thinking: null, purpose: '' } as unknown as AgentTier] }).agentTiers
     expect(saved.map((t) => t.instructions)).toEqual([DEFAULT_TIER_INSTRUCTIONS.light, '', 'Be brief.', ''])
-    // Tiers saved on disk before instructions existed get the defaults when loaded.
     ;(env.services.settings as unknown as { ctx: { kv: { set(k: string, v: unknown): void } } }).ctx.kv.set('settings', { agentTiers: legacy })
     expect(env.services.settings.get().agentTiers.map((t) => t.instructions)).toEqual(tiers.map((t) => t.instructions))
   })
@@ -110,7 +107,6 @@ describe('agent tiers', () => {
     expect(s.agentTiers.map((t) => t.thinking)).toEqual(['low', null, 'xhigh'])
     kv.set('settings', { subagents: { thinking: 'inherit' } })
     expect(env.services.settings.get().subagents.thinking).toBe('inherit')
-    // Chats and saved agents too.
     expect(env.services.chat.update(env.session.id, { thinking: 'off' }).thinking).toBe('low')
     expect(env.services.chat.update(env.session.id, { thinking: 'xhigh' }).thinking).toBe('xhigh')
     const agent = env.services.agents.create({ name: 'Old', thinking: 'minimal' })
@@ -168,7 +164,6 @@ describe('agent tiers', () => {
       expect(resolveDelegation({ ...base, autoTiers: true, agent: { model: own, thinking: null, tier: 'heavy' } })).toMatchObject({ model: own, thinking: 'high', tier: { id: 'heavy' } })
       expect(resolveDelegation({ ...base, autoTiers: true, agent: { model: null, thinking: null, tier: 'heavy' } })).toMatchObject({ model: big, thinking: 'high', tier: { id: 'heavy' } })
       expect(resolveDelegation({ ...base, autoTiers: true, agent: { model: gone, thinking: null, tier: 'light' } })).toMatchObject({ model: chat, thinking: 'low', tier: { id: 'light' } })
-      // A tier the agent points at that was deleted: the fallback.
       expect(resolveDelegation({ ...base, autoTiers: true, agent: { model: null, thinking: null, tier: 'deleted' } })).toEqual({ model: base.fallback.model, thinking: 'minimal' })
       expect(resolveDelegation({ ...base, autoTiers: true, agent: null })).toEqual({ model: base.fallback.model, thinking: 'minimal' })
     })
@@ -292,7 +287,6 @@ describe('agent tiers', () => {
       fauxAssistantMessage([fauxToolCall('task', { description: 'Bump the port', prompt: 'Change port=4242 to port=8080 in config.txt.', role: 'worker' }, { id: 'task' })], { stopReason: 'toolUse' }),
       async () => (await wait(300), fauxAssistantMessage([fauxToolCall('read', { path: 'config.txt' }, { id: 'r1' })], { stopReason: 'toolUse' })),
       async () => (await wait(300), fauxAssistantMessage([fauxToolCall('edit', { path: 'config.txt', edits: [{ oldText: 'port=4242', newText: 'port=8080' }] }, { id: 'e1' })], { stopReason: 'toolUse' })),
-      // A risky command (a push; the folder is no repository) waits for approval in Manual.
       async () => (await wait(300), fauxAssistantMessage([fauxToolCall(SHELL, { command: 'git push origin main' }, { id: 'c1' })], { stopReason: 'toolUse' })),
       fauxAssistantMessage('Changed config.txt.'),
       fauxAssistantMessage('Done.')
@@ -305,7 +299,6 @@ describe('agent tiers', () => {
         .map((b) => (b.type === 'tool' && b.trace.id === 'task' ? b.trace.subagent : undefined))
         .filter((s) => s?.running)
     const done = send(env, 'bump it')
-    // The push waits for approval: by then the subagent shows it as its current tool.
     let approvalId = ''
     for (let i = 0; i < 400 && !approvalId; i++) {
       const a = env.events.map((e) => e.payload as ChatEvent).find((e) => e.type === 'approval')

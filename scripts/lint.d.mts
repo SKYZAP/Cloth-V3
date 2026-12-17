@@ -1,5 +1,5 @@
 export interface LintProblem {
-  rule: 'layers/no-main-import' | 'layers/no-node-in-ui' | 'types/no-any' | 'types/no-ts-ignore' | 'size/max-lines'
+  rule: 'layers/no-main-import' | 'layers/no-node-in-ui' | 'types/no-any' | 'types/no-ts-ignore' | 'style/no-comments' | 'size/max-lines'
   /** Counted from 1. */
   line: number
   /** Counted from 1. */

@@ -1,12 +1,5 @@
-/*
- * What people said on a board ticket's pull request: top-level comments, reviews and inline review comments, as
- * one list the implementer reads to decide, comment by comment, whether the PR needs a change.
- */
-
-/** Marks Cloth's own replies on a PR, so they're never read back as feedback. */
 export const CLOTH_REPLY_MARK = '<!-- cloth:pr-reply -->'
 
-/** Only people who can write to the repository are read: anyone else's comment could steer the agent. */
 const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 
 export interface PrFeedback {
@@ -14,9 +7,7 @@ export interface PrFeedback {
   kind: 'comment' | 'review' | 'inline'
   author: string
   body: string
-  /** When it was written (ms). */
   at: number
-  /** Reviews: APPROVED, CHANGES_REQUESTED, COMMENTED. */
   state?: string
   path?: string
   line?: number | null
@@ -42,7 +33,6 @@ export interface GhInlineComment {
 
 const time = (s: string | undefined) => (s ? Date.parse(s) || 0 : 0)
 
-/** Every trusted comment and review on the PR, oldest first (Cloth's own replies and empty approvals left out). */
 export function prFeedback(view: GhPrView, inline: GhInlineComment[] = []): PrFeedback[] {
   const out: PrFeedback[] = []
   for (const c of view.comments ?? []) {
@@ -52,7 +42,6 @@ export function prFeedback(view: GhPrView, inline: GhInlineComment[] = []): PrFe
   for (const r of view.reviews ?? []) {
     if (!TRUSTED.has(r.authorAssociation ?? '')) continue
     const body = r.body?.trim() ?? ''
-    // An approval or an inline-only review says nothing on its own; its inline comments are read below.
     if (!body && r.state !== 'CHANGES_REQUESTED') continue
     out.push({ id: `r:${r.id ?? r.submittedAt}`, kind: 'review', author: r.author?.login ?? 'someone', body: body || '(Requested changes without a summary: see the inline comments.)', at: time(r.submittedAt), state: r.state })
   }
@@ -63,10 +52,8 @@ export function prFeedback(view: GhPrView, inline: GhInlineComment[] = []): PrFe
   return out.sort((a, b) => a.at - b.at)
 }
 
-/** Feedback written after `since` (ms). */
 export const newSince = (items: PrFeedback[], since: number) => items.filter((f) => f.at > since)
 
-/** A review was submitted after `since`: its inline comments are worth fetching. */
 export const reviewedSince = (view: GhPrView, since: number) => (view.reviews ?? []).some((r) => TRUSTED.has(r.authorAssociation ?? '') && time(r.submittedAt) > since)
 
 function line(f: PrFeedback): string {
@@ -74,7 +61,6 @@ function line(f: PrFeedback): string {
   return `[${f.id}] ${f.author}${where}:\n${f.body.split('\n').map((l) => `  ${l}`).join('\n')}`
 }
 
-/** The feedback as the agent reads it: what's new to act on, and what came before for context. */
 export function feedbackPrompt(items: PrFeedback[], since: number): string {
   const fresh = newSince(items, since)
   const earlier = items.filter((f) => f.at <= since)
@@ -94,7 +80,6 @@ export interface FeedbackReply {
 
 const ACTIONS = new Set<FeedbackReply['action']>(['changed', 'no change', 'answered', 'needs you'])
 
-/** The agent's verdict per comment, from its closing JSON block (unknown ids and actions dropped). */
 export function parseReplies(found: { replies?: unknown } | null, items: PrFeedback[]): FeedbackReply[] {
   const ids = new Set(items.map((f) => f.id))
   const list = Array.isArray(found?.replies) ? found.replies : []
@@ -109,7 +94,6 @@ export function parseReplies(found: { replies?: unknown } | null, items: PrFeedb
 
 const LABEL: Record<FeedbackReply['action'], string> = { changed: 'Changed', 'no change': 'No change', answered: 'Answer', 'needs you': 'Needs a person' }
 
-/** Cloth's reply on the PR: one line per comment it read. */
 export function replyBody(replies: FeedbackReply[], items: PrFeedback[], commit: string | null): string {
   const byId = new Map(items.map((f) => [f.id, f]))
   const quote = (f: PrFeedback | undefined) => {

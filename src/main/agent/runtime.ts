@@ -45,7 +45,6 @@ import { toUiMessages } from './chat-messages'
 import { OUT_OF_STEPS } from './chat-text'
 import { taskTool } from './task-tool'
 
-/** What a background job starts from: a chat of its own, set up by the chat service. */
 export interface JobStart {
   parentId: string
   toolCallId: string
@@ -59,21 +58,16 @@ export interface JobStart {
   worktree: boolean
 }
 
-/** Starts background jobs as chats (the chat service), for the `task` tool. */
 export interface JobLauncher {
   start(input: JobStart): Promise<{ chatId: string; title: string; branch: string | null }>
-  /** Background jobs a chat started that are still running. */
   running(parentId: string): number
 }
 
-/** Moves a chat into a worktree of its own when its agent asks (see ChatWorktrees.isolate). */
 export interface WorktreeLauncher {
-  /** The chat could move: it changes files in a folder of its own and isn't in a worktree yet. */
   offered(chatId: string): boolean
   start(chatId: string, reason: string): Promise<{ workspace: string; branch: string; base: string; pending: number }>
 }
 
-/** What a background job is told: it has a chat of its own, and its report goes back to the agent that started it. */
 export const JOB_INSTRUCTIONS = (role: SubagentRun['role']) =>
   [
     'You are a background job: an agent in another chat started you with the brief below, and this chat is yours. Work on your own and finish without waiting for anyone; the user can open this chat and reply later.',
@@ -106,33 +100,22 @@ export interface AgentRunOptions {
   history?: AgentMessage[]
   signal?: AbortSignal
   maxTurns?: number
-  /** The latest assistant turn, and what the run is doing now and which files it has changed so far. */
   onEvent?: (turn: UiMessage, progress: RunProgress) => void
-  /** Tools only this run gets (an automation's reporting tools), on top of what the scope allows. */
   extraTools?: AgentTool<any, ToolDetails>[]
 }
 
 export interface RunProgress {
-  /** The tool running now (the latest started, when several run at once); null between tools. */
   current: SubagentActivity | null
-  /** Workspace files changed so far, in the order they were first changed. */
   files: string[]
 }
 
-/** The model and effort a delegated job runs with, and the tier behind them. */
 export interface Delegation {
   model: ModelRef
   thinking: ThinkingLevel | undefined
   tier?: AgentTier
-  /** Set when the requested tier doesn't exist (it was ignored). */
   note?: string
 }
 
-/**
- * Where a delegated job's model and effort come from: the tier the delegating agent asked for
- * (when its chat lets it pick tiers), else the agent's own model and effort, else the agent's tier,
- * else `fallback` (Settings → Subagents, then the chat). A tier without a model uses the chat's.
- */
 export function resolveDelegation(input: {
   tierArg?: string
   autoTiers: boolean
@@ -160,10 +143,6 @@ export function resolveDelegation(input: {
   }
 }
 
-/**
- * The `model` a `task` call asked for: "provider/model" or a model id that only one switched-on provider has.
- * Unknown or ambiguous names are ignored with a note, and the job runs on the model it would have had.
- */
 export function resolveModelArg(arg: string | undefined, providers: { id: string; enabled: boolean; models: { id: string; embedding?: boolean; image?: unknown }[] }[]): { model?: ModelRef; note?: string } {
   const want = arg?.trim()
   if (!want) return {}
@@ -176,7 +155,6 @@ export function resolveModelArg(arg: string | undefined, providers: { id: string
   return { note: `Note: ${byId.length ? `"${want}" is offered by more than one provider (${byId.map((m) => m.providerId).join(', ')}); give it as provider/model` : `there is no switched-on model "${want}"`}, so the job ran on its usual model.` }
 }
 
-/** Calls fn at most once per `ms` with the latest value (the first at once, the last after the wait). */
 export function throttle<T>(fn: (v: T) => void, ms: number): ((v: T) => void) & { cancel(): void } {
   let last = 0
   let timer: NodeJS.Timeout | null = null
@@ -205,7 +183,6 @@ export function throttle<T>(fn: (v: T) => void, ms: number): ((v: T) => void) & 
   })
 }
 
-/** The todo list as the latest successful todo_write left it. */
 export function latestTodos(messages: AgentMessage[]): TodoItem[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
@@ -216,11 +193,9 @@ export function latestTodos(messages: AgentMessage[]): TodoItem[] {
   return []
 }
 
-/** Built-in tools the Tools page can run on their own: they only read. */
 export const TRYABLE = ['web_search', 'web_fetch', 'rag_search', 'skill_list', 'sculta_inspect', 'read', 'ls', 'find', 'grep', 'ast_grep']
 const FOLDER_TOOLS = ['read', 'ls', 'find', 'grep', 'ast_grep']
 
-/** The most of ~/.cloth/AGENTS.md that goes into a prompt. */
 const PERSONAL_NOTES_LIMIT = 12_000
 
 export class AgentRuntime {
@@ -235,45 +210,37 @@ export class AgentRuntime {
     readonly ws: { approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals; memories?: MemoryStore; sessionSearch?: SessionSearchIndex } = {}
   ) {}
 
-  /** Commands chats started with run_in_background. */
   get background(): BackgroundShells | undefined {
     return this.ws.background
   }
 
-  /** Cloth itself for the agent's hub tools: other chats, agents, automations, MCP servers, providers (set once the services exist). */
   attachHub(hub: HubAdmin): void {
     this.ws.hub = hub
   }
 
-  /** Background jobs as chats of their own, for `task` (set by the chat service). */
   attachJobs(jobs: JobLauncher): void {
     this.jobs = jobs
   }
   jobs: JobLauncher | null = null
 
-  /** Chats moving into a worktree of their own when the agent asks, for `work_in_worktree` (set by the app's services). */
   attachWorktrees(worktrees: WorktreeLauncher): void {
     this.worktrees = worktrees
   }
   private worktrees: WorktreeLauncher | null = null
 
-  /** The chats' terminals, for terminal_read (set once the side panel's terminals exist). */
   attachTerminals(terminals: ChatTerminals): void {
     this.ws.terminals = terminals
   }
 
-  /** Computer use on this machine (set by the app; absent in tests and on unsupported systems). */
   attachComputer(computer: ComputerController | null): void {
     this.ws.computer = computer
   }
 
-  /** A run is over or waits for the user: give the mouse and keyboard back. */
   releaseComputer(owner: string): void {
     void this.ws.computer?.release(owner)
   }
 
   private computerAvailable(parent: Omit<AgentRunOptions, 'prompt'>): boolean {
-    // Plan mode is read-only: no mouse and keyboard either.
     if (!this.ws.computer || !parent.scope.computerUse || inPlanMode(parent.scope)) return false
     try {
       return computerOffered(parent.scope, this.providers.resolve(parent.model).model.input, true)
@@ -294,7 +261,6 @@ export class AgentRuntime {
     return this.ws.sessionSearch
   }
 
-  /** Saved agents other agents may hand work to by name. */
   delegates(self?: string | null): SavedAgent[] {
     return (this.ws.agents?.list() ?? []).filter((a) => a.id !== self)
   }
@@ -307,13 +273,11 @@ export class AgentRuntime {
     return this.ws.settings?.get().agentTiers ?? DEFAULT_AGENT_TIERS
   }
 
-  /** The user's starred chat models, as a hint for the `task` tool's model ("; the user's favourites: a/b, c/d"). */
   starredHint(): string {
     const keys = (this.ws.settings?.get().starredModels ?? []).map((k) => k.replace('::', '/')).slice(0, 8)
     return keys.length ? `; the user's favourites: ${keys.join(', ')}` : ''
   }
 
-  // Subagents running now across every chat, and the tasks waiting for a slot.
   private activeSubagents = 0
   private subagentQueue: (() => void)[] = []
 
@@ -345,8 +309,6 @@ export class AgentRuntime {
   }
 
   async systemPrompt(scope: ToolScope, extra: string): Promise<string> {
-    // Immutable cacheable prefix first; volatile session context (date, live doc counts, memory) is appended at the tail
-    // so Anthropic / OpenAI / llama.cpp prompt caches stay warm across turns.
     const lines = [
       'You are Cloth, a local developer assistant running inside an offline developer hub.',
       'Be precise and concise. Use Markdown. Prefer showing code over describing it.',
@@ -410,17 +372,14 @@ export class AgentRuntime {
       lines.push('', '## External tools', `Tools from these MCP servers are available (named mcp__<server>__<tool>): ${servers.join(', ')}.${servers.includes('playwright') ? ' With Playwright you can open pages in a real browser, interact with them and take screenshots — use it to check UI you build (open the page, look at the screenshot or snapshot, fix what is off).' : ''}`)
     }
     if (this.imagesAvailable(scope)) lines.push('', '## Images', 'You can create images with `generate_image` when the user asks for a picture, illustration, logo, mockup or similar. The image appears inline for the user.')
-    // A chat's current permission mode is told in its own section (permissionSection), which can change later.
     const planning = inPlanMode(scope) && !!scope.sessionId && !scope.depth
     if (scope.sessionId && !scope.depth) {
       lines.push('', '## Planning', 'For tasks with three or more steps, keep a todo list with `todo_write`: write the plan first, then update it when a step finishes (several items at once is fine) rather than before and after each step. Skip it for simple questions and short changes.')
       if (this.ws.approvals) lines.push('When you need a decision, a preference or information only the user has before you can continue, ask with the `ask_user` tool (offer options when you can) instead of guessing or ending your reply with questions — the user answers in the chat and you carry on with the answer. Ask one question per call; call it again for the next one. Do not ask about things you can find out yourself.')
     }
     if (scope.workspace) {
-      // The same rules the tools are built with (buildTools): outside a chat, changes and commands need approval up front, an allowlist or a container.
       const unattended = !scope.sessionId
       const autoEdits = !!scope.autoApprove && scope.autoApprove() !== 'none'
-      // Auto or Manual in a chat: changes and commands run without asking (Manual still asks before risky ones).
       const autoAll = !unattended && !!scope.autoApprove && scope.autoApprove() === 'all'
       const writable = scope.fileAccess === 'write' && (!!scope.sessionId || autoEdits)
       const shell = scope.shell && (scope.sessionId || scope.commandAllow?.length || scope.container) ? (scope.container || process.platform !== 'win32' ? 'bash' : 'powershell') : null
@@ -475,7 +434,6 @@ export class AgentRuntime {
           : [])
       )
       lines.push(...(await this.codingRulesSection(scope.workspace, writable)))
-      // Inject a compact AST Repo Map into the volatile tail so the agent immediately knows the codebase layout.
       const repoMap = await buildRepoMap(scope.workspace, 2400).catch(() => '')
       if (repoMap) volatile.push('', '### Workspace map (key files & symbols)', repoMap)
     }
@@ -505,13 +463,11 @@ export class AgentRuntime {
     return lines.join('\n')
   }
 
-  /** ~/.cloth/AGENTS.md: the user's instructions for every chat ('' when there are none). */
   private personalNotes(): string {
     const text = this.ws.settings?.files.readText('AGENTS.md')?.trim() ?? ''
     return text.length > PERSONAL_NOTES_LIMIT ? `${text.slice(0, PERSONAL_NOTES_LIMIT)}\n… (truncated)` : text
   }
 
-  /** What the agent is told about formatters and linters (Settings → Chat → Formatting and linting). */
   private formattingLines(folder: string, shell: boolean): string[] {
     const checks = this.ws.settings?.get().codeChecks
     if (!checks || checks.when === 'off') return []
@@ -521,7 +477,6 @@ export class AgentRuntime {
     return text ? [text] : []
   }
 
-  /** How to write code (agents that can change files) and the folder's AGENTS.md, for any agent working in a folder (rules.ts). */
   private async codingRulesSection(folder: string, writable: boolean): Promise<string[]> {
     const notes = await folderNotes(folder)
     const checked = writable && (await loadRules(folder, this.ws.rulesDir ?? null).catch(() => [])).length > 0
@@ -535,10 +490,6 @@ export class AgentRuntime {
     ]
   }
 
-  /**
-   * Run one built-in tool outside any chat, for the Tools page's Try it. Only tools that read are
-   * offered: nobody is there to approve a change or a command.
-   */
   async tryTool(name: string, args: Record<string, unknown>, folder: string | null): Promise<string> {
     if (!TRYABLE.includes(name)) throw new Error(`${name} changes things or needs a chat, so it can't be tried here`)
     const scope: ToolScope = { collectionIds: [], knowledgeEnabled: true, skillsEnabled: false, webEnabled: true, customTools: false, workspace: folder, fileAccess: 'read', shell: false, codeIntel: false, subagents: false }
@@ -557,7 +508,6 @@ export class AgentRuntime {
     }
   }
 
-  /** The tools an agent with this scope gets, without the ones switched off by name. */
   toolset(parent: Omit<AgentRunOptions, 'prompt'>, usage = false): AgentTool<any, ToolDetails>[] {
     const scope: ToolScope = { ...parent.scope, vision: parent.scope.vision ?? this.modelHasVision(parent.model) }
     const off = new Set(scope.disabledTools ?? [])
@@ -578,16 +528,11 @@ export class AgentRuntime {
       .concat(parent.extraTools ?? [])
   }
 
-  /** The tool declarations an agent with this scope is given, as the model sees them. */
   toolDefinitions(scope: ToolScope): string {
     const tools = this.toolset({ model: { providerId: '', modelId: '' }, scope })
     return JSON.stringify(tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })))
   }
 
-  /**
-   * Everything a chat's setup could add to a request, item by item: every tool it could have with its
-   * folder settings (switched on or not), its skills, and the knowledge section.
-   */
   async setup(scope: ToolScope, servers: string[]): Promise<ChatSetup> {
     const est = (s: string) => Math.ceil(s.length / 4)
     const model = { providerId: '', modelId: '' }
@@ -630,7 +575,6 @@ export class AgentRuntime {
       maxRetryDelayMs: 60_000,
       toolExecution: 'parallel'
     })
-    // Wave-based screenshot pruning (batch = 3) preserves KV prompt cache between waves, plus zero-cost duplicate-read elision.
     agent.transformContext = async (messages) => {
       const pruned = pruneScreenshots(messages, 3, 3)
       return maskStaleObservations(pruned, { maskStale: false }).messages
@@ -639,7 +583,6 @@ export class AgentRuntime {
     return agent
   }
 
-  /** computer: screenshots, mouse and keyboard, after the chat's one-time consent. */
   private computerTool(scope: ToolScope): AgentTool<any, ToolDetails> {
     const approvals = this.ws.approvals
     const chat = scope.computer
@@ -667,12 +610,10 @@ export class AgentRuntime {
     return !!scope.images && !scope.depth && !!scope.sessionId && !!this.ws.images?.defaultModel()
   }
 
-  /** generate_image: create an image with the configured image model; the UI shows it inline. */
   private worktreeAvailable(scope: ToolScope): boolean {
     return !!this.worktrees && !!scope.sessionId && !scope.depth && scope.fileAccess === 'write' && !scope.container && !!scope.workspace && this.worktrees.offered(scope.sessionId)
   }
 
-  /** Move this chat into a worktree of its own, when its branch already has changes waiting that aren't its own. */
   private worktreeTool(scope: ToolScope): AgentTool<any, ToolDetails> {
     const worktrees = this.worktrees!
     return {
@@ -686,7 +627,6 @@ export class AgentRuntime {
       execute: async (_id, params) => {
         const p = params as { reason: string }
         const r = await worktrees.start(scope.sessionId!, p.reason)
-        // Every later tool call this run reads the folder from the scope.
         scope.workspace = r.workspace
         return {
           content: [
@@ -732,7 +672,6 @@ export class AgentRuntime {
     return !!this.ws.settings && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes('chat_theme') && (!scope.onlyTools || scope.onlyTools.includes('chat_theme'))
   }
 
-  /** chat_theme: list, make, adjust, apply and delete the animated chat backgrounds. */
   private themeTool(): AgentTool<any, ToolDetails> {
     const themes = new ChatThemes(this.ws.settings!)
     const num = (description: string) => Type.Optional(Type.Number({ description }))
@@ -804,7 +743,6 @@ export class AgentRuntime {
     return !!this.ws.swatches && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes('look_at_swatch') && (!scope.onlyTools || scope.onlyTools.includes('look_at_swatch'))
   }
 
-  /** publish_swatch: save a page the user can open in Cloth and, with network sharing on, on their other devices. */
   private swatchTool(scope: ToolScope): AgentTool<any, ToolDetails> {
     const swatches = this.ws.swatches!
     return {
@@ -841,7 +779,6 @@ export class AgentRuntime {
     }
   }
 
-  /** look_at_swatch: render a published swatch or workspace HTML/Three.js scene in a hidden WebGL/WebGPU window and return PNG + console errors. */
   private lookSwatchTool(scope: ToolScope): AgentTool<any, ToolDetails> {
     const swatches = this.ws.swatches!
     const viewSchema = Type.Object({
@@ -925,7 +862,6 @@ export class AgentRuntime {
     return !!this.ws.swatches && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes('publish_mockup') && (!scope.onlyTools || scope.onlyTools.includes('publish_mockup'))
   }
 
-  /** publish_mockup: a set of boards (screens) the user sees on a canvas, plays and tweaks; a new version on each call. */
   private mockupTool(scope: ToolScope): AgentTool<any, ToolDetails> {
     const swatches = this.ws.swatches!
     const tweak = Type.Object({
@@ -976,7 +912,6 @@ export class AgentRuntime {
     }
   }
 
-  /** look_at_mockup: render a board in a hidden window and show the model the picture. */
   private lookTool(): AgentTool<any, ToolDetails> {
     const swatches = this.ws.swatches!
     return {
@@ -1007,9 +942,7 @@ export class AgentRuntime {
     }
   }
 
-  /** Headless agent run (workflows, MCP). Returns the final assistant text and the turn trace. */
   async run(opts: AgentRunOptions): Promise<{ text: string; turn: UiMessage; messages: AgentMessage[] }> {
-    // A run that may use the computer holds it under its own name until it ends.
     const owner = opts.scope.computerUse && !opts.scope.depth ? (opts.scope.computerOwner ?? opts.scope.sessionId ?? newId('run_')) : null
     if (owner) opts = { ...opts, scope: { ...opts.scope, computerOwner: owner } }
     try {
@@ -1022,8 +955,6 @@ export class AgentRuntime {
   async runAgent(opts: AgentRunOptions): Promise<{ text: string; turn: UiMessage; messages: AgentMessage[] }> {
     const systemPrompt = await this.systemPrompt(opts.scope, opts.systemPrompt ?? '')
     const agent = this.createAgent({ ...opts, systemPrompt })
-    // Headless runs (80-turn subagents, Boards, Workflows) get automatic observation masking, compaction & result fitting
-    // so long autonomous runs never overflow the model's context window.
     const { model: resolvedModel } = this.providers.resolve(opts.model)
     const windowSize = resolvedModel.contextWindow || 32_768
     const { threshold: headlessThreshold, keep: headlessKeep } = budget(windowSize)
@@ -1067,10 +998,8 @@ export class AgentRuntime {
     const startIndex = agent.state.messages.length
     let turns = 0
     const maxTurns = opts.maxTurns ?? 12
-    // What it is doing now and the files it has changed, for live progress.
     const running = new Map<string, SubagentActivity>()
     const files: string[] = []
-    // At the step limit the agent gets two more turns to stop using tools and answer; only then is it cut off.
     let wrapping = false
     let outOfSteps = false
     agent.subscribe((e) => {
@@ -1098,7 +1027,6 @@ export class AgentRuntime {
     })
     opts.signal?.addEventListener('abort', () => agent.abort(), { once: true })
     await agent.prompt(opts.prompt)
-    // Transient error & context overflow recovery for headless/subagent runs.
     let headlessOverflowRetried = false
     for (let attempt = 1; attempt <= 2; attempt++) {
       if (opts.signal?.aborted) break

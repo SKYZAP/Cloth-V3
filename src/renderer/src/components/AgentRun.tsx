@@ -12,7 +12,6 @@ import { ThinkingRow, ToolRow } from './Activity'
 import { liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
-/** Steps an opened run shows before "… earlier steps". */
 const RECENT = 5
 
 const RESULT: Record<Exclude<RunState, 'running'>, { word: string; cls: string }> = {
@@ -28,7 +27,6 @@ function StateIcon({ state }: { state: RunState }) {
   return <Icon size={14} weight="fill" aria-hidden className={clsx('shrink-0', RESULT[state].cls)} />
 }
 
-/** A subagent run as one quiet line, like the folded activity lines; opens into its latest steps. */
 export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTrace; fresh?: boolean; awaiting: Set<string>; onUndo?(toolCallId: string): Promise<void> }) {
   const run = trace.subagent!
   const state = runState(trace)
@@ -37,13 +35,11 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
   const [all, setAll] = useState(false)
   const [rows, setRows] = useState<Set<string>>(new Set())
   const ids = useMemo(() => runToolIds(run.blocks), [run.blocks])
-  // Nothing that needs the person stays hidden.
   const waiting = awaiting.has(trace.id) || ids.some((id) => awaiting.has(id))
   const shown = open || waiting
   const count = runStepCount(run)
   const { steps, earlier, offset } = recentSteps(run.blocks, RECENT, all)
   const now = runNow(run.blocks)
-  // From when the hand-off began, not from when this line was drawn: a tab switch doesn't reset it.
   const timer = useSince(trace.startedAt, `agent:${trace.id}`, running)
   const cost = run.usage?.cost ?? 0
   const stepWord = `${count} step${count === 1 ? '' : 's'}`

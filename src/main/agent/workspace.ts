@@ -50,20 +50,8 @@ import { formatMergeConfidence, mergeConfidence } from './merge-confidence'
 const IGNORED_DIRS = ['node_modules', '.git', 'dist', 'out', 'build', '.next', 'target', '.venv', '__pycache__']
 const MAX_DIFF_LINES = 600
 
-// ─── Path confinement ─────────────────────────────────────────────────────────
-
-/**
- * Dependency folders that may be a link to somewhere else: a worker's tree in Spec → Ship links the chat's
- * node_modules (worktrees.ts), and pnpm/monorepos link packages too. Reading through them is allowed.
- */
 export const DEPENDENCY_DIRS = ['node_modules']
 
-/**
- * Resolve `p` against the workspace and make sure it stays inside it — including through
- * symlinks (the nearest existing ancestor is resolved with realpath). Returns the absolute path.
- * `read`: a path through a linked dependency folder (DEPENDENCY_DIRS) may lead outside, so the agent can read a
- * library's code; nothing is ever written there, and any other link out of the workspace is still refused.
- */
 export async function confine(root: string, p: string, opts: { read?: boolean; extraRoots?: string[] } = {}): Promise<string> {
   const tryRoot = async (base: string): Promise<string | null> => {
     const rootReal = await realpath(base)
@@ -101,7 +89,6 @@ export async function confine(root: string, p: string, opts: { read?: boolean; e
   throw new Error(`"${p}" is outside the workspace (${root}). Only files inside the workspace can be accessed.`)
 }
 
-/** Whether the first link on the way from the workspace root to `abs` is a dependency folder (DEPENDENCY_DIRS). */
 async function throughDependencyLink(rootReal: string, abs: string): Promise<boolean> {
   let dir = rootReal
   for (const part of relative(rootReal, abs).split(sep).filter(Boolean)) {
@@ -113,15 +100,11 @@ async function throughDependencyLink(rootReal: string, abs: string): Promise<boo
   return false
 }
 
-// ─── Approvals ───────────────────────────────────────────────────────────────
-
-/** Holds writes / edits / commands, and questions from `ask_user`, until the user answers in the chat. */
 export class ApprovalService {
   private pending = new Map<string, { approval: PendingApproval; done: (d: ApprovalDecision) => void }>()
   private questions = new Map<string, { question: PendingQuestion; done: (answer: string | null, cancelled?: boolean) => void }>()
   private denyReasons = new Map<string, string>()
 
-  /** Called when a chat starts waiting for the user (computer use hands the screen back). */
   onWait?: (sessionId: string) => void
 
   constructor(private emit: (e: ChatEvent) => void) {}
@@ -166,7 +149,6 @@ export class ApprovalService {
     return [...this.pending.values()].map((p) => p.approval)
   }
 
-  /** Ask the user a question. Resolves with the answer, or null when they skip it; rejects when the chat is stopped. */
   ask(input: Omit<PendingQuestion, 'id' | 'createdAt'>, signal?: AbortSignal): Promise<string | null> {
     const question: PendingQuestion = { ...input, id: newId('ask_'), createdAt: Date.now() }
     this.onWait?.(input.sessionId)
@@ -200,14 +182,11 @@ export class ApprovalService {
     return [...this.questions.values()].map((q) => q.question)
   }
 
-  /** Deny everything still waiting for a chat (stop / delete). */
   cancel(sessionId: string): void {
     for (const p of [...this.pending.values()]) if (p.approval.sessionId === sessionId) p.done('deny')
     for (const q of [...this.questions.values()]) if (q.question.sessionId === sessionId) q.done(null, true)
   }
 }
-
-// ─── Checkpoints ─────────────────────────────────────────────────────────────
 
 interface CheckpointEntry {
   abs: string
@@ -215,7 +194,6 @@ interface CheckpointEntry {
   after: string
 }
 
-/** File contents before each change, so a tool call's changes can be undone. */
 export class CheckpointStore {
   constructor(private dir: string) {}
 
@@ -226,7 +204,6 @@ export class CheckpointStore {
   async record(sessionId: string, toolCallId: string, entry: CheckpointEntry): Promise<void> {
     const f = this.file(sessionId, toolCallId)
     const list = await this.read(f)
-    // Keep the oldest "before" for a path changed twice in one call.
     const prev = list.find((e) => e.abs === entry.abs)
     if (prev) prev.after = entry.after
     else list.push(entry)
@@ -234,7 +211,6 @@ export class CheckpointStore {
     await writeFile(f, JSON.stringify(list))
   }
 
-  /** Restore the files a tool call changed. Refuses if a file was changed again since. */
   async undo(sessionId: string, toolCallId: string, force = false): Promise<string[]> {
     const f = this.file(sessionId, toolCallId)
     const list = await this.read(f)
@@ -273,8 +249,6 @@ function safe(s: string): string {
   return s.replace(/[^\w.-]/g, '_')
 }
 
-// ─── Diffs ───────────────────────────────────────────────────────────────────
-
 export function makeDiff(path: string, before: string | null, after: string): { diff: string; added: number; removed: number } {
   const lf = (s: string) => s.replace(/\r\n/g, '\n')
   const patch = structuredPatch(before === null ? '/dev/null' : `a/${path}`, `b/${path}`, lf(before ?? ''), lf(after), '', '', { context: 3 })
@@ -293,17 +267,13 @@ export function makeDiff(path: string, before: string | null, after: string): { 
   return { diff, added, removed }
 }
 
-// ─── Tools ───────────────────────────────────────────────────────────────────
-
 interface CallState {
   toolCallId: string
   toolName: string
   signal?: AbortSignal
   changes: FileChange[]
-  /** Checkpoint key: the outermost tool call (a subagent's edits belong to its `task` call). */
   checkpointId: string
   parent?: CallState
-  /** Extra lines appended to the tool result (e.g. type errors after an edit). */
   notes: string[]
 }
 
@@ -311,47 +281,29 @@ const call = new AsyncLocalStorage<CallState>()
 
 export interface WorkspaceOptions {
   root: string
-  /** Optional secondary workspace roots allowed for read-only cross-repo inspection (monorepo / multi-repo). */
   extraRoots?: string[]
   sessionId: string | null
   access: FileAccess
   shell: boolean
   approvals: ApprovalService | null
   checkpoints: CheckpointStore | null
-  /** Live policy — the user can switch to auto-approve mid-run. */
   autoApprove(): AutoApprove
-  /** The user picked "always" on an approval card. */
   onAlways?(scope: 'edits' | 'all'): void
-  /** Language servers for the `lsp` tool and post-edit type checking; null = off. */
   lsp?: LspManager | null
-  /** Global coding rules folder; changed files are also checked against the folder's own sgconfig.yml rules (rules.ts). */
   rulesDir?: string | null
-  /** Formatting and linting settings, for running them after each change ("Cloth runs them"); null = never. */
   codeChecks?: (() => { checks: CodeChecks; toolsDir: string | null }) | null
-  /** Commands that run without asking; any other command is refused (unattended automations). */
   commandAllow?: string[] | null
-  /** Commands a chat runs with run_in_background (null: no background commands, e.g. unattended runs). */
   background?: BackgroundShells | null
-  /** Run commands somewhere else (a Linux container) with bash; cwd is relative to the workspace root. */
   shellExec?: (command: string, cwd: string, options: Parameters<BashOperations['exec']>[2]) => Promise<{ exitCode: number | null }>
-  /**
-   * Look for risky actions (risk.ts): they ask even when everything else is approved up front (unless
-   * `asksBeforeRisky` says no), and are refused when nobody is there to ask. Never in a container, whose changes are reviewed instead.
-   */
   checkRisk?: boolean
-  /** Live: risky actions still ask (permissions.ts asksBeforeRisky); false in a chat set to Auto. Default true. */
   asksBeforeRisky?(): boolean
-  /** Live: the chat is in Plan mode, so changes and commands are refused even if the tools are there. */
   readOnly?(): boolean
-  /** Live: a Spec → Ship chat before Build may only write the glossary and docs/, and run no commands. */
   docsOnly?(): boolean
 }
 
-/** What an unattended run is told when a risky action would need a person. */
 export const NEEDS_PERSON = 'This needs approval and nobody is here to give it; report it instead.'
 export const PLAN_REFUSAL = 'This chat is in Plan mode, which is read-only: describe the change in your plan (present_plan) instead of making it.'
 
-/** An allowlisted command that is risky runs only when the allowlist entry it matched is itself risky ("git push", not "git"). */
 function allowCovers(command: string, allow: string[], shell: 'bash' | 'powershell', root: string): boolean {
   const c = command.trim().replace(/\s+/g, ' ')
   return allow.some((a) => {
@@ -363,13 +315,8 @@ function allowCovers(command: string, allow: string[], shell: 'bash' | 'powershe
 export const WORKSPACE_TOOL_NAMES = ['read', 'ls', 'find', 'write', 'edit', 'bash', 'powershell', 'shell_output', 'shell_stop', 'terminal_read', 'ast_grep', 'ast_edit', 'git_diff', 'merge_confidence', 'lsp']
 
 const MAX_GIT_DIFF_CHARS = 60_000
-/** A ref or range the model may pass to git: no leading dash (it would read as an option), no spaces or shell-ish characters. */
 const SAFE_REF = /^(?!-)[\w./~^@{}:+-]+$/
 
-/**
- * What changed in the repository holding `root`, for a reader: the commits in a range, a per-file summary,
- * the patch (capped), and new untracked files. Never runs external diff or textconv drivers or fsmonitor hooks.
- */
 export async function gitChanges(root: string, opts: { base?: string; staged?: boolean; path?: string; statOnly?: boolean } = {}): Promise<string> {
   const top = await repoRoot(root)
   if (!top) return 'This workspace is not in a git repository (or git is not installed), so there is no diff. Review the files you were pointed at instead.'
@@ -380,12 +327,10 @@ export async function gitChanges(root: string, opts: { base?: string; staged?: b
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ') || `git ${args[0]} failed`)
     return r.stdout
   }
-  // git reports its top folder by its real path, so compare the path by its real path too.
   const scopePath = opts.path ? await realpath(opts.path).catch(() => resolve(opts.path!)) : null
   const scope = scopePath ? ['--', relative(top, scopePath).split(sep).join('/') || '.'] : []
   const diffArgs = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', ...(opts.staged ? ['--cached'] : []), ...(base ? [base] : opts.staged ? [] : ['HEAD'])]
   const hasHead = (await git(top, ['rev-parse', '--verify', '--quiet', 'HEAD'])).code === 0
-  // A repository with no commits yet has no HEAD to compare with: everything is new.
   if (!hasHead && !base && !opts.staged) diffArgs.splice(diffArgs.indexOf('HEAD'), 1, '--cached')
   const parts: string[] = []
   if (base && /\.\.\.?/.test(base)) {
@@ -407,12 +352,9 @@ export async function gitChanges(root: string, opts: { base?: string; staged?: b
   return parts.join('\n\n')
 }
 
-/** How many files one `read` call may open. */
 export const READ_MAX_PATHS = 10
-/** The notes pi's read adds after the text (more lines to read): they keep their place, unnumbered. */
 const READ_NOTE = /\n\n\[(?:Showing lines \d+-\d+ of \d+[^\]\n]*|\d+ more lines? in file[^\]\n]*)\]$/
 
-/** Text from pi's read with each line numbered from `first` ("12\tcode"), so reports can cite lines without a second read. */
 export function numberLines(text: string, first: number): string {
   if (/^\[Line \d+ is /.test(text)) return text
   const note = READ_NOTE.exec(text)
@@ -422,10 +364,6 @@ export function numberLines(text: string, first: number): string {
   return numbered + (note ? note[0] : '')
 }
 
-/**
- * pi's read, with line numbers and several files per call: `paths` reads up to READ_MAX_PATHS files in one step, each
- * under its own header (a missing file is reported in its place, not as a failed call).
- */
 function readTool(base: AgentTool<any>): AgentTool<any> {
   return {
     ...base,
@@ -500,19 +438,12 @@ export function describeWorkspaceTools(): BuiltinToolInfo[] {
   ]
 }
 
-/** pi's coding tools, confined to the workspace, with approvals and checkpoints on every change. */
 export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
   const inside = (p: string) => confine(o.root, p)
-  /** For tools that only read: may follow a linked node_modules or secondary read-only workspace roots. */
   const readable = (p: string) => confine(o.root, p, { read: true, extraRoots: o.extraRoots })
   const commandShell: 'bash' | 'powershell' = o.shellExec || process.platform !== 'win32' ? 'bash' : 'powershell'
-  /** Why a command needs a person's look (risk.ts), or null; never in a container. */
   const commandRiskOf = async (command: string, cwd: string, shell: 'bash' | 'powershell' = commandShell): Promise<string | null> =>
     o.checkRisk && !o.shellExec ? commandRiskResolved(command, { root: await realpath(o.root), cwd, shell, home: homedir() }) : null
-  /**
-   * Ask before a change or command unless the policy approves it up front. A risky one (`risk`)
-   * asks even then; with nobody to ask, it is refused with a note for the model.
-   */
   const ask = async (input: Omit<PendingApproval, 'id' | 'createdAt' | 'sessionId' | 'toolCallId'>, risk: string | null = null): Promise<void> => {
     if (o.readOnly?.()) throw new Error(PLAN_REFUSAL)
     if (o.docsOnly?.() && input.kind === 'command') throw new Error(DOCS_ONLY_REFUSAL)
@@ -523,7 +454,6 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
       if (!risk || allowCovers(input.command ?? '', o.commandAllow, commandShell, o.root)) return
       throw new Error(`${risk}. ${NEEDS_PERSON}`)
     }
-    // A chat in Auto takes risky actions without asking too.
     if (risk && o.asksBeforeRisky && !o.asksBeforeRisky()) risk = null
     const policy = o.autoApprove()
     const auto = policy === 'all' || (policy === 'edits' && input.kind !== 'command')
@@ -540,11 +470,9 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
           : `The user declined this change to ${input.path}.${note}`
       )
     }
-    // "Always" ("Switch to Auto" on a risky action) allows this one and stops asking from now on.
     if (decision === 'always') o.onAlways?.(input.kind === 'command' ? 'all' : 'edits')
   }
 
-  /** Apply one or more file changes behind a single approval, checkpointing each file. */
   const commit = async (files: { abs: string; before: string | null; after: string }[], kind: 'write' | 'edit') => {
     const rootReal = await realpath(o.root)
     const planned = files
@@ -557,20 +485,17 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     if (o.docsOnly?.() && !planned.every((p) => isDocPath(p.rel))) throw new Error(DOCS_ONLY_REFUSAL)
     const added = planned.reduce((n, p) => n + p.added, 0)
     const removed = planned.reduce((n, p) => n + p.removed, 0)
-    // Paths are already confined to the folder; this also catches one that a link leads out of.
     let risk: string | null = null
     if (o.checkRisk && !o.shellExec) for (const p of planned) risk ??= await pathRiskResolved(rootReal, p.abs, 'write')
     await ask({ kind, path: planned.length === 1 ? planned[0].rel : `${planned.length} files`, diff: planned.map((p) => p.diff).join('\n'), added, removed }, risk)
     const state = call.getStore()
     const changes: FileChange[] = []
-    // Write all changed files in parallel.
     await Promise.all(
       planned.map(async (p) => {
         await mkdir(dirname(p.abs), { recursive: true })
         await writeFile(p.abs, p.after)
       })
     )
-    // Run auto-formatters/linters first when Cloth owns them so checkpoints record the post-format content (undo stays exact!).
     const cc = o.codeChecks?.()
     let formatNotes: string[] = []
     if (state && cc && cc.checks.when === 'cloth') {
@@ -585,7 +510,6 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
       for (let s: CallState | undefined = state; s; s = s.parent) s.changes.push(change)
       changes.push(change)
     }
-    // Run post-edit LSP diagnostics (parallel across changed files) and AST coding-rule checks concurrently.
     if (state) {
       const lspTargets = o.lsp ? planned.filter((x) => lspLanguage(x.abs)).slice(0, 5) : []
       const [lspNotes, rNotes] = await Promise.all([
@@ -782,8 +706,6 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
           const base = await readable(cwd)
           const out: string[] = []
           const own = opts.ignore.map((i) => i.replace(/^\*\*\/|\/\*\*$/g, ''))
-          // Asked to look inside an ignored folder (a package in node_modules, a build's output):
-          // skip only nested node_modules and .git there, or its dist/ and build/ would hide every match.
           const within = relative(o.root, base).split(/[\\/]/).some((part) => IGNORED_DIRS.includes(part))
           const skip = new Set(within ? own : [...IGNORED_DIRS, ...own])
           for await (const f of glob(pattern, { cwd: base, exclude: (name: string) => skip.has(name.split(/[\\/]/).pop() ?? name) })) {
@@ -827,19 +749,12 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
 type Ask = (input: Omit<PendingApproval, 'id' | 'createdAt' | 'sessionId' | 'toolCallId'>, risk?: string | null) => Promise<void>
 
 interface Shell {
-  /** The tool's name. */
   name: 'bash' | 'powershell'
   kind: ShellKind
-  /** How risk.ts reads its commands. */
   risk: 'bash' | 'powershell'
-  /** Runs a command (cwd relative to the workspace root, '' for the root). */
   run(command: string, rel: string, options: ExecOptions): Promise<{ exitCode: number | null }>
 }
 
-/**
- * The shell tools: bash (Linux, macOS, a container, and Git Bash on Windows) and PowerShell (Windows), each with a
- * folder that carries over between commands and run_in_background, plus shell_output / shell_stop for those.
- */
 function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>, ask: Ask, riskOf: (command: string, cwd: string, shell: 'bash' | 'powershell') => Promise<string | null>): AgentTool<any>[] {
   const shells: Shell[] = []
   if (o.shellExec) {
@@ -858,7 +773,6 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
     shells.push({ name: 'bash', kind: 'bash', risk: 'bash', run: async (command, rel, options) => bash.exec(command, join(await realpath(o.root), rel), options) })
   }
 
-  // The folder the next command starts in, relative to the root ('' = the root). Kept per chat; a run without a chat keeps its own.
   let ownCwd = ''
   const getRel = () => (o.sessionId ? (shellCwd.get(o.sessionId) ?? '') : ownCwd)
   const setRel = (rel: string) => {
@@ -866,7 +780,6 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
     else if (rel) shellCwd.set(o.sessionId, rel)
     else shellCwd.reset(o.sessionId)
   }
-  /** Where the next command starts: where the last one ended, while that is still a folder inside the workspace. */
   const start = async (): Promise<{ dir: string; rel: string }> => {
     const rootReal = await realpath(o.root)
     const rel = getRel()
@@ -875,13 +788,11 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
         const dir = await inside(rel)
         if ((await stat(dir)).isDirectory()) return { dir, rel: relative(rootReal, dir).split(sep).join('/') }
       } catch {
-        /* gone, or outside now: back to the root */
       }
       setRel('')
     }
     return { dir: rootReal, rel: '' }
   }
-  /** Keep the folder a command ended in, or go back to the root (with a note) when it left the workspace. */
   const keep = async (reported: string | null, shell: Shell, out: (data: Buffer) => void): Promise<void> => {
     if (!reported) return
     let rel: string | null
@@ -929,7 +840,6 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
     }
     const base: AgentTool<any> =
       sh.name === 'powershell' ? createPowerShellTool(o.root, { operations }) : createBashTool(o.root, { operations })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const props = (base.parameters as unknown as { properties: Record<string, any> }).properties
     tools.push({
       ...base,
@@ -945,7 +855,6 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
         const { dir, rel } = await start()
         await ask({ kind: 'command', command, path: rel || '.' }, await riskOf(command, dir, sh.risk))
         const info = background.bg.start({ sessionId: background.sessionId, command, cwd: rel || '.', shell: sh.name, container: sh.kind === 'container', run: (onData, sig) => sh.run(command, rel, { onData, signal: sig }) })
-        // A moment for it to fail straight away (a typo, a port in use) before the agent moves on; returns as soon as it ends.
         await background.bg.settled(background.sessionId, info.id, BACKGROUND_FIRST_LOOK.ms)
         const first = background.bg.read(background.sessionId, info.id)
         const state = first.info.status === 'running' ? `It is running as ${info.id}.` : `It already ended (${first.info.status}${first.info.exitCode !== null ? `, exit code ${first.info.exitCode}` : ''}).`
@@ -986,12 +895,10 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
   return tools
 }
 
-/** Seconds a shell command may run when the model gives no timeout. */
 export const DEFAULT_COMMAND_TIMEOUT = 300
 
 type ExecOptions = Parameters<BashOperations['exec']>[2]
 
-/** Run with the default timeout unless one was given; on timeout, add a note on what to do instead to the command's output. */
 async function withDefaultTimeout(shell: 'bash' | 'powershell', options: ExecOptions, exec: (o: ExecOptions) => Promise<{ exitCode: number | null }>): Promise<{ exitCode: number | null }> {
   const timeout = options.timeout ?? DEFAULT_COMMAND_TIMEOUT
   try {
@@ -1009,10 +916,6 @@ async function withDefaultTimeout(shell: 'bash' | 'powershell', options: ExecOpt
   }
 }
 
-/**
- * Run `fn` as a tool call: file changes made inside it (including by nested calls, e.g. a
- * subagent's edits) are collected and checkpointed under this call's id.
- */
 export async function runAsCall<T>(toolCallId: string, toolName: string, signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<{ result: T; changes: FileChange[]; notes: string[] }> {
   const parent = call.getStore()
   const state: CallState = { toolCallId, toolName, signal, changes: [], checkpointId: parent?.checkpointId ?? toolCallId, parent, notes: [] }
@@ -1020,11 +923,8 @@ export async function runAsCall<T>(toolCallId: string, toolName: string, signal:
   return { result, changes: state.changes, notes: state.notes }
 }
 
-/** Above this many characters a command's output keeps only its start and end: test runs and builds can print tens of
- * thousands, and every later request in the turn carries them. */
 export const MAX_COMMAND_OUTPUT = 8000
 
-/** A command's output with the middle cut when it is long (the start shows the command's setup, the end its result). */
 export function capOutput(text: string, max = MAX_COMMAND_OUTPUT): string {
   if (text.length <= max) return text
   const lines = text.split('\n')
@@ -1046,7 +946,6 @@ export function capOutput(text: string, max = MAX_COMMAND_OUTPUT): string {
   return [...head, `[… ${cut} line${cut === 1 ? '' : 's'} cut to save context. Re-run with a filter (only failures, Select-String, grep, tail) to see more …]`, ...tail].join('\n')
 }
 
-/** Run each call with its id in async context, and attach the files it changed to the result. */
 function withCallState<T extends AgentTool<any>>(tool: T): T {
   return {
     ...tool,

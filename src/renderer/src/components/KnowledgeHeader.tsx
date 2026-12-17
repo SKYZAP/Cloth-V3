@@ -12,10 +12,6 @@ const VIEWS: { page: View; label: string }[] = [
   { page: 'memories', label: 'Memories' }
 ]
 
-/**
- * The Knowledge section's header: its title, a switch between collections and memories with how many of each,
- * and the open view's own buttons. `refresh` changes when the memories change, so the count follows.
- */
 export function KnowledgeHeader({ page, actions, refresh = 0 }: { page: View; actions?: ReactNode; refresh?: number }) {
   const setPage = useApp((s) => s.setPage)
   const collections = useApp((s) => s.collections.length)

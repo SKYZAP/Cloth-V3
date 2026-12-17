@@ -66,8 +66,6 @@ describe('conversation summarising', () => {
   })
 
   it('summarises automatically near the context limit and keeps the old turns visible', async () => {
-    // The empty conversation (system prompt and tools) is about 9k tokens. Each reply is about 3k: the window fits the
-    // second turn without overflowing, and the third crosses the auto-compact threshold.
     const env = setup(18_000)
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     let summaryPrompt = ''
@@ -79,7 +77,6 @@ describe('conversation summarising', () => {
         return fauxAssistantMessage('## Goal\n- Discuss alpha and beta\n\n## Next Steps\n1. Continue with gamma')
       },
       (ctx: TranscriptContext) => {
-        // The model sees the summary on the first message it receives.
         expect(JSON.stringify(ctx.messages.filter((m) => m.role === 'user')[0])).toContain('conversation-summary')
         return fauxAssistantMessage('gamma answer')
       }
@@ -118,7 +115,6 @@ describe('conversation summarising', () => {
     const after = await env.services.chat.compact(env.session.id, { instructions: 'focus on tests' })
     const carrier = after.find((m) => m.summary)!
     expect(carrier.summary).toContain('manual compaction')
-    // Regenerate the answer to the message that carries the summary.
     env.services.chat.rewind(env.session.id, carrier.id)
     await send(env, 'second')
     const last = env.services.chat.messages(env.session.id).at(-1)!

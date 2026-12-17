@@ -2,47 +2,12 @@ import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
 
-/**
- * Risky actions: what asks for approval in a chat set to Manual (and what an unattended
- * automation refuses). Everything here is a pure function of the command or path, so it is easy to
- * test; `commandRiskResolved` / `pathRiskResolved` add one look at the disk to follow links.
- *
- * A command or path is risky when it
- * - deletes, moves or writes outside the chat's folder (paths are resolved against the command's
- *   folder, `..` and `~` included; Windows paths compare case-insensitively; a path that can't be
- *   worked out, e.g. built from a variable, counts as outside; writing a log or scratch file in
- *   /tmp or /var/tmp is fine);
- * - recursively deletes a broad path: `/`, a drive root, the home folder, a parent of the chat's
- *   folder, or the whole chat's folder itself (`rm -rf .`, `Remove-Item * -Recurse`);
- * - publishes or discards work with git: push (and force push), reset --hard, clean -f, checkout of
- *   paths / restore, config --global / --system;
- * - installs packages: npm / pnpm / yarn / bun add or install with a package name (or -g), pip /
- *   uv / poetry / pipx / conda / gem / cargo / go / composer / dotnet installs, and system package
- *   managers (apt, dnf, yum, pacman, apk, brew, snap, winget, choco, scoop, Install-Module …);
- * - downloads from the network (curl, wget, Invoke-WebRequest / iwr, Invoke-RestMethod / irm,
- *   Start-BitsTransfer, certutil -urlcache, WebClient) to anything but this computer, and above all
- *   pipes a download into a shell (`curl … | sh`, `iex (irm …)`);
- * - runs elevated: sudo, doas, su, pkexec, runas, gsudo, Start-Process -Verb RunAs;
- * - shuts down or restarts the computer;
- * - touches disks or partitions: mkfs, fdisk, parted, diskpart, format, Format-Volume, dd to a device …;
- * - changes system or global settings: setx, registry edits (reg, HKLM:/HKCU:), machine or user
- *   environment variables, npm/yarn/pip config set, execution policy, services, firewall, crontab.
- *
- * Commands wrapped in `bash -c`, `sh -c`, `cmd /c`, `powershell -Command` or `Invoke-Expression`
- * are looked into. The list errs towards asking: a false alarm costs one click.
- */
-
 export interface RiskContext {
-  /** The chat's folder, ideally already resolved through links (realpath). */
   root: string
-  /** The folder the command runs in (default: root). */
   cwd?: string
   shell: 'bash' | 'powershell'
-  /** Path rules: win32 = drive letters and case-insensitive; default from this computer. */
   platform?: 'win32' | 'posix'
-  /** The user's home folder, for ~ and $HOME (unknown = treated as outside). */
   home?: string
-  /** An earlier `cd` went somewhere that can't be worked out: relative paths count as outside. */
   unknownCwd?: boolean
 }
 
@@ -69,14 +34,11 @@ export const RISK = {
   system: 'Changes system or global settings'
 } as const
 
-// ─── Paths ────────────────────────────────────────────────────────────────────
-
 type PathMod = typeof posix
 
 const platformOf = (ctx: { platform?: 'win32' | 'posix' }): 'win32' | 'posix' => ctx.platform ?? (process.platform === 'win32' ? 'win32' : 'posix')
 const modOf = (platform: 'win32' | 'posix'): PathMod => (platform === 'win32' ? win32 : posix)
 
-/** Whether `p` is `root` or inside it (Windows: ignoring case). */
 function within(mod: PathMod, root: string, p: string, win: boolean): boolean {
   const a = win ? root.toLowerCase() : root
   const b = win ? p.toLowerCase() : p
@@ -93,10 +55,6 @@ const same = (mod: PathMod, a: string, b: string, win: boolean) => {
 const HOME_VARS = /^(\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$env:HOME|%USERPROFILE%|%HOMEPATH%|\$env:HOMEPATH)(?=$|[\\/])/i
 const NULL_TARGETS = /^(\/dev\/(null|stdout|stderr|tty)|\$null|nul)$/i
 
-/**
- * A path argument as an absolute path, 'provider' for PowerShell provider paths that aren't files
- * (Env:, Variable:, HKLM: — registry is checked on its own), or null when it can't be worked out.
- */
 function resolveArg(raw: string, ctx: RiskContext): string | 'provider' | null {
   const platform = platformOf(ctx)
   const mod = modOf(platform)
@@ -110,13 +68,10 @@ function resolveArg(raw: string, ctx: RiskContext): string | 'provider' | null {
   } else if (p === '~' || p.startsWith('~/') || p.startsWith('~\\')) {
     if (!ctx.home) return null
     p = ctx.home + p.slice(1)
-  } else if (p.startsWith('~')) return null // ~otheruser
-  // Variables, subexpressions and command substitutions: can't tell where they point.
+  } else if (p.startsWith('~')) return null
   if (/[$`%]/.test(p) || p.includes('$(')) return null
-  // PowerShell providers (Env:, HKLM:, Registry::…): two or more letters before the colon.
   if (/^[a-z]{2,}::?/i.test(p) && !/^[a-z]:/i.test(p)) return 'provider'
   if (ctx.unknownCwd && !mod.isAbsolute(p)) return null
-  // Globs: a bare * (or *.*) means everything in its folder; any other pattern, some files in it.
   const glob = p.search(/[*?[]/)
   if (glob >= 0) {
     const head = p.slice(0, glob)
@@ -130,7 +85,6 @@ function resolveArg(raw: string, ctx: RiskContext): string | 'provider' | null {
 
 type PathKind = 'delete' | 'move' | 'write'
 
-/** Why changing `abs` (an absolute path) is risky for this folder, or null. */
 function pathReason(abs: string, kind: PathKind, recursive: boolean, ctx: RiskContext): string | null {
   const win = platformOf(ctx) === 'win32'
   const mod = modOf(platformOf(ctx))
@@ -142,15 +96,10 @@ function pathReason(abs: string, kind: PathKind, recursive: boolean, ctx: RiskCo
     if (same(mod, abs, root, win)) return RISK.deleteFolder
   }
   if (within(mod, root, abs, win)) return null
-  // Scratch files and logs in the system temp folder (`> /tmp/dev.log`) are fine to write.
   if (kind === 'write' && !win && (within(mod, '/tmp', abs, false) || within(mod, '/var/tmp', abs, false)) && !same(mod, abs, '/tmp', false)) return null
   return kind === 'delete' ? RISK.deleteOutside : kind === 'move' ? RISK.moveOutside : RISK.writeOutside
 }
 
-/**
- * Why writing, deleting or moving `path` (relative to `root`, or absolute) is risky: it lies
- * outside the chat's folder, or (recursive deletes) it is a broad path. Pure; see pathRiskResolved.
- */
 export function pathRisk(root: string, path: string, kind: PathKind = 'write', opts: { platform?: 'win32' | 'posix'; home?: string; recursive?: boolean } = {}): string | null {
   const ctx: RiskContext = { root, shell: 'bash', platform: opts.platform, home: opts.home }
   const abs = resolveArg(path, ctx)
@@ -159,7 +108,6 @@ export function pathRisk(root: string, path: string, kind: PathKind = 'write', o
   return pathReason(abs, kind, !!opts.recursive, ctx)
 }
 
-/** Where `abs` really is: its nearest existing ancestor resolved through links, plus the rest. */
 async function real(abs: string): Promise<string> {
   let probe = abs
   const rest: string[] = []
@@ -174,7 +122,6 @@ async function real(abs: string): Promise<string> {
 
 const posixOrWin = (p: string): PathMod => (/^[a-z]:[\\/]|^\\\\/i.test(p) ? win32 : posix)
 
-/** pathRisk, also following links: a path inside the folder that leads outside it is risky too. */
 export async function pathRiskResolved(root: string, path: string, kind: PathKind = 'write', opts: { platform?: 'win32' | 'posix'; home?: string; recursive?: boolean } = {}): Promise<string | null> {
   const lexical = pathRisk(root, path, kind, opts)
   if (lexical) return lexical
@@ -184,17 +131,12 @@ export async function pathRiskResolved(root: string, path: string, kind: PathKin
   return pathReason(await real(abs), kind, !!opts.recursive, { root: rootReal, shell: 'bash', platform: opts.platform, home: opts.home })
 }
 
-// ─── Command parsing ──────────────────────────────────────────────────────────
-
 interface Segment {
   words: string[]
-  /** Redirect targets (`> file`, `>> file`). */
   redirects: string[]
-  /** This segment reads the previous one's output (`a | b`). */
   piped: boolean
 }
 
-/** Split a command line into simple commands (on ; && || | & and newlines) and their words, honouring quotes. */
 export function parseCommand(command: string, shell: 'bash' | 'powershell'): Segment[] {
   const out: Segment[] = []
   let words: string[] = []
@@ -265,18 +207,15 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
         flushSeg(false)
         continue
       }
-      // PowerShell's call operator `& "C:\tool.exe"` starts a command; bash's `&` ends one.
       if (shell === 'powershell' && !word) continue
       flushSeg(false)
       continue
     }
     if (c === '>') {
-      // An fd prefix (2>, *>) belongs to the redirect, not the word before it.
       if (/^[0-9*]$/.test(word)) word = ''
       flushWord()
       if (command[i + 1] === '>') i++
       if (command[i + 1] === '&') {
-        // 2>&1: a stream merge, no file.
         i++
         while (i + 1 < command.length && /[0-9-]/.test(command[i + 1])) i++
         continue
@@ -285,7 +224,6 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
       continue
     }
     if (c === '<' && shell === 'bash' && command[i + 1] === '(') {
-      // Process substitution: read as its own command.
       flushSeg(false)
       i++
       continue
@@ -295,7 +233,6 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
       continue
     }
     if ((c === '(' || c === ')') && !word) {
-      // Subshells / PowerShell subexpressions: their insides are commands too.
       flushSeg(false)
       continue
     }
@@ -309,8 +246,6 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
   return out
 }
 
-// ─── Command rules ────────────────────────────────────────────────────────────
-
 const prog = (w: string) =>
   w
     .split(/[\\/]/)
@@ -320,7 +255,6 @@ const prog = (w: string) =>
 
 const isUrl = (w: string) => /^(https?|ftp):\/\//i.test(w)
 const LOCAL_HOST = /^(https?:\/\/)?(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|::1|host\.docker\.internal)([:/]|$)/i
-/** A URL, or a bare host curl/wget would fetch (example.com/x), that isn't this computer. */
 const remoteUrl = (w: string) => (isUrl(w) || /^www\./i.test(w) || /^[\w-]+(\.[\w-]+)*\.(com|org|net|io|dev|co|app|ai|gov|edu|xyz|me|info|cloud)(:\d+)?(\/|$)/i.test(w)) && !LOCAL_HOST.test(w)
 
 const DELETE = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'trash-put', 'remove-item', 'ri', 'del', 'erase', 'rd'])
@@ -334,14 +268,11 @@ const SHUTDOWN = new Set(['shutdown', 'reboot', 'poweroff', 'halt', 'restart-com
 const DISK = new Set(['fdisk', 'sfdisk', 'gdisk', 'cfdisk', 'parted', 'diskpart', 'wipefs', 'format-volume', 'clear-disk', 'initialize-disk', 'new-partition', 'remove-partition', 'resize-partition', 'set-disk', 'set-partition', 'diskutil', 'mkswap'])
 const SYS_PKG = new Set(['apt', 'apt-get', 'aptitude', 'dnf', 'yum', 'zypper', 'brew', 'port', 'snap', 'flatpak', 'winget', 'choco', 'scoop', 'pipx', 'conda', 'mamba', 'gem'])
 const SYSTEM = new Set(['setx', 'regedit', 'set-executionpolicy', 'bcdedit', 'netsh', 'new-service', 'set-service', 'remove-service', 'launchctl', 'chsh', 'update-alternatives', 'set-mppreference', 'add-mppreference', 'new-netfirewallrule', 'set-netfirewallprofile', 'set-netfirewallrule', 'ufw', 'iptables', 'sysctl', 'visudo', 'usermod', 'useradd', 'userdel', 'passwd', 'net'])
-/** PowerShell parameters whose value is a path. */
 const PATH_PARAMS = new Set(['-path', '-literalpath', '-lp', '-pspath', '-destination', '-filepath', '-target', '-name', '-newname'])
-/** PowerShell parameters that take a value that isn't a path. */
 const VALUE_PARAMS = new Set(['-erroraction', '-ea', '-filter', '-include', '-exclude', '-value', '-encoding', '-itemtype', '-type', '-credential', '-stream', '-verb', '-argumentlist', '-workingdirectory', '-propertytype', '-scope', '-depth', '-outvariable', '-warningaction', '-informationaction', '-inputobject', '-delimiter', '-width'])
 
 interface Args {
   flags: string[]
-  /** Positional arguments and values of path parameters. */
   paths: string[]
 }
 
@@ -375,7 +306,6 @@ function splitArgs(words: string[], ctx: RiskContext): Args {
       flags.push(w)
       continue
     }
-    // cmd.exe switches (/s /q) on Windows.
     if (win && /^\/[a-z?]{1,2}(:\S*)?$/i.test(w)) {
       flags.push(w.toLowerCase())
       continue
@@ -388,7 +318,6 @@ function splitArgs(words: string[], ctx: RiskContext): Args {
 const recursiveFlag = (flags: string[], ps: boolean) =>
   flags.some((f) => (ps ? /^-r/i.test(f) : /^-[a-z]*r/i.test(f) || f === '--recursive') || /^\/s$/i.test(f))
 
-/** Why changing these paths is risky (first reason found). */
 function pathsReason(paths: string[], kind: PathKind, recursive: boolean, ctx: RiskContext, targets: string[]): string | null {
   for (const raw of paths) {
     if (NULL_TARGETS.test(raw)) continue
@@ -402,7 +331,6 @@ function pathsReason(paths: string[], kind: PathKind, recursive: boolean, ctx: R
   return null
 }
 
-/** The git subcommand and its arguments, past global options (-C dir, -c k=v, --no-pager…). */
 function gitArgs(words: string[]): string[] {
   let i = 1
   while (i < words.length && words[i].startsWith('-')) i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(words[i]) ? 2 : 1
@@ -445,7 +373,6 @@ function installReason(p: string, words: string[], ctx: RiskContext): string | n
     if (p === 'npm' && sub === 'set') return RISK.system
     if (!sub || !NODE_INSTALL.has(sub)) return null
     if (global) return RISK.installGlobal
-    // A bare `npm install` restores the lockfile's packages; naming one adds it.
     return paths.length > 1 ? RISK.install : null
   }
   if (p === 'pip' || p === 'pip3') return sub === 'install' ? RISK.install : sub === 'config' && paths[1] === 'set' ? RISK.system : null
@@ -478,7 +405,6 @@ const INNER: Record<string, { flag: RegExp; shell: 'bash' | 'powershell' }> = {
 
 interface Found {
   reason: string | null
-  /** Paths the command changes, for following links afterwards. */
   targets: { abs: string; kind: PathKind; recursive: boolean }[]
 }
 
@@ -491,13 +417,11 @@ function analyze(command: string, ctx: RiskContext, depth = 0): Found {
   const webClient = /\b(downloadstring|downloadfile|net\.webclient)\b/.test(text) || /certutil(\.exe)?\s+.*-urlcache/.test(text)
   const fetcher = /(^|[\s(|;&$"'])(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(\.exe)?\s/.test(text)
   const remote = webClient || (fetcher && command.split(/[\s"'()|;&]+/).some(remoteUrl))
-  // A download handed straight to an interpreter.
   const interpreter = (words: string[]) => SHELLS.has(prog(words.find((w) => !ELEVATE.has(prog(w)) && !w.startsWith('-')) ?? ''))
   const interpreted = segments.some((s, i) => i > 0 && s.piped && interpreter(s.words)) || /\b(iex|invoke-expression)\b/.test(text) || /<\(\s*(curl|wget)/.test(text) || /\$\(\s*(curl|wget|irm|iwr)/.test(text)
   if (remote && interpreted) return { reason: RISK.runDownload, targets }
   let cur = ctx
   for (const seg of segments) {
-    // `cd somewhere && rm -rf build`: later paths are relative to where it went.
     const first = seg.words[0] ? prog(seg.words[0]) : ''
     if (CD.has(first)) {
       const arg = seg.words.slice(1).find((w) => !w.startsWith('-'))
@@ -516,7 +440,6 @@ function analyze(command: string, ctx: RiskContext, depth = 0): Found {
 function segmentReason(seg: Segment, ctx: RiskContext, targets: Found['targets'], depth: number): string | null {
   const ps = ctx.shell === 'powershell'
   let words = seg.words
-  // Redirects write files.
   for (const r of seg.redirects) {
     if (NULL_TARGETS.test(r)) continue
     const abs = resolveArg(r, ctx)
@@ -526,13 +449,11 @@ function segmentReason(seg: Segment, ctx: RiskContext, targets: Found['targets']
     const why = pathReason(abs, 'write', false, ctx)
     if (why) return why
   }
-  // Leading VAR=value assignments and wrappers that run the rest.
   while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]) && !ps) words = words.slice(1)
   if (!words.length) return null
   let p = prog(words[0])
   if (ELEVATE.has(p)) return RISK.elevated
   while (['env', 'nohup', 'time', 'command', 'exec', 'nice', 'timeout', 'xargs', 'stdbuf', 'npx', 'call'].includes(p) && words.length > 1) {
-    // npx runs a local tool; the tool itself is what to look at. `timeout 5 cmd`, `nice -n 5 cmd`: skip their options.
     let i = 1
     while (i < words.length && (words[i].startsWith('-') || /^\d+[smhd]?$/.test(words[i]) || /^[A-Za-z_]\w*=/.test(words[i]))) i++
     if (p === 'xargs' && i < words.length && (DELETE.has(prog(words[i])) || MOVE.has(prog(words[i])))) return RISK.deleteOutside
@@ -544,7 +465,6 @@ function segmentReason(seg: Segment, ctx: RiskContext, targets: Found['targets']
   }
   const lower = words.map((w) => w.toLowerCase())
 
-  // Commands wrapped in another shell.
   const inner = INNER[p]
   if (inner && depth < 3) {
     const at = lower.findIndex((w, i) => i > 0 && inner.flag.test(w))
@@ -597,22 +517,18 @@ function segmentReason(seg: Segment, ctx: RiskContext, targets: Found['targets']
   if (DOWNLOAD.has(p) || p === 'certutil') {
     if (words.slice(1).some(remoteUrl)) return RISK.download
     if (p === 'certutil' && lower.includes('-urlcache')) return RISK.download
-    // A URL that comes from a variable could be anywhere.
     if (p !== 'curl' && p !== 'wget' && words.slice(1).some((w) => /^\$/.test(w))) return RISK.download
   }
 
-  // Deleting, moving, copying and writing files.
   const { flags, paths } = splitArgs(words.slice(1), ctx)
   if (DELETE.has(p)) return trackPaths(paths, 'delete', recursiveFlag(flags, ps), ctx, targets)
   if (MOVE.has(p)) return trackPaths(paths, 'move', false, ctx, targets)
   if (COPY.has(p)) {
-    // The destination: -Destination's value, else the last argument (robocopy: the second).
     const named = ps ? lower.findIndex((w) => w === '-destination') : -1
     const dest = named >= 0 && named + 1 < words.length ? [words[named + 1]] : p === 'robocopy' ? paths.slice(1, 2) : paths.slice(-1)
     return trackPaths(dest, 'write', false, ctx, targets)
   }
   if (WRITE.has(p)) {
-    // chmod 755 file / chown user file: the first argument is the mode or owner.
     const files = ['chmod', 'chown', 'chgrp'].includes(p) ? paths.slice(1) : ['ln'].includes(p) ? paths.slice(-1) : paths
     return trackPaths(files, 'write', false, ctx, targets)
   }
@@ -630,12 +546,10 @@ function trackPaths(paths: string[], kind: PathKind, recursive: boolean, ctx: Ri
   return why
 }
 
-/** Why running `command` needs a person's go-ahead in Manual mode (shown on the approval card), or null. */
 export function commandRisk(command: string, ctx: RiskContext): string | null {
   return analyze(command, ctx).reason
 }
 
-/** commandRisk, also following links: changing a path inside the folder that leads outside it is risky too. */
 export async function commandRiskResolved(command: string, ctx: RiskContext): Promise<string | null> {
   const found = analyze(command, ctx)
   if (found.reason) return found.reason

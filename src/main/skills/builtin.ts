@@ -2,14 +2,8 @@ import type { SkillInput } from '@shared/types'
 import type { Kv } from '../core/db'
 import type { SkillService } from './skills'
 
-/**
- * Skills Cloth ships with. Each is added to the skills folder once; one the user deletes or
- * edits stays that way (`builtin.skillsSeeded` remembers what was added).
- */
 export const BUILTIN_SKILLS: SkillInput[] = [
   {
-    // Adapted from pstack's create-verification-skill and maintain-verification-skill
-    // (https://github.com/cursor/plugins/tree/main/pstack, MIT licence).
     name: 'verify-guide',
     description:
       "How to write and keep up a project's verification guide (docs/verify/README.md): how an agent launches the app, checks it is healthy, drives it as its user would, captures evidence and cleans up. Use when a project has no guide yet, when a guide is wrong or out of date, or when Spec → Ship's Build asks for one.",
@@ -75,7 +69,6 @@ fix the guide, prove that part again, and say so.
 `
   },
   {
-    // Built on Sculta's declarative Sculta-Pipe engine (https://github.com/wrong-nebula/sculta).
     name: '3d-modeling',
     description:
       'Expert 3D CAD, product design, and watertight polyhedral modeling using Cloth’s built-in Sculta tools (sculta_eval, sculta_inspect, sculta_tx, sculta_export). Use whenever designing, modifying, inspecting, rendering, or exporting 3D models, mechanical parts, enclosures, brackets, gears, threads, props, architectural forms, .glb, analytic B-rep .step, .3mf, .stl, .obj, 4-view .png studio previews, or dimensioned .svg blueprints.',
@@ -409,7 +402,6 @@ function applyMacroRealism(material, giUniforms, { mode = 'wall', wallHeight = 2
 
 const SEEDED_KEY = 'builtin.skillsSeeded'
 
-/** Adds the built-in skills that are missing and were never added before. Returns their names. */
 export async function seedBuiltinSkills(skills: Pick<SkillService, 'list' | 'create'>, kv: Pick<Kv, 'get' | 'set'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
   const seeded = kv.get<string[]>(SEEDED_KEY, [])
   const have = new Set((await skills.list()).map((s) => s.name))

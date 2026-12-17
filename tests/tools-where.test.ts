@@ -12,9 +12,7 @@ describe('where tools work', () => {
       expect(t.where.apps, t.name).toBe(shared.has(t.name))
     }
     const by = Object.fromEntries(describeBuiltins().map((t) => [t.name, t.where]))
-    // Only the chat plans with you, asks you, or starts subagents.
     for (const n of ['todo_write', 'ask_user', 'task']) expect(by[n]).toMatchObject({ subagents: false, flows: false })
-    // Flow steps have no shell or code intelligence.
     expect(by.lsp.flows).toBe(false)
   })
 

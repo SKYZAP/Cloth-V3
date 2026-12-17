@@ -12,11 +12,8 @@ describe('ordering chats by hand', () => {
     const list = services.chat.reorder([c.id, a.id, b.id])
     const order = (id: string) => list.find((x) => x.id === id)?.sortOrder
     expect([order(c.id), order(a.id), order(b.id)]).toEqual([0, 1, 2])
-    // Not activity: the last-updated times stay.
     for (const x of list) expect(x.updatedAt).toBe(before.get(x.id))
-    // Kept through another change.
     expect(services.chat.update(a.id, { title: 'Renamed' }).sortOrder).toBe(1)
-    // Cleared: back to newest first.
     const cleared = services.chat.reorder([], [a.id, b.id, c.id])
     expect(cleared.every((x) => (x.sortOrder ?? null) === null)).toBe(true)
   })

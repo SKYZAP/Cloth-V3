@@ -4,12 +4,6 @@ import YAML from 'yaml'
 import { DEFAULT_AGENT_SETUP, type Agent, type AgentBuiltin } from '@shared/types'
 import type { ConfigFiles } from '../core/config-files'
 
-/*
- * Agents as files: ~/.cloth/agents/<name>.md, a Markdown file whose front matter says who the agent is and what
- * it may use, and whose body is its instructions. The same shape as Claude Code's and GitHub Copilot's agent files
- * (name, description, then the prompt), with Cloth's own settings as more front-matter keys.
- */
-
 export const AGENTS_DIR = 'agents'
 
 export type AgentConfig = Omit<Agent, 'id' | 'name' | 'builtin' | 'createdAt' | 'updatedAt'>
@@ -19,13 +13,11 @@ export interface AgentFile {
   name: string
   builtin: AgentBuiltin | null
   config: Partial<AgentConfig>
-  /** Its file name inside agents/. */
   file: string
   createdAt: number
   updatedAt: number
 }
 
-/** Front-matter keys besides name, description, id and builtin. */
 const CONFIG_KEYS = ['model', 'thinking', 'tier', 'look', 'memory', ...Object.keys(DEFAULT_AGENT_SETUP)] as (keyof AgentConfig)[]
 
 export function parseAgentFile(text: string, file: string): Omit<AgentFile, 'createdAt' | 'updatedAt'> | null {
@@ -38,7 +30,6 @@ export function parseAgentFile(text: string, file: string): Omit<AgentFile, 'cre
   for (const k of CONFIG_KEYS) if (fm[k] !== undefined) (config as Record<string, unknown>)[k] = fm[k]
   const stem = file.replace(/\.md$/i, '')
   return {
-    // A file written by hand has no id: its name is one, as long as the file keeps it.
     id: typeof fm.id === 'string' && fm.id.trim() ? fm.id.trim() : `agt_file_${stem}`,
     name,
     builtin: typeof fm.builtin === 'string' ? (fm.builtin as AgentBuiltin) : null,
@@ -47,7 +38,6 @@ export function parseAgentFile(text: string, file: string): Omit<AgentFile, 'cre
   }
 }
 
-/** The file for an agent: only settings that differ from the defaults go in the front matter. */
 export function agentFileText(a: Pick<AgentFile, 'id' | 'name' | 'builtin' | 'config'>): string {
   const fm: Record<string, unknown> = { name: a.name, description: a.config.purpose ?? '', id: a.id }
   if (a.builtin) fm.builtin = a.builtin
@@ -59,7 +49,6 @@ export function agentFileText(a: Pick<AgentFile, 'id' | 'name' | 'builtin' | 'co
   return `---\n${YAML.stringify(fm, { lineWidth: 0 }).trim()}\n---\n\n${(a.config.instructions ?? '').trim()}\n`
 }
 
-/** Every agent file that can be read; the others are listed as problems in Settings. */
 export function readAgentFiles(files: ConfigFiles): AgentFile[] {
   const dir = files.path(AGENTS_DIR)
   let names: string[] = []
@@ -97,7 +86,6 @@ export function readAgentFiles(files: ConfigFiles): AgentFile[] {
   return out
 }
 
-/** A file name for an agent: its name in kebab case, made unique among `taken`. */
 export function agentFileName(name: string, taken: Set<string>): string {
   const base =
     name

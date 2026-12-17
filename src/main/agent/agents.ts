@@ -32,7 +32,6 @@ const RESEARCHER_INSTRUCTIONS = `You research questions and report what you find
 - Say plainly when sources disagree, are old, or when you found nothing reliable. Never fill a gap with a guess.
 - Finish with a short answer first, then the evidence behind it.`
 
-/** The reviewer's first instructions. Rows still holding them exactly are moved to REVIEWER_INSTRUCTIONS. */
 export const REVIEWER_INSTRUCTIONS_V1 = `You review code changes and report problems. You never edit files.
 
 Start from what changed: the git diff, or the files you were pointed at. Read enough of the surrounding code to judge each change in context.
@@ -89,7 +88,6 @@ export const MERGER_INSTRUCTIONS = `You judge how safe a change is to merge, and
 
 Base every point on something you measured or read; never guess. If you could not check something (CI didn't run, gh isn't installed), say so.`
 
-/** Built-in agents: `fixed` holds what the user can't change; `seed` is where each starts. */
 const BUILTINS: Record<AgentBuiltin, { name: string; purpose: string; fixed: Partial<AgentConfig>; seed?: Partial<AgentConfig> }> = {
   designer: {
     name: 'Designer',
@@ -117,16 +115,10 @@ const BUILTINS: Record<AgentBuiltin, { name: string; purpose: string; fixed: Par
   }
 }
 
-/**
- * Scout and worker were built-in agents once; they are now only the access modes of a plain `task` job.
- * Their rows may still be in the database and are kept there (no data loss) but never listed or looked up.
- */
 const RETIRED_BUILTINS = ['scout', 'worker']
 const LIVE = `(builtin IS NULL OR builtin NOT IN (${RETIRED_BUILTINS.map((b) => `'${b}'`).join(', ')}))`
 
-/** Agents' memory files, in Cloth's config folder. */
 export const MEMORY_DIR = 'agent-memory'
-/** The most an agent's memory keeps (its oldest notes go first). */
 export const MEMORY_MAX = 12_000
 
 const DEFAULTS: AgentConfig = {
@@ -146,14 +138,12 @@ const toAgent = (f: AgentFile): Agent => ({
   builtin: f.builtin,
   ...DEFAULTS,
   ...f.config,
-  // Efforts saved before the four levels ('off', 'minimal') read as Light.
   thinking: normalizeEffortOrNull(f.config.thinking),
   look: cleanLook(f.config.look),
   createdAt: f.createdAt,
   updatedAt: f.updatedAt
 })
 
-/** An agent row an older Cloth kept in the database. */
 interface AgentRow {
   id: string
   name: string
@@ -168,7 +158,6 @@ Write in the second person ("You review…"). Be concrete: what to do first, how
 
 const REWRITE_SYSTEM = `You edit the instructions (system prompt) of an AI agent. Apply the requested change and keep everything else as it is unless it contradicts the change. Keep the same voice and format. Reply with the full new instructions only, no preamble.`
 
-/** Saved agents: a purpose, instructions, a model and what they may use. Every agent can run a chat and take work from other agents. */
 export class AgentService {
   constructor(
     private ctx: Ctx,
@@ -176,7 +165,6 @@ export class AgentService {
     private settings: SettingsService
   ) {}
 
-  /** The agent files as last read (null: read them again). */
   private cache: AgentFile[] | null = null
 
   private files(): AgentFile[] {
@@ -198,22 +186,18 @@ export class AgentService {
     return toAgent(f)
   }
 
-  /** The folder the agent files are in. */
   folder(): string {
     return this.settings.files.path(AGENTS_DIR)
   }
 
-  /** An agent file changed by hand: read them again. */
   reload(): void {
     this.cache = null
     this.changed()
   }
 
-  /** Writes an agent's file (renamed when its name changed), keeping its id. */
   private write(a: Pick<AgentFile, 'id' | 'name' | 'builtin' | 'config'>): void {
     const all = this.cache ?? readAgentFiles(this.settings.files)
     const current = all.find((x) => x.id === a.id)
-    // A file keeps its name until the agent is renamed (then it follows the new name).
     const file = current && current.name === a.name ? current.file : agentFileName(a.name, new Set(all.filter((x) => x.id !== a.id).map((x) => x.file.toLowerCase())))
     this.settings.files.writeText(`${AGENTS_DIR}/${file}`, agentFileText(a))
     if (current && current.file !== file) this.settings.files.remove(`${AGENTS_DIR}/${current.file}`)
@@ -224,19 +208,13 @@ export class AgentService {
     return !!this.ctx.db.prepare(`SELECT 1 FROM agents WHERE ${LIVE} LIMIT 1`).get()
   }
 
-  /**
-   * Agents an older Cloth kept in the database (or a test put there) move into agent files, keeping their ids.
-   * The rows are kept as `backup.agents`. Scout and Worker stay in the database (see foldRetired).
-   */
   private moveFromDatabase(): void {
     const rows = this.ctx.db.prepare(`SELECT id, name, builtin, config FROM agents WHERE ${LIVE}`).all() as unknown as AgentRow[]
     const existing = readAgentFiles(this.settings.files)
     this.cache = existing
     for (const r of rows) {
-      // Agents saved before every agent could work everywhere carry asChat / asSubagent; drop them.
       const { asChat: _c, asSubagent: _s, ...config } = json<Partial<AgentConfig> & { asChat?: unknown; asSubagent?: unknown }>(r.config, {})
       const builtin = (r.builtin as AgentBuiltin | null) ?? null
-      // A built-in already in the files stays as it is there.
       if (builtin && existing.some((f) => f.builtin === builtin)) continue
       this.write({ id: r.id, name: r.name, builtin, config: { ...DEFAULTS, ...config } })
       this.cache = readAgentFiles(this.settings.files)
@@ -246,19 +224,16 @@ export class AgentService {
     this.cache = null
   }
 
-  /** Where an agent's memory is kept: one Markdown file per agent, beside the agents' own files. */
   private memoryFile(id: string): string {
     if (!/^[\w-]+$/.test(id)) throw new Error('Not an agent id')
     return join(this.settings.files.path(MEMORY_DIR), `${id}.md`)
   }
 
-  /** An agent's memory notes ('' when it has none). */
   readMemory(id: string): string {
     const f = this.memoryFile(id)
     return existsSync(f) ? readFileSync(f, 'utf8') : ''
   }
 
-  /** Replace an agent's memory; '' forgets everything. Kept to MEMORY_MAX characters, newest last. */
   writeMemory(id: string, text: string): string {
     const f = this.memoryFile(id)
     const clean = text.replace(/\r\n/g, '\n').trim()
@@ -281,7 +256,6 @@ export class AgentService {
     }
   }
 
-  /** An agent by name, for delegation ("hand this to UI reviewer"). */
   byName(name: string): Agent | null {
     const n = name.trim().toLowerCase()
     return this.list().find((a) => a.name.toLowerCase() === n) ?? null
@@ -297,7 +271,6 @@ export class AgentService {
     const merged: AgentInput = { ...(template?.agent ?? {}), ...rest }
     const name = this.uniqueName(merged.name?.trim() || 'New agent')
     const id = newId('agt_')
-    // Every new agent gets its own look; a duplicate or an import keeps the one it came with.
     const config: AgentConfig = { ...DEFAULTS, look: randomLook(), ...pickConfig(merged) }
     this.write({ id, name, builtin: null, config })
     const made = this.get(id)
@@ -313,7 +286,6 @@ export class AgentService {
     if (!name) throw new Error('Give the agent a name')
     if (name.toLowerCase() !== cur.name.toLowerCase() && this.list().some((a) => a.id !== id && a.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already an agent called ${name}`)
     const { id: _i, name: _n, builtin: _b, createdAt: _c, updatedAt: _u, ...config } = { ...cur, ...pickConfig(patch) }
-    // A built-in keeps its name and the access its role depends on.
     const fixed = cur.builtin ? BUILTINS[cur.builtin].fixed : {}
     this.write({ id, name: cur.builtin ? cur.name : name, builtin: cur.builtin, config: { ...config, ...fixed } })
     const next = this.get(id)
@@ -332,7 +304,6 @@ export class AgentService {
     const cur = this.get(id)
     if (cur.builtin) throw new Error(`${cur.name} is built in; you can edit it but not delete it`)
     this.syncHistory(cur)
-    // Kept as it was, so it can be brought back from its history.
     this.record(id, 'deleted', origin, snapshotOf(cur), { changes: [] })
     const file = this.files().find((f) => f.id === id)!.file
     this.settings.files.remove(`${AGENTS_DIR}/${file}`)
@@ -341,7 +312,6 @@ export class AgentService {
     this.changed()
   }
 
-  /** An agent's history, newest first. Changes made to its file by hand since the last version are recorded first. */
   history(id: string): AgentVersion[] {
     const cur = this.find(id)
     if (cur) this.syncHistory(cur)
@@ -349,7 +319,6 @@ export class AgentService {
     return rows.map(fromRow)
   }
 
-  /** Agents deleted since history was kept, as their last version left them (newest first), so they can be restored. */
   deleted(): AgentVersion[] {
     const rows = this.ctx.db
       .prepare(`SELECT v.* FROM agent_versions v JOIN (SELECT agent_id, MAX(version) AS top FROM agent_versions GROUP BY agent_id) t ON v.agent_id = t.agent_id AND v.version = t.top WHERE v.action = 'deleted' ORDER BY v.created_at DESC`)
@@ -358,10 +327,6 @@ export class AgentService {
     return rows.map(fromRow).filter((v) => !live.has(v.agentId))
   }
 
-  /**
-   * Puts an agent back as `version` left it, as a new version (nothing in its history is lost). A deleted agent comes
-   * back under its old id; a built-in keeps its name and the access its role needs.
-   */
   rollback(id: string, version: number, origin: AgentChangeOrigin = { source: 'app' }): Agent {
     const row = this.ctx.db.prepare('SELECT * FROM agent_versions WHERE agent_id = ? AND version = ?').get(id, version) as unknown as VersionRow | undefined
     if (!row) throw new Error(`The agent has no version ${version}. Its history lists the versions there are.`)
@@ -373,7 +338,6 @@ export class AgentService {
       this.syncHistory(cur)
       if (sameSnapshot(snapshotOf(cur), { ...target.snapshot, builtin: cur.builtin })) throw new Error(`${cur.name} already matches version ${version}.`)
       const { builtin: _cb, name: _cn, ...want } = target.snapshot
-      // Settings added since that version keep their current values.
       const before = this.topVersion(id)
       this.update(id, { ...want, name }, { ...origin, note })
       if (this.topVersion(id) === before) throw new Error(`${cur.name} already matches version ${version} in everything that can change.`)
@@ -393,16 +357,11 @@ export class AgentService {
     return (this.ctx.db.prepare('SELECT MAX(version) AS v FROM agent_versions WHERE agent_id = ?').get(id) as { v: number | null }).v ?? 0
   }
 
-  /** The latest version was recorded as an edit by `update`; a rollback calls it what it is. */
   private relabel(id: string, action: AgentVersion['action']): Agent {
     this.ctx.db.prepare('UPDATE agent_versions SET action = ? WHERE agent_id = ? AND version = (SELECT MAX(version) FROM agent_versions WHERE agent_id = ?)').run(action, id, id)
     return this.get(id)
   }
 
-  /**
-   * Make sure the history ends with the agent as it is now: an agent made before history was kept gets its current
-   * state as version 1 ('saved'), and one whose file was changed by hand since gets that as a version of its own.
-   */
   private syncHistory(cur: Agent): void {
     const last = this.ctx.db.prepare('SELECT snapshot, action FROM agent_versions WHERE agent_id = ? ORDER BY version DESC LIMIT 1').get(cur.id) as { snapshot: string; action: string } | undefined
     const now = snapshotOf(cur)
@@ -415,7 +374,6 @@ export class AgentService {
   private record(agentId: string, action: AgentVersion['action'], origin: AgentChangeOrigin, snapshot: AgentSnapshot, opts: { changes?: string[] } = {}): void {
     const prev = this.ctx.db.prepare('SELECT version, snapshot FROM agent_versions WHERE agent_id = ? ORDER BY version DESC LIMIT 1').get(agentId) as { version: number; snapshot: string } | undefined
     const changes = opts.changes ?? (prev ? changedKeys(json<AgentSnapshot>(prev.snapshot, snapshot), snapshot) : [])
-    // An edit that changed nothing isn't a version.
     if (action === 'edited' && prev && !changes.length) return
     this.ctx.db
       .prepare('INSERT INTO agent_versions (id, agent_id, version, action, source, by, changes, note, snapshot, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -423,7 +381,6 @@ export class AgentService {
     this.ctx.emit('agents', { type: 'history', agentId })
   }
 
-  /** A name and purpose from a description, for the user to check before generating the agent. */
   async draft(description: string, model?: ModelRef | null, thinking: ThinkingLevel = 'off'): Promise<{ name: string; purpose: string }> {
     const ref = this.model(model)
     if (!description.trim()) throw new Error('Describe what the agent should do')
@@ -435,7 +392,6 @@ export class AgentService {
     return { name, purpose }
   }
 
-  /** Write the agent's instructions from the description and the checked draft, and save it. */
   async generate(input: { description: string; name: string; purpose: string; model?: ModelRef | null; thinking?: ThinkingLevel; look?: AgentLook | null }): Promise<Agent> {
     const ref = this.model(input.model)
     const prompt = [`Agent name: ${input.name}`, `Purpose: ${input.purpose}`, '', 'What the user asked for:', input.description.trim()].join('\n')
@@ -445,7 +401,6 @@ export class AgentService {
     return this.create({ name: input.name, purpose: input.purpose, instructions, ...(cleanLook(input.look) ? { look: cleanLook(input.look) } : {}) })
   }
 
-  /** The instructions with a change applied ("be stricter about mobile layouts"). Not saved. */
   async rewrite(instructions: string, request: string, model?: ModelRef | null, thinking: ThinkingLevel = 'off'): Promise<string> {
     const ref = this.model(model)
     if (!request.trim()) throw new Error('Say what to change')
@@ -468,7 +423,6 @@ export class AgentService {
     for (let i = 2; ; i++) if (!taken.has(`${name} ${i}`.toLowerCase())) return `${name} ${i}`
   }
 
-  /** Jobs each agent was handed by another agent today and the six days before, by agent id, with what runs now. */
   activity(now = Date.now()): Record<string, AgentActivity> {
     const dayStarts = weekDayStarts(now)
     const rows = this.ctx.db.prepare("SELECT name, at, ok FROM usage_events WHERE kind = 'agent' AND at >= ?").all(dayStarts[0]) as { name: string; at: number; ok: number }[]
@@ -491,10 +445,8 @@ export class AgentService {
     return out
   }
 
-  /** Jobs running now, by agent id, so the Agents page can show them as it opens. */
   private live = new Map<string, { descriptions: string[] }>()
 
-  /** Cloth handed `agentId` a job; the Agents page shows it travel out. */
   jobStarted(agentId: string, description: string): void {
     const l = this.live.get(agentId) ?? { descriptions: [] }
     l.descriptions.push(description)
@@ -502,7 +454,6 @@ export class AgentService {
     this.ctx.emit('agents', { type: 'job', agentId, state: 'start', description } satisfies AgentJobEvent)
   }
 
-  /** The job ended; its result goes back to Cloth. */
   jobEnded(agentId: string, description: string, ok: boolean): void {
     const l = this.live.get(agentId)
     if (l) {
@@ -513,7 +464,6 @@ export class AgentService {
     this.ctx.emit('agents', { type: 'job', agentId, state: ok ? 'done' : 'failed', description } satisfies AgentJobEvent)
   }
 
-  /** The built-ins exist as editable agents from the start (a deleted built-in file comes back). */
   private seeding = false
   private seed(): void {
     if (this.seeding) return
@@ -525,7 +475,6 @@ export class AgentService {
       for (const kind of Object.keys(BUILTINS) as AgentBuiltin[]) {
         if (files.some((f) => f.builtin === kind)) continue
         const b = BUILTINS[kind]
-        // An agent the user already made under this name (e.g. from the old Researcher template) becomes the built-in, keeping its setup.
         const mine = files.find((f) => !f.builtin && f.name.toLowerCase() === b.name.toLowerCase())
         if (mine) this.write({ id: mine.id, name: b.name, builtin: kind, config: { ...mine.config, ...b.fixed } })
         else this.write({ id: newId('agt_'), name: b.name, builtin: kind, config: { ...DEFAULTS, purpose: b.purpose, ...b.seed, ...b.fixed } })
@@ -538,7 +487,6 @@ export class AgentService {
     }
   }
 
-  /** A built-in still holding a text Cloth wrote and the user never changed gets the newer text; edited ones are left alone. */
   private upgradeBuiltins(files: AgentFile[]): void {
     const upgrades: { kind: AgentBuiltin; key: 'instructions' | 'purpose'; from: string; to: string }[] = [
       { kind: 'reviewer', key: 'instructions', from: REVIEWER_INSTRUCTIONS_V1, to: REVIEWER_INSTRUCTIONS },
@@ -559,10 +507,6 @@ export class AgentService {
     }
   }
 
-  /**
-   * Once: instructions the user gave the old Scout or Worker agent move to Settings → Subagents (which plain jobs
-   * now use), when those are empty. Scout's win over Worker's; the old rows stay in the database untouched.
-   */
   private foldRetired(): void {
     if (this.ctx.kv.get<boolean>('agents.retiredFolded', false)) return
     this.ctx.kv.set('agents.retiredFolded', true)
@@ -581,7 +525,6 @@ export class AgentService {
 }
 
 const KEYS: (keyof AgentConfig)[] = ['purpose', 'instructions', 'model', 'thinking', 'tier', 'look', 'memory', ...(Object.keys(DEFAULT_AGENT_SETUP) as (keyof AgentConfig)[])]
-/** Midnight (local) of today and each of the six days before, oldest first. */
 export function weekDayStarts(now: number): number[] {
   const d = new Date(now)
   d.setHours(0, 0, 0, 0)
@@ -620,7 +563,6 @@ const fromRow = (r: VersionRow): AgentVersion => ({
   snapshot: json<AgentSnapshot>(r.snapshot, {} as AgentSnapshot)
 })
 
-/** Everything that defines an agent, in a fixed key order. */
 export function snapshotOf(a: Agent): AgentSnapshot {
   const { id: _i, createdAt: _c, updatedAt: _u, ...rest } = a
   return Object.fromEntries(Object.keys(rest).sort().map((k) => [k, rest[k as keyof typeof rest]])) as AgentSnapshot
@@ -628,7 +570,6 @@ export function snapshotOf(a: Agent): AgentSnapshot {
 
 const stable = (v: unknown): string => JSON.stringify(v ?? null)
 
-/** The settings that differ between two versions, in the order people read an agent: name, purpose, instructions, then the rest. */
 export function changedKeys(a: Partial<AgentSnapshot>, b: Partial<AgentSnapshot>): string[] {
   const first = ['name', 'purpose', 'instructions', 'model', 'thinking', 'tier']
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'builtin')

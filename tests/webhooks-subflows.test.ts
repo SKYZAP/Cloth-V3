@@ -35,12 +35,10 @@ describe('Webhooks, sub-workflows and multi-repo worktrees', () => {
         edges: [edge('t', 'sub'), edge('sub', 'out')]
       })
 
-      // Direct subworkflow composition run
       const run = await services.workflows.run(parent.id, { val: 10 }, 'manual')
       expect(run.status).toBe('ok')
       expect(run.output).toBe(21)
 
-      // HTTP webhook endpoint rejects missing/wrong secret with 401 and accepts valid secret with 202
       const bad = await fetch(`http://127.0.0.1:${port}/hooks/${parent.id}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-webhook-secret': 'wrong' },

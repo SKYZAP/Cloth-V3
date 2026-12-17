@@ -7,7 +7,6 @@ import { parseJsonLoose } from './core/llm-json'
 const HISTORY_KEY = 'evals.history'
 const MAX_HISTORY = 30
 
-/** Deterministic assertions over a model's response text. */
 export function gradeDeterministic(output: string, c: EvalCase): { passed: boolean; failures: string[]; score: number } {
   const failures: string[] = []
   const lower = output.toLowerCase()
@@ -30,10 +29,6 @@ export function gradeDeterministic(output: string, c: EvalCase): { passed: boole
   return { passed: failures.length === 0, failures, score }
 }
 
-/**
- * Built-in Eval Suite & Side-by-Side Model Arena Runner.
- * Evaluates prompts and assertions across multiple models concurrently with optional LLM-as-judge scoring.
- */
 export class EvalService {
   constructor(
     private ctx: Ctx,
@@ -110,7 +105,6 @@ export class EvalService {
     return report
   }
 
-  /** Run the exact same prompt across 2+ models side-by-side, with optional blind LLM judge ranking. */
   async compareModels(input: {
     prompt: string
     system?: string

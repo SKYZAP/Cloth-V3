@@ -12,15 +12,9 @@ import { Devices, GB, live, message, tokens } from '../run/shared'
 import { useLocal } from './local'
 import { useModelsUi } from './ui'
 
-/** A number box's text: blank for unset. */
 const numText = (n: number | undefined | null) => (n === undefined || n === null ? '' : String(n))
-/** Blank → undefined, a number → it, anything else → NaN (refused). */
 const parseNum = (s: string) => (s.trim() === '' ? undefined : Number(s))
 
-/**
- * How llama.cpp runs one local model: context (a slider, with the memory it needs and whether it fits on the
- * GPU), thinking, and llama-server's other options. Saving restarts it when it's running.
- */
 export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; open: boolean; onClose(): void }) {
   const hardware = useLocal((s) => s.hardware)
   const engines = useLocal((s) => s.engines)
@@ -49,7 +43,7 @@ export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; ope
     })
     setMeta(null)
     if (runner.modelPath) void api.runs.modelMeta(runner.id).then(setMeta, () => undefined)
-  }, [open, runner.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, runner.id])
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }))
   const gpuLayers = f.gpuLayers?.trim() ? Number(f.gpuLayers) : 99

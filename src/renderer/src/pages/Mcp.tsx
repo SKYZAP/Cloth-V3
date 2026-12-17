@@ -19,12 +19,6 @@ type Filter = 'all' | 'out' | 'in'
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-/**
- * Extensions → MCP servers (layout C): on the left, whether other apps can use Cloth, folded to one line, above
- * the list of servers Cloth's chats use; on the right, the picked server's details. With no servers yet, a
- * starting page instead. Activity is the log of tool calls either way. Add server opens a dialog with the MCP
- * registry, imports and paste.
- */
 export function McpPage() {
   const [status, setStatus] = useCachedState<McpStatus | null>('mcp:status', null)
   const [outCalls, setOutCalls] = useCachedState<McpCallLog[]>('mcp:outCalls', [])
@@ -96,7 +90,6 @@ export function McpPage() {
   )
 }
 
-/** Cloth's server couldn't start (often the port is taken): what happened and the fix, pinned to the bottom. */
 function PortProblem({ status, setStatus, onUsePort }: { status: McpStatus; setStatus(s: McpStatus): void; onUsePort(p: number): void }) {
   return (
     <div role="alert" className="absolute inset-x-6 bottom-4 z-30 mx-auto flex max-w-[900px] flex-wrap items-center gap-3 rounded-xl border border-warn/40 bg-elev-2 px-4 py-2.5 text-ui shadow-lg shadow-black/40">
@@ -115,7 +108,6 @@ function PortProblem({ status, setStatus, onUsePort }: { status: McpStatus; setS
   )
 }
 
-/** Every tool call either way, newest first: chats calling servers, and apps calling Cloth. */
 function Activity({ calls }: { calls: McpCallLog[] }) {
   const [filter, setFilter] = useState<Filter>('all')
   const shown = calls.filter((c) => filter === 'all' || c.direction === filter)

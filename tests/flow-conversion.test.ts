@@ -12,7 +12,6 @@ function open(dataDir: string) {
   return createServices({ dataDir, secrets: plainSecrets, dbFile: join(dataDir, 'cloth.db'), sidecarsDir: join(REPO, 'sidecars'), examplesDir: join(REPO, 'resources', 'examples') })
 }
 
-/** Modelled on a "Daily NestJS Knowledge Base Refresh" flow: cron → web search → fetch → agent → ingest tool → output. */
 function nestjsRefresh(kbId: string): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
   return {
     nodes: [
@@ -116,7 +115,6 @@ describe('converting flows into automations', () => {
     expect(row).toMatchObject({ id: flow.id, name: 'Daily NestJS Knowledge Base Refresh', cron: '0 6 * * *', cron_enabled: 1 })
     expect(JSON.parse(row.graph).nodes).toHaveLength(6)
 
-    // Again: nothing left to convert, no new backups.
     expect(next.workflows.convertFlows()).toEqual([])
     expect(readdirSync(dir)).toHaveLength(1)
     next.workflows.stopScheduler()

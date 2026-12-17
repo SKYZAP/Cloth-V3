@@ -68,28 +68,23 @@ export function ChatView({
   projects: Project[]
   onArchive(on: boolean): void
   onDelete(): void
-  /** Every chat, for the header's switchers. */
   chats: ChatSession[]
   onOpen(id: string): void
   onNewChat(projectId: string | null): void
   onFork(session: ChatSession): void
 }) {
   const titleInput = useRef<HTMLInputElement>(null)
-  // The title is the chat switcher; Rename (in the ··· menu) turns it into a box to type in.
   const [renamingTitle, setRenamingTitle] = useState(false)
   useEffect(() => setRenamingTitle(false), [session.id])
   const side = useSideBySide()
   const cachedMsgs = chatMessagesCache.get(session.id)
   const [messages, setMessages] = useState<UiMessage[]>(() => cachedMsgs ?? [])
   const msgsSynced = useRef(cachedMsgs !== undefined)
-  // The box starts with what was left unsent in this chat last time.
   const [draft, setDraft] = useState(() => loadUnsent(session.id))
-  // A message another page started for this chat (Boards' "Open in chat"): in the box, ready to edit and send.
   useEffect(() => {
     const text = takeDraft(session.id)
     if (text) setDraft(text)
   }, [session.id])
-  // Kept as you type (a moment after you stop), and on leaving the chat or closing Cloth, so it's never lost.
   const latestDraft = useRef(draft)
   latestDraft.current = draft
   useEffect(() => {
@@ -122,7 +117,6 @@ export function ChatView({
   const lastEscRef = useRef(0)
   const reconnectTick = useApp((s) => s.reconnectTick)
   const [attachments, setAttachments] = useState<Pending[]>([])
-  // Attachments left unsent in this chat come back with its text; they're saved whenever they change, once loaded.
   const filesLoaded = useRef(false)
   useEffect(() => {
     let cancelled = false
@@ -140,20 +134,15 @@ export function ChatView({
     if (filesLoaded.current) void saveUnsentFiles(session.id, attachments)
   }, [attachments, session.id])
   const [dragging, setDragging] = useState(false)
-  // A one-off prompt in the empty message box (after "Change the plan…"); cleared on send.
   const [hint, setHint] = useState<string | null>(null)
-  // Messages written while the chat works: sent in order once it's free (lib/queue.ts).
   const queued = useQueue((s) => s.bySession[session.id]) ?? NO_QUEUE
-  // Backup to the end-of-reply drain in ChatPage: whenever this chat stops working, its queue moves on.
   useEffect(() => {
     if (!running) void drain(session.id)
   }, [running, session.id])
-  // Nudges the agent hasn't read yet (kept in step by ChatPage's 'nudges' events; fetched again when the chat opens).
   const nudges = useQueue((s) => s.nudges[session.id]) ?? NO_NUDGES
   useEffect(() => {
     void api.chat.nudges(session.id).then((p) => setNudges(session.id, p), () => undefined)
   }, [session.id])
-  /** Hand a message to the running agent for its next step; if it isn't running after all, it waits in the queue. */
   const nudge = (m: Omit<QueuedMessage, 'id'>) =>
     void api.chat.nudge(session.id, m).catch((e: unknown) => {
       requeue(session.id, [m])
@@ -161,7 +150,6 @@ export function ChatView({
       if (!/isn't running/i.test(msg)) useApp.getState().toast(`Couldn’t nudge, so it was queued: ${msg}`, 'error')
       else void drain(session.id)
     })
-  /** Send a queued message now: while the chat works, as a nudge for its next step (nothing stops). */
   const sendNow = (m: QueuedMessage) => {
     if (!running) {
       promote(session.id, m.id)
@@ -175,7 +163,6 @@ export function ChatView({
     setDraft((d) => (d.trim() ? `${d}\n${m.text}` : m.text))
     textarea.current?.focus()
   }
-  // Spec → Ship picked but not started: the next message is the idea it starts from.
   const [specArmed, setSpecArmedState] = useState(() => specWaiting.has(session.id))
   const setSpecArmed = (on: boolean) => {
     if (on) specWaiting.add(session.id)
@@ -191,11 +178,9 @@ export function ChatView({
   const textarea = useRef<HTMLTextAreaElement>(null)
   const mirror = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
-  /** The scroll position at the last scroll event: only a scroll upward leaves the bottom. */
   const lastTop = useRef(0)
   const [away, setAway] = useState(false)
   const [unseen, setUnseen] = useState(false)
-  // Messages present when the chat opened render still; anything after animates in.
   const initialIds = useRef<Set<string> | null>(cachedMsgs ? new Set(cachedMsgs.map((m) => m.id)) : null)
 
   useEffect(() => {
@@ -206,7 +191,6 @@ export function ChatView({
     if (!session.agentId) return setAgent(null)
     void api.agents.list().then((list) => setAgent(list.find((a) => a.id === session.agentId) ?? null), () => undefined)
   }, [session.agentId])
-  // Saved agents the message can tag with @name.
   const loadAgents = () => void api.agents.list().then(setSavedAgents, () => undefined)
   useEffect(loadAgents, [])
   useEvent('agents', (e) => e.type === 'changed' && loadAgents())
@@ -260,7 +244,6 @@ export function ChatView({
       cancelPendingMsgs()
     }
   }, [session.id])
-  // Quietly re-sync after mobile/remote reconnect without losing unsent drafts or scroll.
   useEffect(() => {
     if (!reconnectTick) return
     void api.chat.messages(session.id).then((ms) => {
@@ -284,7 +267,6 @@ export function ChatView({
 
   useEvent('chat', (e) => {
     if (e.sessionId !== session.id) return
-    // The model's limits changed (read again in the background), or the setup did: the meter looks again.
     if (e.type === 'setup') refreshUsage()
     if (e.type === 'message') {
       pendingMsgs.current.set(e.message.id, e.message)
@@ -298,7 +280,6 @@ export function ChatView({
     if (e.type === 'compacted') {
       cancelPendingMsgs()
       setCompacting(false)
-      // Keep a message sent while summarising: it shows before it is saved, so the reload doesn't have it yet.
       void api.chat.messages(session.id).then((ms) =>
         setMessages((cur) => {
           const ids = new Set(ms.map((m) => m.id))
@@ -340,14 +321,11 @@ export function ChatView({
   useEffect(() => {
     if (!stick.current && messages.length) setUnseen(true)
   }, [messages])
-  // Another chat opens at its newest message.
   useEffect(() => {
     stick.current = true
     setAway(false)
     setUnseen(false)
   }, [session.id])
-  // The conversation grew or shrank without a scroll (a card folded, the last turn reloaded, nothing left to scroll):
-  // "Jump to latest" shows only while there really is more below.
   useEffect(() => {
     const el = scroller.current
     const log = el?.firstElementChild
@@ -372,7 +350,6 @@ export function ChatView({
     }
   }, [messages, running])
 
-  // Opening a chat puts the cursor in its message box (not on the phone: that would pop the keyboard).
   useEffect(() => {
     if (!isMobile) textarea.current?.focus()
     setHint(null)
@@ -387,29 +364,24 @@ export function ChatView({
 
   const [titling, setTitling] = useState(false)
   const update = async (patch: Partial<ChatSession>) => {
-    // Show the change at once (a model, an effort, a mode); keep per-chat edits local by default.
     onChange({ ...session, ...patch })
     const s = await attempt(() => api.chat.update(session.id, patch, { local: true }))
     onChange(s ?? session)
   }
 
-  // Skills are invoked inline: every "/name" in the message that names an installed skill.
   const known = useMemo(() => new Set(skills.map((sk) => sk.name)), [skills])
   const inline = useMemo(() => invokedSkills(draft, known), [draft, known])
-  // Agents are tagged inline: every "@slug" that names a saved agent (not the one this chat runs as).
   const taggable = useMemo(() => savedAgents.filter((a) => a.id !== session.agentId), [savedAgents, session.agentId])
   const agentsBySlug = useMemo(() => new Map(taggable.map((a) => [agentSlug(a.name), a.name] as const)), [taggable])
   const slugs = useMemo(() => new Set(agentsBySlug.keys()), [agentsBySlug])
   const tagged = useMemo(() => mentionedAgents(draft, slugs), [draft, slugs])
 
-  /** `later`: while the chat works, wait for the reply to finish instead of nudging it. */
   const send = async (text = draft, later = false) => {
     const t = text.trim()
     const files = attachments
     const withSkills = invokedSkills(t, known)
     const withAgents = mentionedAgents(t, slugs).map((slug) => agentsBySlug.get(slug)!)
     if (!t && !files.length) return
-    // Still working: a nudge the agent reads after its current step, or (asked for) a message that waits for the reply to end.
     if (running) {
       const m = { text: t, skills: withSkills, agents: withAgents, attachments: files.map(({ name, mimeType, data }) => ({ name, mimeType, data })) }
       if (later) enqueue(session.id, m)
@@ -433,7 +405,6 @@ export function ChatView({
       await api.chat.send(session.id, t, withSkills, files.map(({ name, mimeType, data }) => ({ name, mimeType, data })), withAgents)
       return true
     })
-    // Keep what the user wrote and attached when the send is refused (an unreadable file, no model).
     if (!sent) {
       setDraft((d) => d || t)
       setAttachments(files)
@@ -450,7 +421,6 @@ export function ChatView({
     if (errors.length) useApp.getState().toast(errors.join(' · '), 'error')
     textarea.current?.focus()
   }
-  // ─── Side panel (terminal, files, git) ──────────────────────────────────────
   const [panel, setPanel] = usePanelState()
   const prevPanelOpen = useRef(panel.open)
   useEffect(() => {
@@ -461,7 +431,6 @@ export function ChatView({
   }, [panel.open])
   const panelKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   panelKeyRef.current = (e: KeyboardEvent) => {
-    // Ctrl+` opens the terminal (or closes the panel when it's already showing it); Ctrl+. shows or hides the panel.
     if (e.key === '.' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !isMobile) {
       e.preventDefault()
       setPanel({ open: !panel.open })
@@ -476,9 +445,7 @@ export function ChatView({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  // Shift+Tab switches between Chat and Plan while the message box has focus or nothing does (Spec → Ship is left from the mode menu).
   const cyclePermission = () => {
-    // Spec → Ship still waiting for its first message: Shift+Tab goes back to Chat.
     if (specArmed) return setSpecArmed(false)
     const patch = nextModePatch(session)
     if (patch) void update(patch)
@@ -488,7 +455,6 @@ export function ChatView({
     if (e.defaultPrevented) return
     const active = document.activeElement
     const focus = active === textarea.current ? 'composer' : !active || active === document.body ? 'none' : 'other'
-    // The message box handles its own keys (its menus take Tab first).
     if (focus === 'composer' || !cyclesPermission(e, focus)) return
     e.preventDefault()
     cyclePermission()
@@ -513,7 +479,6 @@ export function ChatView({
     const s = await attempt(() => api.chat.stopWorkflow(session.id))
     if (s) onChange(s)
   }
-  /** The first message in Spec → Ship: start it with the message as the idea. */
   const startSpec = async (idea: string, hasFiles: boolean) => {
     if (!idea) return void useApp.getState().toast('Describe what you want to build to start Spec → Ship', 'error')
     if (hasFiles) return void useApp.getState().toast('Spec → Ship starts from text: remove the attachments, then send', 'error')
@@ -614,7 +579,6 @@ export function ChatView({
     }
   }
 
-  // Slash commands: built-in actions + installed "/name" skills.
   const builtinCommands = useMemo<BuiltinSlash[]>(
     () => [
       { id: 'plan', name: 'plan', description: session.permissions === 'plan' ? 'Switch back to Chat mode' : 'Switch to Plan mode (Shift+Tab)', run: () => cyclePermission() },
@@ -634,7 +598,6 @@ export function ChatView({
       { id: 'clear', name: 'clear', description: 'Start a fresh chat in this project', run: () => onNewChat(session.projectId ?? null) },
       { id: 'new', name: 'new', description: 'Start a new chat in this project', run: () => onNewChat(session.projectId ?? null) }
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [session.permissions, session.id, session.projectId, session.workspace, session.worktree, panel, messages]
   )
   const builtinNames = useMemo(() => new Set(builtinCommands.map((c) => c.name)), [builtinCommands])
@@ -652,7 +615,6 @@ export function ChatView({
       .map((skill) => ({ kind: 'skill', skill }))
     return [...cmds, ...sks]
   }, [slash, builtinCommands, skills, inline])
-  // A "/name" that matches no skill or built-in command goes as plain text; say so (not while the menu is still open for it).
   const unknown = useMemo(
     () => (slash || !skills.length ? [] : unknownSkills(draft, new Set([...known, ...builtinNames]))),
     [slash, skills.length, draft, known, builtinNames]
@@ -667,7 +629,6 @@ export function ChatView({
     setSlashIndex(0)
   }
 
-  // Mentions: "@name" opens unified Files + Folders + Git + Knowledge + URL + Agents picker.
   useEffect(() => {
     if (!mention || !session.workspace) {
       setMentionFiles([])
@@ -773,7 +734,6 @@ export function ChatView({
 
   const decide = async (a: PendingApproval, decision: ApprovalDecision, reason?: string) => {
     await attempt(() => api.chat.resolveApproval(a.id, decision, reason))
-    // "always" changes this chat's approval policy.
     if (decision === 'always') {
       const s = (await api.chat.list()).find((x) => x.id === session.id)
       if (s) onChange(s)
@@ -804,7 +764,6 @@ export function ChatView({
     useApp.getState().toast(out.count ? `Removed ${out.count} tool result${out.count === 1 ? '' : 's'} from the context` : 'No tool results big enough to remove', out.count ? 'ok' : 'info')
   }
 
-  // Auto-open the Swatches side panel on desktop when the active running chat publishes a swatch (Claude Artifacts ergonomics).
   const openedSwatches = useRef<Set<string>>(new Set())
   useEvent('swatches', (e) => {
     if (isMobile || !running || e.type !== 'changed' || !e.id) return
@@ -821,18 +780,12 @@ export function ChatView({
       })
       .catch(() => undefined)
   })
-  // Spec → Ship hands each stage over with a fresh context, archiving the stages before it: those stay in place in the chat,
-  // from the chat's first workflow on (a chat may run several, one after another).
   const flowStart = useMemo(() => (session.workflow ? messages.findIndex((m) => m.workflowStage === 'grill') : -1), [messages, session.workflow])
   const archived = useMemo(() => messages.filter((m, i) => m.archived && (flowStart < 0 || i < flowStart)), [messages, flowStart])
   const live = useMemo(() => messages.filter((m, i) => !m.archived || (flowStart >= 0 && i >= flowStart)), [messages, flowStart])
-  // The current turn's plan and agent runs; stays as a summary after the turn until the next message is sent.
   const workBar = useMemo(() => buildWorkBar(messages), [messages])
   const flowBar = !!session.workflow && session.workflow.stage !== 'done'
-  // What each Spec → Ship stage did and cost, for the work bar's stage rows.
   const stages = useMemo(() => (flowBar ? stageRecords(messages) : undefined), [flowBar, messages])
-  // Tickets agents are working on now, for the board's In progress column.
-  // Tickets being built and finished (agents at work, Build's todo list), and a version that moves mid-reply so ticked boxes show.
   const tix = useMemo(() => ticketProgress(messages), [messages])
   const docsAt = useMemo(() => docsVersion(messages), [messages])
   const specDocs = useMemo(() => (session.workflow ? { sessionId: session.id, slug: session.workflow.slug, version: docsAt, active: tix.active, finished: tix.finished } : undefined), [session.id, session.workflow, docsAt, tix])
@@ -884,7 +837,6 @@ export function ChatView({
     if (forked) onFork(forked)
   }
 
-  // The turns' buttons go through these, which never change: a streamed update then re-renders only the turn it changed.
   const latest = useRef({ regenerate, editAndResend, forkChat, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue })
   latest.current = { regenerate, editAndResend, forkChat, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue }
   const turnActions = useMemo(
@@ -907,12 +859,10 @@ export function ChatView({
   const provider = providers.find((p) => p.id === session.model?.providerId)
   const waiting = running && messages.at(-1)?.role === 'user'
   const noVision = !!provider && !provider.models.find((m) => m.id === session.model?.modelId)?.vision
-  // File paths in the chat open in the side panel's file viewer when the chat has a folder.
   const fileLinks = useMemo(() => (session.workspace ? { root: session.workspace } : null), [session.workspace])
 
   return (
     <FileLinks.Provider value={fileLinks}>
-    {/* Desktop: the conversation is a rounded canvas on the window frame; the side panel is a card beside it and its dock sits on the frame. */}
     <div className={clsx('relative flex h-full min-w-0', !isMobile && 'gap-2 pb-2')}>
     <div
       className={clsx('relative isolate flex h-full min-w-0 flex-1 flex-col overflow-hidden', !isMobile && 'rounded-xl border border-line bg-bg')}
@@ -948,7 +898,6 @@ export function ChatView({
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Header floats over the conversation and fades into it */}
       <header className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-3 bg-gradient-to-b from-bg from-55% to-transparent px-5 mobile:gap-1.5 mobile:px-3">
         <SplitBack />
         {side && (
@@ -1020,7 +969,6 @@ export function ChatView({
           onArchive={onArchive}
           onDelete={onDelete}
         />
-        {/* The desktop opens the panel from its dock; phones keep the header button. */}
         {isMobile && (
         <Tooltip content={panel.open ? 'Hide the side panel' : 'Setup, files, terminal, git and agents'}>
           <motion.button
@@ -1041,15 +989,12 @@ export function ChatView({
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto"
         onCopy={copySelection}
-        // Attached images load after the scroll to the bottom and push the latest message down.
         onLoadCapture={(e) => {
           const el = e.currentTarget
           if (stick.current && e.target instanceof HTMLImageElement) el.scrollTo({ top: el.scrollHeight })
         }}
         onScroll={(e) => {
           const el = e.currentTarget
-          // Near the bottom: following again. Scrolled up by the person: stop following. Cloth's own scrolls only go
-          // down, so a smooth scroll still on its way (or chasing a streaming reply) never counts as leaving.
           const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120
           if (near) stick.current = true
           else if (el.scrollTop < lastTop.current - 2) stick.current = false
@@ -1058,7 +1003,6 @@ export function ChatView({
           if (stick.current && unseen) setUnseen(false)
         }}
       >
-        {/* A chat log: screen readers announce new turns, and wait while a reply is still streaming. */}
         <div role="log" aria-label="Conversation" aria-live="polite" aria-busy={running} className={clsx('mx-auto w-[min(var(--chat-col),calc(100%-64px))] pt-[84px] mobile:w-[calc(100%-28px)] mobile:pt-[64px]', showBar ? 'pb-[300px] mobile:pb-[240px]' : 'pb-[250px] mobile:pb-[190px]')}>
           {squadRoom && session.workflow && <SquadRoom room={squadRoom} flow={session.workflow} />}
           {!messages.length && <Welcome onPick={(t) => void send(t)} session={session} project={project} agent={agent} hasKnowledge={collections.length > 0 && session.knowledgeEnabled} />}
@@ -1186,9 +1130,7 @@ export function ChatView({
         )}
       </AnimatePresence>
 
-      {/* Composer: floats over a gradient fade — no divider line */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 has-[[role=menu]]:z-40 has-[[role=dialog]]:z-40 bg-gradient-to-b from-transparent via-bg/90 via-40% to-bg pb-[22px] pt-12 mobile:pb-2.5 mobile:pt-8">
-        {/* The current turn's plan and agents, just above the message box. Opening it grows upward. */}
         <AnimatePresence>
           {openspecRun && (
             <div key="openspec" className="pointer-events-auto mx-auto mb-2 w-[min(calc(var(--chat-col)-16px),calc(100%-80px))] mobile:w-[calc(100%-36px)]">
@@ -1239,11 +1181,9 @@ export function ChatView({
                 void attach(files)
                 return
               }
-              // Formatted text (a web page, a document, an email) comes in as Markdown, keeping its lists, links and code.
               const markdown = markdownFromPaste(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html'))
               if (!markdown) return
               e.preventDefault()
-              // As typing does, so Ctrl+Z takes it back out.
               document.execCommand('insertText', false, markdown)
             }}
             onChange={(e) => {
@@ -1313,8 +1253,6 @@ export function ChatView({
                 cyclePermission()
                 return
               }
-              // Phones: Enter is a newline; the send button sends.
-              // While it works: Enter nudges, Alt+Enter queues for after the reply.
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isMobile) {
                 e.preventDefault()
                 void send(draft, e.altKey)

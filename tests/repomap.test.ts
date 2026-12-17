@@ -26,14 +26,12 @@ describe('Repo map and live code_search index', () => {
       expect(map).toContain('src/core.ts')
       expect(map).toContain('TokenManager')
       expect(map).toContain('verifySignature')
-      // core.ts is imported by both service.ts and routes.ts, so it should appear before routes.ts
       expect(map.indexOf('src/core.ts')).toBeLessThan(map.indexOf('src/routes.ts'))
 
       const hits = await searchCodeIndex(dir, 'TokenManager', 10)
       expect(hits.length).toBeGreaterThan(0)
       expect(hits[0]).toMatchObject({ path: 'src/core.ts', name: 'TokenManager' })
 
-      // Second read hits mtime cache cleanly
       const idx2 = await getWorkspaceCodeIndex(dir)
       expect(idx2.size).toBe(3)
     } finally {

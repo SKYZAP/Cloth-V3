@@ -42,7 +42,6 @@ describe('OpenSpec mode', () => {
     const scope = { collectionIds: [], skillsEnabled: false, workspace: null, sessionId: 's1', openspec: () => run, setOpenSpec: (p: Partial<OpenSpecRun>) => (run = { ...run, ...p }) }
     const tools = buildTools({ rag: services.rag, skills: services.skills, web: services.web, custom: services.custom }, scope)
     const step = tools.find((t) => t.name === 'openspec_step')!
-    // No folder: the CLI tool isn't offered, the step tool is.
     expect(tools.some((t) => t.name === 'openspec')).toBe(false)
 
     await step.execute('a', { step: 'propose', summary: 'Wrote the proposal.', change: 'add-rate-limit' })

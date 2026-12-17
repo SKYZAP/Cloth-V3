@@ -71,7 +71,6 @@ describe('earlierSpec', () => {
     writeFileSync(join(root, 'docs/specs/README.md'), '- [old](old/spec.md)\n')
     g('add', '-A')
     g('commit', '-qm', 'old')
-    // The workflow's own spec, listed by the agent but not committed yet.
     mkdirSync(join(root, 'docs/specs/new'), { recursive: true })
     writeFileSync(join(root, 'docs/specs/new/spec.md'), '# New\n')
     writeFileSync(join(root, 'docs/specs/README.md'), '- [old](old/spec.md)\n- [new](new/spec.md)\n')

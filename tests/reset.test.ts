@@ -28,7 +28,6 @@ describe('Reset Cloth', () => {
     const r = runPendingReset(dir)
     expect(r?.failed).toEqual([])
     expect(readdirSync(dir)).toEqual(['lockfile'])
-    // Only once.
     expect(runPendingReset(dir)).toBeNull()
   })
 

@@ -3,7 +3,6 @@ export interface WordDiffPart {
   changed: boolean
 }
 
-/** Word-level diff highlight between a removed line and its paired added line using common prefix/suffix tokens. */
 export function diffLineWords(before: string, after: string): { left: WordDiffPart[]; right: WordDiffPart[] } {
   const split = (s: string) => s.match(/\s+|\w+|[^\s\w]+/g) ?? []
   const a = split(before)

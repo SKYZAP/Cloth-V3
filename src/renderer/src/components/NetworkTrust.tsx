@@ -6,12 +6,6 @@ import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import { Button, Spinner } from './ui'
 
-/*
- * Networks that inspect HTTPS (company proxies, some antivirus): what the network check found, and the fix when what
- * re-signs connections isn't trusted. Used by first-run setup (the Model step's notice, the Tools check's row) and
- * Settings → Network. The store is "Windows" or "the macOS Keychain", as the main process names it.
- */
-
 const STATE: Record<NetworkCheck['state'], { label: string; tone: 'ok' | 'info' | 'warn' | 'neutral' }> = {
   direct: { label: 'Direct', tone: 'ok' },
   inspected: { label: 'Inspected, trusted', tone: 'info' },
@@ -21,7 +15,6 @@ const STATE: Record<NetworkCheck['state'], { label: string; tone: 'ok' | 'info' 
 
 const TONE = { ok: 'border-ok/40 text-ok', info: 'border-info/40 text-info', warn: 'border-warn/40 text-warn', neutral: 'border-line text-dim' }
 
-/** One line on what the check found, in the person's terms. */
 export function networkSummary(check: NetworkCheck): string {
   switch (check.state) {
     case 'direct':
@@ -41,10 +34,6 @@ export function NetworkPill({ check }: { check: NetworkCheck | null }) {
   return <span className={clsx('inline-flex items-center rounded-full border px-2 text-micro font-medium whitespace-nowrap', TONE[s.tone])}>{s.label}</span>
 }
 
-/**
- * Trust what re-signs connections: the certificate of that name found in the system store when there is one, or a file
- * from IT. Saves it as the Settings → Network certificate, checks again and reports the new result.
- */
 export function NetworkFix({ check, onChecked, onLater }: { check: NetworkCheck; onChecked(c: NetworkCheck): void; onLater?(): void }) {
   const updateSettings = useApp((s) => s.updateSettings)
   const [choice, setChoice] = useState<'system' | 'file'>(check.candidate ? 'system' : 'file')
@@ -119,7 +108,6 @@ export function NetworkFix({ check, onChecked, onLater }: { check: NetworkCheck;
   )
 }
 
-/** The notice above the Model step: only when connections are re-signed by something Cloth doesn't trust. */
 export function NetworkNotice({ check, fixed, onChecked, onLater }: { check: NetworkCheck | null; fixed: boolean; onChecked(c: NetworkCheck): void; onLater(): void }) {
   if (check && fixed && check.state !== 'untrusted') {
     return (
@@ -146,7 +134,6 @@ export function NetworkNotice({ check, fixed, onChecked, onLater }: { check: Net
   )
 }
 
-/** The network as a row in a list of checks (Tools check, Settings → Network), with the fix under it when needed. */
 export function NetworkRow({ check, onChecked }: { check: NetworkCheck | null; onChecked(c: NetworkCheck): void }) {
   const Icon = !check ? Circle : check.state === 'untrusted' ? Warning : check.state === 'offline' ? Circle : check.state === 'direct' ? CheckCircle : Globe
   return (

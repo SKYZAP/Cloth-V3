@@ -16,7 +16,6 @@ function client(pairing: PairingPayload, onEvent: (c: string, p: unknown) => voi
   return { c, states }
 }
 
-/** A chat the size of a long agent run: many tool steps with big outputs (~24 MB of JSON). */
 function bigChat() {
   const out = 'x'.repeat(8_000) + ' é✓🙂 '
   return {
@@ -90,10 +89,8 @@ describe('remote protocol', () => {
     const big = bigChat()
     expect(await phone.open(await desktop.seal(big))).toEqual(big)
     expect(await desktop.open(await phone.seal({ t: 'call', id: 1 }))).toEqual({ t: 'call', id: 1 })
-    // Many frames in flight at once still arrive in order.
     const sealed = await Promise.all(Array.from({ length: 50 }, (_, i) => desktop.seal({ i, pad: 'y'.repeat(100_000) })))
     for (let i = 0; i < 50; i++) expect(((await phone.open(sealed[i])) as { i: number }).i).toBe(i)
-    // Wrong key and tampering are refused.
     const evil = new SecureChannel(nodeSessionCipher(randomBytes(32), ch, nonce), 1, 2)
     await expect(new SecureChannel(nodeSessionCipher(k, ch, nonce), 2, 1).open(await evil.seal({ n: 1 }))).rejects.toThrow()
     const f = await phone.seal({ n: 2 })
@@ -149,7 +146,6 @@ describe('remote host', () => {
     const listing = (await c.call('remote.listDir', [roots[0].path])) as { entries: unknown[] }
     expect(Array.isArray(listing.entries)).toBe(true)
 
-    // Streaming message updates collapse to the latest; other events keep their order.
     for (let i = 0; i < 20; i++) services.remote.broadcast('chat', { type: 'message', sessionId: 's', message: { id: 'm1', n: i } })
     services.remote.broadcast('chat', { type: 'end', sessionId: 's' })
     await until(() => events.some((e) => (e.p as { type: string }).type === 'end'))

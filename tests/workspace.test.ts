@@ -153,7 +153,6 @@ describe('workspace file tools', () => {
     writeFileSync(join(base, 'secrets', 'key.txt'), 'secret\n')
     mkdirSync(worker)
     writeFileSync(join(worker, 'app.ts'), 'export {}\n')
-    // The same link worktrees.ts makes: a junction on Windows, a symlink elsewhere.
     const kind = process.platform === 'win32' ? 'junction' : 'dir'
     symlinkSync(join(main, 'node_modules'), join(worker, 'node_modules'), kind)
     symlinkSync(join(base, 'secrets'), join(worker, 'secrets'), kind)

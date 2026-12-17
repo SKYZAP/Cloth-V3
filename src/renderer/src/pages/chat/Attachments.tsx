@@ -7,19 +7,15 @@ import { useBackHandler } from '@/lib/back'
 
 export const MAX_ATTACHMENTS = 10
 const MAX_FILE_BYTES = 100 * 1024 * 1024
-/** Long edge for images sent to a model: providers downscale anything bigger anyway. */
 const MAX_EDGE = 2000
 const KEEP_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
-/** An attachment waiting in the composer. */
 export interface Pending extends ChatAttachment {
   key: string
   size: number
-  /** Object URL for an image thumbnail. */
   preview?: string
 }
 
-/** Read picked, dropped or pasted files: images are scaled to a model-friendly size, everything else is sent as-is. */
 export async function readAttachments(files: File[]): Promise<{ ok: Pending[]; errors: string[] }> {
   const ok: Pending[] = []
   const errors: string[] = []
@@ -38,7 +34,6 @@ export async function readAttachments(files: File[]): Promise<{ ok: Pending[]; e
   return { ok, errors }
 }
 
-/** An attachment kept unsent (lib/drafts) back in the composer, with a fresh thumbnail for an image. */
 export function restorePending(f: { name: string; mimeType: string; data: string; size: number }): Pending {
   const image = f.mimeType.startsWith('image/') && f.mimeType !== 'image/svg+xml'
   let preview: string | undefined
@@ -53,7 +48,6 @@ async function fitImage(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file).catch(() => null)
   if (!bitmap) throw new Error(`${file.name || 'The image'} couldn't be read`)
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
-  // Small images in a format every provider reads go untouched (GIFs keep their frames).
   if (scale === 1 && KEEP_TYPES.has(file.type) && file.size <= 3.5 * 1024 * 1024) {
     bitmap.close()
     return file
@@ -63,7 +57,6 @@ async function fitImage(file: File): Promise<Blob> {
   canvas.height = Math.round(bitmap.height * scale)
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
-  // PNG keeps screenshots crisp; switch to JPEG when that would be too heavy.
   const encode = (type: string, quality?: number) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, quality))
   const png = file.type === 'image/png' ? await encode('image/png') : null
   const out = png && png.size <= 3.5 * 1024 * 1024 ? png : await encode('image/jpeg', 0.88)
@@ -86,7 +79,6 @@ function fileSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-/** Thumbnails and file chips above the composer's text box. */
 export function PendingAttachments({ items, onRemove, noVision }: { items: Pending[]; onRemove(key: string): void; noVision: boolean }) {
   return (
     <AnimatePresence initial={false}>
@@ -135,7 +127,6 @@ export function PendingAttachments({ items, onRemove, noVision }: { items: Pendi
   )
 }
 
-/** What the user attached, shown above their message. */
 export function SentAttachments({ items }: { items: UiAttachment[] }) {
   const [open, setOpen] = useState<string | null>(null)
   const images = items.filter((a): a is Extract<UiAttachment, { kind: 'image' }> => a.kind === 'image')
@@ -172,7 +163,6 @@ export function SentAttachments({ items }: { items: UiAttachment[] }) {
   )
 }
 
-/** An image over the whole window, fitted to it; a click anywhere, Escape or Back closes it. */
 function ImageViewer({ src, onClose }: { src: string | null; onClose(): void }) {
   useBackHandler(!!src, onClose)
   useEffect(() => {

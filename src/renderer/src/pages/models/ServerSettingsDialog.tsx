@@ -11,10 +11,6 @@ import { Field, Pair, ToggleRow } from './inspector'
 import { isUp, useLemonade } from './lemonade'
 import { useLocal } from './local'
 
-/**
- * Local server settings dialog: manages Lemonade Server (primary local engine) with an expandable
- * Advanced section for Cloth's managed PrismML ternary runtime (used automatically for Bonsai 2 / 2.5).
- */
 export function ServerSettingsDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   const status = useLemonade((s) => s.status)
   const config = useLemonade((s) => s.config)
@@ -88,7 +84,6 @@ export function ServerSettingsDialog({ open, onClose }: { open: boolean; onClose
         }
       >
         <div className="grid gap-4">
-          {/* Primary: Lemonade Server */}
           <div className="grid gap-3 rounded-[10px] border border-line bg-card p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -147,7 +142,6 @@ export function ServerSettingsDialog({ open, onClose }: { open: boolean; onClose
             )}
           </div>
 
-          {/* Secondary collapsible: PrismML Ternary Runtime */}
           <div className="rounded-[10px] border border-line bg-card">
             <button
               type="button"

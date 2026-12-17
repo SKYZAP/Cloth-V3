@@ -13,7 +13,6 @@ import { RISK } from '../src/main/agent/risk'
 import { makeServices } from './helpers'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-/** The system prompt and tool declarations a model call got. */
 const system = (ctx: Context) => JSON.stringify(ctx.messages.filter((m) => (m.role as string) === 'system'))
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
 
@@ -31,10 +30,8 @@ function setup(permissions: Permissions) {
   return { ...env, root, session, provider }
 }
 
-/** Wait for the chat's run to end, answering approvals as they come. */
 async function settle(env: ReturnType<typeof setup>, onApproval?: (a: PendingApproval) => void) {
   const seen = new Set<string>()
-  // A time limit rather than a number of looks: a slow machine (the Pi's CI runner) takes longer per turn.
   for (const end = Date.now() + 25_000; Date.now() < end; ) {
     for (const e of env.events) {
       const ev = e.payload as ChatEvent
@@ -56,7 +53,6 @@ describe('permission modes', () => {
     expect(permissionCaps('auto')).toEqual({ fileAccess: 'write', shell: true, autoApprove: 'all' })
     expect(permissionCaps('manual')).toEqual({ fileAccess: 'write', shell: true, autoApprove: 'all' })
     expect(permissionCaps('plan')).toEqual({ fileAccess: 'read', shell: false, autoApprove: 'none' })
-    // Only a chat (someone to ask) in Auto skips the risk checks; unattended runs never do.
     expect(asksBeforeRisky('auto', true)).toBe(false)
     expect(asksBeforeRisky('manual', true)).toBe(true)
     expect(asksBeforeRisky('auto', false)).toBe(true)
@@ -73,9 +69,7 @@ describe('permission modes', () => {
     expect(legacyPermissions({ fileAccess: 'read', shell: false, autoApprove: 'all' }, ws)).toBe('plan')
     expect(legacyPermissions({ fileAccess: 'read', shell: true, autoApprove: 'none' }, ws)).toBe('manual')
     expect(legacyPermissions({}, ws)).toBe('plan')
-    // Container chats work on a copy: Auto.
     expect(legacyPermissions({ fileAccess: 'read', autoApprove: 'none' }, { workspace: '/x', container: { image: 'node:22', network: true } })).toBe('auto')
-    // Without a folder there is nothing to plan against: approvals are kept as they were.
     expect(legacyPermissions({ fileAccess: 'read', autoApprove: 'none' }, { workspace: null })).toBe('manual')
     expect(legacyPermissions({ fileAccess: 'read', autoApprove: 'all' }, { workspace: null })).toBe('manual')
   })
@@ -91,7 +85,6 @@ describe('permission modes', () => {
     expect(save({ workspace: '/w', fileAccess: 'write', autoApprove: 'edits' })).toMatchObject({ permissions: 'manual', fileAccess: 'write', shell: true, autoApprove: 'all' })
     expect(save({ workspace: '/w', fileAccess: 'read', shell: false })).toMatchObject({ permissions: 'plan', fileAccess: 'read', shell: false })
     expect(save({ workspace: '/w', fileAccess: 'write', shell: true, autoApprove: 'none', container: { image: 'node:22', network: true } })).toMatchObject({ permissions: 'auto' })
-    // Once saved the mode is stored, and the old switches are not.
     const s = save({ workspace: '/w', fileAccess: 'read' })
     services.chat.update(s.id, { title: 'x' })
     const stored = JSON.parse((services.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?').get(s.id) as { config: string }).config)
@@ -117,12 +110,9 @@ describe('permission modes', () => {
     const { services } = makeServices()
     const s = services.chat.create({ workspace: '/w', permissions: 'auto' })
     expect(s.access).toBe('auto')
-    // Into Plan: read-only, but Auto is what it goes back to.
     expect(services.chat.update(s.id, { permissions: 'plan' })).toMatchObject({ permissions: 'plan', access: 'auto', fileAccess: 'read' })
-    // Changing the access while planning leaves the chat in Plan.
     expect(services.chat.update(s.id, { access: 'manual' })).toMatchObject({ permissions: 'plan', access: 'manual' })
     expect(services.chat.update(s.id, { title: 'x' }).access).toBe('manual')
-    // Outside Plan the access follows the mode.
     expect(services.chat.update(s.id, { permissions: 'auto' })).toMatchObject({ permissions: 'auto', access: 'auto' })
   })
 
@@ -135,7 +125,6 @@ describe('permission modes', () => {
     const plan = services.chat.create({ workspace: '/w', permissions: 'plan' })
     const project = services.projects.create({ name: 'P', defaults: { permissions: 'auto' } })
     services.settings.update({ defaultPermissions: 'auto' })
-    // As if this install predates the change.
     services.ctx.kv.set('permissions.autoToManual', false)
     expect(services.chat.migrateAutoToManual()).toBe(1)
     expect(raw(auto.id).permissions).toBe('manual')
@@ -143,7 +132,6 @@ describe('permission modes', () => {
     expect(raw(plan.id).permissions).toBe('plan')
     expect(services.projects.get(project.id).defaults.permissions).toBe('manual')
     expect(services.settings.get().defaultPermissions).toBe('manual')
-    // A second run is a no-op: Auto chosen afterwards stays Auto.
     services.chat.update(auto.id, { permissions: 'auto' })
     services.settings.update({ defaultPermissions: 'auto' })
     expect(services.chat.migrateAutoToManual()).toBe(0)
@@ -200,7 +188,6 @@ describe('approvals by mode', () => {
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall('write', { path: 'a.txt', content: 'a' }, { id: 'w' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall(SHELL, { command: 'echo quiet-run' }, { id: 'c1' })], { stopReason: 'toolUse' }),
-      // Risky (a push), but the folder is no repository, so it fails harmlessly once it runs.
       fauxAssistantMessage([fauxToolCall(SHELL, { command: 'git push origin main' }, { id: 'c2' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('ok')
     ])
@@ -242,7 +229,6 @@ describe('approvals by mode', () => {
     expect(traces.find((t) => t.id === 'r')?.status).toBe('ok')
     expect(traces.find((t) => t.id === 'c')?.result).toContain('manual-run')
     expect(traces.find((t) => t.id === 'c2')).toMatchObject({ status: 'error' })
-    // Declining keeps the mode.
     expect(env.services.chat.get(env.session.id).permissions).toBe('manual')
   }, 30_000)
 
@@ -272,19 +258,15 @@ describe('approvals by mode', () => {
     const tools = (o: Partial<Parameters<typeof buildWorkspaceTools>[0]>) =>
       buildWorkspaceTools({ root, sessionId: null, access: 'write', shell: true, approvals: null, checkpoints: null, autoApprove: () => 'all', checkRisk: true, ...o })
     const shellExec = async (command: string, _cwd: string, options: { onData: (b: Buffer) => void }) => {
-      // The shell tool adds a tail that reports the folder the command ended in.
       ran.push(command.split('\n__cloth_rc=')[0])
       options.onData(Buffer.from('ok'))
       return { exitCode: 0 }
     }
     const run = (list: AgentTool<any>[], name: string, args: unknown) => list.find((t) => t.name === name)!.execute('t1', args)
-    // In a container: no question, it runs.
     await run(tools({ shellExec }), 'bash', { command: 'git push --force' })
     expect(ran).toEqual(['git push --force'])
-    // On this PC with nobody to ask: refused with a note for the model, no waiting.
     await expect(run(tools({}), SHELL, { command: 'git push' })).rejects.toThrow(NEEDS_PERSON)
     await expect(run(tools({}), SHELL, { command: 'git push' })).rejects.toThrow(RISK.push)
-    // Plan mode switched on mid-run: the tools are there but refuse.
     await expect(run(tools({ readOnly: () => true }), 'write', { path: 'x.txt', content: 'x' })).rejects.toThrow(PLAN_REFUSAL)
     expect(existsSync(join(root, 'x.txt'))).toBe(false)
   })
@@ -308,7 +290,6 @@ describe('Plan mode', () => {
     ])
     await env.services.chat.send(env.session.id, 'add a notes file')
     const first = await settle(env)
-    // The run stopped right after the plan: one model call.
     expect(seen).toHaveLength(1)
     expect(system(seen[0])).toContain('## Permissions: Plan mode')
     expect(system(seen[0])).toContain('present_plan')
@@ -316,9 +297,7 @@ describe('Plan mode', () => {
     const plan = first.traces.find((t) => t.id === 'p')!
     expect(plan.status).toBe('ok')
     expect(plan.plan).toMatchObject({ title: 'Add a notes file', goal: 'Keep a summary in notes.md.', steps: ['Create notes.md', 'Write the summary'], notes: 'No tests needed' })
-    // Paths are tidied, and a path given twice or empty is kept once or dropped.
     expect(plan.plan!.files).toEqual([{ path: 'notes.md', change: 'add' }])
-    // Kept as Markdown in the config folder's plans/, next to settings.
     expect(plan.plan!.file).toMatch(/-add-a-notes-file\.md$/)
     expect(readFileSync(join(env.services.ctx.configDir, 'plans', plan.plan!.file!), 'utf8')).toContain('1. Create notes.md')
 
@@ -329,11 +308,9 @@ describe('Plan mode', () => {
     expect(asked).toHaveLength(0)
     expect(readFileSync(join(env.root, 'notes.md'), 'utf8')).toBe('# Notes\n')
     expect(system(seen[1])).toMatch(/"name":\s*"write"/)
-    // The mode section was replaced: the current prompt says Auto.
     expect(getCurrentSystemPrompt(seen[1].messages)).toContain('## Permissions: Auto')
     expect(getCurrentSystemPrompt(seen[1].messages)).not.toContain('## Permissions: Plan mode')
     expect(JSON.stringify(seen[1].messages.at(-1))).toContain('Plan approved. Carry it out.')
-    // The transcript shows a short user line, marked as the approval.
     const line = after.msgs.filter((m) => m.role === 'user').at(-1)!
     expect(line.blocks).toEqual([{ type: 'text', text: 'Approved the plan' }])
     expect(line.planApproval).toBe('auto')

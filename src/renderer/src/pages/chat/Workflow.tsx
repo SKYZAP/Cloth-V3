@@ -11,7 +11,6 @@ import { AXIS_NAME, fixMessage, isNothing, splitSummary } from '@/lib/stageGate'
 import { Modal } from '@/components/ui'
 
 export const STAGE_LABEL: Record<WorkflowStage, string> = { grill: 'Grill', spec: 'Spec', tickets: 'Tickets', build: 'Build', review: 'Review', done: 'Done' }
-/** What the person does at the end of each stage (none for Build: it runs on its own). */
 export const STAGE_YOU: Record<WorkflowStage, string> = { grill: 'Answer the questions, approve the spec', spec: 'Approve the spec', tickets: 'Approve the spec', build: '', review: 'Accept the review', done: '' }
 const APPROVE: Record<Exclude<WorkflowStage, 'done'>, string> = {
   grill: 'Approve and build',
@@ -21,7 +20,6 @@ const APPROVE: Record<Exclude<WorkflowStage, 'done'>, string> = {
   review: 'Accept and finish'
 }
 const GATE_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Approve the spec', spec: 'Approve the spec', tickets: 'Approve the spec', build: 'Build done', review: 'Accept the review' }
-/** A stop that's behind it (approved, or gone on by itself). */
 const PAST_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Spec', spec: 'Spec', tickets: 'Spec', build: 'Build done', review: 'Review done' }
 
 const BTN = 'h-8 rounded-[9px] px-3 text-ui transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson-hi'
@@ -30,10 +28,8 @@ const SECONDARY = clsx(BTN, 'border border-line-strong text-fg hover:bg-elev-2')
 const GHOST = clsx(BTN, 'text-muted hover:bg-elev-2 hover:text-fg')
 const CARD = 'mb-2 rounded-[14px] border border-crimson-line bg-[linear-gradient(var(--color-crimson-soft),transparent_60%)] px-4 py-3.5'
 
-/** Where a stage sits: 0-based, for "stage n of N". */
 export const stageIndex = flowIndex
 
-/** A grilling round: each question with the recommended answer; answered ones go back as one message. */
 export function RoundCard({ round, actionable, onAnswer }: { round: QuestionRound; actionable: boolean; onAnswer(text: string): Promise<void> }) {
   const [picked, setPicked] = useState<Record<number, 'yes' | 'other' | undefined>>({})
   const [other, setOther] = useState<Record<number, string>>({})
@@ -113,7 +109,6 @@ export function RoundCard({ round, actionable, onAnswer }: { round: QuestionRoun
   )
 }
 
-/** A finished stage waiting for the person's OK, with what it produced: the spec itself, the tickets as a board, or the review's findings to pick from. */
 export function StageGateCard({
   gate,
   actionable,
@@ -128,20 +123,15 @@ export function StageGateCard({
   actionable: boolean
   onApprove(): Promise<void>
   onRevise(): void
-  /** Send the chosen review findings back to be fixed. */
   onFix?(text: string): Promise<void>
-  /** The chat's workflow now: whether Build goes straight on to Review. */
   flow?: SpecWorkflow | null
   onAutoContinue?(on: boolean): void
-  /** The chat's folder and feature, to show the documents this stage wrote. */
   docs?: { sessionId: string; slug: string | null; version: number; active: ReadonlySet<string>; finished: ReadonlySet<string> }
 }) {
   const [busy, setBusy] = useState(false)
   const wants = gate.stage !== 'review'
   const loaded = useSpecDocs(wants ? (docs?.sessionId ?? null) : null, docs?.slug ?? null, docs?.version ?? 0)
-  // The proposed UI comes with the grilling; it's still there to compare while approving the spec.
   const showMockup = (gate.stage === 'grill' || gate.stage === 'spec') && !!loaded.mockup && !!docs
-  // Grilling writes the spec (and tickets, when the work splits), so that stop shows them.
   const showSpec = (gate.stage === 'grill' || gate.stage === 'spec') && !!loaded.spec
   const showBoard = gate.stage !== 'review' && loaded.tickets.length > 0
   const { bullets, assumed, unverified } = splitSummary(gate.summary)
@@ -149,7 +139,6 @@ export function StageGateCard({
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(findings.flatMap((f, i) => (openFix(f) ? [i] : []))))
   const axes = FINDING_AXES.filter((a) => findings.some((f) => f.axis === a))
   const fixed = findings.filter((f) => f.status === 'fixed').length
-  // The spec is the last stop that always waits for you: that's where you decide how much of the rest does.
   const autoContinue = flow?.autoContinue !== false
   const showAuto = gate.stage === 'grill' || gate.stage === 'spec'
   const go = async (fn: () => Promise<void>) => {
@@ -300,11 +289,6 @@ export function StageGateCard({
 
 const NONE: ReadonlySet<string> = new Set()
 
-/**
- * The proposed UI (docs/specs/<slug>/mockup.html), drawn in a sandboxed frame: no scripts, no access to
- * the app. It inherits the app's content rules, so external fonts and images don't load; the full page
- * opens in the browser.
- */
 export function MockupPreview({ sessionId, doc, compact, fill }: { sessionId: string; doc: DocFile; compact?: boolean; fill?: boolean }) {
   return (
     <div className={clsx('flex flex-col overflow-hidden rounded-[12px] border border-line bg-panel', fill ? 'h-full min-h-[320px]' : 'mb-3')}>
@@ -323,7 +307,6 @@ export function MockupPreview({ sessionId, doc, compact, fill }: { sessionId: st
   )
 }
 
-/** The spec, inline: the first part shown, the rest a click away. */
 function SpecPreview({ doc }: { doc: { path: string; text: string } }) {
   const [all, setAll] = useState(false)
   return (
@@ -351,7 +334,6 @@ const COLUMNS: { id: TicketStatus; label: string }[] = [
   { id: 'done', label: 'Done' }
 ]
 
-/** Tickets as a board: numbered cards in To do / In progress / Done; a card opens its ticket. */
 export function TicketBoard({ tickets, active, finished = NONE, compact }: { tickets: Ticket[]; active: ReadonlySet<string>; finished?: ReadonlySet<string>; compact?: boolean }) {
   const [open, setOpen] = useState<Ticket | null>(null)
   const byCol = (c: TicketStatus) => tickets.filter((t) => ticketStatus(t, active, finished) === c).sort((a, b) => a.n.localeCompare(b.n))
@@ -421,7 +403,6 @@ export function TicketBoard({ tickets, active, finished = NONE, compact }: { tic
   )
 }
 
-/** The line where a stage starts: a divider, then what the person said (their idea, or the approval). */
 export function StageDivider({ message, fresh }: { message: UiMessage; fresh: boolean }) {
   const stage = message.workflowStage!
   const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
@@ -445,7 +426,6 @@ export function StageDivider({ message, fresh }: { message: UiMessage; fresh: bo
 
 type DocFile = { path: string; text: string }
 
-/** The workflow's documents in the chat's folder: glossary, decision records, the spec, how it was built, and its tickets. */
 export function useSpecDocs(sessionId: string | null, slug: string | null, version: number) {
   const [docs, setDocs] = useState<{ glossary: DocFile | null; adrs: DocFile[]; mockup: DocFile | null; spec: DocFile | null; built: DocFile | null; tickets: Ticket[] }>({ glossary: null, adrs: [], mockup: null, spec: null, built: null, tickets: [] })
   useEffect(() => {
@@ -482,7 +462,6 @@ export function useSpecDocs(sessionId: string | null, slug: string | null, versi
   return docs
 }
 
-/** The spec folders under docs/specs/ (one per feature), newest name last. */
 function useSpecFolders(sessionId: string | null, version: number): string[] {
   const [folders, setFolders] = useState<string[]>([])
   useEffect(() => {
@@ -503,9 +482,7 @@ function useSpecFolders(sessionId: string | null, version: number): string[] {
 
 type DocTab = 'glossary' | 'decisions' | 'mockup' | 'spec' | 'built' | 'tickets'
 
-/** The side panel's Spec tab: the workflow's documents, read from the chat's folder; tickets as a board. */
 export function SpecPanel({ sessionId, workflow, version, active, finished }: { sessionId: string; workflow: SpecWorkflow | null | undefined; version: number; active?: ReadonlySet<string>; finished?: ReadonlySet<string> }) {
-  // A chat can run Spec → Ship more than once (or work beside other specs): any spec folder can be looked at, the current one by default.
   const folders = useSpecFolders(workflow ? sessionId : null, version)
   const [picked, setPicked] = useState<string | null>(null)
   const current = workflow?.slug ?? null
@@ -513,7 +490,6 @@ export function SpecPanel({ sessionId, workflow, version, active, finished }: { 
   const live = slug === current
   const docs = useSpecDocs(workflow ? sessionId : null, slug, version)
   const [tab, setTab] = useState<DocTab>('glossary')
-  // Every tab stays clickable (an empty one says so); the count is only a hint, and a glossary in another format counts as written.
   const tabs: { id: DocTab; label: string; count: number }[] = [
     { id: 'glossary', label: 'Glossary', count: docs.glossary?.text.trim() ? Math.max(1, docs.glossary.text.match(/^\s*(?:[-*]\s+)?\*\*[^*]+\*\*/gm)?.length ?? 0) : 0 },
     { id: 'decisions', label: 'Decisions', count: docs.adrs.length },

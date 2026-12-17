@@ -3,12 +3,6 @@ import clsx from 'clsx'
 import { agentLook, lookTheme, type AgentLook } from '@shared/agent-look'
 import { patternStill } from '@/lib/pattern-still'
 
-/*
- * An agent's face: a square of its pattern (shared/agent-look) with two dot eyes. The eyes follow the pointer
- * and blink now and then; while the agent works they glance from side to side. With reduced motion they stay
- * still, looking ahead.
- */
-
 interface FaceTarget {
   box: HTMLSpanElement
   eyes: HTMLSpanElement
@@ -42,7 +36,6 @@ function onPointer(e: PointerEvent) {
   frame = requestAnimationFrame(() => {
     frame = 0
     if (pointer.x < 0) return
-    // Two-pass read-then-write avoids forced synchronous layout thrashing across many faces (e.g. Boards).
     const measured: { t: FaceTarget; r: DOMRect }[] = []
     for (const t of targets) {
       if (!t.visible) continue
@@ -84,9 +77,7 @@ export const AgentFace = memo(function AgentFace({
   className,
   style
 }: {
-  /** Whose face: its look comes from its saved look or its id. */
   agent?: { id: string; look?: unknown }
-  /** A look to draw instead (Cloth's, or a preview). */
   look?: AgentLook
   size?: number
   mood?: FaceMood
@@ -100,7 +91,6 @@ export const AgentFace = memo(function AgentFace({
   const box = useRef<HTMLSpanElement>(null)
   const targetRef = useRef<FaceTarget | null>(null)
 
-  // Follow the pointer: the eyes move up to a fifth of the face towards it.
   useEffect(() => {
     if (mood === 'working' || reducedMotion()) return
     const b = box.current
@@ -115,7 +105,6 @@ export const AgentFace = memo(function AgentFace({
     }
   }, [mood, size])
 
-  // Blink every few seconds when visible, at a slightly different moment for each face.
   useEffect(() => {
     if (reducedMotion()) return
     let timer = 0

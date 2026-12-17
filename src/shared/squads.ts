@@ -1,8 +1,3 @@
-/*
- * Squads (experimental): a team of saved agents, one per role, that runs Spec → Ship together. Each role is an
- * ordinary agent (its own name, look, model, instructions and memory); the squad says who leads which stage.
- */
-
 import type { FileAccess } from './types'
 
 export type SquadRole = 'pm' | 'ba' | 'lead' | 'dev' | 'qa' | 'ux' | 'security' | 'release'
@@ -12,9 +7,7 @@ export const OPTIONAL_ROLES: SquadRole[] = ['ux', 'security', 'release']
 
 export interface RoleInfo {
   title: string
-  /** A first name for a new squad's member. */
   name: string
-  /** What it does, in one line (its purpose). */
   does: string
   instructions: string
   fileAccess: FileAccess
@@ -124,7 +117,6 @@ export interface Squad {
   createdAt: number
 }
 
-/** Which roles lead each Spec → Ship stage (the first one present sets the stage's model). */
 export const STAGE_ROLES: Record<'grill' | 'build' | 'review' | 'done', SquadRole[]> = {
   grill: ['pm', 'ba', 'lead', 'ux'],
   build: ['dev', 'ux'],
@@ -132,7 +124,6 @@ export const STAGE_ROLES: Record<'grill' | 'build' | 'review' | 'done', SquadRol
   done: ['pm', 'release']
 }
 
-/** The roles whose model a stage runs on, in order of preference. */
 export const STAGE_MODEL_ROLES: Record<'grill' | 'build' | 'review' | 'done', SquadRole[]> = {
   grill: ['lead', 'pm'],
   build: ['dev'],
@@ -140,7 +131,6 @@ export const STAGE_MODEL_ROLES: Record<'grill' | 'build' | 'review' | 'done', Sq
   done: ['pm', 'release']
 }
 
-/** A squad's member as the prompt needs it. */
 export interface SquadPerson {
   role: SquadRole
   name: string
@@ -149,7 +139,6 @@ export interface SquadPerson {
 
 const who = (p: SquadPerson) => `${p.name} (${ROLES[p.role].title})`
 
-/** What each stage looks like with this squad. */
 function stageLine(stage: keyof typeof STAGE_ROLES, by: Map<SquadRole, SquadPerson>): string {
   const n = (r: SquadRole) => (by.has(r) ? who(by.get(r)!) : null)
   const list = (rs: SquadRole[]) => rs.map(n).filter(Boolean).join(' and ')
@@ -171,7 +160,6 @@ function stageLine(stage: keyof typeof STAGE_ROLES, by: Map<SquadRole, SquadPers
   }
 }
 
-/** The squad's section of the system prompt: who is who, who speaks now, and the leading roles' own instructions. */
 export function squadSection(name: string, people: SquadPerson[], stage: 'grill' | 'spec' | 'tickets' | 'build' | 'review' | 'done' | null): string {
   const by = new Map(people.map((p) => [p.role, p]))
   const st = stage === 'spec' || stage === 'tickets' ? 'grill' : stage
@@ -190,7 +178,6 @@ export function squadSection(name: string, people: SquadPerson[], stage: 'grill'
   return lines.join('\n')
 }
 
-/** The squad's other ceremonies: each starts a chat with a first message for the person to send. */
 export const SQUAD_RITUALS = {
   estimate: {
     label: 'Estimate',

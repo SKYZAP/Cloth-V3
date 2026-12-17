@@ -1,6 +1,3 @@
-// The shell tool's extras, Claude Code style: bash on Windows through Git Bash, a working folder that carries
-// over from one command to the next, and commands that run in the background while the chat goes on.
-
 import { accessSync, constants } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -8,8 +5,6 @@ import { win32 } from 'node:path'
 import type { BackgroundCommand, TerminalInfo } from '@shared/types'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { Type } from 'typebox'
-
-// ─── Git Bash ─────────────────────────────────────────────────────────────────
 
 const canRun = (p: string): boolean => {
   try {
@@ -20,7 +15,6 @@ const canRun = (p: string): boolean => {
   }
 }
 
-/** `where` on Windows: every match, first first. */
 function whereAll(program: string): string[] {
   try {
     const r = spawnSync('where', [program], { encoding: 'utf8', timeout: 5000, windowsHide: true })
@@ -30,7 +24,6 @@ function whereAll(program: string): string[] {
   }
 }
 
-/** The WSL launcher (System32 / Sysnative bash.exe) and Store aliases are not Git Bash: they run another OS. */
 function isNotGitBash(p: string, env: NodeJS.ProcessEnv): boolean {
   const n = win32.normalize(p).toLowerCase()
   const root = (env.SystemRoot ?? env.windir ?? 'C:\\Windows').toLowerCase()
@@ -43,10 +36,6 @@ export interface GitBashProbe {
   where?: (program: string) => string[]
 }
 
-/**
- * Git for Windows' bash: its usual install folders (machine-wide and per user), then next to a git.exe on PATH,
- * then a bash.exe on PATH that isn't WSL's launcher. Null when there is none (PowerShell is the only shell then).
- */
 export function findGitBash(probe: GitBashProbe = {}): string | null {
   const env = probe.env ?? process.env
   const exists = probe.exists ?? canRun
@@ -56,7 +45,6 @@ export function findGitBash(probe: GitBashProbe = {}): string | null {
     const p = win32.join(root, 'Git', 'bin', 'bash.exe')
     if (exists(p)) return p
   }
-  // git.exe lives in <Git>\cmd or <Git>\bin (or mingw64\bin); bash is in <Git>\bin.
   for (const git of where('git.exe')) {
     let dir = win32.dirname(git)
     for (let i = 0; i < 3; i++) {
@@ -70,31 +58,22 @@ export function findGitBash(probe: GitBashProbe = {}): string | null {
 }
 
 let gitBash: string | null | undefined
-/** Git Bash on this PC (Windows only), looked up once. */
 export function gitBashPath(): string | null {
   if (process.platform !== 'win32') return null
   if (gitBash === undefined) gitBash = findGitBash()
   return gitBash
 }
 
-// ─── The working folder that carries over ─────────────────────────────────────
-
 export type ShellKind = 'bash' | 'gitbash' | 'powershell' | 'container'
 
-/** A marker printed after the command with the folder it ended in; the tool takes it out of the output. */
 export function cwdMarker(): string {
   return `\n\u001e__CLOTH_CWD_${randomBytes(4).toString('hex')}__`
 }
 
-/**
- * The command with a tail that prints `marker` + the folder it ended in and keeps its exit code. Null when the
- * command can't be wrapped safely (a PowerShell line ending in a backtick continues into whatever follows).
- */
 export function withCwdReport(command: string, kind: ShellKind, marker: string): string | null {
   const m = marker.replace(/\n/g, '')
   if (kind === 'powershell') {
     if (command.trimEnd().endsWith('`')) return null
-    // `;` on its own keeps an unfinished last statement an error. $? and the native exit code are kept, as -Command would.
     return (
       `${command}\n;\n$__clothOk = $?; $__clothCode = $LASTEXITCODE\n` +
       `try { [Console]::Out.Write("\`n${m}" + (Get-Location).ProviderPath + "\`n") } catch {}\n` +
@@ -102,15 +81,10 @@ export function withCwdReport(command: string, kind: ShellKind, marker: string):
       `if ($__clothCode) { exit $__clothCode }\nexit 1`
     )
   }
-  // Git Bash prints /c/Users/…: `pwd -W` gives the Windows path.
   const pwd = kind === 'gitbash' ? 'pwd -W' : 'pwd -P'
   return `${command}\n__cloth_rc=$?; printf '\\n%s%s\\n' '${m}' "$(${pwd} 2>/dev/null || pwd)"; exit $__cloth_rc`
 }
 
-/**
- * Passes a command's output through without the folder report, and keeps the folder it named. Text that might be
- * the start of the marker is held back until the next chunk shows it isn't.
- */
 export class CwdReportFilter {
   private held = ''
   cwd: string | null = null
@@ -122,7 +96,6 @@ export class CwdReportFilter {
 
   push = (data: Buffer): void => {
     if (this.done) {
-      // After the marker: the folder line, then nothing (the shell exits).
       this.held += data.toString('utf8')
       this.takeCwd()
       return
@@ -136,7 +109,6 @@ export class CwdReportFilter {
       this.takeCwd()
       return
     }
-    // Hold back the longest tail that could still become the marker.
     let keep = 0
     for (let n = Math.min(this.marker.length - 1, text.length); n > 0; n--) {
       if (this.marker.startsWith(text.slice(text.length - n))) {
@@ -155,7 +127,6 @@ export class CwdReportFilter {
     this.held = this.held.slice(nl + 1)
   }
 
-  /** The command ended: anything still held that wasn't the marker is output after all. */
   end(): void {
     if (!this.done && this.held) this.out(Buffer.from(this.held))
     else if (this.done && this.cwd === null) this.cwd = this.held.replace(/\r?\n$/, '').trim() || null
@@ -163,7 +134,6 @@ export class CwdReportFilter {
   }
 }
 
-/** Each chat's shell folder, as an absolute path on this PC (or inside the chat's copy, for a container). */
 const kept = new Map<string, string>()
 
 export const shellCwd = {
@@ -172,33 +142,21 @@ export const shellCwd = {
   reset: (sessionId: string): void => void kept.delete(sessionId)
 }
 
-// ─── Background commands ──────────────────────────────────────────────────────
-
-/** Most text kept per background command; older output is dropped first. */
 export const BACKGROUND_KEEP = 1_000_000
-/** Background commands a chat may run at once. */
 export const BACKGROUND_MAX = 8
-/**
- * How long starting a background command waits to see whether it fails straight away (it returns sooner when the
- * command ends). Tests on a slow machine raise it.
- */
 export const BACKGROUND_FIRST_LOOK = { ms: 1500 }
-/** Finished background commands a chat keeps listed. */
 const FINISHED_KEEP = 10
 
 interface Proc {
   info: BackgroundCommand
   text: string
-  /** Characters dropped from the start of `text` so far, and where the last read stopped (in the same count). */
   dropped: number
   readTo: number
   abort: AbortController
   done: Promise<void>
-  /** Its tab in the Terminals panel. */
   tab?: { data(text: string): void; exit(code: number | null): void } | null
 }
 
-/** Where a background command's output shows for the person: a tab in the chat's Terminals panel (panel/terminals.ts). */
 export interface BackgroundTerminals {
   attach(input: { sessionId: string; command: string; cwd: string; container: boolean; stop(): void }): { data(text: string): void; exit(code: number | null): void }
 }
@@ -206,27 +164,21 @@ export interface BackgroundTerminals {
 export interface BackgroundStart {
   sessionId: string
   command: string
-  /** It runs in the chat's Linux container. */
   container?: boolean
-  /** The folder it runs in, as shown (relative to the chat's folder). */
   cwd: string
   shell: string
-  /** Runs the command until it ends or the signal aborts it; output goes to onData. */
   run(onData: (data: Buffer) => void, signal: AbortSignal): Promise<{ exitCode: number | null }>
 }
 
 const strip = (s: string) => s.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r(?!\n)/g, '\n')
 
-/** Commands that keep running after the tool call returns: dev servers, watchers, long builds. */
 export class BackgroundShells {
   private procs = new Map<string, Proc>()
 
   private terminals: BackgroundTerminals | null = null
 
-  /** emit: the chat's list changed. */
   constructor(private emit: (sessionId: string, list: BackgroundCommand[]) => void = () => undefined) {}
 
-  /** Show each new background command as a tab in its chat's Terminals panel. */
   showIn(terminals: BackgroundTerminals): void {
     this.terminals = terminals
   }
@@ -278,7 +230,6 @@ export class BackgroundShells {
     if (p.info.status !== 'running') return
     p.info = { ...p.info, status, exitCode, endedAt: Date.now() }
     p.tab?.exit(exitCode)
-    // Keep only the last few finished ones listed.
     const finished = [...this.procs.values()].filter((x) => x.info.sessionId === p.info.sessionId && x.info.status !== 'running').sort((a, b) => (b.info.endedAt ?? 0) - (a.info.endedAt ?? 0))
     for (const old of finished.slice(FINISHED_KEEP)) this.procs.delete(old.info.id)
     this.changed(p.info.sessionId)
@@ -290,7 +241,6 @@ export class BackgroundShells {
     return p
   }
 
-  /** Output since the last read (lines matching `filter` only, when given), and how the command is doing. */
   read(sessionId: string, id: string, filter?: string): { info: BackgroundCommand; text: string; skipped: number } {
     const p = this.find(sessionId, id)
     const from = Math.max(p.readTo, p.dropped)
@@ -312,7 +262,6 @@ export class BackgroundShells {
     return { info: { ...p.info }, text, skipped }
   }
 
-  /** Resolves when the command ends, or after `ms` if it is still running then. */
   async settled(sessionId: string, id: string, ms: number): Promise<void> {
     const p = this.find(sessionId, id)
     let timer: NodeJS.Timeout | undefined
@@ -320,7 +269,6 @@ export class BackgroundShells {
     clearTimeout(timer)
   }
 
-  /** Stop a command and everything it started; resolves once it has ended. */
   async stop(sessionId: string, id: string): Promise<BackgroundCommand> {
     const p = this.find(sessionId, id)
     if (p.info.status === 'running') {
@@ -330,7 +278,6 @@ export class BackgroundShells {
     return { ...p.info }
   }
 
-  /** The chat was stopped or deleted: its commands stop. */
   async stopSession(sessionId: string, forget = false): Promise<void> {
     const mine = [...this.procs.values()].filter((p) => p.info.sessionId === sessionId)
     for (const p of mine) if (p.info.status === 'running') p.abort.abort()
@@ -339,7 +286,6 @@ export class BackgroundShells {
     if (mine.length) this.changed(sessionId)
   }
 
-  /** Cloth is quitting. */
   async stopAll(): Promise<void> {
     const ids = new Set([...this.procs.values()].map((p) => p.info.sessionId))
     await Promise.all([...ids].map((s) => this.stopSession(s)))
@@ -350,15 +296,11 @@ export class BackgroundShells {
   }
 }
 
-// ─── Reading the chat's terminals ─────────────────────────────────────────────
-
-/** The chat's terminals, as the Terminal panel has them (panel/terminals.ts). */
 export interface ChatTerminals {
   list(sessionId: string): TerminalInfo[]
   buffer(id: string): string
 }
 
-/** Terminal output as plain text: colours and cursor codes out, and a line redrawn with \r shows its last version. */
 export function terminalText(raw: string): string {
   const noCodes = raw
     .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
@@ -378,7 +320,6 @@ export function terminalText(raw: string): string {
 const DEFAULT_LINES = 200
 const MAX_LINES = 2000
 
-/** `terminal_read`: what the user's terminals in this chat show (their shells, and background commands' tabs). */
 export function terminalReadTool(terminals: ChatTerminals, sessionId: string): AgentTool<any> {
   const describe = (t: TerminalInfo) => `${t.id}: ${t.background ? `background command \`${t.command?.split('\n')[0] ?? t.title}\`` : `${t.title}`} (${t.running ? 'running' : `exited${t.exitCode !== null ? ` with code ${t.exitCode}` : ''}`}${t.cwd ? `, in ${t.cwd}` : ''})`
   return {

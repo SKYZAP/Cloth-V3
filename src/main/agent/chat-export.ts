@@ -1,18 +1,15 @@
 import type { ChatSession, UiMessage } from '@shared/types'
 
-/** One chat as exported: its settings and every message, tool calls and their results included. */
 export interface ExportedChat {
   session: ChatSession
   messages: UiMessage[]
 }
 
-/** The complete record: everything Cloth keeps for these chats, as JSON. */
 export function chatsJson(chats: ExportedChat[], version: string, now = Date.now()): string {
   return JSON.stringify({ format: 'cloth.chats', version: 1, app: version, exportedAt: new Date(now).toISOString(), chats }, null, 2)
 }
 
 const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
-/** A fence longer than any run of backticks in the text, so the text can't close it. */
 const fence = (text: string, lang = '') => {
   const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((r) => r.length))
   const f = '`'.repeat(longest + 1)
@@ -61,7 +58,6 @@ function message(m: UiMessage): string {
   return parts.join('\n\n')
 }
 
-/** A readable copy: each chat's settings, then the conversation with thinking and tool calls folded away. */
 export function chatsMarkdown(chats: ExportedChat[], names: { agents?: Record<string, string>; projects?: Record<string, string> } = {}): string {
   return chats
     .map(({ session: s, messages }) => {

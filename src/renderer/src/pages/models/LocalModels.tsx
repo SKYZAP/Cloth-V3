@@ -63,7 +63,6 @@ function rowDetail(row: Row): string {
   return [m.sizeGB ? `${m.sizeGB.toFixed(1)} GB` : null, ...m.labels.slice(0, 3)].filter(Boolean).join(' · ') || (m.checkpoint ?? '')
 }
 
-/** Concise capability/hardware type label (replaces raw engine names in the table). */
 function rowType(row: Row): string {
   if (row.kind === 'runner') return 'Ternary · 1-bit'
   const m = row.model
@@ -79,7 +78,6 @@ function rowType(row: Row): string {
   return 'Chat · GPU'
 }
 
-/** What is using the GPU now: loaded Lemonade GPU models and any loaded PrismML models, against VRAM. */
 function MemoryBar() {
   const usage = useUsage(5000)
   const hardware = useLocal((s) => s.hardware)
@@ -134,7 +132,6 @@ function MemoryBar() {
   )
 }
 
-/** Single unified local server control (Lemonade Server + Settings button; PrismML is managed automatically). */
 function ServerStrip() {
   const openDialog = useModelsUi((s) => s.open)
   const status = useLemonade((s) => s.status)
@@ -208,10 +205,6 @@ function ServerStrip() {
 
 const wide = () => window.matchMedia('(min-width: 1100px)').matches
 
-/**
- * Models › Local: unified Lemonade-first local model table (with pinned PrismML Bonsai 2 & 2.5),
- * single unified inspector, and simplified LogDock.
- */
 export function LocalPage() {
   const runners = useLocal((s) => s.runners)
   const statuses = useLocal((s) => s.statuses)
@@ -257,7 +250,6 @@ export function LocalPage() {
         pinnedDownload: !!r.builtin && !r.modelPath && !dl
       })
     }
-    // Lemonade's catalog lives in Add local model: only what's on disk, loaded, or downloading shows here.
     for (const m of lemModels) {
       const dl = active(pulls[m.id])
       if (!m.downloaded && !m.loaded && !dl && pulls[m.id]?.state !== 'error') continue
@@ -289,7 +281,6 @@ export function LocalPage() {
   const selected = rows.find((r) => r.key === selectedKey) ?? visible[0] ?? rows[0] ?? null
   const selectedRunner = selected?.kind === 'runner' ? selected.runner : null
   const activePrismRunner = (runners ?? []).find((r) => live(statuses[r.id] ?? stopped(r.id))) ?? null
-  // Only expose a second PrismML log tab when a PrismML model is selected or actively running.
   const logRunner = selectedRunner ?? activePrismRunner
 
   const pick = (key: string) => {

@@ -1,7 +1,3 @@
-/**
- * A short, one-line summary of a tool call's arguments ("src/auth/refresh.ts", "$ npm test",
- * "“query”"), for showing what an agent is doing. The tool's name is not included.
- */
 export function toolSummary(name: string, args: unknown): string {
   const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
   const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n)}…` : s)

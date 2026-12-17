@@ -6,7 +6,6 @@ import { makeServices } from './helpers'
 import { agentSlug, mentionAt, mentionedAgents } from '../src/shared/mention'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-// Tool declarations travel in the transcript's system messages.
 const toolsOf = (ctx: Context) =>
   ((ctx as unknown as TranscriptContext).messages as unknown as { role: string; toolsAdded?: { name: string; description?: string }[] }[]).filter((m) => m.role === 'system').flatMap((m) => m.toolsAdded ?? [])
 
@@ -46,7 +45,6 @@ describe('tagging an agent in a chat', () => {
     const { services } = makeServices()
     services.agents.create({ name: 'Code reviewer', purpose: 'Reviews code.', instructions: 'Be strict.' })
     const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
-    // Subagents off: the tag still brings the task tool for this message.
     const chat = services.chat.create({ model: { providerId: provider.id, modelId: 'faux-1' }, knowledgeEnabled: false, skillsEnabled: false, subagents: false })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     const seen: Context[] = []

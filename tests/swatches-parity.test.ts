@@ -45,7 +45,6 @@ describe('swatches Claude Artifacts parity', () => {
     expect(sw.content(v1.id, 1)).toContain('Count: 0')
     expect(sw.content(v1.id, 2)).toContain('Count: 42')
 
-    // HTTP route serves both latest and specific older version via ?v=N.
     const url = sw.links(v1.id)[0].url
     const htmlLatest = await (await fetch(url)).text()
     const htmlV1 = await (await fetch(`${url}?v=1`)).text()
@@ -54,7 +53,6 @@ describe('swatches Claude Artifacts parity', () => {
     expect(htmlLatest).toContain('cloth:swatch-error')
     expect(htmlV1).toContain('Count: 0')
 
-    // Missing or ambiguous patch fails cleanly.
     expect(() => sw.publish({ id: v1.id, patches: [{ old: 'NO_MATCH', new: 'x' }] })).toThrow(/not found/)
     const dup = sw.publish({ title: 'Dup', content: 'foo bar foo' })
     expect(() => sw.publish({ id: dup.id, patches: [{ old: 'foo', new: 'baz' }] })).toThrow(/multiple places/)
@@ -82,10 +80,8 @@ export default function App() {
     expect(html).toContain('type="importmap"')
     expect(html).toContain('lucide-react')
     expect(html).toContain('ClothErrorBoundary')
-    // TypeScript annotation `<number>` stripped by Sucrase.
     expect(html).not.toContain('useState<number>')
 
-    // Broken TSX still serves an error page wired to cloth:swatch-error for Fix in chat.
     const broken = sw.publish({ title: 'Broken', format: 'react', content: 'export default function App() { return <div> }' })
     const brokenHtml = await (await fetch(sw.links(broken.id)[0].url)).text()
     expect(brokenHtml).toContain('React swatch failed to compile')
@@ -110,12 +106,10 @@ export default function App() {
     const s = sw.publish({ title: 'Notes App', content: '<!doctype html><p>ok</p>' })
     const storageUrl = `${sw.links(s.id)[0].url}/storage`
 
-    // CORS preflight succeeds for opaque sandboxed iframes.
     const opt = await fetch(storageUrl, { method: 'OPTIONS' })
     expect(opt.status).toBe(204)
     expect(opt.headers.get('access-control-allow-origin')).toBe('*')
 
-    // Put, get, keys, delete, clear.
     const put = await fetch(storageUrl, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -134,7 +128,6 @@ export default function App() {
     const after = (await (await fetch(`${storageUrl}?key=todos`)).json()) as { value: unknown }
     expect(after.value).toBeNull()
 
-    // Invalid key returns 404.
     const bad = await fetch(storageUrl.replace(/\/[\w-]+\/storage$/, '/' + 'z'.repeat(24) + '/storage'))
     expect(bad.status).toBe(404)
   })
@@ -163,7 +156,6 @@ flange = box(30, 20, 4, z0=0) | bevel(vertical, 2, segs=3) | cut(cyl(4, 10))
     expect(glbRes.status).toBe(200)
     expect(glbRes.headers.get('content-type')).toBe('model/gltf-binary')
     const glbBytes = new Uint8Array(await glbRes.arrayBuffer())
-    // Binary glTF magic header: "glTF" (0x67 0x6C 0x54 0x46)
     expect(Buffer.from(glbBytes.slice(0, 4)).toString('ascii')).toBe('glTF')
     expect(glbBytes.byteLength).toBeGreaterThan(200)
   })
@@ -178,14 +170,12 @@ flange = box(30, 20, 4, z0=0) | bevel(vertical, 2, segs=3) | cut(cyl(4, 10))
       async () => fakePng,
       async (url, _w, _h) => {
         seenUrls.push(url)
-        // Verify the served URL actually returns HTTP 200 HTML from the local/ephemeral server!
         const res = await fetch(url)
         expect(res.status).toBe(200)
         expect(await res.text()).toContain('hello-3d')
         return { png: fakePng, errors: ['WebGL warning: shader test'] }
       }
     )
-    // Stop the default SwatchService started by settings.onChange before binding our test instance.
     services.settings.update({ swatchPort: 24000 + Math.floor(Math.random() * 14000), swatchNetwork: false })
     await services.swatches.stop()
     await sw.restart()
@@ -205,7 +195,6 @@ flange = box(30, 20, 4, z0=0) | bevel(vertical, 2, segs=3) | cut(cyl(4, 10))
       expect(shot2.errors).toEqual(['WebGL warning: shader test'])
       expect(seenUrls[1]).toContain('/scene.html?preview=1')
 
-      // Path traversal outside workspace is rejected.
       await expect(sw.snapshotWorkspaceHtml(ws, '../outside.html')).rejects.toThrow()
     } finally {
       rmSync(ws, { recursive: true, force: true })

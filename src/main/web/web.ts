@@ -43,7 +43,6 @@ export class WebService {
     }
   }
 
-  /** Warm up the selected engine (SearXNG takes a few seconds to boot). */
   warm(): void {
     const s = this.settings.get()
     if (s.webEngine === 'searxng' && !s.searxngUrl.trim() && this.searxng.bundled()) void this.searxng.ensure(s.webCaCertPath).catch(() => undefined)
@@ -64,7 +63,6 @@ export class WebService {
     return { engine, query, results, tookMs: Date.now() - started }
   }
 
-  /** Fetch a page as Markdown — through Obscura when it is the engine (JS rendering + stealth), else plain HTTP + Readability. */
   async fetchPage(url: string, signal?: AbortSignal): Promise<{ title: string; markdown: string; via: string }> {
     const s = this.settings.get()
     const u = new URL(url)

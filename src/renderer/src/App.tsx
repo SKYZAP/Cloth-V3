@@ -16,7 +16,6 @@ import { isMobile } from './lib/platform'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Tooltip } from './components/Tooltip'
 
-// Phone-only chrome (and its Capacitor plugins) never loads on the desktop.
 const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: m.MobileShell })))
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
 
@@ -32,7 +31,6 @@ const WorkflowsPage = lazy(() => PAGE_LOADERS.workflows().then((m) => ({ default
 const LibraryPage = lazy(() => PAGE_LOADERS.providers().then((m) => ({ default: m.LibraryPage })))
 const LocalPage = lazy(() => PAGE_LOADERS.run().then((m) => ({ default: m.LocalPage })))
 const McpPage = lazy(() => PAGE_LOADERS.mcp().then((m) => ({ default: m.McpPage })))
-// The llama.cpp update check and its notification, and the toast while it updates: loaded after the first screen.
 const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
 const EngineUpdateToast = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateToast })))
 const BoardsPage = lazy(() => PAGE_LOADERS.boards().then((m) => ({ default: m.BoardsPage })))
@@ -49,11 +47,9 @@ interface SidebarEntry {
   page: Page
   label: string
   icon: (typeof NAV)[number]['icon']
-  /** Additional Page routes that belong under this unified sidebar item. */
   matches?: Page[]
 }
 
-/** 3-zone desktop navigation: Work, Library, System — keeping Cloth's exact theme while unifying split hubs. */
 const SIDEBAR_GROUPS: { title: string; items: SidebarEntry[] }[] = [
   {
     title: 'Work',
@@ -88,7 +84,6 @@ export function App() {
   )
 }
 
-/** Renders one page of the app — shared by the desktop window and the phone shell. Chat stays mounted once visited. */
 export function PageContent({ page }: { page: Page }) {
   const [chatMounted, setChatMounted] = useState(page === 'chat')
   useEffect(() => {
@@ -98,7 +93,6 @@ export function PageContent({ page }: { page: Page }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {/* Keep ChatPage persistently mounted after first open so switching pages preserves scroll, files, traces, and terminals. */}
         {chatMounted && (
           <div className={clsx('h-full w-full', page !== 'chat' && 'hidden')}>
             <ErrorBoundary resetKey="chat" label="chat">
@@ -180,27 +174,19 @@ function DesktopApp() {
   useEffect(() => {
     void loadCollections()
     void Promise.all([loadProviders(), loadSettings()]).then(() => {
-      // First launch: setup opens by itself. Installs that already have a provider get the Dashboard card instead.
       const st = useApp.getState()
       if (st.settings && !st.settings.onboarding && !st.providers.some((p) => !p.local)) st.openOnboarding('welcome')
     })
     void api.mcp.status().then(setMcp)
   }, [loadProviders, loadCollections, loadSettings])
   useEvent('mcp', setMcp)
-  // Native OS notification clicked: jump straight to the exact chat that asked for attention.
   useEvent('chat', (e) => {
     if (e.type === 'focus' && e.sessionId) useApp.getState().openChatById(e.sessionId)
   })
-  // MCP servers added or changed outside this window's own edits (setup's import, a chat's add_mcp_server, the phone):
-  // refresh the settings everywhere, so the MCP page and every chat's Setup list them at once.
   useEvent('mcpClients', () => void api.settings.get().then((fresh) => useApp.setState({ settings: fresh })))
-  // settings.json or mcp.json edited by hand (~/.cloth): show the new values.
   useEvent('settings', () => void api.settings.get().then((fresh) => useApp.setState({ settings: fresh })))
-  // Computer use is missing a macOS permission: say which and offer the settings pane.
   const toast = useApp((s) => s.toast)
   useEvent('computer', (n) => toast(n.text, 'error', { label: 'Open System Settings', run: () => void api.app.openPrivacySettings(n.kind) }))
-  // A newer Cloth downloaded in the background: offer the restart once per version, wherever the user is.
-  // Ignored, it installs by itself the next time Cloth quits.
   const announced = useRef<string | null>(null)
   useEvent('updates', (u) => {
     if (u.state !== 'ready' || !u.version || announced.current === u.version || useApp.getState().page === 'settings') return
@@ -209,19 +195,15 @@ function DesktopApp() {
   })
 
   const isMac = window.cloth.platform === 'darwin'
-  // Chat lays its own surfaces on the frame (chat list, conversation canvas, side panel card), so it gets no canvas from here.
   const ownCanvas = page === 'chat'
   const mcpLabel = mcp ? (mcp.running ? `Connected · port ${mcp.port}` : 'MCP server offline') : 'Starting…'
   return (
     <MotionConfig reducedMotion="user">
     <div className="relative flex h-full bg-panel">
-      {/* The app's name sits in the middle of the strip along the top, clear of the sidebar and the window controls. */}
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 z-10 flex h-9 -translate-x-1/2 items-center gap-2">
         <Logo size={16} />
         <span className="text-ui font-semibold tracking-tight">Cloth</span>
       </div>
-      {/* Sidebar: the same grey as the strip above the page, so the two read as one frame around it. Folds to a rail of icons
-          from a handle on its right edge, which shows while the pointer is over the sidebar. */}
       <div className="group/side relative flex shrink-0">
       <nav
         aria-label="Pages"
@@ -329,7 +311,6 @@ function DesktopApp() {
           )}
         </div>
       </nav>
-        {/* The edge itself: a strip straddling the border that folds the sidebar when clicked. Mouse only; the round button below is the keyboard way in. */}
         <button
           tabIndex={-1}
           aria-hidden="true"
@@ -349,8 +330,6 @@ function DesktopApp() {
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Grey strip continuing the sidebar: drags the window and holds the window controls (Windows and Linux).
-            The page sits below it on a black canvas with a rounded top-left corner; Chat draws its own canvas on the frame. */}
         <div aria-hidden="true" className="drag h-9 shrink-0" />
         <main className={clsx('min-h-0 min-w-0 flex-1 overflow-hidden', !ownCanvas && 'rounded-tl-xl border-t border-l border-line bg-bg')}>
           <PageContent page={page} />
@@ -374,7 +353,6 @@ function DesktopApp() {
   )
 }
 
-/** On the folded rail, a control's name shows beside it on hover or keyboard focus. */
 function Rail({ folded, label, children }: { folded: boolean; label: string; children: React.ReactElement<{ 'aria-label'?: string }> }) {
   return folded ? (
     <Tooltip content={label} side="right">

@@ -99,7 +99,6 @@ function extractSymbols(abs: string, text: string): { symbols: CodeSymbol[]; imp
     }
     for (const child of root.children()) visit(child, false)
   } catch {
-    /* skip unparseable file */
   }
   return { symbols, imports }
 }
@@ -121,7 +120,6 @@ async function collectFiles(root: string): Promise<string[]> {
   return out
 }
 
-/** Incrementally refresh the AST symbol index for `root` (re-parses only files whose mtime/size changed). */
 export async function getWorkspaceCodeIndex(root: string): Promise<Map<string, FileEntry>> {
   const existing = cache.get(root)
   if (existing && Date.now() - existing.checkedAt < REFRESH_TTL_MS) return existing.files
@@ -130,12 +128,10 @@ export async function getWorkspaceCodeIndex(root: string): Promise<Map<string, F
   const current = await collectFiles(root)
   const seen = new Set(current)
 
-  // Drop deleted files
   for (const abs of files.keys()) {
     if (!seen.has(abs)) files.delete(abs)
   }
 
-  // Batch stat & parse only changed files (concurrency 12)
   const BATCH = 12
   for (let i = 0; i < current.length; i += BATCH) {
     await Promise.all(
@@ -162,15 +158,10 @@ export async function getWorkspaceCodeIndex(root: string): Promise<Map<string, F
   return files
 }
 
-/**
- * Compact AST Repo Map ranked by inbound import references + exported symbol density.
- * Injected once into coding sessions so the agent immediately sees the project's key files & APIs.
- */
 export async function buildRepoMap(root: string, maxChars = 2600): Promise<string> {
   const index = await getWorkspaceCodeIndex(root)
   if (!index.size) return ''
 
-  // Count inbound import mentions by file basename stem (fast PageRank approximation).
   const inbound = new Map<string, number>()
   const stemOf = (p: string) => basename(p).replace(/\.[^.]+$/, '')
   for (const entry of index.values()) {
@@ -217,7 +208,6 @@ export interface CodeSearchHit {
   score: number
 }
 
-/** Search the incremental AST workspace symbol index by name, path, or signature keywords. */
 export async function searchCodeIndex(root: string, query: string, limit = 15): Promise<CodeSearchHit[]> {
   const index = await getWorkspaceCodeIndex(root)
   const terms = query

@@ -10,10 +10,8 @@ import { describeTools, ICONS, liveStep, ToolTraceCard, toolVerb } from './ToolT
 
 const EASE = [0.32, 0.72, 0, 1] as const
 
-/** The streaming reply's tokens and cost so far, for its status line. Null when nothing streams. */
 export const LiveUsage = createContext<{ tokens: number; cost: number } | null>(null)
 
-/** The pulsing dot that leads a live status line: its colour says what the reply is doing. */
 export function PhaseDot({ phase }: { phase: 'tool' | 'thinking' | 'writing' }) {
   return (
     <span
@@ -26,7 +24,6 @@ export function PhaseDot({ phase }: { phase: 'tool' | 'thinking' | 'writing' }) 
   )
 }
 
-/** "74k tokens, $0.13": quiet, after the step. */
 export function UsageNote({ className }: { className?: string }) {
   const u = useContext(LiveUsage)
   if (!u || (!u.tokens && !u.cost)) return null
@@ -36,7 +33,6 @@ export function UsageNote({ className }: { className?: string }) {
 
 const lowerFirst = (s: string) => s && s[0].toLowerCase() + s.slice(1)
 
-/** A stretch of thinking and tool calls, folded into one quiet line that opens into a slim timeline. */
 export const ActivityGroup = memo(function ActivityGroup({
   blocks,
   live,
@@ -45,7 +41,6 @@ export const ActivityGroup = memo(function ActivityGroup({
   onUndo
 }: {
   blocks: UiBlock[]
-  /** The turn is streaming and this is its last item: show the current step in place of the summary. */
   live: boolean
   fresh?: boolean
   awaiting: Set<string>
@@ -55,7 +50,6 @@ export const ActivityGroup = memo(function ActivityGroup({
   const [rows, setRows] = useState<Set<string>>(new Set())
   const traces = useMemo(() => blocks.flatMap((b) => (b.type === 'tool' ? [b.trace] : [])), [blocks])
   const stats = useMemo(() => activityStats(traces), [traces])
-  // Nothing that needs the person stays hidden.
   const waiting = traces.some((t) => awaiting.has(t.id))
   const shown = open || waiting
   const toggleRow = (id: string) =>
@@ -128,7 +122,6 @@ export const ActivityGroup = memo(function ActivityGroup({
   )
 })
 
-/** The step in progress, updated in place, with a timer since the group started (its first step's reply). */
 function LiveLine({ blocks, start, open, onToggle }: { blocks: UiBlock[]; start: number | undefined; open: boolean; onToggle(): void }) {
   const last = blocks[blocks.length - 1]
   const timer = useSince(start, blocksKey(blocks))
@@ -152,7 +145,6 @@ function LiveLine({ blocks, start, open, onToggle }: { blocks: UiBlock[]; start:
   )
 }
 
-/** Reasoning summaries arrive as Markdown ("**Title**\n\n…"): plain text reads better in the timeline. */
 const plainThought = (text: string) =>
   text
     .replace(/\*\*(.+?)\*\*/g, '$1')
@@ -164,7 +156,6 @@ export function ThinkingRow({ text: raw }: { text: string }) {
   const text = useMemo(() => plainThought(raw), [raw])
   const [full, setFull] = useState(false)
   const toggle = () => {
-    // Selecting text should not fold it.
     if (window.getSelection()?.toString()) return
     setFull(!full)
   }
@@ -194,7 +185,6 @@ export function ThinkingRow({ text: raw }: { text: string }) {
 
 export const ToolRow = memo(function ToolRow({ trace, open, awaiting, onToggle }: { trace: ToolTrace; open: boolean; awaiting: boolean; onToggle(): void }) {
   const Icon = ICONS[trace.name] ?? Wrench
-  // Running steps read in the present tense ("Reading"), finished ones in the past ("Read").
   const { verb, target } = trace.status === 'running' ? liveStep(trace) : toolVerb(trace)
   const failed = trace.status === 'error'
   return (
@@ -222,12 +212,10 @@ export const ToolRow = memo(function ToolRow({ trace, open, awaiting, onToggle }
   )
 })
 
-/** Every file a finished turn changed, with line counts and one Undo for the lot. */
 export const ChangedFiles = memo(function ChangedFiles({ traces, onUndo }: { traces: ToolTrace[]; onUndo?(toolCallId: string): Promise<void> }) {
   const { files, added, removed, undoable } = useMemo(() => changedFiles(traces), [traces])
   const [busy, setBusy] = useState(false)
   if (!files.length) return null
-  // Newest first: a checkpoint only restores a file nothing changed since.
   const undoAll = async () => {
     if (!onUndo) return
     setBusy(true)

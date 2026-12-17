@@ -15,7 +15,6 @@ function repo(): { dir: string; g: (...args: string[]) => string } {
   writeFileSync(join(dir, 'src', 'pricing.ts'), 'export const price = (n: number) => n * 2\n'.repeat(5))
   writeFileSync(join(dir, 'src', 'cart.ts'), "import { price } from './pricing'\nexport const total = price(3)\n")
   g('add', '-A')
-  // An old commit: the lines the change replaces are years old.
   execFileSync('git', ['commit', '-m', 'first'], { cwd: dir, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' } })
   return { dir, g }
 }
@@ -43,7 +42,6 @@ describe('merge confidence', () => {
     expect(m.summary).toMatchObject({ files: 3, commits: 1 })
     const by = Object.fromEntries(m.signals.map((s) => [s.key, s]))
     expect(Object.keys(by).sort()).toEqual(['blast', 'ci', 'legacy', 'revert', 'review', 'risky', 'size', 'spec', 'spread', 'tests'])
-    // Every replaced line is from 2020, it has no tests, and it changes dependencies.
     expect(by.legacy.penalty).toBe(10)
     expect(by.tests.penalty).toBe(15)
     expect(by.risky.detail).toContain('dependencies')

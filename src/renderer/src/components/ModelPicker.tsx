@@ -24,11 +24,6 @@ const FILTERS: { id: FilterId; label: string; icon: ReactNode; test(o: Option): 
 const isLocal = (p: Provider) => p.kind === 'openai-compatible' && /\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(p.baseUrl)
 const ctxLabel = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`)
 
-/**
- * Model picker: a field that turns into a search box. In the chat header (`pill`) it grows into a
- * wider search field over the header; in forms it stays in place. Filters, favourites (starred models,
- * shared through Settings) at the top, the rest under their providers; a bottom sheet on the phone.
- */
 export function ModelPicker({
   value,
   onChange,
@@ -55,7 +50,6 @@ export function ModelPicker({
   const wrap = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  // Grow toward the side with room: leftwards when the field sits in the right half of the window.
   const [growLeft, setGrowLeft] = useState(true)
 
   const label = value ? (current ? current.model.id : `${value.modelId} (unavailable)`) : allowNone ? noneLabel : options.length ? 'Select a model…' : 'No models — add a provider'
@@ -74,7 +68,6 @@ export function ModelPicker({
     onChange(ref)
     close()
   }
-  // Outside clicks close it (the panel lives in a portal, so check both).
   useEffect(() => {
     if (!open || isMobile) return
     const onDown = (e: MouseEvent) => {
@@ -83,7 +76,6 @@ export function ModelPicker({
     }
     window.addEventListener('mousedown', onDown)
     return () => window.removeEventListener('mousedown', onDown)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const keyHandler = useRef<((e: React.KeyboardEvent) => void) | null>(null)
@@ -129,7 +121,6 @@ export function ModelPicker({
           onFocus={() => !isMobile && show()}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && open) {
-              // Don't let the Escape also close a dialog this picker sits in.
               e.stopPropagation()
               return close()
             }
@@ -173,7 +164,6 @@ export function ModelPicker({
   )
 }
 
-/** The models a picker offers, the starred ones, and starring (shared through Settings). */
 function useModelOptions(kind: 'chat' | 'embedding' | 'image') {
   const providers = useApp((s) => s.providers)
   const loadProviders = useApp((s) => s.loadProviders)
@@ -199,10 +189,6 @@ function useModelOptions(kind: 'chat' | 'embedding' | 'image') {
   return { options, starred, toggleStar }
 }
 
-/**
- * The chat model list on its own, for a popover that also holds other choices (the status line's
- * model and effort): a search field, filters, starred models and the ranked list.
- */
 export function ModelMenu({ value, onChange, autoFocus }: { value: ModelRef | null | undefined; onChange(ref: ModelRef): void; autoFocus?: boolean }) {
   const { options, starred, toggleStar } = useModelOptions('chat')
   const [query, setQuery] = useState('')
@@ -241,7 +227,6 @@ export function ModelMenu({ value, onChange, autoFocus }: { value: ModelRef | nu
   )
 }
 
-/** Fixed-position panel under (or above) the field, rendered at the top level so nothing clips it. */
 function Popover({ anchor, panelRef, width, growLeft, children }: { anchor: React.RefObject<HTMLDivElement | null>; panelRef: React.RefObject<HTMLDivElement | null>; width?: number; growLeft: boolean; children: ReactNode }) {
   const [pos, setPos] = useState<React.CSSProperties>({ visibility: 'hidden' })
   useLayoutEffect(() => {
@@ -271,7 +256,7 @@ function Popover({ anchor, panelRef, width, growLeft, children }: { anchor: Reac
       ref={panelRef}
       style={pos}
       className="fixed z-[60] flex origin-top flex-col overflow-hidden rounded-[14px] border border-line-strong bg-elev/95 shadow-[0_24px_60px_-18px_rgb(0_0_0/0.85)] backdrop-blur-xl animate-[picker-in_.22s_cubic-bezier(0.22,1.2,0.36,1)]"
-      onMouseDown={(e) => e.preventDefault() /* keep focus in the search field */}
+      onMouseDown={(e) => e.preventDefault()}
     >
       {children}
     </div>,
@@ -297,7 +282,6 @@ function PickerList({
 }: {
   options: Option[]
   query: string
-  /** null = no filter chips (embedding / image pickers). */
   filters: Set<FilterId> | null
   onFilters(f: Set<FilterId>): void
   starred: string[]
@@ -315,7 +299,6 @@ function PickerList({
     () => modelSections({ options, query: q, tests: FILTERS.filter((f) => filters?.has(f.id)).map((f) => f.test), starred, none, unavailable }),
     [options, q, filters, starred, none, unavailable]
   )
-  // Keyboard movement walks the rows only; headings are skipped.
   const rows = useMemo<Row[]>(() => sections.flatMap((s) => s.rows), [sections])
 
   const selectedIndex = useMemo(
@@ -423,7 +406,6 @@ function PickerList({
                   onMouseEnter={() => i !== activeRef.current && highlightRow(i, false)}
                   onClick={() => choose(r)}
                   style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 38px' }}
-                  // Dim text is under 4.5:1 on the hover highlight, so the highlighted row lifts it to muted.
                   className="relative flex min-h-[38px] cursor-default items-center gap-2.5 rounded-[10px] px-2 py-1.5 data-[active]:[&_.text-dim]:text-muted mobile:min-h-[48px]"
                 >
                   <span className="flex w-3.5 shrink-0 text-fg">{i === selectedIndex && <Check size={13} weight="bold" />}</span>
@@ -480,10 +462,6 @@ function PickerList({
   )
 }
 
-/**
- * One model: its name (wrapping, never cut off; its id on hover when it differs), plus the provider under it
- * when the row isn't under its provider's heading.
- */
 const ModelRow = memo(function ModelRow({ option, hits, showProvider, starred, onStar, selected }: { option: Option; hits: number[]; showProvider: boolean; starred: boolean; onStar(key: string): void; selected: boolean }) {
   const m = option.model
   const guess = contextIsGuess(m)

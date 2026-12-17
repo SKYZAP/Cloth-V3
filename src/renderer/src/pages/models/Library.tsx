@@ -17,11 +17,9 @@ import { useModelsUi, type SourceFilter } from './ui'
 
 const sameSource = (a: SourceFilter, b: SourceFilter) => a.kind === b.kind && ('id' in a ? a.id : '') === ('id' in b ? b.id : '')
 
-/** Tiles a lane shows before "Show N more". */
 const LANE_LIMIT = 11
 const COLLAPSED = 'cloth.models.detailsCollapsed'
 
-/** One provider's models: a cloud provider, a server on this PC, or this PC's llama.cpp models. */
 interface Lane {
   key: string
   name: string
@@ -32,7 +30,6 @@ interface Lane {
   rows: Row[]
 }
 
-/** Models › Library: every model as a tile, in a lane per provider, with the selected one's details in a sidebar. */
 export function LibraryPage({ llama }: { llama?: boolean }) {
   const all = useApp((s) => s.providers)
   const loadProviders = useApp((s) => s.loadProviders)
@@ -62,15 +59,13 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   }
 
   useEffect(ensureLocal, [])
-  // The old Run page's deep link (onboarding's "run a model on this PC") opens on llama.cpp.
   useEffect(() => {
     if (llama) setSource({ kind: 'llama' })
-  }, [llama]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [llama])
   const loadEvals = () => void api.evals.history().then(setEvals, () => undefined)
   useEffect(loadEvals, [])
 
   const starred = useMemo(() => new Set(starredList ?? []), [starredList])
-  // llama.cpp runners get their own lane below; Lemonade Server (also runner-backed) is listed like any local server.
   const providers = useMemo(() => all.filter((p) => !p.runnerId || p.runnerId === 'lemonade'), [all])
   const cloud = providers.filter((p) => !isLocalUrl(p.baseUrl))
   const servers = providers.filter((p) => isLocalUrl(p.baseUrl))
@@ -83,10 +78,9 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   )
   const current = rows.find((r) => r.key === selected) ?? shown[0] ?? null
 
-  // A source that's gone (provider removed) goes back to all models.
   useEffect(() => {
     if ((source.kind === 'provider' || source.kind === 'server') && !providers.some((p) => p.id === source.id)) setSource({ kind: 'all' })
-  }, [providers, source]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [providers, source])
 
   const runnerCount = runners?.length ?? 0
   const runningCount = runners?.filter((r) => isRunning(statuses[r.id])).length ?? 0
@@ -122,7 +116,6 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
     void updateSettings({ starredModels: now.includes(r.starKey) ? now.filter((k) => k !== r.starKey) : [...now, r.starKey] })
   }
 
-  // Refresh: the providers in view (all of them, or the one chosen), and this PC's runners.
   const refreshTargets = source.kind === 'provider' || source.kind === 'server' ? providers.filter((p) => p.id === source.id) : source.kind === 'llama' ? [] : providers.filter((p) => p.enabled)
   const refresh = async () => {
     setRefreshing(true)
@@ -324,7 +317,6 @@ function Initial({ lane }: { lane: Pick<Lane, 'initial' | 'local'> }) {
   )
 }
 
-/** One model: its name, what it can do, its context and price. */
 function Tile({ row, on, fav, live, onPick, onStar }: { row: Row; on: boolean; fav: boolean; live: boolean; onPick(): void; onStar(): void }) {
   const guess = !!row.model && contextIsGuess(row.model)
   return (
@@ -366,7 +358,6 @@ function Tile({ row, on, fav, live, onPick, onStar }: { row: Row; on: boolean; f
   )
 }
 
-/** The top of the details sidebar: where the model comes from, and the collapse button. */
 function SourceHead({ row, onCollapse }: { row: Row; onCollapse(): void }) {
   const p = row.provider
   const local = row.kind !== 'cloud'
@@ -398,7 +389,6 @@ function SourceHead({ row, onCollapse }: { row: Row; onCollapse(): void }) {
 
 const MAX_LINES = 2000
 
-/** llama-server's output for one model, under the list. */
 function LogPanel({ runnerId, title, port }: { runnerId: string; title: string; port: number }) {
   const setLogsFor = useModelsUi((s) => s.setLogsFor)
   const [lines, setLines] = useState<string[]>([])

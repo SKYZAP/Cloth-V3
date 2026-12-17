@@ -14,7 +14,6 @@ import { ModelPicker } from '@/components/ModelPicker'
 
 const TRACKER_NAME: Record<TrackerKind, string> = { ...TRACKER_NAMES, cloth: 'Cloth board' }
 
-/** The chat settings a project can hand to new chats (everything but the workspace, which is its folder). */
 const DEFAULT_KEYS = ['model', 'collectionIds', 'knowledgeEnabled', 'skillsEnabled', 'webEnabled', 'customTools', 'fileAccess', 'shell', 'autoApprove', 'subagents', 'codeIntel', 'imagesEnabled', 'thinking', 'container'] as const
 
 export function defaultsFrom(chat: ChatSession): ProjectDefaults {
@@ -23,7 +22,6 @@ export function defaultsFrom(chat: ChatSession): ProjectDefaults {
   return out
 }
 
-/** A short, readable list of what new chats in the project start with. */
 function describeDefaults(d: ProjectDefaults, folder: string | null): string[] {
   const out: string[] = []
   if (d.model) out.push(d.model.modelId)
@@ -38,7 +36,6 @@ function describeDefaults(d: ProjectDefaults, folder: string | null): string[] {
   return out
 }
 
-/** Create or edit a project. `from` is the open chat, offered as the source of starting settings. */
 export function ProjectDialog({
   open,
   project,
@@ -62,7 +59,6 @@ export function ProjectDialog({
   const [designId, setDesignId] = useState<string | null>(null)
   const [designs, setDesigns] = useState<DesignSystem[]>([])
   const [saving, setSaving] = useState(false)
-  // The board this project is linked to on the connected tracker; `tracker` is null when none is connected.
   const [tracker, setTracker] = useState<TrackerKind | null>(null)
   const [link, setLink] = useState<BoardLink | null>(null)
   const [wantLink, setWantLink] = useState(false)
@@ -101,7 +97,6 @@ export function ProjectDialog({
     setSaving(true)
     const input: ProjectInput = { name, folder, color, instructions, defaults, designId }
     const saved = await attempt(() => (project ? api.projects.update(project.id, input) : api.projects.create(input)), project ? 'Project saved' : 'Project created')
-    // Linking finds (or makes) the tracker project with this name, so it runs after the name is saved.
     if (saved && tracker && wantLink && !link) {
       const l = await attempt(() => api.boards.linkChatProject(saved.id))
       if (l) useApp.getState().toast(`Linked to the ${TRACKER_NAME[l.kind]} project ${l.name}`, 'ok')
@@ -261,7 +256,6 @@ export function ProjectDialog({
   )
 }
 
-/** A project's row in the chat sidebar: collapse toggle, name, chat count, and quick actions. */
 export function ProjectHeader({
   project,
   ...rest
@@ -270,13 +264,11 @@ export function ProjectHeader({
   count: number
   collapsed: boolean
   running: boolean
-  /** Left out when the project has no chats: there is nothing to fold away. */
   onToggle?(): void
   onNewChat(): void
   onEdit(): void
 }) {
   const Icon = rest.collapsed ? FolderSimple : FolderOpen
-  // "Design system" opens its design system in the editor, or the list to pick one for it.
   return (
     <GroupHeader
       {...rest}
@@ -289,7 +281,6 @@ export function ProjectHeader({
   )
 }
 
-/** The row above the chats that belong to no project, collapsible like a project's. */
 export function ChatsHeader(props: { count: number; collapsed: boolean; running: boolean; onToggle(): void; onNewChat(): void }) {
   return <GroupHeader {...props} name="Chats" icon={<ChatsCircle size={16} weight="fill" className="shrink-0 text-dim" />} newChatLabel="New chat" />
 }
@@ -330,7 +321,6 @@ function GroupHeader({
       })}
       className="group mx-0.5 mt-2 flex h-9 cursor-default items-center gap-1.5 rounded-[10px] pl-1.5 pr-1 outline-none hover:bg-elev focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-11"
     >
-      {/* Without a toggle the caret's space stays, so names line up with the folders that have one. */}
       <span className={clsx('flex text-dim transition-transform duration-200', !collapsed && 'rotate-90', !onToggle && 'invisible')} aria-hidden="true">
         <CaretRight size={11} weight="bold" />
       </span>

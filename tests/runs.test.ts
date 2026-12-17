@@ -30,8 +30,6 @@ import {
 import type { Runner, RunEvent } from '../src/shared/types'
 import { REPO } from './helpers'
 
-// ─── Harness ──────────────────────────────────────────────────────────────────
-
 class FakeChild extends EventEmitter implements RunChild {
   stdout = new PassThrough()
   stderr = new PassThrough()
@@ -61,10 +59,6 @@ function tmp(prefix = 'cloth-run-'): string {
   return mkdtempSync(join(tmpdir(), prefix))
 }
 
-/**
- * Requests to this machine's test servers go through; anything else (GitHub releases, Hugging Face) is refused at
- * once, so a step that would fetch from the internet, like installing a missing PrismML runtime, fails as it does offline.
- */
 const localFetch: typeof fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input))
   if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return Promise.reject(new Error(`Tests don't reach ${url.host}`))
@@ -104,7 +98,6 @@ function setup(deps: Partial<RunDeps> = {}) {
   return { s, runs: s.runs, dataDir, home, spawned, runEvents }
 }
 
-/** A fake llama-server install: an exe file and a model file. */
 function fakeInstall(): { server: string; model: string; dir: string } {
   const dir = tmp('cloth-llama-')
   const server = join(dir, 'bin', 'llama-server.exe')
@@ -133,7 +126,6 @@ async function listen(handler: (req: IncomingMessage, res: ServerResponse) => vo
   return { server, port, url: `http://127.0.0.1:${port}` }
 }
 
-/** /health answers 503 "Loading model" a few times, then {"status":"ok"}. */
 async function healthServer(loadingFor = 2) {
   let calls = 0
   return listen((req, res) => {
@@ -172,8 +164,6 @@ function runner(over: Partial<Runner> = {}): Runner {
     ...over
   }
 }
-
-// ─── Args ─────────────────────────────────────────────────────────────────────
 
 describe('llama-server command', () => {
   it('splits extra args with quotes and keeps Windows backslashes', () => {
@@ -237,8 +227,6 @@ describe('llama-server command', () => {
   })
 })
 
-// ─── Parsing ──────────────────────────────────────────────────────────────────
-
 describe('log parsing', () => {
   it('reads tokens per second', () => {
     expect(parseTokensPerSecond('slot print_timing: id 0 | tg = 41.7 t/s')).toBe(41.7)
@@ -282,8 +270,6 @@ describe('log parsing', () => {
   })
 })
 
-// ─── Runners ──────────────────────────────────────────────────────────────────
-
 describe('runners', () => {
   it('gives Bonsai only the reasoning levels it takes, starting on xhigh', () => {
     const { runs, s } = setup()
@@ -292,13 +278,10 @@ describe('runners', () => {
     expect(() => runs.update(b.id, { reasoning: 'high' })).toThrow(/only these reasoning levels: low, medium, xhigh/)
     expect(() => runs.update(b.id, { reasoning: 'default' })).toThrow(/only these reasoning levels/)
     expect(runs.update(b.id, { reasoning: 'medium' }).reasoning).toBe('medium')
-    // Saved before its levels were known: reads as its top level.
     s.ctx.db.prepare('UPDATE runners SET config = ? WHERE id = ?').run(JSON.stringify({ reasoning: 'default' }), b.id)
     expect(runs.get(b.id).reasoning).toBe('xhigh')
-    // Its level goes to the chat template even when the file's header says nothing about reasoning.
     const cmd = buildCommand({ ...runs.get(b.id), modelPath: 'D:\\m\\Bonsai.gguf' }, '/opt/llama/llama-server', null)
     expect(cmd.args.join(' ')).toContain('--chat-template-kwargs {"reasoning_effort":"xhigh"}')
-    // Other runners keep Default and every level.
     const mine = runs.create({ name: 'Qwen 3 8B' })
     expect(mine.reasoning).toBe('default')
     expect(runs.update(mine.id, { reasoning: 'high' }).reasoning).toBe('high')
@@ -326,7 +309,6 @@ describe('runners', () => {
     expect(b.extraArgs).toContain('--jinja')
     expect(runs.update(b.id, { device: 'Vulkan0', contextSize: 16384 })).toMatchObject({ device: 'Vulkan0', contextSize: 16384, name: 'Bonsai 2 27B' })
     await expect(runs.remove(b.id)).rejects.toThrow(/built in/)
-    // A second service on the same database doesn't seed again.
     expect(new RunService(s.ctx, s.providers, { home: tmp(), env: {} }).list()).toHaveLength(2)
 
     const mine = runs.create({ name: 'Qwen 3 8B' })
@@ -376,8 +358,6 @@ describe('runners', () => {
   })
 })
 
-// ─── Process ─────────────────────────────────────────────────────────────────
-
 describe('running llama-server', () => {
   it('goes starting → running on /health ok, exposes the model to chats, and stopped removes it', async () => {
     const health = await healthServer(2)
@@ -402,7 +382,6 @@ describe('running llama-server', () => {
     expect(s.providers.pricing(pid, 'qwen-local')).toBeNull()
     expect(() => s.providers.update(pid, { name: 'x' })).toThrow(/Run page/)
 
-    // Renaming while running updates the picker.
     runs.update(r.id, { name: 'Qwen on GPU' })
     expect(s.providers.get(pid).name).toBe('Qwen on GPU')
 
@@ -472,7 +451,6 @@ describe('running llama-server', () => {
     expect(st.state).toBe('error')
     expect(st.error).toBe(`Port ${health.port} is used by A, which is running. Stop it or pick a different port.`)
 
-    // The real port probe: something else listens there.
     const blocker = createNetServer()
     await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', () => r()))
     cleanup.push(() => new Promise((r) => blocker.close(() => r(undefined))))
@@ -497,9 +475,6 @@ describe('running llama-server', () => {
   })
 })
 
-// ─── Downloads ───────────────────────────────────────────────────────────────
-
-/** Serves files with HEAD and Range support; records Range headers. */
 async function fileServer(files: Record<string, Buffer | string>) {
   const ranges: (string | undefined)[] = []
   const srv = await listen((req, res) => {
@@ -521,7 +496,6 @@ async function fileServer(files: Record<string, Buffer | string>) {
   return { ...srv, ranges }
 }
 
-/** A small zip (deflated entries) built in memory. */
 function makeZip(entries: Record<string, string>): Buffer {
   const locals: Buffer[] = []
   const centrals: Buffer[] = []

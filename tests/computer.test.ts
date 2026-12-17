@@ -2,7 +2,6 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Value } from 'typebox/value'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 
-// The screen module captures through Electron: stand-ins for desktopCapturer and the screen.
 const electron = vi.hoisted(() => ({ sources: [] as unknown[], getSources: vi.fn() }))
 vi.mock('electron', () => ({
   desktopCapturer: { getSources: electron.getSources },
@@ -16,15 +15,9 @@ import { pruneScreenshots, SCREENSHOT_REMOVED } from '../src/main/computer/prune
 import { ApprovalService } from '../src/main/agent/workspace'
 import { makeServices } from './helpers'
 
-// ─── Fixtures ────────────────────────────────────────────────────────────────
-
-/** A 1440×900-point Retina MacBook screen (2880×1800 pixels). */
 const retina = describeDisplay({ id: 1, bounds: { x: 0, y: 0, width: 1440, height: 900 }, scaleFactor: 2 }, true, 'darwin')
-/** A 2560×1440 monitor at 150% on Windows (1707×960 DIP). */
 const win150 = describeDisplay({ id: 2, bounds: { x: 0, y: 0, width: 1707, height: 960 }, scaleFactor: 1.5 }, true, 'win32', () => ({ x: 0, y: 0, width: 2560, height: 1440 }))
-/** A 1920×1080 monitor at 100% to the right of it. */
 const winRight = describeDisplay({ id: 3, bounds: { x: 1707, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 }, false, 'win32', () => ({ x: 2560, y: 0, width: 1920, height: 1080 }))
-/** A second Mac display above-left of the main one (negative origin). */
 const macLeft = describeDisplay({ id: 4, bounds: { x: -1920, y: -200, width: 1920, height: 1080 }, scaleFactor: 1 }, false, 'darwin')
 
 describe('computer use: screens and coordinates', () => {
@@ -32,7 +25,6 @@ describe('computer use: screens and coordinates', () => {
     expect(shotSize(1920, 1080)).toEqual({ width: 1280, height: 720 })
     expect(shotSize(1280, 800)).toEqual({ width: 1280, height: 800 })
     expect(shotSize(1024, 768)).toEqual({ width: 1024, height: 768 })
-    // A tall portrait screen is limited by its pixel count, not its width.
     const tall = shotSize(1080, 1920)
     expect(tall.width * tall.height).toBeLessThanOrEqual(1.15e6 + 2000)
     expect(tall.width).toBeLessThan(1080)
@@ -79,8 +71,6 @@ describe('computer use: screens and coordinates', () => {
   })
 })
 
-// ─── Screenshots (desktopCapturer stand-in) ──────────────────────────────────
-
 function fakeImage(width: number, height: number, pngBytes = 1000): any {
   return {
     isEmpty: () => false,
@@ -125,8 +115,6 @@ describe('computer use: screenshots', () => {
   })
 })
 
-// ─── Keys ────────────────────────────────────────────────────────────────────
-
 describe('computer use: key names', () => {
   it('reads xdotool-style combos', () => {
     expect(parseCombo('ctrl+s')).toEqual({ mods: ['ctrl'], key: 's' })
@@ -141,8 +129,6 @@ describe('computer use: key names', () => {
     expect(() => parseCombo('a+b')).toThrow(/more than one key/)
   })
 })
-
-// ─── Schema ──────────────────────────────────────────────────────────────────
 
 describe('computer use: schema', () => {
   const ok = (v: unknown) => Value.Check(computerParameters, v)
@@ -163,8 +149,6 @@ describe('computer use: schema', () => {
     expect(ok({ action: 'zoom', region: [0, 0, 1] })).toBe(false)
   })
 })
-
-// ─── The tool, with a fake input and host ────────────────────────────────────
 
 type Call = [string, ...unknown[]]
 
@@ -384,7 +368,6 @@ describe('computer use: safety', () => {
     await expect(t.run({ action: 'left_click', coordinate: [100, 100] })).rejects.toThrow(MOVED)
     expect(t.hostCalls).toEqual(['begin', 'end'])
     expect(t.calls.at(-1)).toEqual(['releaseAll'])
-    // Paused for the rest of the run.
     await expect(t.run({ action: 'screenshot' })).rejects.toThrow(/paused/)
   })
 
@@ -477,7 +460,6 @@ describe('computer use: consent', () => {
     services.chat.resolveApproval(pending.id, 'allow')
     expect(hasImage(await first)).toBe(true)
     expect(services.chat.get(session.id).computerConsent).toBe(true)
-    // Switching it off takes the consent back.
     services.chat.update(session.id, { computerUse: false })
     expect(services.chat.get(session.id).computerConsent).toBe(false)
   })
@@ -495,8 +477,6 @@ describe('computer use: consent', () => {
     expect(textOf(await pending)).toBe(DECLINED)
   })
 })
-
-// ─── Offering the tool ───────────────────────────────────────────────────────
 
 describe('computer use: when the tool is offered', () => {
   it('only with the switch on, on a model that sees images, at the top level', () => {
@@ -522,7 +502,6 @@ describe('computer use: when the tool is offered', () => {
     expect(names('vis', false)).not.toContain('computer')
     expect(names('txt', true)).not.toContain('computer')
     expect(names('vis', true, 1)).not.toContain('computer')
-    // New chats start with it off.
     expect(services.chat.create({}).computerUse).toBe(false)
   })
 
@@ -550,8 +529,6 @@ describe('computer use: when the tool is offered', () => {
   })
 })
 
-// ─── Screenshot pruning ──────────────────────────────────────────────────────
-
 describe('computer use: screenshot pruning', () => {
   const shot = (n: number): AgentMessage =>
     ({ role: 'toolResult', toolCallId: `c${n}`, toolName: 'computer', content: [{ type: 'text', text: `step ${n}` }, { type: 'image', data: `img${n}`, mimeType: 'image/png' }], isError: false, timestamp: n }) as AgentMessage
@@ -564,7 +541,6 @@ describe('computer use: screenshot pruning', () => {
     expect(images.map((i) => (i && 'data' in i ? i.data : null))).toEqual(['keep', null, null, 'img3', 'img4', 'img5'])
     const second = pruned[2]
     expect(second.role === 'toolResult' && second.content).toEqual([{ type: 'text', text: 'step 2' }, { type: 'text', text: SCREENSHOT_REMOVED }])
-    // The original history is untouched.
     expect(history[1].role === 'toolResult' && history[1].content[1].type).toBe('image')
   })
 

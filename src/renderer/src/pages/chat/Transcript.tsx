@@ -84,7 +84,6 @@ export const UserBubble = memo(
   const text = useMemo(() => message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''), [message.blocks])
   const used = useMemo(() => new Set(message.skills ?? []), [message.skills])
   const agents = useMemo(() => new Map((message.agents ?? []).map((n) => [agentSlug(n), n] as const)), [message.agents])
-  // Messages from before skills were written inline carry them only as a list: show those first.
   const leading = useMemo(() => (message.skills ?? []).filter((n) => !invokedSkills(text, used).includes(n)), [message.skills, text, used])
   const tags = useMemo(() => ({ skills: new Set([...used].map((n) => n.toLowerCase())), agents }), [used, agents])
   const [copied, setCopied] = useState(false)
@@ -93,7 +92,6 @@ export const UserBubble = memo(
       {message.jobFrom && <JobBriefNote from={message.jobFrom} />}
       {message.attachments?.length ? <SentAttachments items={message.attachments} /> : null}
       {(text.trim() || leading.length > 0) && (
-        // Written in Markdown like a reply (headings, lists, code, links), with the line breaks as typed.
         <div className="selectable min-w-0 max-w-[78%] mobile:max-w-[86%] rounded-[20px] rounded-br-md border border-line bg-elev-2 px-4 py-[11px] text-body leading-relaxed">
           {leading.length > 0 && (
             <div className="mb-1">
@@ -152,10 +150,6 @@ export const UserBubble = memo(
   (a, b) => a.message === b.message && a.fresh === b.fresh && !!a.onEdit === !!b.onEdit && !!a.onFork === !!b.onFork
 )
 
-/**
- * A turn re-renders only when what it shows changes: its handlers come from the chat's stable turn actions (onRegenerate
- * is a fresh arrow each time, but always for the same message), so they are left out of the comparison.
- */
 export const AssistantTurn = memo(
   AssistantTurnView,
   (a, b) =>
@@ -188,20 +182,15 @@ function AssistantTurnView({
   workflow
 }: {
   message: UiMessage
-  /** Skills the user's message invoked with /name. */
   invoked?: string[]
-  /** Saved agents the user's message tagged with @name. */
   tagged?: string[]
   streaming: boolean
   fresh: boolean
   onRegenerate(): void
   awaiting: Set<string>
   onUndo?(toolCallId: string): Promise<void>
-  /** Alternative regenerated replies for this turn. */
   version?: { index: number; total: number; onSelect(i: number): void }
-  /** A plan this turn presented: whether it can still be approved, and what its buttons do. */
   plan?: { actionable: boolean; onApprove(mode: 'auto' | 'manual'): Promise<void>; onRevise(): void }
-  /** Spec → Ship: whether this turn's latest round or gate can still be answered, and what its buttons do. */
   workflow?: { actionable: boolean; onAnswer(text: string): Promise<void>; onApprove(): Promise<void>; onRevise(): void; onFix?(text: string): Promise<void>; flow?: SpecWorkflow | null; onAutoContinue?(on: boolean): void; docs?: { sessionId: string; slug: string | null; version: number; active: ReadonlySet<string>; finished: ReadonlySet<string> } }
 }) {
   const [showSources, setShowSources] = useState(false)
@@ -214,7 +203,6 @@ function AssistantTurnView({
     ],
     [invoked, tagged, message.blocks, message.id]
   )
-  // Citations [n] refer to the most recent search before each text block.
   const blocks = useMemo(() => {
     let refs: RagHit[] = []
     return all.map((b) => {
@@ -222,7 +210,6 @@ function AssistantTurnView({
       return { block: b, refs }
     })
   }, [all])
-  // Sources: only the results the reply cites as [n] (each [n] means the nth hit of the search before that text), in citation order.
   const cited = useMemo(() => {
     const seen = new Map<string, { hit: RagHit; n: number }>()
     for (const { block, refs } of blocks) {
@@ -238,13 +225,8 @@ function AssistantTurnView({
   const text = joinText(message.blocks)
   const lastTextIdx = all.map((b) => b.type).lastIndexOf('text')
   const lastTodoIdx = all.map((b) => (b.type === 'tool' && b.trace.name === 'todo_write' ? 't' : '')).lastIndexOf('t')
-  // Only the latest plan in a turn can be approved.
   const lastPlanIdx = all.map((b) => (b.type === 'tool' && b.trace.plan ? 'p' : '')).lastIndexOf('p')
-  // Likewise only the latest grilling round or stage gate.
   const lastFlowIdx = all.map((b) => (b.type === 'tool' && (b.trace.questions || b.trace.stageGate) ? 'f' : '')).lastIndexOf('f')
-  // Thinking and tool calls between pieces of the reply fold into one activity line. Plan updates other
-  // than the latest are dropped (the plan panel shows the plan); images and questions keep their own cards; subagent runs show as agent lines.
-  // A turn that keeps a todo list shows as its plan, with the work done for each step under it (RunCard).
   const run = useMemo(() => planRun(all, lastTodoIdx), [all, lastTodoIdx])
   const items = useMemo(() => groupTurn(all, lastTodoIdx, run), [all, lastTodoIdx, run])
   const traces = useMemo(() => all.flatMap((b) => (b.type === 'tool' ? [b.trace] : [])), [all])
@@ -274,7 +256,6 @@ function AssistantTurnView({
           if (block.type === 'tool' && block.trace.stageGate)
             return <StageGateCard key={block.trace.id} gate={block.trace.stageGate} actionable={!!workflow?.actionable && i === lastFlowIdx} onApprove={() => workflow?.onApprove() ?? Promise.resolve()} onRevise={() => workflow?.onRevise()} onFix={workflow?.onFix} flow={workflow?.flow} onAutoContinue={workflow?.onAutoContinue} docs={workflow?.docs} />
           if (block.type === 'tool' && block.trace.openspecStep) return <OpenSpecStepCard key={block.trace.id} trace={block.trace} fresh={fresh} />
-          // A published swatch shows as itself (the tool row stays while it runs, or if it failed).
           if (block.type === 'tool' && block.trace.swatch && block.trace.status !== 'error') return <SwatchBlock key={block.trace.id} swatch={block.trace.swatch} />
           if (block.type === 'tool' && block.trace.subagent) return block.trace.subagent.chatId ? <BackgroundJobLine key={block.trace.id} trace={block.trace} fresh={fresh} /> : <AgentRunLine key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting} onUndo={onUndo} />
           if (block.type === 'tool') return <ToolTraceCard key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting.has(block.trace.id)} onUndo={onUndo} superseded={block.trace.name === 'todo_write' && i !== lastTodoIdx} />
@@ -389,7 +370,6 @@ function AssistantTurnView({
   )
 }
 
-/** Tokens read and written by one reply; read counts cached input too. */
 function TokenCounts({ usage }: { usage: UiUsage }) {
   const cached = usage.cached ?? 0
   const read = usage.input + cached
@@ -435,17 +415,12 @@ export function SummaryDivider({ summary }: { summary: string }) {
   )
 }
 
-/** The reply's tokens and cost so far (its own, plus agents it handed work to), for its status line. */
 export function liveUsage(tail: UiMessage | undefined, usageCost: number): { tokens: number; cost: number } {
   const tokens = tail?.role === 'assistant' && tail.usage ? tail.usage.input + tail.usage.output : 0
   const cost = (tail?.role === 'assistant' ? (tail.usage?.cost ?? 0) + agentCost(tail) : 0) || usageCost
   return { tokens, cost }
 }
 
-/**
- * The status line while the reply writes its answer: the steps before it have folded into their summary, so the
- * phase, tokens, cost and time since the reply started show here, in the same shape as the steps' live line.
- */
 export function WritingLine({ tail }: { tail: UiMessage | undefined }) {
   const timer = useSince(tail?.createdAt, tail?.id ?? 'reply')
   if (tail?.role !== 'assistant' || tail.blocks.at(-1)?.type !== 'text') return null

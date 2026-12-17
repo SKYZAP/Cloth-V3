@@ -37,7 +37,6 @@ import { autoAdvances, workflowReport, SLICE_LABELS, TITLE_SYSTEM, cleanTitle, S
 import { type JobStart, latestTodos, AgentRuntime } from './runtime'
 import { type SessionConfig, type SessionInput, resolvePermissions, withoutCaps, type SessionRow, DEFAULT_CONFIG, SETUP_KEYS, type SharedSetup, SHARED_KV, EFFORT_KV, modelKey, pickShared, agentScope } from './session-config'
 
-/** A nudge held for the running agent: its prepared message and what was written, to hand back if the run doesn't take it. */
 interface HeldNudge {
   id: string
   input: NudgeInput
@@ -47,9 +46,7 @@ interface HeldNudge {
 export class ChatService {
   private active = new Map<string, Agent>()
   private compacting = new Set<string>()
-  /** Summary to reattach when the message carrying it was rewound away. */
   private carry = new Map<string, string>()
-  /** Runs before each run of a chat gets ready (nothing by default). */
   beforeRun?: (id: string) => Promise<void>
 
   constructor(
@@ -67,13 +64,6 @@ export class ChatService {
     runtime.attachJobs({ start: (input) => this.startJob(input), running: (parentId) => this.runningJobs(parentId) })
   }
 
-  // ─── Background jobs ──────────────────────────────────────────────────────
-  //
-  // A job an agent starts with `task` (background) runs as a chat of its own, filed with the chat that started it. When
-  // a run there ends, its report goes back: read by that chat's agent at its next step when it is working, else in a
-  // run started for it. Reports that arrive close together go in one message.
-
-  /** Background jobs started by this chat that are still running. */
   runningJobs(parentId: string): number {
     return this.jobsOf(parentId).filter((c) => this.isRunning(c.id)).length
   }
@@ -82,7 +72,6 @@ export class ChatService {
     return this.list().filter((c) => c.origin?.kind === 'job' && c.origin.parentId === parentId)
   }
 
-  /** Start a background job: a chat of its own (in a worktree of its own when asked), running the brief. */
   async startJob(i: JobStart): Promise<{ chatId: string; title: string; branch: string | null }> {
     const parent = this.get(i.parentId)
     let workspace = parent.workspace
@@ -94,7 +83,6 @@ export class ChatService {
       worktree = { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: parent.workspace }
       workspace = t.workspace
     }
-    // Never more than the chat that started it: its mode (a chat that is planning gives a Reader, below), and `access`.
     const permissions: Permissions = parent.permissions === 'auto' ? 'auto' : 'manual'
     const child = this.create({
       workspace,
@@ -121,7 +109,6 @@ export class ChatService {
     })
     if (i.agentId && this.agents?.find(i.agentId)) {
       this.useAgent(child.id, i.agentId)
-      // The agent's own setup, but the job's model, mode and nothing below it.
       this.update(child.id, { model: i.model, ...(i.thinking ? { thinking: i.thinking } : {}), permissions, subagents: false, computerUse: false })
     }
     const title = i.job.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Background job'
@@ -135,18 +122,13 @@ export class ChatService {
       timestamp: Date.now()
     }
     this.ctx.emit('chat', { sessionId: child.id, type: 'setup' } satisfies ChatEvent)
-    // Getting ready happens in the background too; a job that can't start reports that it failed.
     void this.run(child.id, brief, '').catch((err) => this.jobEnded(child.id, errorMessage(err), false))
     return { chatId: child.id, title, branch: worktree?.branch ?? null }
   }
 
-  /** Jobs stopped because the chat that started them was stopped: they don't report back. */
   private stoppedWithParent = new Set<string>()
-  /** External MCP servers already loaded via `mcp_discover` per chat, so deferred tools stay loaded across turns. */
   private loadedMcpServers = new Map<string, Set<string>>()
-  /** Waits before a chat is woken by reports, so jobs finishing together arrive in one message. */
   private wakeTimers = new Map<string, NodeJS.Timeout>()
-  /** How long reports gather before they wake the chat that started the jobs. */
   wakeDelayMs = 1500
 
   private jobReports(parentId: string): PendingJobReport[] {
@@ -164,7 +146,6 @@ export class ChatService {
     return list
   }
 
-  /** A run of a job's chat ended: its report goes back to the chat that started it. */
   private jobEnded(id: string, error: string | undefined, stopped: boolean): void {
     let s: ChatSession
     try {
@@ -190,7 +171,6 @@ export class ChatService {
     this.wakeSoon(parent.id)
   }
 
-  /** Wake the chat with the reports waiting for it, once they've had a moment to gather. */
   private wakeSoon(parentId: string): void {
     const t = this.wakeTimers.get(parentId)
     if (t) clearTimeout(t)
@@ -204,7 +184,6 @@ export class ChatService {
   }
 
   private async wake(parentId: string): Promise<void> {
-    // Working: its agent takes them at its next step (or they wake it once it ends).
     if (this.busy(parentId)) return
     const reports = this.takeJobReports(parentId)
     if (!reports.length) return
@@ -216,17 +195,11 @@ export class ChatService {
     }
     if (parent.archivedAt) return
     await this.run(parentId, jobReportMessage(reports), '').catch((err) => {
-      // It couldn't start (no model, say): the reports wait for the next message there.
       this.setJobReports(parentId, [...reports, ...this.jobReports(parentId)])
       this.ctx.log('chat', 'waking a chat with job reports failed', errorMessage(err))
     })
   }
 
-  /**
-   * Once: Auto became "never asks" and Manual took over what Auto did (asking only before risky
-   * actions), so chats, project defaults and the default for new chats saved as Auto move to Manual
-   * and keep behaving as before. Returns how many chats moved; later calls do nothing.
-   */
   migrateAutoToManual(): number {
     if (this.ctx.kv.get<boolean>('permissions.autoToManual', false)) return 0
     this.ctx.kv.set('permissions.autoToManual', true)
@@ -251,7 +224,6 @@ export class ChatService {
 
   list(): ChatSession[] {
     const rows = this.ctx.db.prepare('SELECT id, title, config, preview, created_at, updated_at FROM sessions ORDER BY updated_at DESC').all() as unknown as SessionRow[]
-    // Chats from before previews existed get theirs worked out once.
     const missing = rows.filter((r) => r.preview === null || r.preview === undefined)
     if (missing.length) {
       tx(this.ctx.db, () => {
@@ -269,7 +241,6 @@ export class ChatService {
     return toSession(this.row(id))
   }
 
-  /** The setup keys a project's defaults decide for its chats. */
   private projectKeys(projectId: string | null): Set<string> {
     const defaults = projectId ? this.projects?.find(projectId)?.defaults : undefined
     return new Set(Object.keys(defaults ?? {}).filter((k) => (defaults as Record<string, unknown>)[k] !== undefined))
@@ -278,34 +249,22 @@ export class ChatService {
   create(config: SessionInput = {}, id = newId('ses_')): ChatSession {
     const now = Date.now()
     const s = this.settings.get()
-    // A chat started in a project begins with the project's folder and settings.
     const fromProject: SessionInput = config.projectId && this.projects ? this.projects.chatConfig(config.projectId) : {}
-    // New chats start from the shared setup; a project's defaults and anything asked for win over it.
     const shared = this.ctx.kv.get<SharedSetup>(SHARED_KV, {})
     const full: SessionConfig = { ...DEFAULT_CONFIG, model: s.defaultModel, subagents: s.subagents.enabledByDefault, ...shared, ...withoutCaps(fromProject), ...withoutCaps(config) }
-    // No folder from the request or a project: the main working folder from setup, while it still exists.
     if (!('workspace' in config) && !config.projectId && !config.container && s.defaultWorkspace && existsSync(s.defaultWorkspace)) full.workspace = s.defaultWorkspace
-    // Its permission mode: asked for, else the project's, else the default for new chats.
     full.permissions = resolvePermissions([config, fromProject], full, isPermissions(s.defaultPermissions) ? s.defaultPermissions : 'manual')
     full.access = full.permissions === 'plan' ? (full.access ?? 'manual') : full.permissions
     if (!full.model) full.model = s.defaultModel
-    // Its effort: asked for, else the project's, else the one last picked for its model.
     if (config.thinking === undefined && fromProject.thinking === undefined && full.model) full.thinking = this.effortFor(full.model) ?? full.thinking
     this.ctx.db.prepare('INSERT INTO sessions (id, title, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, 'New chat', JSON.stringify(full), now, now)
     return this.get(id)
   }
 
-  /** The effort last picked for a model, if any. */
   effortFor(model: ModelRef): SessionConfig['thinking'] | undefined {
     return this.ctx.kv.get<Record<string, SessionConfig['thinking']>>(EFFORT_KV, {})[modelKey(model)]
   }
 
-  /**
-   * What the user picks in a chat carries over to the chats they start next: the model becomes the default chat
-   * model (Settings › Models › Chat), Auto or Manual the mode new chats start in, and the effort is kept for that
-   * model. Plan mode doesn't carry over: it's for one task. A chat that moves to another model gets the effort last
-   * used with it. Returns the patch to apply, with that effort filled in.
-   */
   rememberPicks(id: string, patch: SessionInput): SessionInput {
     const s = this.settings.get()
     const cur = this.get(id)
@@ -320,13 +279,11 @@ export class ChatService {
     const thinking = patch.thinking
     const model = patch.model ?? cur.model
     if (thinking && model) this.ctx.kv.set(EFFORT_KV, { ...this.ctx.kv.get<Record<string, unknown>>(EFFORT_KV, {}), [modelKey(model)]: thinking })
-    // OpenSpec switches its chat to Auto by itself; that isn't a pick.
     const access = patch.openspec ? undefined : patch.permissions === 'auto' || patch.permissions === 'manual' ? patch.permissions : patch.access
     if ((access === 'auto' || access === 'manual') && access !== s.defaultPermissions) this.settings.update({ defaultPermissions: access })
     return out
   }
 
-  /** Change a chat. With `share`, setup changes (tools, skills, servers, knowledge, context limit) also become every other chat's. */
   update(id: string, patch: SessionInput & { title?: string }, opts: { share?: boolean } = {}): ChatSession {
     const cur = this.get(id)
     const { title, fileAccess, shell, autoApprove, ...config } = patch
@@ -367,35 +324,26 @@ export class ChatService {
       openspec: cur.openspec ?? null,
       ...config
     }
-    // Screens that still set the old switches: they become the matching permission mode.
     if (!isPermissions(config.permissions)) next.permissions = cur.permissions
     if (!isPermissions(config.permissions) && hasLegacyCaps({ fileAccess, shell, autoApprove })) {
       next.permissions = legacyPermissions({ fileAccess: fileAccess ?? cur.fileAccess, shell: shell ?? cur.shell, autoApprove: autoApprove ?? cur.autoApprove }, next)
     }
-    // Outside Plan mode the access is the mode itself; Plan mode keeps the one to go back to.
     if (next.permissions !== 'plan') next.access = next.permissions
     else if (!next.access) next.access = cur.permissions === 'auto' ? 'auto' : 'manual'
-    // Switching computer use off takes back the chat's consent: switched on again, it asks again.
     if (config.computerUse === false) next.computerConsent = false
-    // A title set without saying where it came from was typed by the user: AI titles leave it alone.
     if (title !== undefined && config.titleSource === undefined) next.titleSource = 'user'
-    // A change to the shared setup (in a chat not set up from an agent) applies to every such chat.
     this.ctx.db.prepare('UPDATE sessions SET title = ?, config = ?, updated_at = ? WHERE id = ?').run(title ?? cur.title, JSON.stringify(next), Date.now(), id)
-    // A setup change in a chat not set up from an agent is the setup for every such chat (what a
-    // project's defaults decide stays with the project's chats).
     const own = this.projectKeys(next.projectId)
     const sharedPatch = Object.fromEntries(Object.entries(pickShared(config)).filter(([k]) => !own.has(k))) as SharedSetup
     if (opts.share && !next.agentId && config.agentId === undefined && Object.keys(sharedPatch).length) this.shareSetup(id, sharedPatch)
     return this.get(id)
   }
 
-  /** The shared setup's skill switches: what new chats, and every chat not set up from an agent, use. */
   sharedSkills(): SharedSkills {
     const s = { ...DEFAULT_CONFIG, ...this.ctx.kv.get<SharedSetup>(SHARED_KV, {}) }
     return { enabled: s.skillsEnabled, off: s.skillsOff ?? [], always: s.skillsAlways ?? [] }
   }
 
-  /** Set skills Off, Auto or Always in the shared setup (so in every chat it applies to). Turning one on turns skills on. */
   setSharedSkills(names: string[], mode: SkillMode): SharedSkills {
     const cur = this.sharedSkills()
     const these = new Set(names)
@@ -407,7 +355,6 @@ export class ChatService {
     return this.sharedSkills()
   }
 
-  /** Save this chat's setup settings as the shared default for all default (non-agent) chats. */
   saveAsDefault(id: string): ChatSession {
     const cur = this.get(id)
     const own = this.projectKeys(cur.projectId)
@@ -416,7 +363,6 @@ export class ChatService {
     return this.get(id)
   }
 
-  /** Active chat open on Desktop (for mobile companion session handoff). */
   private activeDesktopId: string | null = null
   private lastDailyGuardrailDay = ''
 
@@ -435,7 +381,6 @@ export class ChatService {
     }
   }
 
-  /** Check optional per-run & daily spend guardrails after a turn completes; returns true if autonomous continuation should pause. */
   private checkSpendGuardrails(sessionId: string): boolean {
     const g = this.settings.get().spendGuardrails
     if (!g || (g.runLimitUsd == null && g.dailyLimitUsd == null)) return false
@@ -473,7 +418,6 @@ export class ChatService {
     return pause
   }
 
-  /** Save setup keys as the shared setup and apply them to every other chat that isn't an agent's (without reordering the chat list). */
   private shareSetup(from: string, patch: SharedSetup): void {
     let changed = 0
     tx(this.ctx.db, () => {
@@ -493,8 +437,6 @@ export class ChatService {
     if (changed) this.ctx.emit('chat', { sessionId: from, type: 'setup' } satisfies ChatEvent)
   }
 
-  /** Sets the list order of chats by hand: `ids` in order get 0, 1, 2…, and `clear` goes back to newest first.
-   *  Only the sort key changes: it isn't activity, so the chats' last-updated times stay. */
   reorder(ids: string[], clear: string[] = []): ChatSession[] {
     tx(this.ctx.db, () => {
       const read = this.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?')
@@ -548,7 +490,6 @@ export class ChatService {
     this.approvals.answer(questionId, answer)
   }
 
-  /** Restore the files one tool call changed, and mark its changes as undone in the history. */
   async undoChange(id: string, toolCallId: string, force = false): Promise<UiMessage[]> {
     if (!this.checkpoints) throw new Error('Checkpoints are not available')
     if (this.isRunning(id)) throw new Error('Wait for the agent to finish before undoing')
@@ -565,23 +506,18 @@ export class ChatService {
 
   messages(id: string): UiMessage[] {
     const archived = toUiMessages(this.archive(id)).map((m) => ({ ...m, archived: true }))
-    // A chat running now: read its live in-memory messages directly (avoids stale/expensive DB reads mid-turn).
     const active = this.active.get(id)
     const live = active ? active.state.messages : this.rawMessages(id)
     return [...archived, ...toUiMessages(live, active?.state.pendingToolCalls)]
   }
 
-  /** How full the model's context is, and where auto-summarising kicks in. */
   async contextUsage(id: string): Promise<ContextUsage> {
     const session = this.get(id)
-    // Keep the model's limit current in the background (throttled; offline providers keep what they had): the meter
-    // answers now with what's known, and looks again if the limit changes.
     if (session.model) this.refreshLimits(id, session.model)
     const scope = this.scope(id)
     return this.estimateUsage(id, scope, await this.runtime.systemPrompt(scope, await this.instructions(session)))
   }
 
-  /** Re-read a model's limits from its provider without waiting; a changed context size tells the chat's meter. */
   refreshLimits(id: string, model: ModelRef, force = false): void {
     const before = (() => {
       try {
@@ -598,7 +534,6 @@ export class ChatService {
       .catch(() => undefined)
   }
 
-  /** The context estimate for a system prompt already built (no provider round trip: the model's known window). */
   private estimateUsage(id: string, scope: ToolScope, systemPrompt: string): ContextUsage {
     const session = this.get(id)
     const window = session.model ? this.contextWindow(session.model, session.contextLimit) : null
@@ -610,7 +545,7 @@ export class ChatService {
     for (const m of raw) {
       if (m.role === 'user') {
         for (const c of typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content) {
-          if (c.type !== 'text') parts.user += 1200 // images: rough per-image cost
+          if (c.type !== 'text') parts.user += 1200
           else if (c.text.startsWith(SUMMARY_OPEN)) parts.summary += est(c.text)
           else if (c.text.startsWith(SKILL_OPEN)) parts.skills += est(c.text)
           else parts.user += est(c.text)
@@ -626,7 +561,6 @@ export class ChatService {
       }
     }
     const estimated = Object.values(parts).reduce((a, b) => a + b, 0)
-    // Prefer the provider's reported count (pi keeps the system prompt in the history); scale the split to it.
     const reported = raw.some((m) => m.role !== 'system') ? estimateHistory(raw, this.ctx.kv.get<number>('compactedAt:' + id, 0)) : 0
     const tokens = Math.max(reported, 0) || estimated
     const scale = estimated ? tokens / estimated : 1
@@ -636,11 +570,6 @@ export class ChatService {
     return { tokens, window, estimated: session.model && !session.contextLimit ? this.contextEstimated(session.model) : false, threshold: window ? budget(window).threshold : null, breakdown, cost: this.usage?.costFor('chat', id) ?? 0 }
   }
 
-  /**
-   * Summarise older turns into a checkpoint carried by the first kept user message. The
-   * summarised turns move to the archive (still shown in the UI, no longer sent to the model).
-   * `splitTurns` (automatic summarising) may also cut between the steps of a long turn.
-   */
   async compact(id: string, opts: { instructions?: string; signal?: AbortSignal; splitTurns?: boolean } = {}): Promise<UiMessage[]> {
     if (this.busy(id)) throw new Error('Wait for the agent to finish first')
     const session = this.get(id)
@@ -654,26 +583,16 @@ export class ChatService {
     }
   }
 
-  /**
-   * Replace every tool result's output in the history with a short note, freeing the context without summarising.
-   * The chat still shows each result (kept beside the note); the model sees only that it was removed.
-   */
   stripToolResults(id: string): { messages: UiMessage[]; count: number } {
     if (this.busy(id)) throw new Error('Wait for the agent to finish first')
     const { messages, count } = stripToolResults(this.rawMessages(id))
     if (count) {
       this.saveMessages(id, messages)
-      // Token counts the provider reported before this describe the longer history.
       this.ctx.kv.set('compactedAt:' + id, Date.now())
     }
     return { messages: this.messages(id), count }
   }
 
-  /**
-   * Summarise `raw` (the chat's history, saved or in flight) up to the cut, archive what was
-   * summarised and save the shortened history, which is returned. Emits compacting/compacted like
-   * any summarising, with the error when it fails.
-   */
   private async summariseHistory(id: string, model: ModelRef, raw: AgentMessage[], opts: { instructions?: string; signal?: AbortSignal; splitTurns?: boolean }): Promise<AgentMessage[]> {
     const window = this.contextWindow(model, this.get(id).contextLimit)
     const plan = planCompaction(raw, budget(window).keep, { steps: opts.splitTurns })
@@ -689,13 +608,11 @@ export class ChatService {
       this.ctx.emit('chat', { sessionId: id, type: 'compacted' })
       return kept
     } catch (err) {
-      // Stopping the chat while it summarises isn't a failure worth a message.
       this.ctx.emit('chat', { sessionId: id, type: 'compacted', ...(opts.signal?.aborted ? {} : { error: errorMessage(err) }) })
       throw err
     }
   }
 
-  /** The chat's tools and skills with what each adds to a request (servers that aren't running list no tools). */
   async setup(id: string): Promise<ChatSetup> {
     const session = this.get(id)
     const scope = this.scope(id)
@@ -713,7 +630,6 @@ export class ChatService {
     }
   }
 
-  /** The model's context window, or the chat's own limit when it sets one. */
   private contextWindow(ref: ModelRef, limit?: number | null): number {
     if (limit && limit > 0) return limit
     try {
@@ -740,12 +656,10 @@ export class ChatService {
     return [...out]
   }
 
-  /** Running, getting ready to run, or summarising. */
   private busy(id: string): boolean {
     return this.active.has(id) || this.starting.has(id) || this.compacting.has(id)
   }
 
-  /** Nudges written while a chat works, waiting for the end of the agent's current step. */
   private held = new Map<string, HeldNudge[]>()
   private nudgeSeq = 0
 
@@ -757,13 +671,11 @@ export class ChatService {
     this.ctx.emit('chat', { sessionId: id, type: 'nudges', pending: this.nudges(id), ...(returned?.length ? { returned } : {}) } satisfies ChatEvent)
   }
 
-  /** Hold a message for the running agent: it reads it once its current step ends, and carries on from there. */
   async nudge(id: string, input: NudgeInput): Promise<PendingNudge> {
     if (!this.isRunning(id)) throw new Error("This chat isn't running")
     const delegates = this.runtime.delegates(this.get(id).agentId)
     const agents = [...new Set(input.agents.map((n) => n.toLowerCase()))].map((n) => delegates.find((a) => a.name.toLowerCase() === n)).filter((a): a is SavedAgent => !!a)
     const message = await this.userMessage(input.text, input.skills, input.attachments, agents)
-    // The run may have ended while the message was being prepared.
     if (!this.isRunning(id)) throw new Error("This chat isn't running")
     const held: HeldNudge = { id: `n${++this.nudgeSeq}`, input, message }
     this.held.set(id, [...(this.held.get(id) ?? []), held])
@@ -786,7 +698,6 @@ export class ChatService {
     if (list.length) this.emitNudges(id, list.map((n) => n.input))
   }
 
-  /** Take every held nudge (for the agent, or to hand back). */
   private takeNudges(id: string): HeldNudge[] {
     const list = this.held.get(id) ?? []
     this.held.delete(id)
@@ -797,7 +708,6 @@ export class ChatService {
     this.approvals?.cancel(id)
     this.starting.get(id)?.abort()
     this.active.get(id)?.abort()
-    // Stopping a chat stops what it left running in the background too: its commands, and its background jobs (which then don't report back).
     void this.runtime.background?.stopSession(id)
     const t = this.wakeTimers.get(id)
     if (t) clearTimeout(t)
@@ -810,7 +720,6 @@ export class ChatService {
   }
 
 
-  /** Truncate history to before the given UI message (for edit & resend / regenerate). */
   rewind(id: string, uiMessageId: string): UiMessage[] {
     const raw = this.rawMessages(id)
     const idx = raw.findIndex((m) => 'timestamp' in m && `m${m.timestamp}` === uiMessageId)
@@ -822,7 +731,6 @@ export class ChatService {
     return this.messages(id)
   }
 
-  /** Branch a chat into a new session preserving config and history up to (and including) the given turn. */
   fork(id: string, upToUiMessageId?: string): ChatSession {
     const src = this.get(id)
     const raw = this.rawMessages(id)
@@ -830,7 +738,6 @@ export class ChatService {
     if (upToUiMessageId) {
       const idx = raw.findIndex((m) => 'timestamp' in m && `m${m.timestamp}` === upToUiMessageId)
       if (idx >= 0) {
-        // Include everything in that turn up to the next user message.
         let end = idx + 1
         while (end < raw.length && raw[end].role !== 'user') end++
         cut = raw.slice(0, end)
@@ -845,7 +752,6 @@ export class ChatService {
     return this.get(branch.id)
   }
 
-  /** Build the user message; skills invoked with /name, agents tagged with @name and attached files ride along as tagged blocks. */
   private async userMessage(text: string, skillNames: string[], attachments: ChatAttachment[] = [], agents: SavedAgent[] = []): Promise<UserMessage> {
     const attached = await attachmentContent(attachments)
     if (!skillNames.length && !attached.length && !agents.length) return { role: 'user', content: text, timestamp: Date.now() }
@@ -875,7 +781,6 @@ export class ChatService {
       blocks.push({ type: 'text', text: lines.join('\n') })
     }
     blocks.push(...attached)
-    // "/name" on its own (the skill named inline, nothing else) asks for the skill to be applied.
     const rest = skillNames.reduce((t, n) => t.replace(new RegExp(`(^|\\s)/${n}(?=\\s|$)`, 'gi'), ' '), text).trim()
     const prompt =
       (rest && text.trim()) ||
@@ -885,7 +790,6 @@ export class ChatService {
     return { role: 'user', content: [...blocks, { type: 'text', text: prompt }], timestamp: Date.now() }
   }
 
-  /** The chat's own instructions, after its project's (instructions plus the folder's AGENTS.md) and its agent's. */
   private async instructions(session: ChatSession): Promise<string> {
     const project = (await this.projects?.instructions(session.projectId).catch(() => '')) ?? ''
     const agent = this.agents?.find(session.agentId)
@@ -893,11 +797,6 @@ export class ChatService {
     return [project, role, session.systemPrompt.trim()].filter(Boolean).join('\n\n')
   }
 
-  /**
-   * Set the chat up from a saved agent: its capabilities, and its model and effort when it has its own.
-   * Folder access stays the chat's when the chat has less. null goes back to the default assistant
-   * (the chat keeps its current setup).
-   */
   useAgent(id: string, agentId: string | null): ChatSession {
     if (!agentId) return this.update(id, { agentId: null })
     const agent = this.agents?.get(agentId)
@@ -905,20 +804,16 @@ export class ChatService {
     const cur = this.get(id)
     const patch: Partial<SessionConfig> = { agentId }
     for (const k of SETUP_KEYS) (patch as Record<string, unknown>)[k] = agent[k]
-    // The agent's folder access as a mode; a chat that is only planning stays in Plan mode.
     patch.permissions = cur.workspace && cur.permissions === 'plan' ? 'plan' : legacyPermissions(agent, cur)
     if (agent.model) patch.model = agent.model
     if (agent.thinking) patch.thinking = agent.thinking
     return this.update(id, patch)
   }
 
-  /** A new chat holding a finished run's conversation (an automation's result), to read and reply to. */
   fromTranscript(input: { id?: string; title: string; workspace: string | null; agentId: string | null; messages: AgentMessage[]; container?: ContainerSettings | null; projectId?: string | null; origin?: ChatOrigin }): ChatSession {
-    // A run that worked in a container hands its copy over: the chat shows its changes to apply.
     const s = this.create(
       {
         workspace: input.workspace,
-        // Read-only (Plan) on the real folder; a container copy's changes are reviewed before they apply.
         permissions: input.container ? 'auto' : legacyPermissions({ fileAccess: 'read' }, { workspace: input.workspace }),
         container: input.container ?? null,
         ...(input.projectId ? { projectId: input.projectId } : {}),
@@ -929,26 +824,18 @@ export class ChatService {
     if (input.agentId && this.agents?.find(input.agentId)) this.useAgent(s.id, input.agentId)
     this.saveMessages(s.id, input.messages)
     const chat = this.update(s.id, { title: input.title.slice(0, 80), titleSource: 'user' })
-    // Open chat lists refresh on 'end'.
     this.ctx.emit('chat', { sessionId: s.id, type: 'end' } satisfies ChatEvent)
     return chat
   }
 
-  /**
-   * The chat an automation reports in, when it has one to reuse: still in the Automation project, not archived, not
-   * busy, and working the same way (in a container or not). Each run of the automation adds to it instead of opening
-   * another chat; a container run works in that chat's copy and container.
-   */
   automationChat(workflowId: string, projectId: string, container: boolean): ChatSession | null {
     return this.list().find((c) => c.origin?.kind === 'automation' && c.origin.workflowId === workflowId && c.projectId === projectId && !c.archivedAt && !!c.container === container && !this.isRunning(c.id)) ?? null
   }
 
-  /** An automation's chat by id, busy or not; null when it is gone or archived. */
   automationChatById(id: string): ChatSession | null {
     return this.list().find((c) => c.id === id && c.origin?.kind === 'automation' && !c.archivedAt) ?? null
   }
 
-  /** Adds a run's transcript to the end of an existing chat (and updates its container settings, when given). */
   appendTranscript(id: string, messages: AgentMessage[], container?: ContainerSettings | null): ChatSession {
     this.saveMessages(id, [...this.rawMessages(id), ...messages])
     const chat = this.update(id, container ? { container } : {})
@@ -956,7 +843,6 @@ export class ChatService {
     return chat
   }
 
-  /** An agent's tools and skills with their cost, as if it worked in a folder with full access. */
   async agentSetup(agentId: string): Promise<ChatSetup> {
     const agent = this.agents?.get(agentId)
     if (!agent) throw new Error('Agent not found')
@@ -968,10 +854,6 @@ export class ChatService {
     return this.runtime.setup(scope, mcp?.chatServers(mcp.status().map((s) => s.id)) ?? [])
   }
 
-  /**
-   * The scope a run uses: in container mode the workspace is the chat's private copy (made on first
-   * use) and commands run in its Linux container.
-   */
   private async runScope(id: string): Promise<ToolScope> {
     const scope = this.scope(id)
     const session = this.get(id)
@@ -988,7 +870,6 @@ export class ChatService {
   private scope(id: string): ToolScope {
     const session = this.get(id)
     const caps = permissionCaps(session.permissions)
-    // A background job's chat never does more than the job was given (a Reader reads, a Writer doesn't run commands).
     const job = session.origin?.kind === 'job' ? session.origin.access : null
     if (job === 'reader') caps.fileAccess = 'read'
     if (job && job !== 'operator') caps.shell = false
@@ -1004,7 +885,6 @@ export class ChatService {
       shell: caps.shell,
       sessionId: id,
       projectId: session.projectId,
-      // Spec → Ship works through agents (scouts map the code, workers build), whatever the chat's own setting.
       subagents: session.subagents || (!!session.workflow && session.workflow.stage !== 'done') || (!!session.openspec && session.openspec.step !== 'done'),
       codeIntel: session.codeIntel,
       images: session.imagesEnabled,
@@ -1036,17 +916,12 @@ export class ChatService {
         this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
       },
       autoApprove: () => permissionCaps(this.get(id).permissions).autoApprove,
-      // "Switch to Auto" on an approval card: the chat switches to Auto (and stops asking).
       onAlways: () => {
         if (this.get(id).permissions === 'manual') this.update(id, { permissions: 'auto' })
       }
     }
   }
 
-  /**
-   * The user approved the plan the agent presented in Plan mode: switch the chat to `mode` and
-   * carry on, as if they had replied "Approved the plan". Returns the chat with its new mode.
-   */
   async approvePlan(id: string, mode: 'auto' | 'manual'): Promise<ChatSession> {
     if (mode !== 'auto' && mode !== 'manual') throw new Error('A plan is approved in Auto or Manual mode')
     if (this.busy(id)) throw new Error('This chat is already running')
@@ -1060,19 +935,12 @@ export class ChatService {
     return session
   }
 
-  /**
-   * Start Spec → Ship in this chat: it grills first, then writes the spec and tickets (documents only), builds and
-   * reviews, waiting for the person's OK between stages. `idea` (optional) is what to build, sent as the first message.
-   */
   async startWorkflow(id: string, idea?: string, squadId?: string | null): Promise<ChatSession> {
     if (this.busy(id)) throw new Error('This chat is already running')
     const cur = this.get(id)
     if (!cur.workspace) throw new Error('Spec → Ship needs a folder: choose one for this chat first')
-    // A chat that already finished a feature starts the next one fresh: a note on the earlier one (its documents carry
-    // the rest) and what the person said since, instead of that whole conversation.
     const prev = cur.workflow
     if (prev?.stage === 'done') this.handOver(id, nextFeatureNote(prev.slug, this.saidSinceDone(id)))
-    // Plan mode is read-only, and the documents need writing: back to the chat's access (Manual if it has none).
     const squad = squadId ?? prev?.squadId ?? null
     const workflow: SpecWorkflow = { kind: 'spec-ship', stage: 'grill', slug: null, ...(prev?.autoContinue === false ? { autoContinue: false } : {}), ...(squad ? { squadId: squad } : {}) }
     const model = squad && this.agents ? squadModel(this.ctx.kv, this.agents, squad, 'grill') : null
@@ -1082,20 +950,16 @@ export class ChatService {
     return session
   }
 
-  /** The person approved the current stage: move to the next one and start it. */
   async advanceWorkflow(id: string): Promise<ChatSession> {
     if (this.busy(id)) throw new Error('This chat is already running')
     const w = this.get(id).workflow
     if (!w || w.stage === 'done') throw new Error('This chat is not running Spec → Ship')
     const stage = nextStage(w.stage)
     const workspace = this.get(id).workspace
-    // Build remembers where it started, so the review can diff exactly this change.
     const root = workspace && (stage === 'build' || stage === 'review') ? await repoRoot(workspace).catch(() => null) : null
     const base = stage === 'build' && root ? (await git(root, ['rev-parse', '--short', 'HEAD'])).stdout.trim() || undefined : w.base
     const names = async (args: string[]) => (root ? (await git(root, args)).stdout.split('\n').map((f) => f.trim()).filter(Boolean) : [])
-    // New files nobody has committed yet don't show in `git diff`: they are listed too, marked as new.
     const changed = stage === 'review' && base ? [...(await names(['diff', '--name-only', base])), ...(await names(['ls-files', '--others', '--exclude-standard'])).map((f) => `${f} (new, uncommitted)`)] : undefined
-    // The next stage starts from a handover instead of the whole conversation so far (still shown in the chat).
     const gates = this.workflowGates(id)
     const verifyGuide = workspace && (stage === 'build' || stage === 'review') ? existsSync(join(workspace, 'docs', 'verify', 'README.md')) : undefined
     if (stage !== 'grill') this.handOver(id, handoverText({ slug: w.slug, gates, said: this.workflowSaid(id), ...(stage === 'review' && base ? { base, changed } : {}), ...(verifyGuide !== undefined ? { verifyGuide } : {}) }))
@@ -1104,7 +968,6 @@ export class ChatService {
       const findings = gates.find((g) => g.stage === 'review')?.findings ?? []
       await this.logFindings(workspace, w.slug, findings).catch((err) => this.ctx.log('chat', 'findings log failed', errorMessage(err)))
     }
-    // A squad's stage runs on its leading role's model, when that role has one.
     const model = w.squadId && this.agents ? squadModel(this.ctx.kv, this.agents, w.squadId, stage) : null
     const session = this.update(id, { workflow: { ...w, stage, ...(base ? { base } : {}) }, ...(model ? { model } : {}) })
     if (stage === 'done') this.wrapping.add(id)
@@ -1112,7 +975,6 @@ export class ChatService {
     return session
   }
 
-  /** Move the whole conversation to the archive (the chat still shows it) and start the next run from `handover`. */
   private handOver(id: string, handover: string): void {
     const raw = this.rawMessages(id)
     if (!raw.some((m) => m.role === 'user' || m.role === 'assistant')) return
@@ -1121,7 +983,6 @@ export class ChatService {
     this.carry.set(id, handover)
   }
 
-  /** Each Spec → Ship stage's latest gate since the workflow started, in stage order. */
   private workflowGates(id: string): StageGate[] {
     const ui = this.messages(id)
     const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
@@ -1130,7 +991,6 @@ export class ChatService {
     return [...latest.values()]
   }
 
-  /** What the person wrote since the workflow started: their request, answers and change requests (not the stage approvals). */
   private workflowSaid(id: string): string[] {
     const ui = this.messages(id)
     const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
@@ -1142,7 +1002,6 @@ export class ChatService {
       .filter(Boolean)
   }
 
-  /** What the person wrote after the chat's last workflow reached Done. */
   private saidSinceDone(id: string): string[] {
     const ui = this.messages(id)
     const done = ui.findLastIndex((m) => m.workflowStage === 'done')
@@ -1153,7 +1012,6 @@ export class ChatService {
       .filter(Boolean)
   }
 
-  /** List the feature in docs/specs/README.md once its workflow is done (the wrap-up no longer has to). */
   private async indexSpec(workspace: string, slug: string): Promise<void> {
     const dir = join(workspace, 'docs', 'specs')
     const readme = await readFile(join(dir, 'README.md'), 'utf8').catch(() => null)
@@ -1163,7 +1021,6 @@ export class ChatService {
     await writeFile(join(dir, 'README.md'), readme === null ? `# Specs\n\n${line}\n` : `${readme.replace(/\s*$/, '')}\n${line}\n`)
   }
 
-  /** Add a finished review's findings to docs/specs/FINDINGS.md, where repeats across specs show up. */
   private async logFindings(workspace: string, slug: string, findings: ReviewFinding[]): Promise<void> {
     const lines = findingsLogLines(slug, new Date().toISOString().slice(0, 10), findings)
     if (!lines.length) return
@@ -1174,26 +1031,21 @@ export class ChatService {
     await writeFile(file, `${(cur ?? FINDINGS_HEAD).replace(/\s*$/, '')}\n${lines.join('\n')}\n`)
   }
 
-  /** Whether a finished Build goes straight on to the Review (on unless switched off). */
   setWorkflowAutoContinue(id: string, on: boolean): ChatSession {
     const w = this.get(id).workflow
     if (!w) throw new Error('This chat is not running Spec → Ship')
     return this.update(id, { workflow: { ...w, autoContinue: on } })
   }
 
-  /** Leave Spec → Ship: the chat carries on as a normal chat (the documents stay). */
   stopWorkflow(id: string): ChatSession {
     return this.update(id, { workflow: null })
   }
 
   async send(id: string, text: string, skillNames: string[] = [], attachments: ChatAttachment[] = [], agentNames: string[] = []): Promise<void> {
-    // Writing in an archived chat brings it back to its project.
     if (this.get(id).archivedAt) this.update(id, { archivedAt: null })
-    // An OpenSpec run paused for the person to read the proposal: their reply lets Apply start.
     const paused = this.get(id).openspec
     if (paused?.awaitingReview) this.update(id, { openspec: { ...paused, awaitingReview: false, proposalApproved: true } })
     if (this.busy(id)) throw new Error('This chat is already running')
-    // Tagged agents that are gone (or can't take work from this chat) are dropped; the text stays as written.
     const delegates = this.runtime.delegates(this.get(id).agentId)
     const agents = [...new Set(agentNames.map((n) => n.toLowerCase()))].map((n) => delegates.find((a) => a.name.toLowerCase() === n)).filter((a): a is SavedAgent => !!a)
     const message = await this.userMessage(text, skillNames, attachments, agents)
@@ -1203,13 +1055,11 @@ export class ChatService {
     for (const name of new Set(skillNames)) this.usage?.skill(name, 'slash')
   }
 
-  /** Send a user message again: drop it and everything after it, then run the same content. */
   async resend(id: string, uiMessageId: string): Promise<void> {
     if (this.busy(id)) throw new Error('This chat is already running')
     const original = this.rawMessages(id).find((m) => m.role === 'user' && `m${m.timestamp}` === uiMessageId) as UserMessage | undefined
     if (!original) throw new Error('That message is no longer in this chat')
     this.rewind(id, uiMessageId)
-    // rewind() carries a summary forward and run() re-attaches it; don't send the old copy twice.
     await this.run(id, { ...splitSummary(original).message, timestamp: Date.now() }, '')
   }
 
@@ -1217,7 +1067,6 @@ export class ChatService {
     const session = this.get(id)
     if (!session.model) throw new Error('Pick a model for this chat first (Providers → add one, then choose it in the chat header)')
     const emit = (e: ChatEvent) => this.ctx.emit('chat', e)
-    // The message shows in the chat straight away; getting ready (tools, servers, the system prompt) happens after.
     let message = prepared
     const carried = this.carry.get(id)
     if (carried && !this.rawMessages(id).some((m) => m.role === 'user')) message = withSummary(message, carried)
@@ -1236,10 +1085,7 @@ export class ChatService {
     try {
       await this.beforeRun?.(id)
       scope = await this.runScope(id)
-      // A message tagging an agent hands it the work with `task`, even in a chat that doesn't use subagents otherwise.
       if (typeof prepared.content !== 'string' && prepared.content.some((c) => c.type === 'text' && c.text.startsWith(AGENT_OPEN))) scope.subagents = true
-      // External MCP servers this chat uses: start them with a bounded warm-up so slow servers never block
-      // chat start; any server finishing later hot-reloads its tools automatically on the next turn.
       const mcp = this.runtime.mcpClients
       if (mcp) {
         scope.mcpServers = mcp.chatServers(session.mcpServers)
@@ -1252,7 +1098,6 @@ export class ChatService {
       }
       const [instructions] = await Promise.all([this.instructions(session), mcp && scope.mcpServers?.length ? mcp.ensureBounded(scope.mcpServers, 1500) : undefined])
       systemPrompt = await this.runtime.systemPrompt(scope, instructions)
-      // Summarise older turns first if the conversation is about to outgrow the model's context.
       if (this.settings.get().autoCompact && !ready.signal.aborted) {
         const usage = this.estimateUsage(id, scope, systemPrompt)
         const incoming = Math.ceil(contentChars(message) / 4) + 2000
@@ -1260,7 +1105,6 @@ export class ChatService {
           this.starting.delete(id)
           await this.compact(id, { splitTurns: true }).catch((err) => this.ctx.log('chat', 'auto-compaction failed', errorMessage(err)))
           this.starting.set(id, ready)
-          // The chat reloads its messages after summarising: show this one again.
           emit({ sessionId: id, type: 'message', message: userMsg })
         }
       }
@@ -1270,7 +1114,6 @@ export class ChatService {
       emit({ sessionId: id, type: 'end' })
       throw err
     }
-    // Stopped while getting ready: the model was never called, but the message stays, as it does when stopped later.
     if (ready.signal.aborted) {
       this.saveMessages(id, [...this.rawMessages(id), message])
       this.starting.delete(id)
@@ -1279,21 +1122,17 @@ export class ChatService {
       return
     }
     const history = this.rawMessages(id)
-    // Set before the agent is made: its tools get a copy of the scope, so a hook added later never reaches
-    // mcp_discover or tool_create, and tools they load would only arrive on the next message.
     let toolsDirty = false
     scope.onToolsChanged = () => {
       toolsDirty = true
     }
     const agent = this.runtime.createAgent({ model: session.model, scope, thinking: session.thinking, history, systemPrompt })
-    // Tell the agent the chat's permission mode when it is new or changed since the last run.
     const mode = permissionSection(session.permissions, { workspace: session.workspace, container: session.container })
     const told = getCurrentSystemMessage(agent.state.messages)?.sections?.[PERMISSIONS_SECTION] ?? null
     if (mode !== told) {
       const update: SystemMessage = { role: 'system', content: '', sections: { [PERMISSIONS_SECTION]: mode }, timestamp: Date.now() }
       agent.state.messages = [...agent.state.messages, update]
     }
-    // And the Spec → Ship stage, the same way: a section replaced whenever the stage moves on.
     const squad = session.workflow?.squadId && this.agents ? squadPrompt(this.ctx.kv, this.agents, session.workflow.squadId, session.workflow.stage) : null
     const stage = [workflowSection(session.workflow), squad].filter(Boolean).join('\n\n') || null
     const toldStage = getCurrentSystemMessage(agent.state.messages)?.sections?.[WORKFLOW_SECTION] ?? null
@@ -1301,14 +1140,12 @@ export class ChatService {
       const update: SystemMessage = { role: 'system', content: '', sections: { [WORKFLOW_SECTION]: stage }, timestamp: Date.now() }
       agent.state.messages = [...agent.state.messages, update]
     }
-    // And OpenSpec mode's step, the same way.
     const spec = openspecSection(session.openspec, session.workspace)
     const toldSpec = getCurrentSystemMessage(agent.state.messages)?.sections?.[OPENSPEC_SECTION] ?? null
     if (spec !== toldSpec) {
       const update: SystemMessage = { role: 'system', content: '', sections: { [OPENSPEC_SECTION]: spec }, timestamp: Date.now() }
       agent.state.messages = [...agent.state.messages, update]
     }
-    // And the chat's worktree, the same way.
     const tree = session.worktree
     const wt = tree ? `This chat works in its own git worktree: a separate checkout on branch \`${tree.branch}\` (started from \`${tree.base}\`), so its changes stay apart from ${tree.origin} until the user merges them back or opens a pull request from the chat's branch menu. Work and commit here as usual; don't switch branches, and don't merge into ${tree.base} yourself.` : null
     const toldWt = getCurrentSystemMessage(agent.state.messages)?.sections?.worktree ?? null
@@ -1321,11 +1158,7 @@ export class ChatService {
 
     let startIndex = history.length
 
-    // Tool results pile up between the model calls of one turn: summarise before a call that would
-    // outgrow the context too. The first call is covered by the check above.
     const model = session.model
-    // Mid-turn tool hot-reload: when tool_create, mcp_discover, or a late-starting MCP server changes the
-    // available tools, rebuild the toolset before the next LLM call so pi-agent-core announces the diff.
     const offMcpTools = this.runtime.mcpClients?.onToolsChanged((serverId) => {
       if (scope.mcpServers?.includes(serverId)) toolsDirty = true
     })
@@ -1337,8 +1170,6 @@ export class ChatService {
       return { context: { ...turn.context, tools: nextTools } }
     }
     let retryAbove = 0
-    // A reply cut off by the output limit OR ending with stopReason "stop" after tool calls without any visible text
-    // (thinking-only / empty stop) gets automatic continuation retries so the user is never left with a silent blank turn.
     let emptyRetries = 0
     agent.finishTurn = ({ message }) => {
       const isCutOff = cutOffEmpty(message)
@@ -1369,21 +1200,17 @@ export class ChatService {
       const window = this.contextWindow(model, this.get(id).contextLimit)
       const { threshold } = budget(window)
       const since = () => this.ctx.kv.get<number>('compactedAt:' + id, 0)
-      // Last resort, after summarising: the latest step's results are trimmed for the request (the chat keeps them whole)
-      // when they alone would leave the model no room to answer. Summarising keeps that step whole, so it can't help.
       const send = (ms: AgentMessage[]) => {
         const total = estimateHistory(ms, since())
         const latest = latestResults(ms).reduce((n, m) => n + estimateTokens(m), 0)
         let fitted = total > threshold && latest ? fitToolResults(ms, Math.max(Math.round(window / 10), threshold - (total - latest))) : ms
         if (fitted !== ms) this.ctx.log('chat', `tool results trimmed to fit the context window (${total} tokens, limit ${threshold})`, id)
-        // A summary is dated when it was made, so the reply's output limit isn't sized from usage reported before it.
         fitted = datedSummaries(fitted, since())
         return changed || fitted !== ms ? { context: { ...context, messages: fitted === ms ? ms.slice() : fitted } } : undefined
       }
       if (!this.settings.get().autoCompact || messages.findLast((m) => m.role !== 'system')?.role !== 'toolResult') return send(messages)
       let tokens = estimateHistory(messages, since())
       if (tokens <= Math.max(threshold, retryAbove)) return send(messages)
-      // Free, zero-latency observation masking first: mask stale large tool outputs before paying for LLM compaction.
       const obs = maskStaleObservations(messages, { keepRecentTools: 6, minChars: 1200, maskStale: true })
       if (obs.masked || obs.deduped) {
         messages = obs.messages
@@ -1394,17 +1221,14 @@ export class ChatService {
         if (tokens <= Math.max(threshold, retryAbove)) return send(messages)
       }
       try {
-        // The latest step (its tool calls and their results) always stays whole.
         const kept = await this.summariseHistory(id, model, messages, { signal, splitTurns: true })
         agent.state.messages = kept
         startIndex = Math.max(0, kept.findLastIndex((m) => m.role === 'user'))
-        // Still over the line (the request is trimmed to fit): don't summarise again until it has grown by another tenth.
         const after = estimateHistory(kept, since())
         retryAbove = after > threshold ? after + Math.round(window / 10) : 0
         changed = true
         return send(kept)
       } catch (err) {
-        // The turn carries on with the full history; the error was shown like any failed summarising.
         this.ctx.log('chat', 'mid-turn compaction failed', errorMessage(err))
         retryAbove = tokens + Math.round(window / 10)
         return send(messages)
@@ -1425,11 +1249,9 @@ export class ChatService {
       if (!timer) timer = setTimeout(pushTurn, 40)
     }
 
-    // Nudges go to the agent when a step ends: it reads them before its next call, and carries on.
     const nudged = new Set<number>()
     agent.steeringMode = 'all'
     const deliver = () => {
-      // Background jobs that reported since: their reports are read along with any nudges.
       const reports = this.takeJobReports(id)
       if (reports.length) {
         const m = jobReportMessage(reports, Date.now() + nudged.size)
@@ -1445,10 +1267,8 @@ export class ChatService {
       }
       this.emitNudges(id)
     }
-    // Written while the run was getting ready: read along with the message that started it.
     deliver()
 
-    // When the model began writing this step's output: its speed is output tokens over the time it spent writing.
     let firstOutputAt: number | null = null
     let saveTimer: ReturnType<typeof setTimeout> | null = null
     const scheduleSave = () => {
@@ -1472,7 +1292,6 @@ export class ChatService {
           if (e.message.role === 'assistant') firstOutputAt = null
           break
         case 'turn_end':
-          // A stopped or failed step ends the run: its nudges go back to the queue instead.
           if (e.message.role === 'assistant' && (e.message.stopReason === 'aborted' || e.message.stopReason === 'error')) break
           deliver()
           break
@@ -1490,10 +1309,8 @@ export class ChatService {
           schedule()
           break
         case 'message_end':
-          // Saved with the message (providers ignore fields they don't know), for the reply's tok/s.
           if (e.message.role === 'assistant' && firstOutputAt !== null) (e.message as AssistantMessage & { genMs?: number }).genMs = Date.now() - firstOutputAt
           firstOutputAt = null
-          // A nudge the agent just read shows in the chat where it landed.
           if (e.message.role === 'user' && nudged.has(e.message.timestamp)) {
             const ui = toUiMessages([e.message])[0]
             if (ui) emit({ sessionId: id, type: 'message', message: ui })
@@ -1514,7 +1331,6 @@ export class ChatService {
       let error: string | undefined
       try {
         await agent.prompt(message)
-        // Automatic recovery for context overflow (compact + continue once) and transient provider errors (429/5xx backoff).
         let overflowRecovered = false
         for (let attempt = 1; attempt <= 2; attempt++) {
           if (agent.signal?.aborted) break
@@ -1558,25 +1374,18 @@ export class ChatService {
         flushSave()
         this.active.delete(id)
         this.runtime.releaseComputer(id)
-        // Local servers (LM Studio) load a model on first use: its real context size is known now.
         const ref = this.get(id).model
         if (ref && this.runtime.providers.list().find((p) => p.id === ref.providerId)?.kind === 'openai-compatible') {
           await this.runtime.providers.refreshModel(ref, { force: true, timeoutMs: 3000 }).catch(() => undefined)
         }
-        // Written too late for this run (or it was stopped): back to the queue, which sends them once it ends.
         this.returnNudges(id)
         emit({ sessionId: id, type: 'end', error })
         const stopped = agent.state.messages.findLast((m) => m.role === 'assistant')?.stopReason === 'aborted'
-        // A background job's run ended: its report goes back to the chat that started it.
         this.jobEnded(id, error, stopped)
-        // Jobs that reported after this run's last step wake it again (not when the person stopped it: they wait for their next message).
         if (!stopped && this.jobReports(id).length) this.wakeSoon(id)
       }
       const finished = this.finished.get(id)
       this.finished.delete(id)
-      // Spec → Ship goes on by itself when nothing needs the person (unless they turned that off): the spec and tickets
-      // go straight into Build (unless the person wants to approve them), a finished build starts the review, and a
-      // review that leaves nothing to fix (it fixes what it proves itself) finishes the workflow.
       const flow = this.get(id).workflow
       const spendPaused = this.checkSpendGuardrails(id)
       if (spendPaused && flow?.autoContinue !== false) {
@@ -1589,13 +1398,8 @@ export class ChatService {
           .then(() => this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent))
           .catch((err) => this.ctx.log('chat', 'auto-continue failed', errorMessage(err)))
       }
-      // Spec → Ship reached Done: the wrap-up's edits and anything else the chat changed itself are committed too.
-      // Checked against the stage this run ran in first: a clean review that just started the wrap-up above must leave
-      // the mark for the wrap-up's own run.
       const wrapped = flow?.stage === 'done' && this.wrapping.delete(id)
       if (wrapped && this.get(id).workspace) {
-        // Clean up first: checkouts and worker branches the feature left behind go, and branches deleted with unmerged
-        // work are noted in its decision log, which the final commit below includes.
         const cleanup = await cleanupWorkflow(this.get(id).workspace!, flow.slug).catch((err) => {
           this.ctx.log('chat', 'workflow clean-up failed', errorMessage(err))
           return null
@@ -1607,7 +1411,6 @@ export class ChatService {
           .then((hash) => hash && this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent))
           .catch((err) => this.ctx.log('chat', 'final workflow commit failed', errorMessage(err)))
       }
-      // Spec → Ship runs on its own: tell the person when it finishes, stops for them, or fails.
       const report = workflowReport({ error, finished, onward, wrapped: !!wrapped, slug: flow?.slug ?? null, reply: this.lastReply(id) })
       if (report) this.ctx.emit('chat', { sessionId: id, type: 'report', ...report } satisfies ChatEvent)
       if (!error) {
@@ -1619,13 +1422,10 @@ export class ChatService {
     })
   }
 
-  /** Chats whose message is shown but whose run is still getting ready (stopping one cancels it). */
   private starting = new Map<string, AbortController>()
 
-  /** Chats whose Spec → Ship wrap-up is running: committed once it ends. */
   private wrapping = new Set<string>()
 
-  /** Files the chat and its agents changed since its Spec → Ship workflow started (workspace-relative, undone ones left out). */
   private workflowFiles(id: string): string[] {
     const ui = this.messages(id)
     const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
@@ -1641,20 +1441,14 @@ export class ChatService {
     return [...out]
   }
 
-  /** The text of the chat's latest assistant message ('' when there is none). */
   private lastReply(id: string): string {
     const m = this.rawMessages(id).findLast((x) => x.role === 'assistant') as AssistantMessage | undefined
     return (m?.content ?? []).flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n')
   }
 
   private titling = new Set<string>()
-  /** The workflow stage each running chat finished this turn, if any. */
   private finished = new Map<string, StageGate>()
 
-  /**
-   * Give the chat an AI-written title: after the first reply, and once more when the conversation
-   * has grown (its subject is clearer by then). Titles the user typed are never replaced.
-   */
   async retitle(id: string, opts: { force?: boolean } = {}): Promise<string | null> {
     const cfg = this.settings.get()
     const session = this.get(id)
@@ -1687,7 +1481,6 @@ export class ChatService {
         this.ctx.log('chat', `title: ${model.modelId} replied without a usable title`, JSON.stringify(text.slice(0, 200)))
         return null
       }
-      // The user may have renamed the chat while the model was writing.
       if (this.get(id).titleSource === 'user' && !opts.force) return null
       this.update(id, { title, titleSource: 'ai', titleTurns: users.length })
       this.ctx.emit('chat', { sessionId: id, type: 'title', title } satisfies ChatEvent)
@@ -1703,7 +1496,6 @@ export class ChatService {
   }
 
   private saveMessages(id: string, messages: AgentMessage[]): void {
-    // Screenshots beyond the latest few never go to the model again: don't keep them either.
     const pruned = pruneScreenshots(messages)
     this.ctx.db.prepare('UPDATE sessions SET messages = ?, preview = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(pruned), previewOf(messages), Date.now(), id)
     if (this.runtime.sessionSearch) {

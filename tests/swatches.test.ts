@@ -38,7 +38,6 @@ describe('swatches', () => {
     expect(res.status).toBe(200)
     expect(await res.text()).toContain('<h1>Hello</h1>')
     expect(res.headers.get('content-security-policy')).toMatch(/^sandbox /)
-    // A wrong key, or no key, finds nothing.
     expect((await fetch(link.url.replace(/\/[\w-]+$/, '/' + 'x'.repeat(24)))).status).toBe(404)
     expect((await fetch(link.url.replace(/\/[\w-]+$/, ''))).status).toBe(404)
   })
@@ -74,7 +73,6 @@ describe('mockups', () => {
   it('checks boards and merges a new version over the last', () => {
     const one = mergeBoards([], [{ name: 'live', title: 'While it works', width: 1440, height: 900, html: page('<script>1</script>') }])
     expect(one[0]).toMatchObject({ name: 'live', interactive: true, tweaks: [] })
-    // Only the fields given change; new names go at the end; remove takes boards out.
     const two = mergeBoards(
       [...one, board({ name: 'done', width: 800, height: 600, html: page('done') })],
       [{ name: 'live', title: 'Live' }, { name: 'phone', width: 390, height: 844, html: page('p') }],
@@ -107,7 +105,6 @@ describe('mockups', () => {
     })
     expect(b.interactive).toBe(true)
     expect(tweakValues(b)).toEqual({ state: 'working', steps: 6, dark: true, accent: '#e54056' })
-    // Values of the wrong type, or an option that isn't one, fall back to the default.
     expect(tweakValues(b, { state: 'done', steps: '3', dark: false, accent: '#000000' })).toEqual({ state: 'done', steps: 6, dark: false, accent: '#000000' })
     expect(tweakValues(b, { state: 'other' }).state).toBe('working')
     expect(() => board({ name: 'a', width: 400, height: 400, html: 'x', tweaks: [{ key: '1x', kind: 'boolean', default: true }] })).toThrow(/identifier/)
@@ -121,7 +118,6 @@ describe('mockups', () => {
     expect(html.indexOf('<head>')).toBeLessThan(html.indexOf('data-cloth-design="Cloth dark"'))
     expect(html.indexOf('window.tweaks')).toBeLessThan(html.indexOf('<title>'))
     expect(html).toContain('{"dark":true}')
-    // The design's CSS can't close its own style element.
     expect(html).not.toContain('</style><script>x')
     expect(boardPage({ ...b, html: '<p>bare</p>' }, null)).toMatch(/^<script>.*<p>bare<\/p>$/s)
   })
@@ -147,13 +143,11 @@ describe('mockups', () => {
     expect((await fetch(`${link}/b/nope`)).status).toBe(404)
     expect((await fetch(`${link}/b/live?v=9`)).status).toBe(404)
     const overview = await (await fetch(link)).text()
-    // Each board's frame resolves, as a browser would, against the overview's own URL.
     const src = /<iframe src="([^"]+done[^"]*)"/.exec(overview)?.[1] ?? ''
     expect((await fetch(new URL(src, link))).status).toBe(200)
     expect(JSON.parse(await (await fetch(`${link}/source`)).text()).boards).toHaveLength(2)
     expect(sw.boardUrl(swatch.id, 'live', undefined, { dark: false })).toMatch(/\/b\/live\?v=2#tweaks=%7B%22dark%22%3Afalse%7D$/)
 
-    // A page and a mockup can't be updated as each other; a page has no boards.
     const pg = sw.publish({ title: 'Page', content: '<!doctype html><p>x' })
     expect(() => sw.publish({ id: swatch.id, content: 'x' })).toThrow(/publish_mockup/)
     expect(() => sw.publishMockup({ id: pg.id, boards: [] })).toThrow(/publish_swatch/)

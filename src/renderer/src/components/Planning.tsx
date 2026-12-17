@@ -51,12 +51,10 @@ const SLICE_COLOR: Record<ContextSliceKey, string> = {
 
 const pctOf = (n: number, of: number) => {
   const p = of ? (n / of) * 100 : 0
-  // One decimal below 10% so small parts stay distinguishable and parts add up to the total.
   if (p > 0 && p < 0.1) return '<0.1%'
   return p < 10 ? `${p.toFixed(1).replace(/\.0$/, '')}%` : `${Math.round(p)}%`
 }
 
-/** Segmented bar of the context window (what the tokens are spent on); click for the breakdown. */
 export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: ContextUsage | null; busy: boolean; onCompact(): void; onStrip(): void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -76,11 +74,9 @@ export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: Conte
   const used = Math.min(usage.tokens, window_)
   const near = usage.threshold ? usage.tokens / usage.threshold : used / window_
   const tone = near >= 0.9 ? 'text-danger-hi' : near >= 0.7 ? 'text-warn' : 'text-dim'
-  // Biggest share first, in the list and the bar alike.
   const slices = [...usage.breakdown].sort((a, b) => b.tokens - a.tokens)
   const toolTokens = usage.breakdown.find((s) => s.key === 'toolResults')?.tokens ?? 0
 
-  /** `of`: what 100% width represents — the whole window (panel) or just what is used (compact pill). */
   const Bar = ({ className, marker, of = window_ }: { className: string; marker?: boolean; of?: number }) => (
     <div className={clsx('relative flex overflow-hidden rounded-[3px] border border-line-strong bg-elev-2', className)}>
       {slices.map((s, i) => (

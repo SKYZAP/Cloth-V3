@@ -26,7 +26,6 @@ describe('flows overview', () => {
     expect(mine.runs.map((r) => r.status)).toEqual(['error', 'ok'])
     expect(mine.runs[0]).toMatchObject({ failedStep: 'Check the value', error: expect.stringContaining('value was bad') })
     expect(mine.runs[0].error).not.toContain('more detail')
-    // Daily at 09:00: seven or eight runs in the next week.
     expect(mine.upcoming.length).toBeGreaterThanOrEqual(7)
     expect(mine.upcoming.length).toBeLessThanOrEqual(8)
     expect(o.recent[0]).toMatchObject({ workflowId: wf.id, status: 'error' })

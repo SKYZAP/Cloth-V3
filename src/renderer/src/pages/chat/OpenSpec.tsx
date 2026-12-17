@@ -9,7 +9,6 @@ import { Markdown } from '@/components/Markdown'
 
 const ENTER = { type: 'spring', stiffness: 260, damping: 28 } as const
 
-/** OpenSpec mode's progress above the message box: the seven steps, the change, tasks, and the run's two controls. */
 export function OpenSpecBar({ run, running, onWait, onStop }: { run: OpenSpecRun; running: boolean; onWait(on: boolean): void; onStop(): void }) {
   const at = run.step === 'done' ? OPENSPEC_STEPS.length : OPENSPEC_STEPS.indexOf(run.step)
   return (
@@ -54,7 +53,6 @@ export function OpenSpecBar({ run, running, onWait, onStop }: { run: OpenSpecRun
   )
 }
 
-/** One reported step in the conversation: a divider with the step's name, then what it did. */
 export function OpenSpecStepCard({ trace, fresh }: { trace: ToolTrace; fresh: boolean }) {
   const r = trace.openspecStep as OpenSpecStepReport
   const done = r.step === 'done'
@@ -98,15 +96,12 @@ interface ChangeRow {
   status?: string
 }
 
-/** The side panel's OpenSpec tab: the folder's changes with their task progress, and its specs. */
 export function OpenSpecPanel({ sessionId, visible }: { sessionId: string; visible: boolean }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof api.panel.openspec>> | null>(null)
-  // The change or spec being read.
   const [reading, setReading] = useState<{ kind: 'change' | 'spec'; name: string } | null>(null)
   const load = () => void api.panel.openspec(sessionId).then(setData, (err: unknown) => setData({ initialised: false, changes: null, specs: null, error: err instanceof Error ? err.message : String(err) }))
   useEffect(() => {
     if (visible) load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, visible])
   useEvent('chat', (e) => e.sessionId === sessionId && (e.type === 'end' || e.type === 'setup') && visible && load())
   if (!data) return <div className="p-4 text-caption text-dim">Loading…</div>
@@ -161,7 +156,6 @@ export function OpenSpecPanel({ sessionId, visible }: { sessionId: string; visib
   )
 }
 
-/** A change's documents in OpenSpec's reading order, then its spec deltas; a spec is its one file. */
 const CHANGE_ORDER = ['proposal.md', 'design.md', 'tasks.md']
 type Doc = { path: string; label: string; text: string }
 
@@ -176,15 +170,12 @@ async function openspecDocs(sessionId: string, kind: 'change' | 'spec', name: st
   const base = `openspec/changes/${name}`
   const top = await api.panel.list(sessionId, base).catch(() => [])
   const docs = await Promise.all(CHANGE_ORDER.filter((f) => top.some((e) => !e.dir && e.name === f)).map((f) => read(`${base}/${f}`, f.replace(/\.md$/, ''))))
-  // Spec deltas: specs/<capability>/spec.md, a tab each.
   const caps = (await api.panel.list(sessionId, `${base}/specs`).catch(() => [])).filter((e) => e.dir)
   const deltas = await Promise.all(caps.map((c) => read(`${base}/specs/${c.name}/spec.md`, `spec: ${c.name}`)))
-  // Any other Markdown written there, at the end.
   const extra = await Promise.all(top.filter((e) => !e.dir && e.name.endsWith('.md') && !CHANGE_ORDER.includes(e.name)).map((e) => read(`${base}/${e.name}`, e.name.replace(/\.md$/, ''))))
   return found([...docs, ...deltas, ...extra])
 }
 
-/** Reads a change's documents (a tab each) or a spec, as rendered Markdown. */
 function OpenSpecReader({ sessionId, reading, onClose }: { sessionId: string; reading: { kind: 'change' | 'spec'; name: string } | null; onClose(): void }) {
   const [docs, setDocs] = useState<Doc[] | null>(null)
   const [tab, setTab] = useState(0)
@@ -229,7 +220,6 @@ function OpenSpecReader({ sessionId, reading, onClose }: { sessionId: string; re
   )
 }
 
-/** `openspec list --json` output is an object with a list under `key`, or the list itself. */
 function pick<T>(raw: unknown, key: string): T[] {
   if (Array.isArray(raw)) return raw as T[]
   if (raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>)[key])) return (raw as Record<string, T[]>)[key]

@@ -6,7 +6,6 @@ describe('picks carry over to new chats', () => {
   const chat = services.chat
   const luna = { providerId: 'p1', modelId: 'gpt-6-luna' }
   const other = { providerId: 'p1', modelId: 'other' }
-  // What the app's chat.update does: remember the picks, then apply the patch.
   const pick = (id: string, patch: Parameters<typeof chat.update>[1]) => chat.update(id, chat.rememberPicks(id, patch), { share: true })
 
   it('starts new chats on the model, effort and Auto/Manual picked last', () => {

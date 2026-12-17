@@ -1,32 +1,23 @@
-// Pure helpers behind the work bar's stage rows: what each Spec → Ship stage did and what it cost.
 import type { StageGate, TodoItem, UiBlock, UiMessage, WorkflowStage } from '@shared/types'
 import { agentCost } from './agentCost'
 import { collectRuns, shortfall, type RunInfo } from './workbar'
 
 type Stage = Exclude<WorkflowStage, 'done'>
 
-/** One line under a stage's row. */
 export interface StageItem {
   key: string
   text: string
-  /** A short note on the right: an outcome, a count. */
   note?: string
   tone?: 'ok' | 'warn' | 'danger'
-  /** What an agent run cost. */
   cost?: number
-  /** The chat card to scroll to, for agent runs. */
   cardId?: string
 }
 
-/** What one stage did, read from the messages between its start and the next stage's. */
 export interface StageRecord {
   stage: Stage
-  /** The reply and every agent it handed work to. */
   cost: number
-  /** Counts for the row's right side, e.g. "2 rounds · 3 runs". */
   summary: string
   items: StageItem[]
-  /** Files the stage wrote, from its gate. */
   files: string[]
 }
 
@@ -36,7 +27,6 @@ function* tools(blocks: UiBlock[]) {
   for (const b of blocks) if (b.type === 'tool') yield b.trace
 }
 
-/** The last todo list written in these messages (null without one). */
 function lastTodos(messages: UiMessage[]): TodoItem[] | null {
   let out: TodoItem[] | null = null
   for (const m of messages)
@@ -70,7 +60,6 @@ function record(stage: Stage, messages: UiMessage[]): StageRecord {
       cardId: r.cardId
     }
   }
-  // The stage's steps in order, each step an agent ran shown as its runs; runs for no step follow.
   todos?.forEach((t, i) => {
     const mine = runs.filter((r) => r.step === i + 1)
     if (mine.length) items.push(...mine.map(runItem))
@@ -90,15 +79,12 @@ function record(stage: Stage, messages: UiMessage[]): StageRecord {
   return { stage, cost, summary: parts.filter(Boolean).join(' · '), items, files }
 }
 
-/** Each stage the chat's current workflow has reached, keyed by stage: the messages from its start marker up to the next one. */
 export function stageRecords(all: UiMessage[]): Partial<Record<Stage, StageRecord>> {
-  // Only the workflow running now: a chat that ran Spec → Ship before starts again at a new Grill.
   const messages = all.slice(Math.max(0, all.findLastIndex((m) => m.workflowStage === 'grill')))
   const out: Partial<Record<Stage, StageRecord>> = {}
   let stage: Stage | null = null
   let start = 0
   const close = (end: number) => {
-    // A stage started again (sent back for changes) adds to what it did the first time.
     if (!stage) return
     const r = record(stage, messages.slice(start, end))
     const prev = out[stage]

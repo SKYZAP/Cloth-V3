@@ -29,14 +29,14 @@ describe('npm run lint', () => {
   })
 
   it('bans silencing the type checker', () => {
-    expect(rules('src/main/x.ts', '// @ts-ignore\nconst a = 1')).toEqual(['types/no-ts-ignore'])
-    expect(rules('tests/x.test.ts', '// @ts-expect-error\nconst a = 1')).toEqual(['types/no-ts-ignore'])
+    expect(rules('src/main/x.ts', '// @ts-ignore\nconst a = 1')).toEqual(['types/no-ts-ignore', 'style/no-comments'])
+    expect(rules('tests/x.test.ts', '// @ts-expect-error\nconst a = 1')).toEqual(['types/no-ts-ignore', 'style/no-comments'])
   })
 
   it('accepts a lint-allow comment only with a reason', () => {
     expect(rules('src/main/x.ts', '// lint-allow types/no-any: untyped library\nlet a: any')).toEqual([])
     expect(rules('src/main/x.ts', 'let a: any // lint-allow types/no-any: untyped library')).toEqual([])
-    expect(rules('src/main/x.ts', '// lint-allow types/no-any:\nlet a: any')).toEqual(['types/no-any'])
+    expect(rules('src/main/x.ts', '// lint-allow types/no-any:\nlet a: any')).toEqual(['types/no-any', 'style/no-comments'])
     expect(rules('src/main/x.ts', '// lint-allow types/no-ts-ignore: wrong rule\nlet a: any')).toEqual(['types/no-any'])
   })
 
@@ -44,6 +44,15 @@ describe('npm run lint', () => {
     const [p] = lintSource('src/main/x.ts', 'const a = 1\nlet b: any')
     expect(p).toMatchObject({ rule: 'types/no-any', line: 2, column: 8 })
     expect(p.message).toMatch(/unknown/)
+  })
+
+  it('bans comments in src and tests, except lint-allow and @vite-ignore', () => {
+    expect(rules('src/main/x.ts', '// says what\nconst a = 1')).toEqual(['style/no-comments'])
+    expect(rules('src/renderer/src/x.tsx', 'const a = <div>{/* section */}</div>')).toEqual(['style/no-comments'])
+    expect(rules('tests/x.test.ts', '/** doc */\nexport const a = 1')).toEqual(['style/no-comments'])
+    expect(rules('src/main/x.ts', '// lint-allow types/no-any: the library has no types\nlet a: any')).toEqual([])
+    expect(rules('tests/x.test.ts', 'await import(/* @vite-ignore */ p)')).toEqual([])
+    expect(rules('src/main/x.ts', 'const s = `// not a comment`')).toEqual([])
   })
 
   it('caps source files at MAX_LINES unless file-sizes.json lists a higher limit', () => {

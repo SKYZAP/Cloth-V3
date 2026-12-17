@@ -11,16 +11,13 @@ type Icon = typeof Globe
 
 export interface AccessItem {
   kind: Kind
-  /** Tool name, server id, collection id or skill name. */
   id: string
   label: string
   desc: string
   meta: string
   warn?: string
   icon: Icon
-  /** An external server's tools, for picking some of them. */
   serverTools?: string[]
-  /** Runs code on this computer (your JavaScript and command tools). */
   runsCode?: boolean
 }
 
@@ -75,7 +72,6 @@ export function toggleIn(p: Picked, i: AccessItem, on: boolean): Picked {
   return { ...p, servers: on ? (p.servers.some((s) => s.id === i.id) ? p.servers : [...p.servers, { id: i.id, tools: null }]) : p.servers.filter((s) => s.id !== i.id) }
 }
 
-/** Everything an automation's agent could be given: file and web tools, your tools, MCP servers, collections and skills. */
 export function useAccessItems(): { items: AccessItem[]; collections: Collection[]; status: McpClientStatus[] } {
   const [builtins, setBuiltins] = useState<BuiltinToolInfo[]>([])
   const [custom, setCustom] = useState<CustomTool[]>([])
@@ -98,11 +94,9 @@ export function useAccessItems(): { items: AccessItem[]; collections: Collection
   const items = useMemo(() => {
     const out: AccessItem[] = []
     for (const b of builtins) {
-      // Only what an automation's agent can actually call: files and the web.
       if (!b.where.flows || (b.group !== 'workspace' && b.group !== 'web')) continue
       out.push({ kind: 'tools', id: b.name, label: b.label, desc: b.description.split(/(?<=\.)\s/)[0], meta: 'Built in', warn: WRITES.includes(b.name) ? 'Can change files in its folder' : undefined, icon: b.group === 'web' ? Globe : FileText })
     }
-    // Computer use (Windows and macOS): screenshots, mouse and keyboard, on a model that sees images.
     if (window.cloth.platform === 'win32' || window.cloth.platform === 'darwin')
       out.push({ kind: 'tools', id: 'computer', label: 'Computer', desc: 'Sees your screen and uses the mouse and keyboard.', meta: 'Built in · needs a model that sees images', warn: 'Controls this computer while it runs', icon: Monitor })
     for (const t of custom) {
@@ -130,11 +124,6 @@ export function useAccessItems(): { items: AccessItem[]; collections: Collection
   return { items, collections, status }
 }
 
-/**
- * What an automation (or an automation's step in the flow editor) may use: a line of plain abilities
- * ("It can read your files"), what's allowed so far grouped by kind, and a searchable list to add more.
- * External servers can be narrowed to some of their tools.
- */
 export function AccessPicker({ items, value, onChange, folder, commands, title = 'What it may use' }: { items: AccessItem[]; value: Picked; onChange(p: Picked): void; folder?: boolean; commands?: boolean; title?: string }) {
   const picked = value
   const setPicked = (p: Picked | ((p: Picked) => Picked)) => onChange(typeof p === 'function' ? p(value) : p)

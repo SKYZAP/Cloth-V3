@@ -5,29 +5,13 @@ import { join } from 'node:path'
 
 export { FLOW_STAGES }
 
-/*
- * Spec → Ship: a chat mode that walks a feature through grilling (which writes the spec), building and a proven
- * review. One route for every change: the main agent builds and reviews itself, and agents run only where they
- * pay for themselves (parallel tickets, two independent checks), which keeps the tokens and time down.
- * The stage instructions adapt Matt Pocock's skills (grilling, domain-modeling, to-spec, to-tickets, implement-spec,
- * tdd, code-review, diagnosing-bugs; https://github.com/mattpocock/skills, MIT licence; last compared with v1.3.2).
- * Numbered acceptance criteria, a living spec index and an ADR index follow 2026 spec-driven practice (Kiro,
- * OpenSpec, Böckeler's review of SDD tools, and the "Ask or Assume" and spec-driven test-generation papers).
- * The Review stage's proven checks, adversary, blast-radius check, fix rounds and decision log, the verification guide
- * and the repeat-findings step adapt pstack's skills (interrogate, swarm, blast-radius, create-verification-skill,
- * show-me-your-work, correct; https://github.com/cursor/plugins/tree/main/pstack, MIT licence).
- */
-
-/** The system prompt section that carries the workflow's current stage. */
 export const WORKFLOW_SECTION = 'workflow'
 
-/** Files a chat may write before the Build stage: the glossary and anything under docs/. */
 export function isDocPath(rel: string): boolean {
   const p = rel.replace(/\\/g, '/').replace(/^\.\//, '')
   return p === 'GLOSSARY.md' || p === 'GLOSSARY-MAP.md' || (p.startsWith('docs/') && !p.includes('..'))
 }
 
-/** Before Build the chat only writes documents: no code changes, no commands. */
 export function docsOnly(w: SpecWorkflow | null | undefined): boolean {
   return !!w && (w.stage === 'grill' || w.stage === 'spec' || w.stage === 'tickets')
 }
@@ -35,7 +19,6 @@ export function docsOnly(w: SpecWorkflow | null | undefined): boolean {
 export const DOCS_ONLY_REFUSAL =
   'This chat is in the Spec → Ship workflow and still writing documents: until the Build stage it may only write GLOSSARY.md and files under docs/, and run no commands. Record the decision in the spec or a ticket instead.'
 
-/** The stage after `stage` (review → done). Older chats may still sit at Spec or Tickets: those go on to Build. */
 export function nextStage(stage: WorkflowStage): WorkflowStage {
   if (stage === 'spec' || stage === 'tickets') return 'build'
   const i = FLOW_STAGES.indexOf(stage as (typeof FLOW_STAGES)[number])
@@ -44,7 +27,6 @@ export function nextStage(stage: WorkflowStage): WorkflowStage {
 
 export const STAGE_NAME: Record<WorkflowStage, string> = { grill: 'Grill', spec: 'Spec', tickets: 'Tickets', build: 'Build', review: 'Review', done: 'Done' }
 
-// Kept short on purpose: this text rides on every turn of every stage.
 const COMMON = [
   'This chat runs Spec → Ship: Grill (settle the decisions and write the spec) → Build → Review → Done. Each stage ends with `finish_stage`; Cloth starts the next one (Build once the person approves the spec; Review, and Done when nothing must be fixed, on its own). Never start a stage yourself.',
   'Work on your own. Ask the person (`ask_user`, one specific question with your recommendation) only for a product call that changes the result, or before something irreversible. Never push or open a pull request unless asked in this chat.',
@@ -53,7 +35,6 @@ const COMMON = [
   'Every `finish_stage` summary ends with "Assumed: …" (what you settled without the person, or "nothing") and "Unverified: …" (what you could not check and why, or "nothing").'
 ].join('\n')
 
-// Older chats still at Spec or Tickets follow Grill's text, which writes the spec.
 const STAGES: Record<(typeof FLOW_STAGES)[number], string> = {
   grill: [
     '### Stage: Grill (documents only: write GLOSSARY.md and docs/**, run no commands)',
@@ -90,7 +71,6 @@ const STAGES: Record<(typeof FLOW_STAGES)[number], string> = {
   ].join('\n')
 }
 
-/** What the agent is told about the workflow now (null: the chat isn't running one, or it's done). */
 export function workflowSection(w: SpecWorkflow | null | undefined): string | null {
   if (!w) return null
   if (w.stage === 'done') return '## Workflow: Spec → Ship (done)\nThe Spec → Ship workflow for this feature is finished. Carry on as a normal chat; the spec, tickets, glossary and decision records stay in docs/ for reference.'
@@ -98,7 +78,6 @@ export function workflowSection(w: SpecWorkflow | null | undefined): string | nu
   return [`## Workflow: Spec → Ship${w.slug ? ` (docs/specs/${w.slug})` : ''}`, COMMON, STAGES[stage]].join('\n\n')
 }
 
-/** Numbers of the tickets in this folder that still have an unticked criterion ("02"), in order. */
 export async function openTickets(dir: string): Promise<string[]> {
   const names = await readdir(dir).catch(() => [] as string[])
   const out: string[] = []
@@ -109,7 +88,6 @@ export async function openTickets(dir: string): Promise<string[]> {
   return out
 }
 
-/** The hidden note that starts a stage once the person approves the previous one. */
 export const STAGE_OPEN = '<workflow-stage name="'
 export const STAGE_CLOSE = '</workflow-stage>'
 
@@ -131,7 +109,6 @@ export function stageNote(stage: WorkflowStage, slug: string | null): string {
   return [`${STAGE_OPEN}${stage}">`, `${what[stage]}${slug ? ` The feature's folder is docs/specs/${slug}.` : ''}`, STAGE_CLOSE].join('\n')
 }
 
-/** The visible text of a stage's opening message. */
 export function stageText(stage: WorkflowStage): string {
   const text: Record<WorkflowStage, string> = {
     grill: 'Started Spec → Ship',
@@ -144,29 +121,20 @@ export function stageText(stage: WorkflowStage): string {
   return text[stage]
 }
 
-/** What the next stage is handed instead of the earlier conversation. */
 export interface Handover {
   slug: string | null
-  /** Each finished stage's gate, oldest first (the latest per stage). */
   gates: StageGate[]
-  /** What the person wrote since the workflow started (their request, answers and change requests), oldest first. */
   said: string[]
-  /** For the review: the commit Build started from and the files changed since. */
   base?: string
   changed?: string[]
-  /** For Build and Review: whether the project has its verification guide (docs/verify/README.md). */
   verifyGuide?: boolean
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
-/** The most of the person's request a handover carries: a whole written brief, not a pasted log. */
 const REQUEST_MAX = 16_000
-/** The most of the person's later messages (grilling answers, change requests) a handover carries in all… */
 const SAID_MAX = 16_000
-/** …and the least of each one once that is used up. */
 const SAID_FLOOR = 240
 
-/** The handover at the top of a stage's first message: the earlier stages' results, in place of their conversation. */
 export function handoverText(h: Handover): string {
   const docs = h.slug ? `docs/specs/${h.slug}/ (spec.md, as-built.md, tickets/, mockup.html when there is one)` : 'not chosen yet'
   const lines = [
@@ -184,14 +152,9 @@ export function handoverText(h: Handover): string {
     lines.push('', h.verifyGuide ? 'Verification guide: docs/verify/README.md (use it to launch and drive the project).' : 'Verification guide: none yet (docs/verify/README.md doesn\'t exist).')
   const [request, ...later] = h.said
   if (request) {
-    // The request is the source of every exact name, text and limit the person gave, so it is kept whole and as
-    // written: clipped, a long one lost its option names and reply texts and the spec made up its own.
     lines.push('', 'The person\'s request, as they wrote it (copy its exact names, texts, paths and limits; later answers override it where they differ):', ...clip(request.trim(), REQUEST_MAX).split(/\r?\n/).map((l) => `> ${l}`.trimEnd()))
   }
   if (later.length) {
-    // Grilling answers arrive one round per message, a line per question, so each is kept whole with its lines.
-    // Past the limit the oldest are shortened (never dropped): the latest words override earlier ones, but the
-    // first rounds settle what the rest builds on.
     const kept: string[] = []
     let room = SAID_MAX
     for (const said of [...later].reverse()) {
@@ -209,14 +172,12 @@ export function handoverText(h: Handover): string {
   return lines.join('\n')
 }
 
-/** The line docs/specs/README.md gets for a feature once its workflow is done, or null when it is already listed. */
 export function specIndexLine(readme: string, slug: string, spec: string): string | null {
   if (readme.includes(`(${slug}/`) || readme.includes(`${slug}/spec.md`)) return null
   const title = /^#\s+(.+?)\s*$/m.exec(spec)?.[1]?.replace(/^spec:\s*/i, '') ?? slug
   return `- [${slug}](${slug}/spec.md): ${title}`
 }
 
-/** The top of docs/specs/FINDINGS.md, the log of every finished review's findings. */
 export const FINDINGS_HEAD = [
   '# Review findings',
   '',
@@ -224,14 +185,12 @@ export const FINDINGS_HEAD = [
   ''
 ].join('\n')
 
-/** The lines a finished review adds to docs/specs/FINDINGS.md (none when it found nothing). */
 export function findingsLogLines(slug: string, date: string, findings: ReviewFinding[]): string[] {
   return findings.map(
     (f) => `- ${date} ${slug}: [${f.axis}, ${f.fix ? 'must fix' : 'optional'}${f.fix ? (f.status === 'fixed' ? ', fixed' : ', open') : ''}${f.proof ? ', proven' : ''}] ${f.title.replace(/\s+/g, ' ').trim()}${f.where ? ` (${f.where})` : ''}`
   )
 }
 
-/** The note a chat's next Spec → Ship starts from when an earlier one finished in the same chat. */
 export function nextFeatureNote(slug: string | null, said: string[]): string {
   const lines = [
     `Spec → Ship handover. This chat already took a feature through Spec → Ship${slug ? ` (docs/specs/${slug}/)` : ''}; that conversation was moved out of this one to save context (the person still sees it).`,

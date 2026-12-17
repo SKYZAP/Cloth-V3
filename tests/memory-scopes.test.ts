@@ -31,7 +31,6 @@ describe('Scoped memory and cross-chat session search', () => {
     const { services } = makeServices()
     const now = Date.now()
 
-    // 1. Exact user repro: user asks to remember prior chat details, assistant invokes memory_save.
     const withToolSave = services.memories.distillFromMessages(
       'ses_game',
       [
@@ -59,7 +58,6 @@ describe('Scoped memory and cross-chat session search', () => {
     )
     expect(withToolSave).toHaveLength(0)
 
-    // 2. Meta/anaphoric commands without self-contained facts must never be auto-distilled even without tool calls.
     for (const prompt of [
       'remember all these key details in memory',
       'please remember this for later chats',
@@ -75,7 +73,6 @@ describe('Scoped memory and cross-chat session search', () => {
       expect(res, `should skip meta-command: "${prompt}"`).toHaveLength(0)
     }
 
-    // 3. Only inspects the latest user turn (so earlier deleted memories are not re-distilled on follow-up turns).
     const laterTurn = services.memories.distillFromMessages(
       'ses_later',
       [
@@ -96,7 +93,6 @@ describe('Scoped memory and cross-chat session search', () => {
     )
     expect(laterTurn).toHaveLength(0)
 
-    // 4. Genuine self-contained "remember that ..." directives still work when memory_save was NOT called.
     const concrete = services.memories.distillFromMessages(
       'ses_real',
       [{ role: 'user', content: 'Remember that our staging API runs on port 4040.', timestamp: now }],

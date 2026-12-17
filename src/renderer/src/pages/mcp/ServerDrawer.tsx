@@ -7,7 +7,6 @@ import { ServerForm, aboutOf, commandLine, type ExternalServers } from './Extern
 import { GuidedServerForm } from './GuidedServerForm'
 import { TONE, stateOf, toolsOf } from './ServerBoard'
 
-/** One server in the sidebar beside the list: what it's doing, its switches, its tools, and its connection. */
 export function ServerDrawer({ config: c, servers }: { config: McpClientConfig; servers: ExternalServers }) {
   const [editing, setEditing] = useState(false)
   const st = servers.status.find((s) => s.id === c.id)

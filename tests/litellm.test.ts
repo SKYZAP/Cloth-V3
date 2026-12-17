@@ -3,8 +3,6 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { makeServices } from './helpers'
 
-// A stand-in LiteLLM Proxy: /v1/models lists model groups, /model_group/info (root only) describes them,
-// shaped like litellm/types/router.py ModelGroupInfo.
 const groups: Record<string, unknown>[] = [
   {
     model_group: 'claude-sonnet',
@@ -65,20 +63,17 @@ describe('LiteLLM proxy', () => {
     const p = services.providers.create({ name: 'LiteLLM', kind: 'openai-compatible', baseUrl: base, apiKey: 'sk-test' })
     const { models } = await services.providers.refreshModels(p.id)
     expect(auth).toBe('Bearer sk-test')
-    // Speech-to-text can't chat: dropped.
     expect(models.map((m) => m.id)).toEqual(['claude-sonnet', 'o-mini', 'house-llama', 'embed'])
 
     const claude = models.find((m) => m.id === 'claude-sonnet')!
     expect(claude).toMatchObject({ contextWindow: 200_000, contextSource: 'server', maxTokens: 64_000, vision: true, reasoning: true, offEffort: 'none' })
-    expect(claude.efforts).toBeUndefined() // takes every level
+    expect(claude.efforts).toBeUndefined()
     expect(claude.listPrice).toEqual({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 })
-    // On this PC, but it bills for Anthropic: priced all the same.
     expect(services.providers.pricing(p.id, 'claude-sonnet')).toEqual({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 })
 
     const mini = models.find((m) => m.id === 'o-mini')!
     expect(mini).toMatchObject({ reasoning: true, efforts: ['low', 'medium', 'high'], offEffort: null, maxTokens: 32_000 })
 
-    // A free model on the proxy is free, not priced from the catalogue.
     expect(services.providers.pricing(p.id, 'house-llama')).toBeNull()
     expect(models.find((m) => m.id === 'house-llama')).toMatchObject({ reasoning: false, contextSource: 'guess' })
 
@@ -92,7 +87,6 @@ describe('LiteLLM proxy', () => {
     const claude = services.providers.resolve({ providerId: p.id, modelId: 'claude-sonnet' }).model
     expect(claude.thinkingLevelMap?.off).toBe('none')
     const mini = services.providers.resolve({ providerId: p.id, modelId: 'o-mini' }).model
-    // Thinking off sends nothing (the model's default); xhigh rounds down to the highest it takes.
     expect(mini.thinkingLevelMap && 'off' in mini.thinkingLevelMap).toBe(false)
     expect(mini.thinkingLevelMap?.xhigh).toBe('high')
   })

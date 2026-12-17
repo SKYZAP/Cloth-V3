@@ -3,13 +3,6 @@ import { activeTheme, clampStrength, THEME_PATTERNS, type ChatTheme } from '@sha
 import { useEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
 
-/*
- * The chat's animated background (Settings › Chat › Background). Flow and waves are adapted from 21st.dev
- * Shader Builder recipes ("Flow field", "Waves"); mesh, swirl and halftone take their look from 21st.dev's
- * community shaders (Stripe-like gradient, Swirl, Blue halftone). No pointer effects: one WebGL canvas,
- * four colours and a few dials per theme. It sits under the conversation, dimmed by the theme's strength.
- */
-
 export const VERT = 'attribute vec2 a_position;void main(){gl_Position=vec4(a_position,0.0,1.0);}'
 
 export const FRAG = `#ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -109,16 +102,13 @@ void main(){
 
 export const hexToRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 const FRAME_MS = 1000 / 30
-/** Contexts are let go a moment after unmounting, so a remount straight after (React's dev double run) keeps its context. */
 const pendingRelease = new WeakMap<HTMLCanvasElement, number>()
 
-/** The chat's background, from the theme in Settings (nothing when it's off or WebGL isn't there). */
 export function ChatBackdrop() {
   const chatTheme = useApp((s) => s.settings?.chatTheme)
   const chatThemes = useApp((s) => s.settings?.chatThemes)
   const chatThemeStrength = useApp((s) => s.settings?.chatThemeStrength)
   const loadSettings = useApp((s) => s.loadSettings)
-  // The chat agent's chat_theme tool (or another window) changed it.
   useEvent('themes', () => void loadSettings())
   const theme = chatTheme !== undefined ? activeTheme(chatTheme, chatThemes) : null
   if (!theme) return null
@@ -177,7 +167,6 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
     let raf = 0
     let last = 0
     let disposed = false
-    // Animation time moves with each theme's speed, so changing it doesn't jump.
     let time = 0
     let prevNow: number | null = null
 
@@ -186,7 +175,6 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
       const w0 = Math.max(1, Math.round(box.width * dpr))
       const h0 = Math.max(1, Math.round(box.height * dpr))
-      // At most ~0.32 megapixels: bilinear upscaling makes soft backgrounds smooth at ~4x lower GPU cost.
       const k = Math.min(1, Math.sqrt(320_000 / (w0 * h0)))
       const w = Math.max(1, Math.round(w0 * k))
       const h = Math.max(1, Math.round(h0 * k))
@@ -275,7 +263,6 @@ function ShaderCanvas({ theme }: { theme: ChatTheme }) {
     }
   }, [])
 
-  // A new or adjusted theme shows at once, even when the background is still.
   useEffect(() => redraw.current(), [theme])
 
   return <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" />

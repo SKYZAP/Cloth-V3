@@ -112,7 +112,6 @@ export class CustomToolService {
     return { ...input, name, description: input.description.trim() }
   }
 
-  /** A tool written from a description of what it should do, for the user to check and save. Not saved. */
   async draft(description: string, model?: ModelRef | null): Promise<CustomToolInput> {
     if (!description.trim()) throw new Error('Say what the tool should do')
     const ref = model ?? this.settings.get().defaultModel
@@ -134,7 +133,6 @@ export class CustomToolService {
     return { ...input, name, enabled: true }
   }
 
-  /** Execute a tool definition with arguments (used by the agent and the Tools page test runner). */
   async execute(tool: Pick<CustomTool, 'kind' | 'config' | 'params'>, rawArgs: Record<string, unknown>, signal?: AbortSignal, env: ToolEnv = {}): Promise<string> {
     const args = coerceArgs(tool.params, rawArgs)
     const c = tool.config ?? {}
@@ -180,8 +178,6 @@ export class CustomToolService {
         return clip([logs.length ? `console:\n${logs.join('\n')}\n` : '', out || '(no return value)'].join(''))
       }
       case 'command': {
-        // execFile without a shell: each templated argument is exactly one argv entry, so
-        // parameter values cannot inject extra flags or commands.
         const argv = String(c.args ?? '')
           .split(/\r?\n/)
           .map((line) => line.trim())
@@ -203,7 +199,6 @@ export class CustomToolService {
     }
   }
 
-  /** Tools page test run. JavaScript tools get a scratch workspace, so file-writing tools can be tried too. */
   async test(tool: Pick<CustomTool, 'kind' | 'config' | 'params'>, args: Record<string, unknown>): Promise<ToolRunResult> {
     const started = Date.now()
     const scratch = tool.kind === 'javascript' ? await mkdtemp(join(tmpdir(), 'cloth-tooltest-')) : null

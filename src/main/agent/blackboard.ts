@@ -20,11 +20,6 @@ interface SessionBoard {
 const MAX_ENTRIES_PER_SESSION = 100
 const MAX_VALUE_CHARS = 8000
 
-/**
- * Shared in-memory coordination blackboard scoped to a chat session.
- * Enables parallel subagents and multi-role squads to publish interface contracts,
- * discovered facts, merge conflict handoffs, and advisory file-ownership claims.
- */
 export class SwarmBlackboard {
   private boards = new Map<string, SessionBoard>()
 

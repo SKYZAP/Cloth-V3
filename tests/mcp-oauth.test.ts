@@ -6,10 +6,6 @@ import { serveMcp } from '../src/main/mcp/http'
 import { makeServices } from './helpers'
 import { connectionKey, expandVars } from '../src/main/mcp/client'
 
-/**
- * A server that wants an OAuth sign-in, the way Datadog's, Linear's and Notion's do: 401 with a resource
- * metadata pointer, authorization-server metadata, dynamic client registration, PKCE code flow, refresh.
- */
 function oauthServer() {
   let base = ''
   const issued = { codes: 0, tokens: 0, registered: 0 }
@@ -38,7 +34,6 @@ function oauthServer() {
       return json(201, { ...JSON.parse(body), client_id: 'cloth-client' })
     }
     if (url.pathname === '/authorize') {
-      // The "browser" signs in at once and is sent back to Cloth with a code.
       const back = new URL(url.searchParams.get('redirect_uri')!)
       back.searchParams.set('code', 'the-code')
       back.searchParams.set('state', url.searchParams.get('state') ?? '')
@@ -76,7 +71,6 @@ function oauthServer() {
 describe('MCP servers that sign in with OAuth', () => {
   const remote = oauthServer()
   const opened: string[] = []
-  // Stands in for the system browser: follow the sign-in page's redirect back to Cloth's listener.
   const { services } = makeServices({ openUrl: (u) => (opened.push(u), void fetch(u).catch(() => undefined)) })
   let base = ''
   beforeAll(async () => {

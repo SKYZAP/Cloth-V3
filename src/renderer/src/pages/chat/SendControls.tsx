@@ -8,11 +8,6 @@ export function Key({ children }: { children: React.ReactNode }) {
   return <kbd className="rounded border border-b-2 border-line-strong px-1 font-mono text-micro text-muted">{children}</kbd>
 }
 
-/** Send; Stop while the chat works; Queue while it works and there's something written (it goes when the reply ends). */
-/**
- * Send, or while the chat works: nudge (with something written) or stop (with nothing). A nudge goes to the agent after
- * its current step; the clock beside it queues the message for after the reply instead.
- */
 export function SendButton({ running, queue, disabled, onSend, onLater, onStop }: { running: boolean; queue: boolean; disabled: boolean; onSend(): void; onLater(): void; onStop(): void }) {
   const stop = running && !queue
   const nudging = running && queue
@@ -78,7 +73,6 @@ export function SendButton({ running, queue, disabled, onSend, onLater, onStop }
 export const NO_QUEUE: QueuedMessage[] = []
 export const NO_NUDGES: PendingNudge[] = []
 
-/** Nudges the running agent hasn't read yet, above the queue: each can be taken back until it does. */
 export function NudgeList({ items, approving, onRemove }: { items: PendingNudge[]; approving: boolean; onRemove(n: PendingNudge): void }) {
   if (!items.length) return null
   return (
@@ -107,7 +101,6 @@ export function NudgeList({ items, approving, onRemove }: { items: PendingNudge[
   )
 }
 
-/** Messages waiting for the chat to finish, above the message box: each can go now, go back for editing, or be dropped. */
 export function QueuedList({ items, running, onSendNow, onEdit, onRemove }: { items: QueuedMessage[]; running: boolean; onSendNow(m: QueuedMessage): void; onEdit(m: QueuedMessage): void; onRemove(m: QueuedMessage): void }) {
   if (!items.length) return null
   return (

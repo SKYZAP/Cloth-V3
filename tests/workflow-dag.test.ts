@@ -95,16 +95,13 @@ describe('Workflow DAG: parallel runs, retries, checkpoints and approval pause',
       edges: [edge('t', 'prep'), edge('prep', 'gate'), edge('gate', 'done', 'approved')]
     })
 
-    // Webhook secret validation
     expect(() => services.workflows.triggerWebhook(wf.id, { n: 2 }, { secret: 'wrong' })).toThrow(/Invalid webhook secret/)
 
-    // First run pauses cleanly at the approval node
     const paused = await services.workflows.run(wf.id, { n: 7 }, 'manual')
     expect(paused.status).toBe('waiting')
     expect(paused.checkpoint?.waitingNodeId).toBe('gate')
     expect(paused.checkpoint?.results['prep']?.output).toBe(35)
 
-    // Resume with approval decision — finishes without error and keeps upstream prep result
     const resumed = await services.workflows.resumeRun(paused.id, { approved: true, note: 'ship it' })
     expect(resumed.status).toBe('ok')
     expect(resumed.output).toBe('approved:35')

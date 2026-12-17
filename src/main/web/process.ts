@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
 
-/** Kill a process and its children (SearXNG / Obscura spawn workers). */
 export function killTree(pid: number): Promise<void> {
   return new Promise((resolve) => {
     if (process.platform === 'win32') {
@@ -12,7 +11,6 @@ export function killTree(pid: number): Promise<void> {
         try {
           process.kill(pid, 'SIGTERM')
         } catch {
-          /* already gone */
         }
       }
       resolve()
@@ -20,7 +18,6 @@ export function killTree(pid: number): Promise<void> {
   })
 }
 
-/** Whether a process is still alive (signal 0 only checks; a process we may not signal still counts as alive). */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0)
@@ -30,10 +27,6 @@ function alive(pid: number): boolean {
   }
 }
 
-/**
- * Stop a process and its children and wait until it has gone: ask first (SIGTERM), then force it (SIGKILL)
- * if it is still running after `graceMs`. For servers that take a while to shut down and must not outlive Cloth.
- */
 export async function stopTree(pid: number, graceMs: number): Promise<void> {
   await killTree(pid)
   if (process.platform === 'win32') return
@@ -46,7 +39,6 @@ export async function stopTree(pid: number, graceMs: number): Promise<void> {
     try {
       process.kill(pid, 'SIGKILL')
     } catch {
-      /* already gone */
     }
   }
 }

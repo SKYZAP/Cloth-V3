@@ -21,7 +21,6 @@ const FORMAT: Record<Swatch['format'], { label: string; icon: typeof FileHtml }>
   mockup: { label: 'Mockup', icon: SquaresFour }
 }
 
-/** The side panel's Swatches tab: one of the chat's swatches, live, with the chat's others to switch to. */
 export function SwatchesPanel({ sessionId, visible }: { sessionId: string; visible: boolean }) {
   const [all, setAll] = useCachedState<Swatch[] | null>('swatches:items', null)
   const [network, setNetwork] = useCachedState<boolean>('swatches:network', false)
@@ -38,13 +37,11 @@ export function SwatchesPanel({ sessionId, visible }: { sessionId: string; visib
   })
 
   const mine = useMemo(() => (all ?? []).filter((s) => s.sessionId === sessionId), [all, sessionId])
-  // The one asked for (a card's Open), else the chat's newest; none once it's closed.
   const shown = closed ? null : ((all ?? []).find((s) => s.id === picked) ?? mine[0] ?? null)
 
-  // The chat's cards say "Showing" for the swatch on screen here.
   useEffect(() => {
     useSwatchNav.setState({ panelVisible: visible && !!shown, ...(shown && shown.id !== picked ? { panel: shown.id } : {}) })
-  }, [visible, shown?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visible, shown?.id])
   useEffect(() => () => useSwatchNav.setState({ panelVisible: false }), [])
 
   if (!all) return <div className="p-4 text-caption text-dim">Loading…</div>
@@ -76,7 +73,6 @@ function SwatchView({ swatch, others, network, sessionId }: { swatch: Swatch; ot
   }, [swatch.id, swatch.version, network])
   const local = links.find((l) => l.kind === 'local')
   const shared = links.find((l) => l.kind !== 'local')
-  // A phone can't reach this PC's 127.0.0.1: it previews through a network link.
   const preview = isMobile ? shared : local
   const copy = () => {
     const url = (shared ?? local)?.url
@@ -129,7 +125,6 @@ function SwatchView({ swatch, others, network, sessionId }: { swatch: Swatch; ot
   )
 }
 
-/** The chat's swatches, to pick the one the tab shows. */
 function SwatchList({ swatches, current }: { swatches: Swatch[]; current: string | null }) {
   return (
     <>

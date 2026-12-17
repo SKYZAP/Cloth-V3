@@ -22,7 +22,6 @@ export function makeServices(extra: { docker?: DockerRun; pty?: PtySpawn; openUr
     pty: extra.pty,
     openUrl: extra.openUrl
   })
-  // Tests script every model reply; the background title request would take one of them.
   services.settings.update({ aiTitles: false })
   return { services, events, dataDir }
 }

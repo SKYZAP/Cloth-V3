@@ -42,13 +42,11 @@ import type { OAuthProviderInfo, Provider, ProviderEvent } from '@shared/types'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import { json } from '../core/db'
 
-/** Default client identity sent on provider requests (replaces pi-agent's default attribution). */
 export const CLOTH_IDENTITY: ClientIdentity = {
   userAgent: { custom: 'Cloth/1.7.0' },
   attribution: null
 }
 
-/** Resolve a native pi-ai lazy API stream implementation by API identifier. */
 export function nativeApiStreams(api: Api): ProviderStreams {
   switch (api) {
     case 'anthropic-messages':
@@ -75,10 +73,6 @@ export function nativeApiStreams(api: Api): ProviderStreams {
   }
 }
 
-/**
- * In Vitest / smoke runs only, existing tests inject mock replies via `@earendil-works/pi-ai/compat`'s
- * `registerFauxProvider()`. Production builds never import `/compat`.
- */
 async function maybeTestCompatStream(api: Api): Promise<ProviderStreams | null> {
   if (!process.env.VITEST && !process.env.CLOTH_SMOKE) return null
   try {
@@ -95,8 +89,6 @@ function wrapApiForTestMode(api: Api): ProviderStreams {
   if (!process.env.VITEST && !process.env.CLOTH_SMOKE) return native
   return {
     stream(model, context, options) {
-      // Synchronous check if compat was already loaded; otherwise native stream.
-      // Note: tests that use registerFauxProvider always import compat before streaming.
       return native.stream(model, context, options)
     },
     streamSimple(model, context, options) {
@@ -105,10 +97,6 @@ function wrapApiForTestMode(api: Api): ProviderStreams {
   }
 }
 
-/**
- * Encrypted SQLite-backed CredentialStore for `ModelRuntime`.
- * Serializes per-provider read-modify-write operations so concurrent OAuth refreshes never collide.
- */
 export class ClothCredentialStore implements CredentialStore {
   private locks = new Map<string, Promise<unknown>>()
 
@@ -144,7 +132,6 @@ export class ClothCredentialStore implements CredentialStore {
           out.push({ providerId: row.provider_id, type: parsed.type })
         }
       } catch {
-        /* unreadable entry */
       }
     }
     return out
@@ -176,7 +163,6 @@ export class ClothCredentialStore implements CredentialStore {
   }
 }
 
-/** SQLite-backed ModelsStore for dynamic catalog persistence in `ModelRuntime`. */
 export class ClothModelsStore implements ModelsStore {
   constructor(private ctx: Ctx) {}
 
@@ -201,11 +187,6 @@ interface PendingOAuthPrompt {
   reject: (err: Error) => void
 }
 
-/**
- * Direct wrapper over `@earendil-works/pi-coding-agent`'s `ModelRuntime`.
- * Manages built-in pi-ai providers (all 43 + OAuth + ambient env detection) alongside
- * Cloth's SQLite-configured & local transient providers.
- */
 export class ClothModelRuntime {
   readonly credentials: ClothCredentialStore
   readonly modelsStore: ClothModelsStore
@@ -220,7 +201,6 @@ export class ClothModelRuntime {
     this.modelsStore = new ClothModelsStore(ctx)
   }
 
-  /** Eagerly or lazily construct the canonical `ModelRuntime`. */
   async ensure(): Promise<ModelRuntime> {
     if (this.runtimeInstance) return this.runtimeInstance
     if (!this.runtimePromise) {
@@ -237,15 +217,11 @@ export class ClothModelRuntime {
     return this.runtimePromise
   }
 
-  /** Synchronous accessor once initialized (null before `ensure()` resolves). */
   current(): ModelRuntime | null {
     return this.runtimeInstance
   }
 
-  /** Register or update a Cloth provider (SQLite or local runner) inside `ModelRuntime`. */
   syncClothProvider(rt: ModelRuntime, provider: Provider, apiKey: string, api: Api, models: Model<Api>[]): void {
-    // If this Cloth provider directly maps to a built-in OAuth provider with a stored OAuth credential,
-    // leave the built-in provider intact under its native id so OAuth token refresh & headers work natively.
     const isNativeBuiltin = provider.builtinProviderId && provider.id === provider.builtinProviderId && provider.authType === 'oauth'
     if (isNativeBuiltin) return
 
@@ -297,7 +273,6 @@ export class ClothModelRuntime {
     this.runtimeInstance?.unregisterProvider(providerId)
   }
 
-  /** Stream a chat response directly through `ModelRuntime` (with test faux hook in Vitest/smoke). */
   streamSimple(
     model: Model<Api>,
     context: Context,
@@ -309,9 +284,7 @@ export class ClothModelRuntime {
       identity: streamOpts.identity ?? CLOTH_IDENTITY
     }
 
-    // In Vitest / smoke mode, honor registerFauxProvider() if a test registered one for this API.
     if (process.env.VITEST || process.env.CLOTH_SMOKE) {
-      // Lazy wrapper that checks compat faux first, then falls back to ModelRuntime.
       return this.streamWithTestHook(model, context, effectiveOpts, sync)
     }
 
@@ -320,7 +293,6 @@ export class ClothModelRuntime {
       return this.runtimeInstance.streamSimple(model, context, effectiveOpts)
     }
 
-    // Lazily await ModelRuntime creation while returning an AssistantMessageEventStream synchronously.
     return this.streamAfterEnsure(model, context, effectiveOpts, sync)
   }
 
@@ -387,7 +359,6 @@ export class ClothModelRuntime {
     })
   }
 
-  /** Check ambient / stored auth across all 43 built-in pi-ai providers. */
   async checkBuiltinAuth(): Promise<Map<string, AuthCheck>> {
     const rt = await this.ensure()
     const out = new Map<string, AuthCheck>()
@@ -397,14 +368,12 @@ export class ClothModelRuntime {
           const check = await rt.checkAuth(p.id)
           if (check) out.set(p.id, check)
         } catch {
-          /* ignore */
         }
       })
     )
     return out
   }
 
-  /** List all built-in providers that support OAuth login, along with their connection status. */
   async oauthProviders(): Promise<OAuthProviderInfo[]> {
     const rt = await this.ensure()
     const creds = await this.credentials.list()
@@ -423,7 +392,6 @@ export class ClothModelRuntime {
     return out
   }
 
-  /** Start an interactive OAuth login flow for a built-in provider (emits `providers` events to the UI). */
   async loginOAuth(providerId: string): Promise<Credential> {
     const rt = await this.ensure()
     const existing = this.activeLogins.get(providerId)

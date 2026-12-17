@@ -4,9 +4,7 @@ import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } fr
 import type { McpClientConfig } from '@shared/types'
 import type { Ctx } from '../core/context'
 
-/** What Cloth keeps for one server's sign-in, encrypted at rest. */
 interface Stored {
-  /** The loopback port the browser comes back to; registered with the server, so it stays the same. */
   port?: number
   client?: OAuthClientInformationMixed
   tokens?: OAuthTokens
@@ -19,14 +17,7 @@ const SIGN_IN_TIMEOUT = 5 * 60_000
 const PAGE = (ok: boolean, text: string) =>
   `<!doctype html><meta charset="utf-8"><title>Cloth</title><body style="font:15px system-ui;background:#111114;color:#e8e8ec;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h1 style="font-size:18px;color:${ok ? '#e8e8ec' : '#ff8a8a'}">${text}</h1><p style="color:#9a9aa4">You can close this tab and go back to Cloth.</p></div>`
 
-/**
- * OAuth for MCP servers reached over HTTP (the MCP authorization spec: discovery, dynamic client registration,
- * PKCE, refresh). Cloth signs in through the system browser and a one-off listener on 127.0.0.1, the way
- * Claude Code and other desktop clients do. Without `interactive`, a server that wants a sign-in just
- * records that it does, so a chat starting servers in the background never pops a browser.
- */
 export class McpOAuth implements OAuthClientProvider {
-  /** Set by redirectToAuthorization when sign-in is needed but not allowed right now. */
   needsSignIn = false
   private listener: { server: Server; code: Promise<string> } | null = null
 
@@ -79,7 +70,6 @@ export class McpOAuth implements OAuthClientProvider {
   }
 
   clientInformation(): OAuthClientInformationMixed | undefined {
-    // A client registered by hand (servers without dynamic registration, like GitHub's) wins over a registered one.
     const o = this.config.oauth
     if (o?.clientId) return { client_id: o.clientId, ...(o.clientSecret ? { client_secret: o.clientSecret } : {}) }
     return this.stored.client
@@ -123,7 +113,6 @@ export class McpOAuth implements OAuthClientProvider {
     this.openBrowser(url.toString())
   }
 
-  /** The code the browser brings back after the user signs in (rejects after five minutes or on an error). */
   waitForCode(): Promise<string> {
     if (!this.listener) return Promise.reject(new Error('Sign-in did not start'))
     return this.listener.code

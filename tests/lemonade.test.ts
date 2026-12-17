@@ -151,7 +151,6 @@ describe('Lemonade Server integration', () => {
       if (url.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok', version: '2026.50.10', all_models_loaded: [] }), { status: 200 })
       if (url.endsWith('/pull')) {
         bodies.push(JSON.parse(String(init?.body ?? '{}')))
-        // Hold the download open until it's cancelled.
         await new Promise<void>((resolve) => init?.signal?.addEventListener('abort', () => ((aborted = true), resolve())))
         throw new DOMException('aborted', 'AbortError')
       }
@@ -254,14 +253,12 @@ describe('Lemonade Server integration', () => {
     expect(started.version).toBe('1.4.0')
     expect(lem.logsOf().join('\n')).toContain('lemond listening')
 
-    // Exposed as transient provider in ProviderService with Qwen3-8B-GGUF.
     const exposed = services.providers.get(LEMONADE_PROVIDER_ID)
     expect(exposed.local).toBe(true)
     expect(exposed.models.map((m) => m.id)).toEqual(['Qwen3-8B-GGUF'])
     expect(exposed.models[0]?.reasoning).toBe(true)
     expect(exposed.models[0]?.contextWindow).toBe(32768)
 
-    // System info, pull, load, rerank endpoint, unload, delete.
     const info = await lem.systemInfo()
     expect(info.processor).toBe('Apple M4 Max')
 
@@ -278,7 +275,6 @@ describe('Lemonade Server integration', () => {
     await lem.deleteModel('bge-reranker-v2')
     expect((await lem.models(true)).find((m) => m.id === 'bge-reranker-v2')?.downloaded).toBe(false)
 
-    // Stop unexposes transient provider.
     const stopped = await lem.stop()
     expect(stopped.state).toBe('stopped')
     expect(services.providers.list().some((p) => p.id === LEMONADE_PROVIDER_ID)).toBe(false)
@@ -335,11 +331,9 @@ describe('Lemonade Server integration', () => {
     }
     const lem = new LemonadeService(services.ctx, services.providers, { fetch: mockFetch, findOnPath: () => null })
 
-    // Reuses existing registration for the same path.
     expect(await lem.registerLocalGguf({ path: '/models/existing.gguf', name: 'Existing Model' })).toBe('Existing-Model')
     expect(pulls).toHaveLength(0)
 
-    // Registers a new path with local_path + mmproj + recipe_options.
     const added = await lem.registerLocalGguf({
       path: '/models/qwen3-14b.gguf',
       mmprojPath: '/models/mmproj.gguf',

@@ -16,7 +16,6 @@ import { SampleScreen } from './design/Sample'
 import { SimpleControls, UseInProject } from './design/Simple'
 
 export function DesignPage() {
-  // Opened for a project (from the chat sidebar), or from the Swatches tabs.
   const focus = useApp((s) => s.designFocus)
   const [designs, setDesigns] = useCachedState<DesignSystem[]>('design:list', [])
   const [activeId, setActiveId] = useState<string | null>(() => focus?.designId ?? localStorage.getItem('cloth.design'))
@@ -42,7 +41,6 @@ export function DesignPage() {
     try {
       if (activeId) localStorage.setItem('cloth.design', activeId)
     } catch {
-      /* storage unavailable */
     }
   }, [activeId])
 
@@ -78,7 +76,6 @@ export function DesignPage() {
       />
     )
   const hint = forProject && !forProject.designId && <p className="rounded-[12px] border border-line bg-elev px-4 py-3 text-ui text-muted">Pick or make a design system for {forProject.name}.</p>
-  // The default first, then the most recently changed.
   const ordered = [...designs].sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId))
   const empty = loaded && !designs.length
   const actions = !empty && (
@@ -128,10 +125,6 @@ export function DesignPage() {
   )
 }
 
-/**
- * A system as a specimen: a corner of a screen drawn in its own colours, fonts and corners, with the words
- * written for its product, so systems are told apart by looking rather than by reading their names.
- */
 function DesignCard({ design, isDefault, projects, onOpen }: { design: DesignSystem; isDefault: boolean; projects: number; onOpen(): void }) {
   const input = design.input
   const d = useMemo(() => buildDesign(input), [input])
@@ -197,8 +190,6 @@ function DesignCard({ design, isDefault, projects, onOpen }: { design: DesignSys
   )
 }
 
-// ─── Editor ───────────────────────────────────────────────────────────────────
-
 function DesignEditor({
   design,
   isDefault,
@@ -211,7 +202,6 @@ function DesignEditor({
 }: {
   design: DesignSystem
   isDefault: boolean
-  /** Opened for this project: "Use in a project" offers it first. */
   forProjectId: string | null
   onDefault(on: boolean): void
   onBack(): void
@@ -228,7 +218,6 @@ function DesignEditor({
   const [tab, setTab] = useState<'sample' | 'projects'>('sample')
   const side = useSideBySide()
 
-  // Save shortly after the last change.
   const first = useRef(true)
   useEffect(() => {
     if (first.current) {
@@ -237,7 +226,6 @@ function DesignEditor({
     }
     const t = setTimeout(() => void api.design.update(design.id, { name, input }).then((d) => (onSaved(d), setSaves((n) => n + 1)), () => undefined), 400)
     return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, input])
   useEffect(() => {
     if (input.mode !== 'both') setTheme(input.mode)

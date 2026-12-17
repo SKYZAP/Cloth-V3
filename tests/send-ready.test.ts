@@ -15,7 +15,6 @@ afterEach(() => {
   faux = null
 })
 
-/** A chat whose run takes `ms` to get ready (its instructions load slowly), with a model that counts its calls. */
 function setup(ms: number) {
   const env = makeServices()
   const provider = env.services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
@@ -61,7 +60,6 @@ describe('sending a message', () => {
     expect(t.calls()).toBe(0)
     expect(t.env.services.chat.isRunning(t.session.id)).toBe(false)
     expect(t.chatEvents().some((e) => e.type === 'end')).toBe(true)
-    // The message stays in the chat.
     expect(t.env.services.chat.messages(t.session.id).map((m) => m.role)).toEqual(['user'])
   })
 })

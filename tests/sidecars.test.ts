@@ -1,5 +1,3 @@
-// Live checks against the staged sidecars (npm run sidecars). They need network access, so they
-// only run when CLOTH_LIVE_WEB=1 and the binaries are present.
 import { afterAll, describe, expect, it } from 'vitest'
 import { makeServices } from './helpers'
 

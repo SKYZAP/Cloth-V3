@@ -50,7 +50,6 @@ describe('model catalogue', () => {
     const c = modelCost(anthropic, { pricing: { input: 3, output: 15 } }, 'claude-opus-5-5')
     expect(c).toMatchObject({ input: 3, output: 15, cacheRead: listed.cacheRead, cacheWrite: listed.cacheWrite })
     expect(modelCost(anthropic, { pricing: { input: 3, output: 15, cacheRead: 0.1 } }, 'claude-opus-5-5').cacheRead).toBe(0.1)
-    // On this PC a price the user set still counts.
     expect(modelCost(local, { pricing: { input: 1, output: 2 } }, 'qwen-local')).toMatchObject({ input: 1, output: 2 })
   })
 

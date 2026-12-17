@@ -1,23 +1,18 @@
-/** NSIS installer script for an exported flow app: per-user install, no admin prompt, Start menu + desktop shortcuts. */
 export interface InstallerSpec {
   name: string
   appId: string
   version: string
   description: string
-  /** Staged app folder (everything in it is installed). */
   sourceDir: string
-  /** The app's executable file name, inside sourceDir. */
   exe: string
   icon: string
   outFile: string
 }
 
-/** Escape text for use inside an NSIS "string": $ starts a variable and " ends the string. */
 export function esc(s: string): string {
   return s.replace(/\$/g, '$$$$').replace(/"/g, '$\\"').replace(/[\r\n]+/g, ' ')
 }
 
-/** File and folder names: no characters Windows rejects. */
 export function safeFileName(s: string): string {
   return (
     s
@@ -28,7 +23,6 @@ export function safeFileName(s: string): string {
   )
 }
 
-/** "1.2" → "1.2.0.0" (VIProductVersion needs four numbers). */
 export function fourPartVersion(v: string): string {
   const parts = v
     .split(/[.+-]/)
@@ -75,7 +69,6 @@ export function installerScript(s: InstallerSpec): string {
     '',
     'Section "Install"',
     '  SetOutPath "$INSTDIR"',
-    // Installing over an older version: its bundled files must not linger.
     '  RMDir /r "$INSTDIR\\resources"',
     `  File /r "${esc(s.sourceDir)}\\*.*"`,
     `  WriteUninstaller "$INSTDIR\\${uninstaller}"`,
@@ -103,7 +96,6 @@ export function installerScript(s: InstallerSpec): string {
   ].join('\r\n')
 }
 
-/** A Windows .ico holding one PNG image (Vista and later read PNG entries). The PNG should be at most 256×256. */
 export function pngToIco(png: Buffer, size: number): Buffer {
   const header = Buffer.alloc(6)
   header.writeUInt16LE(0, 0)

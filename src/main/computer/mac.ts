@@ -2,7 +2,6 @@ import koffi from 'koffi'
 import { screen } from 'electron'
 import { EVENT_GAP_MS, parseCombo, sleep, type Button, type Input, type Modifier, type Point } from './input'
 
-// CGEventType
 const kMouseMoved = 5
 const kLeftDown = 1
 const kLeftUp = 2
@@ -16,7 +15,6 @@ const kOtherDragged = 27
 const kMouseEventClickState = 1
 const kHIDEventTap = 0
 const kScrollUnitLine = 1
-/** Lines scrolled per notch (the Windows default wheel step is 3 lines). */
 const LINES_PER_NOTCH = 3
 
 const BUTTON: Record<Button, { id: number; down: number; up: number; dragged: number }> = {
@@ -28,7 +26,6 @@ const BUTTON: Record<Button, { id: number; down: number; up: number; dragged: nu
 const FLAG: Record<Modifier, number> = { shift: 0x20000, ctrl: 0x40000, alt: 0x80000, cmd: 0x100000 }
 const MOD_CODE: Record<Modifier, number> = { cmd: 55, shift: 56, alt: 58, ctrl: 59 }
 
-/** US-layout virtual key codes (Events.h). */
 const KEYCODE: Record<string, number> = {
   a: 0, s: 1, d: 2, f: 3, h: 4, g: 5, z: 6, x: 7, c: 8, v: 9, b: 11, q: 12, w: 13, e: 14, r: 15, y: 16, t: 17,
   '1': 18, '2': 19, '3': 20, '4': 21, '6': 22, '5': 23, '=': 24, '9': 25, '7': 26, '-': 27, '8': 28, '0': 29,
@@ -38,7 +35,6 @@ const KEYCODE: Record<string, number> = {
   f13: 105, f16: 106, f14: 107, f10: 109, f12: 111, f15: 113, insert: 114, home: 115, pageup: 116, delete: 117,
   f4: 118, end: 119, f2: 120, pagedown: 121, f1: 122, left: 123, right: 124, down: 125, up: 126
 }
-/** Characters typed with shift on a US keyboard, by the key they share. */
 const SHIFTED: Record<string, string> = {
   '!': '1', '@': '2', '#': '3', $: '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0',
   _: '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`'
@@ -85,7 +81,6 @@ export function createMacInput(): Input {
   const mouseEvent = (type: number, at: Point, button: number) => cg.CGEventCreateMouseEvent(null, type, { x: at.x, y: at.y }, button)
 
   const move = async (x: number, y: number) => {
-    // With a button held the system expects "dragged" events, not plain moves.
     const held = [...heldButtons][0]
     await post(mouseEvent(held ? BUTTON[held].dragged : kMouseMoved, { x, y }, held ? BUTTON[held].id : 0))
   }
@@ -110,7 +105,6 @@ export function createMacInput(): Input {
     if (down) heldKeys.set(code, flags)
     else heldKeys.delete(code)
   }
-  /** Press a combo's modifiers (building up the flags), then its key; returns how to let go. */
   const pressCombo = async (combo: string): Promise<() => Promise<void>> => {
     const { mods, key } = parseCombo(combo)
     const k = key ? codeFor(key) : null
@@ -152,7 +146,6 @@ export function createMacInput(): Input {
     },
     scroll: async (dx, dy, at) => {
       if (at) await move(at.x, at.y)
-      // Wheel 1 is vertical (positive scrolls up), wheel 2 horizontal (positive scrolls left).
       for (let i = 0; i < Math.max(Math.abs(dx), Math.abs(dy)); i++) {
         const v = i < Math.abs(dy) ? -Math.sign(dy) * LINES_PER_NOTCH : 0
         const h = i < Math.abs(dx) ? -Math.sign(dx) * LINES_PER_NOTCH : 0

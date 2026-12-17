@@ -60,14 +60,12 @@ describe('drafting an automation', () => {
         servers: [],
         collectionIds: [notes.id],
         skills: ['brief'],
-        // Watching files was retired: a model that still asks for it gets no watch.
         watch: null,
         commands: null
       },
       cron: '30 8 * * 1-5',
       workspace: folder
     })
-    // The model was shown what exists, and nothing was saved.
     expect(prompt).toContain('web_search')
     expect(prompt).toContain(notes.id)
     expect(prompt).toContain('brief')
@@ -107,7 +105,6 @@ describe('drafting an automation', () => {
       () => fauxAssistantMessage(JSON.stringify({ name: 'Daily digest', prompt: 'Write a digest.', tools: [], cron: '0 0 9 * * *' }))
     ])
     expect((await services.workflows.draftAutomation('A daily digest')).cron).toBeNull()
-    // Six fields (seconds) is not the 5-field form.
     expect((await services.workflows.draftAutomation('A daily digest')).cron).toBeNull()
   })
 

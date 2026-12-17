@@ -23,7 +23,6 @@ import type { SwatchService } from '../swatches/swatches'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 
-/** What Cloth's server shares with apps (the Tools page's "apps" column follows this). */
 export const TOOLS = [
   { name: 'skill_list', description: 'List skills in the Cloth skill hub (name, description, health).' },
   { name: 'skill_use', description: 'Fetch the full instructions of a skill (SKILL.md) or one of its bundled files.' },
@@ -62,7 +61,6 @@ export interface McpHostDeps {
 
 type ToolResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
 
-/** TOOLS is indexed by position, so tools added later sit at the end: on the page, keep the agent tools together. */
 const AGENT_TOOLS = ['list_agents', 'create_agent', 'edit_agent', 'agent_history', 'rollback_agent']
 function shownInOrder(tools: typeof TOOLS): typeof TOOLS {
   const agents = AGENT_TOOLS.flatMap((n) => tools.filter((t) => t.name === n))
@@ -139,7 +137,6 @@ export class McpHost {
     this.ctx.emit('mcp', this.status())
   }
 
-  /** Apps seen in MCP handshakes, by user agent (the stateless server has no sessions to remember them by). */
   private apps(): (McpApp & { ua: string })[] {
     if (!this.appsCache) this.appsCache = this.ctx.kv.get<(McpApp & { ua: string })[]>('mcpApps', [])
     return this.appsCache
@@ -163,7 +160,6 @@ export class McpHost {
     }
   }
 
-  /** The app behind a request: its handshake name if it introduced itself, else a name from its user agent. */
   private appFor(ua: string, hello?: string): string {
     const list = this.apps()
     if (hello) {
@@ -210,7 +206,6 @@ export class McpHost {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, name: 'cloth' }))
       return
     }
-    // Local HTTP webhook triggers: POST /hooks/<workflowId> (optional x-webhook-secret header).
     if (url.pathname.startsWith('/hooks/') && this.deps.workflows) {
       if (req.method !== 'POST') {
         res.writeHead(405, { allow: 'POST', 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Use POST to trigger a workflow webhook' }))
@@ -238,7 +233,6 @@ export class McpHost {
       res.writeHead(404).end('Not found')
       return
     }
-    // Block browser pages from driving the local server (DNS-rebinding / CSRF).
     const origin = req.headers.origin
     if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
       res.writeHead(403).end('Forbidden origin')
@@ -249,7 +243,6 @@ export class McpHost {
       return
     }
     if (req.method !== 'POST') {
-      // Stateless server: no SSE stream / session to resume.
       res.writeHead(405, { allow: 'POST' }).end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed' }, id: null }))
       return
     }
@@ -461,7 +454,6 @@ export class McpHost {
       const agents = this.deps.agents
       const tool = (name: string) => TOOLS.find((t) => t.name === name)!.description
       const origin = (note?: string) => ({ source: 'mcp' as const, by: app, note: note ?? null })
-      /** An agent by id or name, a deleted one too when `deleted` is set (by id). */
       const findAgent = (ref: string) => {
         const a = agents.find(ref.trim()) ?? agents.byName(ref)
         if (!a) throw new Error(`No agent is called or has the id "${ref}". list_agents shows the agents there are.`)
@@ -770,7 +762,6 @@ export class McpHost {
   }
 }
 
-/** The first port from `from` that nothing is listening on (null if none of the next 20 is free). */
 function freePort(from: number): Promise<number | null> {
   const tryPort = (p: number) =>
     new Promise<boolean>((resolve) => {

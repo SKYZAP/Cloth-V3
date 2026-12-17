@@ -29,10 +29,6 @@ const STEPS = [
 
 const presetLooks = (): Look[] => PRESETS.map((p) => ({ name: p.name, why: p.blurb, description: p.blurb, input: sanitizeDesign(p.input) }))
 
-/**
- * A first design without design vocabulary: describe the product, pick one of three looks, confirm its
- * colour, text, shape and theme one at a time on a live screen of the product, then name it.
- */
 export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }: { start: 'describe' | 'presets'; askDefault: boolean; onCancel(): void; onCreated(id: string): void; onBlank(): void }) {
   const settings = useApp((s) => s.settings)
   const [phase, setPhase] = useState<'describe' | 'looks' | 'choose'>(start === 'presets' ? 'looks' : 'describe')
@@ -104,7 +100,6 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
     </div>
   )
 
-  // ─── Describe ───
   if (phase === 'describe')
     return (
       <div className="flex h-full flex-col">
@@ -147,7 +142,6 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
       </div>
     )
 
-  // ─── Three looks ───
   if (phase === 'looks')
     return (
       <div className="flex h-full flex-col">
@@ -169,7 +163,6 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
                 ? [0, 1, 2].map((i) => <div key={i} className="h-[340px] animate-pulse rounded-[14px] bg-elev motion-reduce:animate-none" />)
                 : looks.map((l, i) => (
                     <div key={i} className="flex flex-col overflow-hidden rounded-[14px] border border-line bg-panel">
-                      {/* The whole screen, shrunk, so a look is judged on more than its headline. */}
                       <div className="pointer-events-none h-[300px] overflow-hidden border-b border-line" aria-hidden="true">
                         <div style={{ zoom: 0.5 }}>
                           <SampleScreen input={l.input} theme={l.input.mode === 'dark' ? 'dark' : 'light'} />
@@ -190,7 +183,6 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
       </div>
     )
 
-  // ─── Choices ───
   if (!input || !base) return null
   const current = STEPS[step]
   const last = step === STEPS.length - 1
@@ -478,7 +470,6 @@ function LogoField({ logo, onLogo }: { logo: { url: string; color: string | null
   )
 }
 
-/** The logo's main colour: the most common clearly-coloured pixels, averaged. */
 function mainColour(img: HTMLImageElement): string | null {
   const c = document.createElement('canvas')
   c.width = c.height = 48

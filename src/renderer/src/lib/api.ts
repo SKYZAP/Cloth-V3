@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ClothApi, EventMap } from '@shared/api'
 import { getCache, hasCache, setCache } from './cache'
 
-/** Typed proxy over the single IPC channel: api.rag.search(...) → invoke('rag.search', [...]). */
 const nsCache = new Map<string, object>()
 export const api: ClothApi = new Proxy({} as ClothApi, {
   get(_t, ns: string) {
@@ -57,7 +56,6 @@ export function useEvent<K extends keyof EventMap>(channel: K, handler: Handler<
   useEffect(() => onEvent(channel, (p) => ref.current(p)), [channel])
 }
 
-/** Minimal async-data hook with optional in-memory SWR cache: { data, error, loading, reload, setData }. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string) {
   const [data, setDataState] = useState<T | undefined>(() => (cacheKey && hasCache(cacheKey) ? getCache<T>(cacheKey) : undefined))
   const [error, setError] = useState<string | null>(null)
@@ -88,7 +86,6 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: st
     } finally {
       if (id === seq.current) setLoading(false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
   useEffect(() => {
     void reload()

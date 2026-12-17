@@ -8,32 +8,20 @@ import { fetchWithWebCa } from '../web/transport'
 export interface Extracted {
   title: string
   text: string
-  /** Chunk as code (no heading detection). */
   code: boolean
   links?: string[]
-  /** Came from an HTML page (so it may need JavaScript rendering). */
   html?: boolean
 }
 
-/** Renders a URL with a real browser engine and returns the resulting DOM as HTML. */
 export type PageRenderer = (url: string, signal?: AbortSignal) => Promise<string>
 export type RenderMode = 'auto' | 'always' | 'never'
 
-/**
- * Heuristic for client-rendered apps (React/Angular/Vue docs sites): the static HTML is a shell
- * with almost no text and no in-page links until JavaScript runs.
- */
 export function needsRendering(page: Extracted): boolean {
   if (!page.html) return false
   const text = page.text.replace(/\s+/g, ' ').trim()
   return text.length < 250 || ((page.links?.length ?? 0) < 3 && text.length < 1500)
 }
 
-/**
- * Fetch a URL for indexing. Plain HTTP first; if the result looks like an unrendered JS shell,
- * re-render with the browser engine. `sticky.render` lets a crawl skip the wasted plain fetch
- * once a site is known to need rendering.
- */
 export async function loadUrl(
   url: string,
   opts: { mode?: RenderMode; renderer?: PageRenderer | null; sticky?: { render: boolean }; signal?: AbortSignal; caCertPath?: string } = {}
@@ -66,7 +54,6 @@ export function isIndexable(path: string): boolean {
   return CODE_EXT.has(ext) || TEXT_EXT.has(ext) || RICH_EXT.has(ext) || ['readme', 'license', 'dockerfile', 'makefile'].includes(name)
 }
 
-/** Expand files and directories into a flat list of indexable files. */
 export async function expandPaths(paths: string[], limit = 5000): Promise<string[]> {
   const out: string[] = []
   const walk = async (p: string): Promise<void> => {
@@ -131,15 +118,12 @@ export async function fetchUrl(url: string, signal?: AbortSignal, caCertPath?: s
 
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' })
 turndown.remove(['script', 'style', 'noscript', 'iframe', 'svg', 'form', 'button'])
-// Images carry no searchable text (and relative URLs break out of context) — keep only alt text.
 turndown.addRule('imageAlt', { filter: 'img', replacement: (_c, node) => ((node as { getAttribute(n: string): string | null }).getAttribute('alt') ?? '').trim() })
 
 export function htmlToMarkdown(html: string): string {
   return turndown.turndown(html).replace(/\n{3,}/g, '\n\n').trim()
 }
 
-// linkedom's DOM is untyped for a Node tsconfig (no DOM lib); keep the `any` contained here.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 // lint-allow types/no-any: linkedom's DOM has no types here (the main process has no DOM lib)
 type Dom = any
 const parseDom = (html: string): Dom => (parseHTML(html) as Dom).document
@@ -151,7 +135,6 @@ export function extractHtml(html: string, baseUrl: string): Extracted {
 
   let article: { title?: string | null; content?: string | null } | null = null
   try {
-    // Readability mutates the DOM, so give it its own parse.
     article = new Readability(parseDom(html), { charThreshold: 200 }).parse()
   } catch {
     article = null
@@ -177,7 +160,6 @@ function collectLinks(document: Dom, baseUrl: string): string[] {
       u.hash = ''
       out.add(u.toString())
     } catch {
-      /* ignore malformed */
     }
   })
   return [...out]

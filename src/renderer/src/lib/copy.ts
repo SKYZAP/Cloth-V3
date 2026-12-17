@@ -1,10 +1,5 @@
-/*
- * Copying from a chat keeps its formatting: the clipboard gets Markdown as plain text (pastes into a message box,
- * an editor or a terminal as written) and HTML (pastes into a document or an email as headings, lists and code).
- */
 import TurndownService from 'turndown'
 
-/** A message's text blocks as one piece: empty blocks (around tool calls) dropped, so it starts with what was said. */
 export function joinText(blocks: { type: string; text?: string }[], sep = '\n\n'): string {
   return blocks
     .map((b) => (b.type === 'text' ? (b.text ?? '').trim() : ''))
@@ -12,7 +7,6 @@ export function joinText(blocks: { type: string; text?: string }[], sep = '\n\n'
     .join(sep)
 }
 
-/** Markdown to the clipboard, with an HTML copy of it beside. */
 export async function copyMarkdown(markdown: string): Promise<void> {
   const text = markdown.trim()
   try {
@@ -30,9 +24,7 @@ let turndown: TurndownService | null = null
 function toMarkdown(el: HTMLElement): string {
   if (!turndown) {
     turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*' })
-    // Text is copied as written: no backslashes before the * and _ in names like file_name.
     turndown.escape = (s) => s
-    // "- item" and "1. item", one space after the marker, nested items indented under the text.
     turndown.addRule('item', {
       filter: 'li',
       replacement: (content, n) => {
@@ -43,7 +35,6 @@ function toMarkdown(el: HTMLElement): string {
       }
     })
     turndown.addRule('strike', { filter: ['del', 's'], replacement: (c) => `~~${c}~~` })
-    // Fenced blocks keep their language (react-markdown puts it on the <code> as language-x).
     turndown.addRule('fence', {
       filter: (n) => n.nodeName === 'PRE' && !!n.querySelector('code'),
       replacement: (_c, n) => {
@@ -65,23 +56,13 @@ function toMarkdown(el: HTMLElement): string {
   return turndown.turndown(el)
 }
 
-/** HTML that has formatting worth keeping: headings, lists, quotes, code, tables, links, bold or italic. */
 const STRUCTURE = /<(h[1-6]|ul|ol|li|pre|blockquote|table|strong|em|code)[\s>]|<a\s[^>]*href|<(b|i)>/i
-/** Plain text that is already Markdown (copied from a chat, an editor or a README): pasted as it is. */
 const MARKDOWN = /^\s{0,3}(#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|```)|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)/m
 
-/**
- * What a paste into a message box should insert when it carries formatting: the HTML (from a web page, a document or
- * an email) as Markdown, so headings, lists, links, bold and code survive. Null to paste the plain text as it is:
- * no formatting in it (code from an editor comes as styled spans, which stay plain), or the plain text is already
- * Markdown.
- */
 export function markdownFromPaste(plain: string, html: string): string | null {
   if (!html || !STRUCTURE.test(html) || MARKDOWN.test(plain)) return null
-  // The clipboard often holds a fragment: give it a body to sit in.
   const doc = new DOMParser().parseFromString(/<body[\s>]/i.test(html) ? html : `<html><body>${html}</body></html>`, 'text/html')
   doc.querySelectorAll('style, script, meta, title, link').forEach((n) => n.remove())
-  // Google Docs wraps a whole copy in a <b> it doesn't mean as bold.
   doc.querySelectorAll('b[id^="docs-internal-guid"]').forEach((b) => b.replaceWith(...b.childNodes))
   const markdown = toMarkdown(doc.body)
     .replace(/\n{3,}/g, '\n\n')
@@ -89,11 +70,6 @@ export function markdownFromPaste(plain: string, html: string): string | null {
   return markdown && markdown !== plain.trim() ? markdown : null
 }
 
-/**
- * A copy from the transcript (Ctrl+C on selected text): Markdown and clean HTML instead of the browser's copy, which
- * carries the page's dark colours and the gaps between laid-out blocks. Buttons, icons and hover cards are left out.
- * Copies inside a box you type in, and selections inside one code block, are left to the browser.
- */
 export function copySelection(e: React.ClipboardEvent<HTMLElement>): void {
   const sel = window.getSelection()
   if (!sel || sel.isCollapsed || !sel.rangeCount) return
@@ -105,7 +81,6 @@ export function copySelection(e: React.ClipboardEvent<HTMLElement>): void {
   const box = document.createElement('div')
   box.appendChild(range.cloneContents())
   box.querySelectorAll('button, svg, [aria-hidden="true"], [data-nocopy]').forEach((n) => n.remove())
-  // A selection within one code block: plain code, as written.
   if (host.closest('pre')) {
     e.clipboardData.setData('text/plain', box.textContent ?? '')
     e.preventDefault()

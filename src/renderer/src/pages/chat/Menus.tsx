@@ -8,7 +8,6 @@ import { isMobile } from '@/lib/platform'
 import { AgentFace } from '@/components/AgentFace'
 import { Key } from './SendControls'
 
-/** The chat header's ··· menu: rename, move to a project, archive, and delete (kept here, away from the list's hover buttons). */
 export function ChatMenu({ archived, projects, projectId, onRename, onMove, onArchive, onDelete }: { archived: boolean; projects: Project[]; projectId: string | null; onRename(): void; onMove(p: Project | null): void; onArchive(on: boolean): void; onDelete(): void }) {
   const [open, setOpen] = useState<'menu' | 'move' | null>(null)
   const ref = useRef<HTMLDivElement>(null)

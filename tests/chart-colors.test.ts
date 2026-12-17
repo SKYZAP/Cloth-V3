@@ -7,7 +7,6 @@ describe('model colours', () => {
   it('stay with the model that got them, whatever its rank later', () => {
     const first = assignModelSlots({}, ['p/a', 'p/b'])
     expect(first).toEqual({ 'p/a': 0, 'p/b': 1 })
-    // b is now used most, and c is new: neither a nor b moves, c takes the next free slot.
     const later = assignModelSlots(first, ['p/b', 'p/c', 'p/a'])
     expect(later).toEqual({ 'p/a': 0, 'p/b': 1, 'p/c': 2 })
     expect(modelColor(later, 'p/b')).toBe(SERIES[1])

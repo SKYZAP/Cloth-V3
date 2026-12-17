@@ -7,7 +7,6 @@ import { attempt } from '@/lib/store'
 import { Button, Input, Select, Textarea } from '@/components/ui'
 import { KIND, type AccessItem } from './Access'
 
-/** The prompt, with @ to mention something it may use (which switches it on). */
 export function PromptBox({ value, onChange, items, onMention, onBlur }: { value: string; onChange(v: string): void; items: AccessItem[]; onMention(i: AccessItem): void; onBlur?(): void }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const [query, setQuery] = useState<string | null>(null)
@@ -92,7 +91,6 @@ export function watchSentence(w: AutomationWatch, server?: string): string {
   return `Runs when ${server ?? 'the server'}’s ${w.tool || 'tool'} answers differently, ${every}`
 }
 
-/** A fresh watch of this kind (an automation watches at most one thing). */
 export function newWatch(kind: AutomationWatch['kind'], configs: McpClientConfig[], every = 15): AutomationWatch {
   if (kind === 'url') return { kind: 'url', url: '', everyMinutes: every }
   if (kind === 'file') return { kind: 'file', path: '', everyMinutes: every }
@@ -100,7 +98,6 @@ export function newWatch(kind: AutomationWatch['kind'], configs: McpClientConfig
   return { kind: 'mcp', serverId: configs[0]?.id ?? '', tool: '', args: {}, everyMinutes: every }
 }
 
-/** How a watch is set up: a web page, a local file/folder, a git repo, or an MCP tool's answer (the kind is picked by the "Also when" chips). */
 export function WatchPicker({ value, onChange, folder, configs, status }: { value: AutomationWatch; onChange(w: AutomationWatch): void; folder: string | null; configs: McpClientConfig[]; status: McpClientStatus[] }) {
   const [argsText, setArgsText] = useState(() => (value.kind === 'mcp' && Object.keys(value.args).length ? JSON.stringify(value.args, null, 2) : ''))
   const [argsError, setArgsError] = useState<string | null>(null)
@@ -204,11 +201,9 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
   )
 }
 
-/** Whether the agent may run commands: not at all, in a container on a copy of its folder, or only listed commands. */
 export function CommandsPicker({ value, onChange, folder, docker }: { value: AutomationCommands | null; onChange(c: AutomationCommands | null): void; folder: boolean; docker: ContainerStatus | null }) {
   const [allowText, setAllowText] = useState(() => (value?.mode === 'allowlist' ? value.allow.join('\n') : ''))
   const mode = value?.mode ?? 'off'
-  // Its empty folder only exists inside the container: commands always run there.
   if (value?.mode === 'container' && value.empty)
     return (
       <div className="grid gap-2.5 rounded-[12px] border border-line bg-panel p-3.5">

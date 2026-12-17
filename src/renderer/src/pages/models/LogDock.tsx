@@ -38,10 +38,6 @@ function readHidden(): boolean {
   }
 }
 
-/**
- * Models › Local's log, docked under the table and settings: the selected llama.cpp model's server output and
- * Lemonade Server's, as tabs, with a line filter, follow, copy and hide (remembered).
- */
 export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner: { id: string; name: string } | null; prefer: Source; lemonade: boolean; lemonadeExternal?: boolean }) {
   const runnerLines = useRunnerLog(runner?.id ?? null)
   const lemonadeLines = useLemonade((s) => s.logs)
@@ -54,14 +50,12 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
   const [unseen, setUnseen] = useState<Record<Source, number>>({ runner: 0, lemonade: 0 })
   const box = useRef<HTMLDivElement>(null)
 
-  // Follow the selection: a llama.cpp model shows its own log, a Lemonade model shows Lemonade's.
   useEffect(() => setSource(prefer), [prefer, runner?.id])
   const shown: Source | null = sources.includes(source) ? source : (sources[0] ?? null)
   useEffect(() => {
     if (shown) setUnseen((u) => ({ ...u, [shown]: 0 }))
   }, [shown])
 
-  // Count warnings and errors that arrive on the tab you aren't looking at.
   useEvent('runs', (e) => {
     if (shown !== 'runner' && runner && e.type === 'log' && e.id === runner.id) {
       const n = e.lines.filter(isAlert).length
@@ -89,7 +83,6 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
     try {
       localStorage.setItem(HIDDEN_KEY, next ? '1' : '0')
     } catch {
-      /* storage unavailable */
     }
   }
 

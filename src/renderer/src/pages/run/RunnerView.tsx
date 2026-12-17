@@ -10,7 +10,6 @@ import { FLAVOUR, engineStatus, tagLabel } from './Engine'
 import { ContextSlider } from '@/components/ContextSlider'
 import { CommitInput, Devices, GB, LogCard, MiB, PathRow, ProgressBar, Row, Section, active, fileSize, live, message, progressKey, tokens, type Progress } from './shared'
 
-/** Working buffers llama.cpp keeps besides the weights and the context cache (rough, for the meter). */
 const BUFFERS = 0.45 * GB
 
 type Save = (patch: RunnerPatch) => Promise<boolean>
@@ -51,7 +50,6 @@ export function RunnerView({
   const ready = !!runner.serverPath && !!runner.modelPath
 
   const lock = locked && <span className="text-caption text-dim">Stop it to change</span>
-  // Wide enough: settings on the left, the log filling the height on the right.
   return (
     <div className="@container">
       <div className="grid gap-4 @[1040px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @[1040px]:items-start">
@@ -115,7 +113,6 @@ function Header({ runner, status, meta, ready }: { runner: Runner; status: Runne
     try {
       localStorage.setItem('cloth.chat', s.id)
     } catch {
-      /* storage unavailable */
     }
     setPage('chat')
   }
@@ -167,7 +164,6 @@ function Header({ runner, status, meta, ready }: { runner: Runner; status: Runne
   )
 }
 
-/** What a runner still needs before it can start: a llama.cpp build and a model file (or its download). */
 function Setup({
   runner,
   progress,
@@ -256,7 +252,6 @@ function Setup({
   )
 }
 
-/** Memory a runner would use: what each part takes, against the GPU (or system memory without one). */
 export function usage(meta: ModelMeta | null, hardware: Hardware | null, runner: Runner, context: number) {
   const gpu = runner.gpuLayers > 0 ? hardware?.gpus[0] : undefined
   const cap = gpu ? gpu.totalMiB * MiB : (hardware?.ramMiB ?? 0) * MiB
@@ -264,7 +259,6 @@ export function usage(meta: ModelMeta | null, hardware: Hardware | null, runner:
   const vision = meta?.projectorBytes ?? 0
   const cache = meta?.kvBytesPerToken ? meta.kvBytesPerToken * context : 0
   const total = weights + vision + cache + BUFFERS
-  // The longest context that still fits in 95% of it.
   const room = cap * 0.95 - weights - vision - BUFFERS
   const maxFit = meta?.kvBytesPerToken && room > 0 ? Math.floor(room / meta.kvBytesPerToken) : null
   return { gpu, cap, weights, vision, cache, total, maxFit }
@@ -352,12 +346,6 @@ function ContextWindow({
 
 const LEVEL_LABEL: Record<ReasoningLevel, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Max' }
 
-/**
- * Reasoning for the runner: exactly what the model's chat template takes. Its own levels when the template lists
- * them (Bonsai 2.5: low, medium, xhigh), else Low, Medium and High for a template that takes any level (gpt-oss);
- * Off when the template can turn thinking off; Default for the template's own choice, named when it says.
- * `only`: a built-in model with fixed levels (Bonsai 2), with no Default to fall back on.
- */
 export function Reasoning({ meta, only, value, locked, onChange }: { meta: Pick<ModelMeta, 'reasoning' | 'reasoningLevels' | 'reasoningDefault' | 'thinkingOff'>; only?: ReasoningLevel[]; value: RunnerReasoning; locked: boolean; onChange(v: RunnerReasoning): void }) {
   const levels: ReasoningLevel[] = only ?? meta.reasoningLevels ?? (meta.reasoning === 'levels' ? ['low', 'medium', 'high'] : [])
   const def = meta.reasoningDefault

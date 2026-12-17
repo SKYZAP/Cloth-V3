@@ -1,10 +1,8 @@
 import type { ModelInfo, ModelRef, Provider, Runner, RunnerStatus } from '@shared/types'
 import type { SourceFilter } from './ui'
 
-/** The model a runner serves in chats while it runs. */
 export const runnerRef = (r: Runner): ModelRef => ({ providerId: `run-${r.id}`, modelId: r.alias })
 
-/** A server on this PC (Ollama, LM Studio, a llama-server you run yourself) added as a provider. */
 export const isLocalUrl = (url: string) => /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/.test(url)
 export const isOllama = (p: Provider) => /ollama/i.test(p.name) || /:11434\b/.test(p.baseUrl)
 export const isLemonade = (p: Provider) => p.id === 'run-lemonade' || /lemonade/i.test(p.name) || /:13305\b/.test(p.baseUrl)
@@ -12,7 +10,6 @@ export const isLemonade = (p: Provider) => p.id === 'run-lemonade' || /lemonade/
 export type Cap = 'reasoning' | 'vision' | 'tools' | 'embedding' | 'image'
 export const CAP_LABEL: Record<Cap, string> = { reasoning: 'Reasoning', vision: 'Vision', tools: 'Tools', embedding: 'Embeddings', image: 'Images' }
 export const CAPS: Cap[] = ['reasoning', 'vision', 'tools', 'image', 'embedding']
-/** What each capability means, in the details sidebar. */
 export const CAP_HINT: Record<Cap, string> = {
   reasoning: 'Thinks before it answers.',
   vision: 'Reads images you attach.',
@@ -20,7 +17,6 @@ export const CAP_HINT: Record<Cap, string> = {
   embedding: 'Indexes knowledge collections.',
   image: 'Makes pictures.'
 }
-/** Each capability's tag colours, the same everywhere it shows. */
 export const CAP_TONE: Record<Cap, string> = {
   reasoning: 'text-[#dac1f8] bg-[#dac1f8]/10',
   vision: 'text-[#9fdbf4] bg-[#9fdbf4]/10',
@@ -29,21 +25,16 @@ export const CAP_TONE: Record<Cap, string> = {
   embedding: 'text-[#c9a3f5] bg-[#c9a3f5]/12'
 }
 
-/** One model in the library: a cloud provider's, a server's on this PC, or a llama.cpp runner. */
 export interface Row {
   key: string
   id: string
-  /** "OpenAI", "llama.cpp, this PC", "Ollama, this PC". */
   source: string
   kind: 'cloud' | 'server' | 'runner'
   ctx: number | null
   caps: Cap[]
   price: { input: number; output: number } | null
-  /** Runs on this PC: no cost. */
   free: boolean
-  /** What chats and the Arena call it. */
   ref: ModelRef
-  /** The settings key for starring it. */
   starKey: string
   provider?: Provider
   model?: ModelInfo
@@ -52,10 +43,6 @@ export interface Row {
 
 export const starKeyOf = (ref: ModelRef) => `${ref.providerId}::${ref.modelId}`
 
-/**
- * Cloth sends tools to every chat model, so "Tools" means a chat model (not one that embeds or draws). Model
- * lists don't say which models handle tools well.
- */
 function capsOf(m: Pick<ModelInfo, 'reasoning' | 'vision' | 'embedding' | 'image'>): Cap[] {
   const out: Cap[] = []
   if (m.reasoning) out.push('reasoning')
@@ -66,12 +53,10 @@ function capsOf(m: Pick<ModelInfo, 'reasoning' | 'vision' | 'embedding' | 'image
   return out
 }
 
-/** Every model, cloud first in provider order, then this PC's. */
 export function buildRows(providers: Provider[], runners: Runner[] | null): Row[] {
   const out: Row[] = []
   const served = new Map(providers.filter((p) => p.runnerId).map((p) => [p.runnerId!, p]))
   for (const p of providers) {
-    // llama.cpp runners become runner rows below; Lemonade Server's models are listed like any local server's.
     if (p.runnerId && p.runnerId !== 'lemonade') continue
     const local = isLocalUrl(p.baseUrl)
     for (const m of p.models) {
@@ -126,7 +111,6 @@ export function matchesSource(row: Row, source: SourceFilter, starred: Set<strin
   }
 }
 
-/** A capability filter on the Library. */
 export type CapFilter = 'any' | 'reasoning' | 'vision' | 'tools' | 'free'
 export const CHIPS: { id: CapFilter; label: string }[] = [
   { id: 'any', label: 'Any' },
@@ -142,7 +126,6 @@ export function matchesChip(row: Row, chip: CapFilter): boolean {
   return row.caps.includes(chip)
 }
 
-/** 131072 → "128K", 1048576 → "1M". */
 export function ctxLabel(n: number | null): string {
   if (!n) return '—'
   if (n >= 1_000_000) return `${+(n / 1_048_576).toFixed(1)}M`
@@ -163,7 +146,6 @@ export function capsLabel(caps: Cap[]): string {
   return [words[0], ...words.slice(1).map((w) => w.toLowerCase())].join(', ')
 }
 
-/** When each provider's model list was last fetched here (kept on this computer). */
 const FETCHED = 'cloth.models.fetchedAt'
 export function fetchedTimes(): Record<string, number> {
   try {
@@ -178,11 +160,9 @@ export function markFetched(ids: string[]): void {
   try {
     localStorage.setItem(FETCHED, JSON.stringify(all))
   } catch {
-    /* storage unavailable */
   }
 }
 
-/** "just now", "5 minutes ago", "2 days ago". */
 export function ago(at: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - at) / 1000))
   if (s < 45) return 'just now'

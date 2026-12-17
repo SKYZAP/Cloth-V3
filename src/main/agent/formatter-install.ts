@@ -1,6 +1,3 @@
-// Formatters and linters Cloth can install for itself, into `<data>/formatters/<id>`, from each project's GitHub
-// releases: Ruff, Biome, golangci-lint (single programs) and google-java-format (a jar, run with Java).
-// A copy here is used only where a folder has none of its own (formatters.ts).
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
@@ -16,7 +13,6 @@ export const INSTALLABLE: InstallableFormatter[] = ['ruff', 'biome', 'golangci-l
 
 const RELEASES: Record<InstallableFormatter, string> = {
   ruff: 'https://api.github.com/repos/astral-sh/ruff/releases/latest',
-  // Biome's repository releases several packages; the CLI's tags start with @biomejs/biome@.
   biome: 'https://api.github.com/repos/biomejs/biome/releases?per_page=30',
   'golangci-lint': 'https://api.github.com/repos/golangci/golangci-lint/releases/latest',
   'google-java-format': 'https://api.github.com/repos/google/google-java-format/releases/latest'
@@ -33,14 +29,12 @@ interface Release {
 }
 interface Manifest {
   version: string
-  /** Relative to the tool's folder. */
   program: string
   installedAt: number
 }
 
 const exe = (name: string, platform: NodeJS.Platform) => (platform === 'win32' ? `${name}.exe` : name)
 
-/** The release file for this computer, or null when the project doesn't build one for it. */
 export function formatterAsset(id: InstallableFormatter, release: Release, platform: NodeJS.Platform = process.platform, arch: string = process.arch): Asset | null {
   const find = (test: (n: string) => boolean) => release.assets.find((a) => test(a.name)) ?? null
   if (id === 'google-java-format') return find((n) => /^google-java-format-[\d.]+-all-deps\.jar$/.test(n))
@@ -60,7 +54,6 @@ export function formatterAsset(id: InstallableFormatter, release: Release, platf
   return os && cpu ? find((n) => new RegExp(`^golangci-lint-[\\d.]+-${os}-${cpu}\\.(zip|tar\\.gz)$`).test(n)) : null
 }
 
-/** The newest release of Biome's command-line program among the repository's releases. */
 export function biomeRelease(list: Release[]): Release | null {
   return list.find((r) => r.tag_name.startsWith('@biomejs/biome@') || r.tag_name.startsWith('cli/v')) ?? null
 }
@@ -76,7 +69,6 @@ function readManifest(toolsDir: string, id: FormatToolId): Manifest | null {
   }
 }
 
-/** Cloth's installed copy of a tool (absolute path to the program or jar), or null. */
 export function installedFormatter(toolsDir: string, id: FormatToolId): string | null {
   const m = readManifest(toolsDir, id)
   return m ? join(formatterDir(toolsDir, id), m.program) : null
@@ -152,7 +144,6 @@ export async function installFormatter(toolsDir: string, id: InstallableFormatte
   }
 }
 
-/** Remove Cloth's copy (copies elsewhere on this PC are left alone). */
 export async function uninstallFormatter(toolsDir: string, id: InstallableFormatter): Promise<void> {
   await rm(formatterDir(toolsDir, id), { recursive: true, force: true, maxRetries: 4, retryDelay: 250 })
 }
@@ -167,7 +158,6 @@ const HOW_TO: Partial<Record<FormatToolId, string>> = {
   'clang-format': 'https://clang.llvm.org/docs/ClangFormat.html'
 }
 
-/** Where each tool stands on this PC (not in any one folder: a folder's own copy is found when it runs). */
 export function formatterStatuses(toolsDir: string | null, java: () => { major: number | null } | null = findJava): FormatToolStatus[] {
   return FORMAT_TOOLS.map((t): FormatToolStatus => {
     if (t.id === 'prettier') return { id: t.id, status: 'bundled' }

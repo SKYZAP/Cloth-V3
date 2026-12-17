@@ -20,7 +20,6 @@ interface PickRequest {
 
 const LAST_DIR = 'cloth.pickerDir'
 
-/** Phone stand-ins for the desktop's native dialogs: a browser for the PC's folders, and a full-screen image viewer. */
 export function MobileHosts() {
   const [pick, setPick] = useState<PickRequest | null>(null)
   const [image, setImage] = useState<string | null>(null)
@@ -83,7 +82,6 @@ function FolderPicker({ req, onDone }: { req: PickRequest; onDone(paths: string[
         try {
           localStorage.setItem(LAST_DIR, l.path)
         } catch {
-          /* storage unavailable */
         }
       })
       .catch((err) => live && (setError(err instanceof Error ? err.message : String(err)), setListing(null)))

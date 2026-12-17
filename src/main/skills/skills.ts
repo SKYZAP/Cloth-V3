@@ -53,7 +53,6 @@ Then the instructions, in Markdown. Good skills:
 - Cover the pitfalls and checks a capable engineer would otherwise miss; skip generic advice the agent already knows.
 - Stay focused on one job and under ~400 lines.`
 
-/** Pull name / description / body out of a model-written SKILL.md (tolerating a code fence around it). */
 export function parseGeneratedSkill(text: string): SkillInput {
   const raw = text
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
@@ -82,15 +81,10 @@ export class SkillService {
     private providers: ProviderService
   ) {}
 
-  /** Where a skill's files live (scripts it bundles run from here). */
   folder(name: string): string {
     return this.dir(name)
   }
 
-  /**
-   * A skill's instructions as an agent should see them: ${CLAUDE_SKILL_DIR} (and ${SKILL_DIR}) point at
-   * its folder, so skills written for Claude Code can run their bundled scripts.
-   */
   instructions(skill: Pick<Skill, 'name' | 'body' | 'files'>): string {
     const folder = this.dir(skill.name).replace(/\\/g, '/')
     const body = skill.body.replace(/\$\{(CLAUDE_SKILL_DIR|SKILL_DIR)\}/g, folder)
@@ -176,7 +170,6 @@ export class SkillService {
     return this.get(name)
   }
 
-  /** Have a model write a skill from a plain-language request, then save it (under a free name). */
   async generate(input: { request: string; model: ModelRef; name?: string }): Promise<Skill> {
     const request = input.request.trim()
     if (!request) throw new Error('Describe what the skill should do')
@@ -213,7 +206,6 @@ export class SkillService {
     return this.get(nextName)
   }
 
-  /** Soft delete: moves the folder into <data>/skills-trash. */
   async remove(name: string): Promise<void> {
     const trash = join(this.ctx.dataDir, 'skills-trash')
     await mkdir(trash, { recursive: true })
@@ -238,14 +230,10 @@ export class SkillService {
     this.skillCache.delete(name)
   }
 
-  // ─── External sources ─────────────────────────────────────────────────────
-
   knownSources(): string[] {
     const home = homedir()
-    // GitHub Copilot keeps personal skills in COPILOT_HOME (default ~/.copilot), shared by its CLI and VS Code.
     const copilot = process.env.COPILOT_HOME || join(home, '.copilot')
     const hub = resolve(this.ctx.skillsDir).toLowerCase()
-    // ~/.agents/skills is usually Cloth's own skills folder now, so not a place to import from.
     return [join(home, '.claude', 'skills'), join(home, '.agents', 'skills'), join(home, '.codex', 'skills'), join(home, '.cursor', 'skills'), join(copilot, 'skills'), join(home, '.omp', 'skills')].filter((d) => resolve(d).toLowerCase() !== hub)
   }
 
@@ -260,14 +248,12 @@ export class SkillService {
           const name = slugify(String(frontmatter.name ?? basename(dir)))
           out.push({ name, description: String(frontmatter.description ?? ''), dir, source: src, imported: local.has(name) })
         } catch {
-          /* skip unreadable */
         }
       }
     }
     return out
   }
 
-  /** Copy a skill folder (or every skill under a folder) into the hub. */
   async importFrom(path: string, overwrite = false): Promise<string[]> {
     const dirs = existsSync(join(path, 'SKILL.md')) ? [path] : await findSkillDirs(path)
     if (!dirs.length) throw new Error('No SKILL.md found at that location')
@@ -286,7 +272,6 @@ export class SkillService {
     return imported
   }
 
-  /** Install a hub skill into another tool's skills folder (e.g. ~/.claude/skills). */
   async exportTo(name: string, targetRoot: string): Promise<string> {
     const target = join(targetRoot, name)
     await mkdir(targetRoot, { recursive: true })

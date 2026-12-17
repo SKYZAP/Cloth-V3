@@ -46,16 +46,13 @@ const toolNames = (ctx: TranscriptContext) =>
   (ctx.messages as unknown as { role: string; toolsAdded?: { name: string }[] }[]).filter((m) => m.role === 'system').flatMap((m) => (m.toolsAdded ?? []).map((t) => t.name))
 const hasResult = (ctx: TranscriptContext) => ctx.messages.some((m) => (m.role as string) === 'toolResult')
 
-/** Every response from one function: parent and job chats run at once, so the order they ask in isn't fixed. */
 function respond(env: ReturnType<typeof setup>, fn: (ctx: TranscriptContext) => ReturnType<typeof fauxAssistantMessage> | Promise<ReturnType<typeof fauxAssistantMessage>>) {
   faux!.setResponses(Array.from({ length: 40 }, () => fn))
   return env
 }
 
-/** Until no chat works and no report is waiting to wake one. */
 async function settle(env: ReturnType<typeof setup>) {
   let quiet = 0
-  // Quiet for longer than reports wait before they wake a chat.
   const enough = Math.ceil((env.services.chat.wakeDelayMs + 120) / 10)
   for (let i = 0; i < 800 && quiet < enough; i++) {
     await wait(10)
@@ -86,14 +83,11 @@ describe('background jobs', () => {
     const job = jobs[0]
     expect(job.origin).toMatchObject({ kind: 'job', parentId: env.session.id, toolCallId: 't1', access: 'reader' })
     expect(job.title).toBe('Find the port')
-    // The brief in its chat says which chat started it.
     expect(env.services.chat.messages(job.id)[0]).toMatchObject({ role: 'user', jobFrom: env.session.id, blocks: [{ type: 'text', text: 'Read config.txt.' }] })
-    // The call returned at once, pointing at the job's chat.
     const call = traces(env, env.session.id).find((t) => t.id === 't1')!
     expect(call.status).toBe('ok')
     expect(call.subagent).toMatchObject({ chatId: job.id, running: false })
     expect(call.result).toContain('Started in the background')
-    // Its report came back as a message that woke the chat, and the agent carried on.
     const ui = env.services.chat.messages(env.session.id)
     const back = ui.find((m) => m.jobReports)
     expect(back?.jobReports).toEqual([{ chatId: job.id, title: 'Find the port', status: 'done' }])
@@ -192,7 +186,6 @@ describe('jobs in a worktree of their own', () => {
     await settle(env)
     const call = traces(env, env.session.id).find((t) => t.id === 't')!
     expect(call.status).toBe('ok')
-    // The chat itself stays in its folder (nothing moves it onto a branch of its own): the job merges into the folder's branch.
     const chat = env.services.chat.get(env.session.id)
     expect(chat.worktree ?? null).toBeNull()
     expect(call.result).toContain('merged into main (1 file)')
@@ -214,7 +207,6 @@ describe('jobs in a worktree of their own', () => {
     await settle(env)
     const job = env.services.chat.list().find((c) => c.origin?.kind === 'job')!
     expect(job.worktree?.branch).toMatch(/^cloth\/job\/try-a-fix-/)
-    // Its branch starts from the chat's folder.
     expect(job.worktree?.origin).toBe(env.services.chat.get(env.session.id).workspace)
     expect(existsSync(job.workspace!)).toBe(true)
     expect(job.workspace).not.toBe(root)

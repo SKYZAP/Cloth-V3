@@ -12,11 +12,6 @@ interface Entry {
   localOffset: number
 }
 
-/**
- * Unpack a .zip into a folder (stored and deflated entries — what release zips use). Reads the
- * central directory, streams each entry from disk, and refuses entries that would land outside
- * the folder. Returns the extracted file paths.
- */
 export async function unzip(file: string, dest: string, opts: { signal?: AbortSignal; onEntry?: (name: string, index: number, count: number) => void } = {}): Promise<string[]> {
   const entries = await readCentralDirectory(file)
   const root = resolve(dest)
@@ -81,7 +76,6 @@ async function readCentralDirectory(file: string): Promise<Entry[]> {
     let cdSize = tail.readUInt32LE(eocd + 12)
     let cdOffset = tail.readUInt32LE(eocd + 16)
     if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
-      // ZIP64: the locator sits just before the classic record.
       const loc = eocd - 20
       if (loc < 0 || tail.readUInt32LE(loc) !== 0x07064b50) throw new Error('Damaged zip64 file')
       const z64Off = Number(tail.readBigUInt64LE(loc + 8))
@@ -106,7 +100,6 @@ async function readCentralDirectory(file: string): Promise<Entry[]> {
       const commentLen = cd.readUInt16LE(p + 32)
       let localOffset = cd.readUInt32LE(p + 42)
       const name = cd.subarray(p + 46, p + 46 + nameLen).toString('utf8')
-      // ZIP64 extra field: the 64-bit values appear in this order, only for fields that overflowed.
       let x = p + 46 + nameLen
       const xEnd = x + extraLen
       while (x + 4 <= xEnd) {

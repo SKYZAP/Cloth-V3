@@ -6,7 +6,6 @@ import type { WorkflowNode } from '@shared/types'
 import type { Services } from '../../main/services'
 import type { RunnerField } from '../api'
 
-/** What the runner remembers about the bundle it installed into its own data folder. */
 interface Installed {
   stamp: string
   flowId: string
@@ -17,10 +16,6 @@ export function readManifest(bundleDir: string): FlowBundleManifest {
   return JSON.parse(readFileSync(join(bundleDir, BUNDLE_FILES.manifest), 'utf8')) as FlowBundleManifest
 }
 
-/**
- * Put the bundled flow, tools, skills and knowledge into the app's own services — once per exported
- * version (a newer install replaces them). Returns the flow's id.
- */
 export async function installBundle(s: Services, bundleDir: string): Promise<{ manifest: FlowBundleManifest; flowId: string }> {
   const manifest = readManifest(bundleDir)
   const stamp = `${manifest.exportedAt}`
@@ -44,12 +39,10 @@ export async function installBundle(s: Services, bundleDir: string): Promise<{ m
     }
   }
 
-  // Knowledge: replace what an earlier version installed; flow nodes refer to the ids it had in Cloth.
   for (const id of prev?.collections ?? []) {
     try {
       s.rag.deleteCollection(id)
     } catch {
-      /* already gone */
     }
   }
   const ids = new Map<string, string>()
@@ -100,7 +93,6 @@ export function inputFields(nodes: WorkflowNode[]): RunnerField[] {
   }))
 }
 
-/** OpenAI models that can drive a chat or agent (drops embeddings, audio, images and legacy completions). */
 export function chatModels(ids: string[]): string[] {
   return ids.filter((id) => !/embedding|whisper|tts|dall-e|moderation|audio|realtime|transcribe|image|babbage|davinci|search-preview/i.test(id)).sort()
 }

@@ -10,12 +10,6 @@ async function page(search: string): Promise<unknown[]> {
   return ((await res.json()) as { servers?: unknown[] }).servers ?? []
 }
 
-/**
- * Servers in the official MCP Registry whose name matches, latest version only, best matches first. The
- * registry matches anywhere in the name and lists alphabetically, so "github" alone gives a thousand
- * io.github.* servers before GitHub's own. Two narrower searches run beside it: the publisher (`.github/`,
- * GitHub's own server) and names that start with it (`/github`).
- */
 export async function searchMcpRegistry(query: string): Promise<McpRegistryServer[]> {
   const q = query.trim().toLowerCase()
   if (q.length < 2) return []

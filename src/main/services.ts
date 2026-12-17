@@ -66,10 +66,8 @@ export interface Services {
   runtime: AgentRuntime
   memories: MemoryStore
   sessionSearch: SessionSearchIndex
-  /** Commands chats started with run_in_background. */
   background: BackgroundShells
   chat: ChatService
-  /** Chats working in their own git worktree. */
   worktrees: ChatWorktrees
   squads: SquadService
   agents: AgentService
@@ -97,35 +95,22 @@ export interface Services {
 
 export function createServices(opts: {
   dataDir: string
-  /** The user's config folder (~/.cloth); default <dataDir>/config, so tests never touch the real one. */
   configDir?: string
-  /** The skills folder (~/.agents/skills); default <dataDir>/skills. */
   skillsDir?: string
-  /** Pick up hand edits to the config folder as they happen (the app; tests read the files when asked). */
   watchConfig?: boolean
   secrets: Secrets
   emit?: (channel: EventChannel, payload: unknown) => void
   dbFile?: string
-  /** Where bundled sidecars live (resources/ in a packaged build, ./sidecars in dev). */
   sidecarsDir?: string
   examplesDir?: string
-  /** Flow app export: runner template, NSIS and icon locations (defaults: nothing available). */
   exportToolchain?: Partial<ExportToolchain>
-  /** How the docker CLI is run (tests pass a stand-in). */
   docker?: DockerRun
-  /** How `docker exec -i` streams are started for port forwarding (tests pass a stand-in). */
   dockerSpawn?: DockerSpawn
-  /** How local model runners spawn, fetch and probe (tests pass stand-ins). */
   run?: Partial<RunDeps>
-  /** How Lemonade Server spawns, fetches and probes (tests pass stand-ins). */
   lemonade?: Partial<LemonadeDeps>
-  /** How the side panel's terminals start their shells (tests pass a stand-in). */
   pty?: PtySpawn
-  /** Turn leftover graph flows into automations at startup (default true; an exported app's runner keeps its graph). */
   convertFlows?: boolean
-  /** Self-update from GitHub releases (default: none, which can't update). */
   updates?: Partial<UpdateDeps>
-  /** Opens a web page in the system browser (MCP sign-ins). */
   openUrl?: (url: string) => void
 }): Services {
   const db = openDb(opts.dbFile ?? join(opts.dataDir, 'cloth.db'))
@@ -141,7 +126,6 @@ export function createServices(opts: {
     emit: opts.emit ?? (() => {}),
     log: (scope, ...args) => console.log(`[${scope}]`, ...args)
   }
-  // OpenSpec mode runs the CLI Cloth ships (sidecars/openspec) on Electron's own Node.
   setOpenSpecHomes([join(ctx.sidecarsDir, 'openspec')])
   const settings = new SettingsService(ctx)
   const providers = new ProviderService(ctx)
@@ -170,7 +154,6 @@ export function createServices(opts: {
   const checkpoints = new CheckpointStore(join(opts.dataDir, 'checkpoints'))
   const lsp = new LspManager(() => settings.get().languages ?? [], join(opts.dataDir, 'lsp'))
   const rulesDir = globalRulesDir(ctx.configDir)
-  // Rules and skills an older Cloth kept in its data folder move to the config folder and the shared skills folder, once.
   moveRules(join(opts.dataDir, 'rules'), rulesDir)
   const movedSkills = moveSkills(join(opts.dataDir, 'skills'), ctx.skillsDir, (from, to) => db.prepare('UPDATE skill_runs SET skill_name = ? WHERE skill_name = ?').run(to, from))
   if (movedSkills.moved.length) ctx.log('skills', `Moved ${movedSkills.moved.length} skill${movedSkills.moved.length === 1 ? '' : 's'} to ${ctx.skillsDir}`)
@@ -193,16 +176,13 @@ export function createServices(opts: {
   const runtime = new AgentRuntime(providers, rag, skills, web, custom, { approvals, checkpoints, lsp, rulesDir, plansDir: join(ctx.configDir, PLANS_DIR), formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background, memories, sessionSearch })
   const designs = new DesignService(ctx, providers)
   const projects: ProjectService = new ProjectService(ctx, () => chat, designs, () => settings.get().defaultDesignId)
-  // Docker Desktop or Rancher Desktop (docker or nerdctl), as Settings › Dependencies picks; tests pass a stand-in.
   const cli = runtimeCli(() => settings.get().containerRuntime ?? 'auto')
   const containers = new ContainerService(ctx, opts.docker ?? cli.run)
   containers.cliBin = () => (opts.docker ? 'docker' : cli.current().bin)
   const ports = new PortService(ctx, opts.docker ?? cli.run, opts.dockerSpawn ?? dockerSpawn(() => cli.current().bin))
-  // A stand-in docker without a stand-in spawn (tests): no port forwarding.
   if (!opts.docker || opts.dockerSpawn) containers.watcher = ports
   const chat = new ChatService(ctx, runtime, settings, skills, providers.usage, approvals, checkpoints, projects, containers, agents)
   const terminals = new TerminalService(ctx, containers, opts.pty)
-  // A chat's mockups use its project's design system: its tokens and component styles go into every board.
   swatches.designFor = (sessionId) => {
     let projectId: string | null = null
     try {
@@ -216,12 +196,10 @@ export function createServices(opts: {
     return { name: design.name, css: `${files['tokens.css'] ?? ''}
 ${files['components.css'] ?? ''}` }
   }
-  // Background commands (run_in_background) show as tabs in their chat's Terminals panel.
   background.showIn(terminals)
   runtime.attachTerminals(terminals)
   const panel = new PanelService(chat, providers, terminals, containers, ctx.emit)
   const workflows = new WorkflowService(ctx, { providers, rag, skills, runtime, settings, web, custom, agents, containers })
-  // The chat agent's hub tools (session_read, agent_create, …) act on the app through these.
   runtime.attachHub(buildHubAdmin({ chat, projects, agents, workflows, settings, providers }))
   const boards = new BoardService(ctx, { runtime, agents, settings, projects })
   const mcp = new McpHost(ctx, settings, { rag, skills, web, custom, usage: providers.usage, agents, workflows, boards, runs, lemonade, swatches })
@@ -252,48 +230,36 @@ ${files['components.css'] ?? ''}` }
     }
   })
 
-  // An automation that reports in a chat gets one you can reply to: its run, then what it reported. Later runs add to the same chat.
-  // Every such chat is filed under the Automation project; the automation's folder stays its workspace.
-  // A container automation runs in its earlier chat's copy and container, so its changes and that chat stay one.
   workflows.reportChat = (wf) => chat.automationChat(wf.id, projects.automationProject().id, true)?.id ?? null
   workflows.deliver = async (wf, report) => {
     const a = wf.automation
     const container = a?.commands?.mode === 'container' ? { image: a.commands.image, network: a.commands.network } : null
     const projectId = projects.automationProject().id
-    // One chat per automation: later runs add to it. A container run already worked in its chat's copy (report.id).
     const reuse = container ? chat.automationChatById(report.id) : chat.automationChat(wf.id, projectId, false)
     if (reuse) return chat.appendTranscript(reuse.id, report.messages, container).id
     return chat.fromTranscript({ id: report.id, title: report.title, workspace: wf.workspace, agentId: a?.agentId ?? null, messages: report.messages, container, projectId, origin: { kind: 'automation', workflowId: wf.id } }).id
   }
 
-  // Auto now never asks: chats (and defaults) saved as Auto move to Manual, which asks before risky actions as Auto did. Once.
   const toManual = chat.migrateAutoToManual()
   if (toManual) ctx.log('permissions', `Moved ${toManual} chat${toManual === 1 ? '' : 's'} from Auto to Manual`)
 
-  // MCP server tokens saved before they were encrypted get encrypted now.
   settings.sealAtRest()
   settings.raiseSubagentSteps()
   providers.sealAtRest()
 
-  // Skills Cloth ships with, each added once. CLOTH_BUILTIN_SKILLS=off leaves
-  // them out, for tests that count skills.
   if (process.env.CLOTH_BUILTIN_SKILLS !== 'off')
     void seedBuiltinSkills(skills, ctx.kv, BUILTIN_SKILLS)
     .then((added) => added.length && ctx.log('skills', `Added built-in skill${added.length === 1 ? '' : 's'}: ${added.join(', ')}`))
     .catch((err) => ctx.log('skills', 'could not add built-in skills', err))
 
-  // Rule checks Cloth ships with, each added to the global rules folder once. CLOTH_BUILTIN_RULES=off
-  // leaves them out, for tests that count rules or violations.
   if (process.env.CLOTH_BUILTIN_RULES !== 'off')
     void seedBuiltinRules(rulesDir, ctx.kv)
       .then((added) => added.length && ctx.log('rules', `Added ${added.length} built-in rule${added.length === 1 ? '' : 's'}`))
       .catch((err) => ctx.log('rules', 'could not add built-in rules', err))
 
-  // Chats automations made before the Automation project existed move into it, once.
   const moved = projects.migrateAutomationChats(workflows.reportedChatIds())
   if (moved) ctx.log('automation', `Filed ${moved} automation chat${moved === 1 ? '' : 's'} under the Automation project`)
 
-  // Only automations remain: any graph flow left over becomes one (backed up first). Idempotent, so every startup.
   if (opts.convertFlows !== false) {
     const converted = workflows.convertFlows()
     if (converted.length) ctx.log('automation', `Converted ${converted.length} flow${converted.length === 1 ? '' : 's'} into automations`)
@@ -305,7 +271,6 @@ ${files['components.css'] ?? ''}` }
 
   const updates = new UpdateService(ctx, { version: opts.updates?.version ?? '0.0.0', updater: opts.updates?.updater ?? null, channelFile: opts.updates?.channelFile, fetch: opts.updates?.fetch ?? ((...a) => fetch(...a)) })
   const worktrees = new ChatWorktrees(ctx, chat)
-  // A chat stays in its folder; its agent moves it into a worktree only when the branch already has other changes waiting.
   runtime.attachWorktrees({ offered: (id) => worktrees.offered(id), start: (id) => worktrees.isolate(id) })
   return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, lsp, images, remote, swatches, exporter, runs, lemonade, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

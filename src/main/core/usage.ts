@@ -6,13 +6,11 @@ import type { Ctx } from './context'
 
 export interface UsageOrigin {
   source: UsageSource
-  /** Chat session id, workflow id, skill name… */
   ref?: string | null
 }
 
 export type UsageKind = 'llm' | 'embed' | 'tool' | 'skill' | 'agent'
 
-/** Price in USD per 1M tokens. */
 export interface Pricing {
   input: number
   output: number
@@ -22,14 +20,7 @@ export interface Pricing {
 
 const origin = new AsyncLocalStorage<UsageOrigin>()
 
-/**
- * Append-only log of model calls, tool calls and skill uses, for the dashboard.
- * The origin (chat, workflow, MCP, …) is carried implicitly with AsyncLocalStorage so deep
- * call sites (provider calls inside a RAG search inside an agent tool) are attributed correctly.
- * Recording never throws — usage tracking must not break the feature being used.
- */
 export class UsageService {
-  /** Current price for a model, or null when unknown. Wired up by the provider service. */
   pricing: (providerId: string, modelId: string) => Pricing | null = () => null
 
   constructor(private ctx: Ctx) {}
@@ -38,7 +29,6 @@ export class UsageService {
     return origin.run(o, fn)
   }
 
-  /** Run with this origin unless one is already set (outer attribution wins). */
   runDefault<T>(o: UsageOrigin, fn: () => T): T {
     return origin.getStore() ? fn() : origin.run(o, fn)
   }
@@ -47,7 +37,6 @@ export class UsageService {
     return origin.getStore() ?? { source: 'other' }
   }
 
-  /** Record one assistant message from pi (one-shot completion or an agent turn). */
   message(m: AssistantMessage, durationMs: number | null, ref?: { providerId: string; modelId: string }): void {
     const u = m.usage
     this.insert({
@@ -75,7 +64,6 @@ export class UsageService {
     this.insert({ kind: 'tool', name, detail, durationMs, ok })
   }
 
-  /** A job a saved agent ran as a subagent; `name` is the agent's id. */
   agentRun(agentId: string, role: string, durationMs: number, ok: boolean): void {
     this.insert({ kind: 'agent', name: agentId, detail: role, durationMs, ok })
   }
@@ -84,7 +72,6 @@ export class UsageService {
     this.insert({ kind: 'skill', name, detail: via })
   }
 
-  /** USD spent under one origin so far, e.g. a chat with everything it delegated. */
   costFor(source: UsageSource, ref: string): number {
     try {
       const row = this.ctx.db.prepare('SELECT COALESCE(SUM(cost), 0) AS cost FROM usage_events WHERE source = ? AND ref = ?').get(source, ref) as { cost: number }
@@ -94,7 +81,6 @@ export class UsageService {
     }
   }
 
-  /** Record every assistant message an agent produces, with its latency. */
   track(agent: Agent): void {
     let started = 0
     agent.subscribe((e) => {

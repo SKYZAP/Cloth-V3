@@ -8,20 +8,14 @@ export type Fetch = typeof fetch
 
 export const USER_AGENT = 'Cloth'
 
-/** Size in bytes from a HEAD request (following redirects), or 0 when the server doesn't say; null on 404. */
 export async function remoteSize(url: string, fetchFn: Fetch = fetch, signal?: AbortSignal): Promise<number | null> {
   const res = await fetchFn(url, { method: 'HEAD', redirect: 'follow', signal: signal ?? AbortSignal.timeout(20_000), headers: { 'user-agent': USER_AGENT } })
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
-  // Hugging Face reports the real file size on LFS files as x-linked-size.
   const n = Number(res.headers.get('x-linked-size') ?? res.headers.get('content-length') ?? 0)
   return Number.isFinite(n) ? n : 0
 }
 
-/**
- * Download to `dest`, resuming from `dest + '.part'` when it exists (HTTP Range). The file only
- * appears under its real name once complete. `onProgress` gets bytes so far and the total (0 if unknown).
- */
 export async function downloadFile(
   url: string,
   dest: string,
@@ -42,7 +36,6 @@ export async function downloadFile(
   }
   const res = await fetchFn(url, { redirect: 'follow', signal: opts.signal, headers: { 'user-agent': USER_AGENT, ...(have ? { range: `bytes=${have}-` } : {}) } })
   if (res.status === 416 && have) {
-    // Already have every byte the server has.
     await res.body?.cancel()
     await rename(part, dest)
     opts.onProgress?.(have, have)

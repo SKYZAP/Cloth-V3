@@ -3,12 +3,6 @@ import type { ModelRef, WorkflowStage } from '@shared/types'
 import { newId, type Ctx } from '../core/context'
 import type { AgentService } from './agents'
 
-/*
- * Squads: a named group of saved agents, one per role. Making a squad makes its agents (with memory on and a look
- * of their own); deleting it can keep them. A chat talking to a squad runs Spec → Ship with each stage led by its
- * roles: their instructions in the prompt, and the stage on their model when they have one.
- */
-
 const K_SQUADS = 'squads'
 
 export function readSquads(kv: Ctx['kv']): Squad[] {
@@ -21,7 +15,6 @@ export class SquadService {
     private agents: AgentService
   ) {}
 
-  /** Squads, with members whose agent was deleted left out. */
   list(): Squad[] {
     return readSquads(this.ctx.kv).map((s) => ({ ...s, members: s.members.filter((m) => this.agents.find(m.agentId)) }))
   }
@@ -49,7 +42,6 @@ export class SquadService {
     }).id
   }
 
-  /** Make a squad: the core roles plus the optional ones asked for, each a new agent. */
   create(input: { name: string; extra?: SquadRole[] }): Squad {
     const name = input.name.trim() || 'Squad'
     const roles = [...CORE_ROLES, ...(input.extra ?? []).filter((r) => OPTIONAL_ROLES.includes(r))]
@@ -67,7 +59,6 @@ export class SquadService {
     return this.get(id)
   }
 
-  /** Add an optional role (a new agent), or a core one whose agent was deleted. */
   addRole(id: string, role: SquadRole): Squad {
     const all = readSquads(this.ctx.kv)
     const s = all.find((x) => x.id === id)
@@ -78,7 +69,6 @@ export class SquadService {
     return this.get(id)
   }
 
-  /** Take a role out of the squad; its agent stays unless `deleteAgent`. */
   removeRole(id: string, role: SquadRole, deleteAgent = false): Squad {
     const all = readSquads(this.ctx.kv)
     const s = all.find((x) => x.id === id)
@@ -90,7 +80,6 @@ export class SquadService {
     return this.get(id)
   }
 
-  /** Delete a squad; its agents stay unless `deleteAgents`. */
   remove(id: string, deleteAgents = false): void {
     const all = readSquads(this.ctx.kv)
     const s = all.find((x) => x.id === id)
@@ -99,7 +88,6 @@ export class SquadService {
   }
 }
 
-/** The people of a squad, for the prompt. */
 export function squadPeople(squad: Squad, agents: Pick<AgentService, 'find'>): SquadPerson[] {
   return squad.members.flatMap((m) => {
     const a = agents.find(m.agentId)
@@ -107,13 +95,11 @@ export function squadPeople(squad: Squad, agents: Pick<AgentService, 'find'>): S
   })
 }
 
-/** The squad's prompt section for a chat at this stage (null: no such squad). */
 export function squadPrompt(kv: Ctx['kv'], agents: Pick<AgentService, 'find'>, squadId: string, stage: WorkflowStage | null): string | null {
   const s = readSquads(kv).find((x) => x.id === squadId)
   return s ? squadSection(s.name, squadPeople(s, agents), stage) : null
 }
 
-/** The model a stage runs on: its leading role's own model, if it has one. */
 export function squadModel(kv: Ctx['kv'], agents: Pick<AgentService, 'find'>, squadId: string, stage: WorkflowStage): ModelRef | null {
   const s = readSquads(kv).find((x) => x.id === squadId)
   if (!s) return null

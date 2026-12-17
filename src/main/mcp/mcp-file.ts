@@ -2,13 +2,6 @@ import type { McpClientConfig } from '@shared/types'
 import { mapSecrets, mapUrlSecrets } from '../core/secret-fields'
 import { newId } from '../core/context'
 
-/*
- * ~/.cloth/mcp.json: the MCP servers Cloth uses, in the `mcpServers` shape Claude Code, Cursor and GitHub
- * Copilot use, plus Cloth's own fields (`disabled`, `approval`, `oauth`). Secrets never go in the file: each is
- * written as `${secret:<server>.<where>.<name>}` and its value is kept encrypted in Cloth's data folder. A plain
- * value someone types into the file works too; Cloth moves it out of the file the next time it saves.
- */
-
 export interface McpFileEntry {
   type?: 'stdio' | 'http' | 'streamable-http' | 'sse'
   command?: string
@@ -16,11 +9,8 @@ export interface McpFileEntry {
   env?: Record<string, string>
   url?: string
   headers?: Record<string, string>
-  /** Cloth: the server is never started. */
   disabled?: boolean
-  /** Cloth: "auto" runs its tools without asking; the default asks first. */
   approval?: 'ask' | 'auto'
-  /** Cloth: OAuth sign-in details, for servers that need a client made by hand. */
   oauth?: McpClientConfig['oauth']
 }
 
@@ -31,7 +21,6 @@ export interface McpFile {
 const SECRET_REF = /^\$\{secret:([^}]+)\}$/
 const isRef = (v: string) => SECRET_REF.test(v)
 
-/** The file for these servers; each secret goes to `stash` under the name the file refers to it by. */
 export function toMcpFile(clients: McpClientConfig[], stash: (key: string, value: string) => void): McpFile {
   const mcpServers: Record<string, McpFileEntry> = {}
   for (const c of clients) {
@@ -60,10 +49,6 @@ export function toMcpFile(clients: McpClientConfig[], stash: (key: string, value
   return { mcpServers }
 }
 
-/**
- * The servers in a file. `ids` keeps each server's id by name (chats remember servers by id); a server new to
- * the file gets one. `secret` gives the value a `${secret:…}` stands for ('' when there is none).
- */
 export function fromMcpFile(file: unknown, ids: Record<string, string>, secret: (key: string) => string): { clients: McpClientConfig[]; ids: Record<string, string> } {
   const obj = (file ?? {}) as { mcpServers?: unknown; servers?: unknown }
   const map = (obj.mcpServers ?? obj.servers ?? {}) as Record<string, unknown>
@@ -98,7 +83,6 @@ export function fromMcpFile(file: unknown, ids: Record<string, string>, secret: 
   return { clients, ids: nextIds }
 }
 
-/** An address keeps `${secret:…}` readable instead of percent-encoded. */
 function readableRefs(url: string): string {
   return url.replace(/%24%7Bsecret%3A(.+?)%7D/g, (_, key: string) => `\${secret:${decodeURIComponent(key)}}`)
 }

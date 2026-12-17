@@ -11,7 +11,6 @@ interface Run {
   stderr: string
 }
 
-/** Runs git in `cwd`; never prompts (no credential or editor windows). */
 export function git(cwd: string, args: string[], opts: { timeoutMs?: number; input?: string } = {}): Promise<Run> {
   return new Promise((resolve) => {
     const child = execFile(
@@ -33,7 +32,6 @@ async function must(cwd: string, args: string[], opts?: { timeoutMs?: number }):
   return r.stdout
 }
 
-/** The repository's top folder, or null when `folder` isn't in a git repository (or git isn't installed). */
 export async function repoRoot(folder: string): Promise<string | null> {
   const r = await git(folder, ['rev-parse', '--show-toplevel']).catch(() => null)
   return r && r.code === 0 ? r.stdout.trim() : null
@@ -41,27 +39,23 @@ export async function repoRoot(folder: string): Promise<string | null> {
 
 const NO_GIT = "Git isn't installed or isn't on PATH."
 
-/** The installed git's [major, minor], or null when git can't be run. */
 export async function gitVersion(cwd: string): Promise<[number, number] | null> {
   const r = await git(cwd, ['--version'], { timeoutMs: 10_000 }).catch(() => null)
   const m = r && r.code === 0 ? /(\d+)\.(\d+)/.exec(r.stdout) : null
   return m ? [Number(m[1]), Number(m[2])] : null
 }
 
-/** `git init` in `folder` (default branch `main` when git supports `-b`, i.e. 2.28+). Nothing is committed. */
 export async function gitInit(folder: string): Promise<void> {
   const info = await stat(folder).catch(() => null)
   if (!info?.isDirectory()) throw new Error(`${folder} is not a folder`)
   const version = await gitVersion(folder)
   if (!version) throw new Error(NO_GIT)
-  // Already inside a repository (initialised elsewhere meanwhile): nothing to do.
   if (await repoRoot(folder)) return
   const [major, minor] = version
   const modern = major > 2 || (major === 2 && minor >= 28)
   await must(folder, ['init', '-q', ...(modern ? ['-b', 'main'] : [])], { timeoutMs: 30_000 })
 }
 
-/** `git status --porcelain=v2 -z`, read into files and branch info. */
 export function parseStatus(out: string): Omit<GitStatus, 'repo' | 'root'> {
   const status: Omit<GitStatus, 'repo' | 'root'> = { branch: null, upstream: null, ahead: 0, behind: 0, files: [] }
   const parts = out.split('\0')
@@ -79,7 +73,6 @@ export function parseStatus(out: string): Omit<GitStatus, 'repo' | 'root'> {
     } else if (line[0] === '1' || line[0] === '2' || line[0] === 'u') {
       const fields = line.split(' ')
       const xy = fields[1]
-      // Ordinary: 8 fields before the path; rename/copy: 9 (then the old path in the next record); unmerged: 10.
       const skip = line[0] === '1' ? 8 : line[0] === '2' ? 9 : 10
       const path = fields.slice(skip).join(' ')
       const from = line[0] === '2' ? parts[++i] : undefined
@@ -99,7 +92,6 @@ export async function gitStatus(folder: string): Promise<GitStatus> {
   return { repo: true, root, ...parseStatus(out) }
 }
 
-/** A file's diff: staged (index vs HEAD) or not (worktree vs index); untracked files show as all-new. */
 export async function gitDiff(root: string, file: GitFile, staged: boolean): Promise<string> {
   let out: string
   if (file.untracked) {
@@ -120,13 +112,11 @@ export async function gitStage(root: string, paths: string[]): Promise<void> {
 
 export async function gitUnstage(root: string, paths: string[]): Promise<void> {
   if (!paths.length) return
-  // A repository without commits has no HEAD to restore from.
   const head = await git(root, ['rev-parse', '--verify', 'HEAD'])
   if (head.code === 0) await must(root, ['restore', '--staged', '--', ...paths])
   else await must(root, ['rm', '--cached', '-r', '-q', '--', ...paths])
 }
 
-/** Throw away changes: tracked files go back to the index; untracked files are deleted. */
 export async function gitDiscard(root: string, files: GitFile[]): Promise<void> {
   const tracked = files.filter((f) => !f.untracked).map((f) => f.path)
   if (tracked.length) await must(root, ['restore', '--worktree', '--', ...tracked])
@@ -136,7 +126,6 @@ export async function gitDiscard(root: string, files: GitFile[]): Promise<void> 
 export async function gitCommit(root: string, message: string, all: boolean): Promise<string> {
   if (!message.trim()) throw new Error('Write a commit message')
   if (all) await must(root, ['add', '-A'])
-  // The message goes in on stdin: no quoting problems with multi-line messages.
   const r = await git(root, ['commit', '-F', '-'], { timeoutMs: 60_000, input: `${message.trim()}\n` })
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ') || 'git commit failed')
   return (await must(root, ['rev-parse', '--short', 'HEAD'])).trim()
@@ -157,7 +146,6 @@ export async function gitLog(root: string, n = 15): Promise<GitCommit[]> {
 export async function gitPush(root: string): Promise<string> {
   const r = await git(root, ['push'], { timeoutMs: 120_000 })
   if (r.code !== 0) {
-    // A new branch has no upstream yet: publish it to origin.
     if (/no upstream branch|has no upstream/i.test(r.stderr)) {
       const branch = (await must(root, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
       return (await must(root, ['push', '-u', 'origin', branch], { timeoutMs: 120_000 })).trim()
@@ -171,10 +159,6 @@ export async function gitPull(root: string): Promise<string> {
   return (await must(root, ['pull', '--ff-only'], { timeoutMs: 120_000 })).trim()
 }
 
-/**
- * `git for-each-ref` over local and remote branches, newest first. A remote branch is left out when a local one
- * has the same name or tracks it (switching to the local one covers it), and so is each remote's HEAD.
- */
 export function parseBranches(out: string): GitBranch[] {
   const rows = out
     .split('\n')
@@ -202,17 +186,12 @@ export async function gitBranches(root: string): Promise<GitBranch[]> {
   return parseBranches(out)
 }
 
-/** Git's refusal to switch, in words that say what to do. Reads all of git's message: its wording differs by version. */
 function switchError(msg: string, name: string): Error {
   if (/would be overwritten|overwritten by checkout|commit your changes or stash them/i.test(msg)) return new Error(`Commit or discard your changes first: switching to ${name} would overwrite them.`)
   if (/needs merge|resolve your current index|unmerged/i.test(msg)) return new Error('Finish resolving the merge conflicts first.')
   return new Error(msg.trim().split('\n').slice(-3).join(' ') || `git switch ${name} failed`)
 }
 
-/**
- * Switch to a branch. Uncommitted changes come along when they don't clash. A remote branch (`origin/feature`)
- * becomes a local branch that tracks it, or switches to the local one of that name if there is one.
- */
 export async function gitSwitch(root: string, name: string, remote: boolean): Promise<void> {
   let args = ['switch', name]
   if (remote) {
@@ -224,7 +203,6 @@ export async function gitSwitch(root: string, name: string, remote: boolean): Pr
   if (r.code !== 0) throw switchError(r.stderr || r.stdout, name)
 }
 
-/** A new branch from where you are now, switched to; uncommitted changes come along. */
 export async function gitCreateBranch(root: string, name: string): Promise<void> {
   const clean = name.trim()
   if (!clean) throw new Error('Name the branch')
@@ -233,7 +211,6 @@ export async function gitCreateBranch(root: string, name: string): Promise<void>
   await must(root, ['switch', '-c', clean])
 }
 
-/** What a commit message should describe: the staged diff, or everything when nothing is staged. */
 export async function diffForMessage(root: string, all: boolean): Promise<string> {
   const stat = await must(root, ['diff', '--stat', ...(all ? ['HEAD'] : ['--cached'])]).catch(() => '')
   const body = await must(root, ['diff', '--no-color', ...(all ? ['HEAD'] : ['--cached'])]).catch(() => '')

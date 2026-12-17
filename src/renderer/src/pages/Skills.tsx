@@ -20,10 +20,6 @@ type Tab = 'overview' | 'instructions' | 'files'
 
 type Filter = 'all' | 'used' | 'never'
 
-/**
- * The skill library: skills grouped by where they came from. A repository two or more skills came from is a set,
- * with one switch, update and removal for all of it; the rest share one shelf. Most used first. A skill opens beside it.
- */
 export function SkillsPage() {
   const [skills, setSkills] = useCachedState<Skill[]>('skills:list', [])
   const [groups, setGroups] = useCachedState<SkillGroup[]>('skills:groups', [])
@@ -192,7 +188,6 @@ function NewSkill({ open, mode: initialMode, onClose, onCreated }: { open: boole
   }, [open, initialMode])
   useEffect(() => {
     if (!model && settings?.defaultModel) setModel(settings.defaultModel)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.defaultModel])
 
   const createManual = async () => {
@@ -341,7 +336,6 @@ function RegistryBrowser({ onInstalled }: { onInstalled(name: string): void }) {
         .finally(() => setSearching(false))
     }, 300)
     return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
 
   useEffect(() => {
@@ -379,7 +373,6 @@ function RegistryBrowser({ onInstalled }: { onInstalled(name: string): void }) {
     }
   }
 
-  /** Install every result from one repository that isn't installed yet. */
   const installAll = async (source: string, items: RegistrySkill[]) => {
     setInstallingSet(source)
     let done = 0
@@ -601,7 +594,6 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
   const dirty = name !== skill.name || description !== skill.description || body !== skill.body
   const linked = status ? status.linked : (skill.source ?? null)
 
-  /** Fetches the skills.sh link and update state; the main process may link it from the skills CLI lock file, so reload the skill when the link changed. */
   const refreshStatus = async () => {
     const s = await api.skills.registryStatus(skill.name).catch(() => null)
     if (!s) return
@@ -610,7 +602,6 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
   }
   useEffect(() => {
     void refreshStatus()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skill.name])
 
   const startUpdate = async () => {
@@ -884,7 +875,6 @@ function SkillFiles({ skill, onChanged }: { skill: Skill; onChanged(): void }) {
   )
 }
 
-/** Search results by repository, in the order each first appears (results come most-installed first). */
 function sourcesOf(results: RegistrySkill[]): [string, RegistrySkill[]][] {
   const by = new Map<string, RegistrySkill[]>()
   for (const r of results) by.set(r.source, [...(by.get(r.source) ?? []), r])

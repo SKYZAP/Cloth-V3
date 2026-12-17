@@ -9,7 +9,6 @@ describe('guided choices', () => {
   it('sets fonts from a text feel and recognises it again', () => {
     for (const id of TEXT_FEEL_IDS) {
       const f = TEXT_FEELS[id]
-      // Every feel uses fonts the preview can show and the advanced editor offers.
       expect(FONT_CHOICES.heading).toContain(f.fontHeading)
       expect(FONT_CHOICES.sans).toContain(f.fontSans)
       expect(textFeelOf(withTextFeel(DEFAULT_DESIGN, id))).toBe(id)
@@ -74,7 +73,6 @@ describe('looks from a description', () => {
     expect(res.looks[0].input.kit.button.radius).toBe('full')
     expect(res.looks[1].input).toMatchObject({ mode: 'dark', radius: 4 })
     expect(res.looks[2].input.baseSize).toBe(20)
-    // The words travel with each look, so the saved design keeps its own sample screen.
     expect(res.looks.every((l) => l.input.sample?.title === 'Go somewhere green')).toBe(true)
     await expect(services.designs.looks({ prompt: ' ', model: { providerId: provider.id, modelId: 'faux-1' } })).rejects.toThrow(/Describe/)
   })

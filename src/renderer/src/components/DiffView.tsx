@@ -38,7 +38,6 @@ function parseDiff(diff: string): DiffRow[] {
     else if (line.startsWith('…') || line.startsWith('\\')) rows.push({ kind: 'meta', text: line, hunkId })
     else if (line.length || rows.length) rows.push({ kind: 'ctx', text: line.slice(1), a: a++, b: b++, hunkId })
   }
-  // Annotate paired del/add blocks with word-level change spans.
   let i = 0
   while (i < rows.length) {
     if (rows[i].kind !== 'del') {
@@ -103,7 +102,6 @@ function renderDiffText(row: DiffRow) {
   return row.kind === 'ctx' ? highlightCode(row.text) : row.text
 }
 
-/** Unified or side-by-side split diff with syntax coloring, word-level highlights, and collapsible hunks. */
 export const DiffView = memo(function DiffView({ diff, maxHeight = 320, fill }: { diff: string; maxHeight?: number | null; fill?: boolean }) {
   const rows = useMemo(() => parseDiff(diff), [diff])
   const [expanded, setExpanded] = useState(false)

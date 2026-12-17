@@ -20,7 +20,6 @@ afterEach(() => {
 
 const node = (id: string, type: WorkflowNode['type'], data: Record<string, unknown>): WorkflowNode => ({ id, type, position: { x: 0, y: 0 }, data: { key: id, ...data } })
 
-/** A stand-in for the packaged runner: just the executable name the exporter renames. */
 function fakeRunner(): string {
   const dir = mkdtempSync(join(tmpdir(), 'cloth-runner-'))
   writeFileSync(join(dir, 'FlowRunner.exe'), 'MZ')
@@ -94,7 +93,6 @@ describe('export plan', () => {
     expect(plan.errors.join('\n')).toMatch(/skill "ghost"/)
     expect(plan.warnings.join('\n')).toMatch(/runs "python"/)
     expect(plan.warnings.join('\n')).toMatch(/local address/)
-    // An agent with no picks takes every enabled tool and every skill — and says so.
     const all = planExport({ nodes: [node('ag', 'agent', {})] }, inv)
     expect(all.tools).toEqual(['a', 'b', 'd'])
     expect(all.skills).toEqual(['s1', 's2'])
@@ -145,7 +143,6 @@ describe('export and install', () => {
     const knowledge = JSON.parse(readFileSync(join(bundle, 'knowledge', `${col.id}.json`), 'utf8')) as BundledCollection
     expect(knowledge.snapshot.documents[0].chunks[0].text).toContain('crimson #dc2645')
 
-    // A fresh runner: its own data, the bundle installed into it.
     const runner = makeServices()
     const { flowId } = await installBundle(runner.services, bundle)
     const flow = runner.services.workflows.get(flowId)
@@ -163,7 +160,6 @@ describe('export and install', () => {
       ['dark', 'boolean']
     ])
 
-    // Installing the same export again changes nothing; the flow runs on the app's model.
     expect((await installBundle(runner.services, bundle)).flowId).toBe(flowId)
     expect(runner.services.rag.listCollections()).toHaveLength(1)
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
@@ -188,7 +184,6 @@ describe('export and install', () => {
     expect(preview.missing.join('\n')).toMatch(/NSIS/)
   })
 
-  // Slow (compresses a real runner): EXPORT_INSTALLER=1 npx vitest run tests/export.test.ts
   it.runIf(process.env.EXPORT_INSTALLER === '1' && existsSync(join(REPO, 'build', 'runner-dist', 'win-unpacked')))(
     'builds a real installer with NSIS',
     async () => {

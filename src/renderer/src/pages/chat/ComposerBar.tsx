@@ -27,17 +27,11 @@ const MODE_TONE: Record<ChatMode, string> = {
 const MODE_ICON_TONE: Record<ChatMode, string> = { chat: 'text-muted', plan: 'text-info', spec: 'text-mode', openspec: 'text-ospec' }
 export const ACCESS_ICON: Record<Access, Icon> = { auto: Lightning, manual: Hand }
 const ACCESS_ICON_TONE: Record<Access, string> = { auto: 'text-crimson-hi', manual: 'text-warn' }
-/** The access chip: outlined and tinted in its own colour (Cloth's crimson for Auto, amber for Manual). */
 const ACCESS_TONE: Record<Access, string> = {
   auto: 'border-crimson-line bg-crimson-soft text-crimson-text hover:bg-crimson/20',
   manual: 'border-warn/35 bg-warn/[0.08] text-warn hover:bg-warn/15'
 }
 
-/**
- * The message box's bottom row, read left to right: what to add (files, knowledge, skills, tools),
- * where it works (folder), how it works (mode), what it may do without asking (access), which model;
- * then how full the context is and the send button. Mode and access are separate buttons.
- */
 export function ComposerBar({
   session,
   update,
@@ -55,15 +49,10 @@ export function ComposerBar({
   usage: ContextUsage | null
   compacting: boolean
   onCompact(): void
-  /** Remove tool results' output from what the model sees. */
   onStrip(): void
-  /** Files waiting to go with the message, and opening the file picker. */
   attach: { count: number; onClick(): void }
-  /** The send / stop button. */
   send: ReactNode
-  /** Spec → Ship: pick it (it starts with the next message) or un-pick it, leave a running one, or show its documents. */
   onWorkflow?(action: 'arm' | 'disarm' | 'stop' | 'docs'): Promise<void> | void
-  /** Spec → Ship is picked and waits for the first message. */
   specArmed?: boolean
 }) {
   const flow = session.workflow && session.workflow.stage !== 'done' ? session.workflow : null
@@ -75,12 +64,10 @@ export function ComposerBar({
   const knowledge = knowledgeCount(session, collections.map((c) => c.id))
   const skillsOn = session.skillsEnabled || session.skillsAlways.length > 0
   const toolsOn = session.subagents || session.imagesEnabled || session.customTools
-  // A chat on a branch of its own still shows the folder it came from: its worktree shows only in the Git panel.
   const folder = (session.worktree?.origin ?? session.workspace)?.split(/[\\/]/).pop()
 
   const pickMode = async (next: ChatMode) => {
     if (next === mode) return
-    // OpenSpec runs on its own: it works in Auto, and starts with the next message.
     if (next === 'openspec') {
       if (specArmed) await onWorkflow?.('disarm')
       else if (mode === 'spec') await onWorkflow?.('stop')
@@ -95,7 +82,6 @@ export function ComposerBar({
   }
   const pickAccess = (next: Access) => {
     if (next === access) return
-    // In Plan mode it is what the chat goes back to once the plan is approved.
     void update(session.permissions === 'plan' ? { access: next } : { permissions: next })
   }
   const ModeIcon = MODE_ICON[mode]
@@ -103,7 +89,6 @@ export function ComposerBar({
   const addState = [attach.count ? `${attach.count} file${attach.count === 1 ? '' : 's'} attached` : 'Files', knowledge ? `${knowledge} collection${knowledge === 1 ? '' : 's'}` : null, skillsOn ? 'skills on' : null]
   return (
     <div className="@container flex items-center gap-1 pb-2 pl-2.5 pr-2 pt-1.5">
-      {/* Phones: the chips scroll sideways; the meter and send button stay put. */}
       <div className="flex min-w-0 flex-1 items-center gap-0.5 mobile:overflow-x-auto mobile:[scrollbar-width:none]">
         <ComposerPopover
           width={300}
@@ -223,7 +208,6 @@ export function ComposerBar({
             >
               <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', session.model ? 'bg-fg/80' : 'bg-line-strong')} />
               <span className="min-w-[3ch] max-w-[200px] truncate mobile:max-w-[140px]">{session.model ? (model?.name ?? session.model.modelId) : 'Pick a model'}</span>
-              {/* As the row narrows: the folder name gives way first, then the effort (sooner beside the wider Spec → Ship chip), then the access label. */}
               {model?.reasoning && <span className={clsx('hidden shrink-0 text-dim mobile:hidden', mode === 'spec' ? '@[860px]:inline' : '@[680px]:inline')}>– {effortLabel(effortFor(session.thinking, model?.efforts))}</span>}
               <CaretDown size={10} weight="bold" className={clsx('shrink-0 opacity-70 transition-transform', open && 'rotate-180')} />
             </button>
@@ -245,7 +229,6 @@ export function ComposerBar({
   )
 }
 
-/** A square crimson icon in the row: a dot under it when something behind it is on, or a count badge. */
 function RowIcon({ icon: I, bold, label, state, on, count, open, haspopup, onClick }: { icon: Icon; bold?: boolean; label: string; state: string; on: boolean; count?: number; open?: boolean; haspopup?: 'dialog' | 'menu'; onClick(): void }) {
   return (
     <Tooltip
@@ -291,7 +274,6 @@ function RowIcon({ icon: I, bold, label, state, on, count, open, haspopup, onCli
   )
 }
 
-/** Arrow keys move between a menu's options, as in any menu. */
 function MenuList({ children }: { children: ReactNode }) {
   const list = useRef<HTMLDivElement>(null)
   const onKey = (e: KeyboardEvent) => {
@@ -308,7 +290,6 @@ function MenuList({ children }: { children: ReactNode }) {
   )
 }
 
-/** One option: an icon, a name, an optional line under it, and a check (choices) or a state (links). */
 function MenuRow({
   icon: I,
   iconTone = 'text-muted',

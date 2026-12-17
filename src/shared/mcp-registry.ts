@@ -1,43 +1,29 @@
 import type { McpClientConfig } from './types'
 
-/**
- * The official MCP Registry (registry.modelcontextprotocol.io) as the MCP page's Add servers dialog shows it:
- * each server with the ways it can run (a web address, or a package Cloth starts with npx, uvx, Docker or dnx)
- * and what each way needs filled in first (a token, a folder).
- */
-
-/** Something a way needs before it can run. Its value replaces `{key}` in the way's config. */
 export interface McpRegistryInput {
   key: string
-  /** What it is called: an environment variable, a header, or the argument's hint. */
   label: string
-  /** Where it goes, in words: 'environment variable', 'header', 'argument'. */
   kind: 'env' | 'header' | 'argument' | 'address'
   description: string
   secret: boolean
   required: boolean
-  /** Used when left empty. */
   default?: string
 }
 
 export interface McpRegistryWay {
-  /** In words: 'On the web', 'On this computer, with npx'. */
   label: string
-  /** The address or command line, for display. */
   where: string
   config: Pick<McpClientConfig, 'transport' | 'command' | 'args' | 'env' | 'url' | 'headers'>
   inputs: McpRegistryInput[]
 }
 
 export interface McpRegistryServer {
-  /** The registry name, e.g. io.github.github/github-mcp-server. */
   id: string
   title: string
   description: string
   version: string
   repo?: string
   website?: string
-  /** A short name to add it under: github-mcp-server → github. */
   suggestedName: string
   ways: McpRegistryWay[]
 }
@@ -47,7 +33,6 @@ const isObj = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.i
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const list = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter(isObj) : [])
 
-/** One registry entry (`{ server, _meta }` or a bare server) as Cloth uses it; null when it can't be added. */
 export function fromRegistryEntry(entry: unknown): McpRegistryServer | null {
   if (!isObj(entry)) return null
   const server = isObj(entry.server) ? entry.server : entry
@@ -71,7 +56,6 @@ export function fromRegistryEntry(entry: unknown): McpRegistryServer | null {
   }
 }
 
-/** github-mcp-server → github, mcp-server-postgres → postgres, @scope/thing → thing. */
 function nameFrom(s: string): string {
   const base = s
     .toLowerCase()
@@ -82,7 +66,6 @@ function nameFrom(s: string): string {
   return (base || s.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')).slice(0, 32) || 'server'
 }
 
-/** Collects inputs with unique keys while a way is built. */
 class Inputs {
   readonly all: McpRegistryInput[] = []
   add(i: Omit<McpRegistryInput, 'key'>, want: string): string {
@@ -92,7 +75,6 @@ class Inputs {
     this.all.push({ ...i, key })
     return key
   }
-  /** A value with registry `{var}` placeholders, its variables made inputs. */
   template(value: string, variables: unknown, kind: McpRegistryInput['kind'], fallbackLabel: string): string {
     const vars = isObj(variables) ? variables : {}
     return value.replace(/\{([A-Za-z0-9_.-]+)\}/g, (whole, name: string) => {
@@ -154,7 +136,6 @@ function packageWay(p: Raw): McpRegistryWay | null {
   else if (kind === 'pypi') args = [...runtime, pinned ? `${id}==${version}` : id, ...pkgArgs]
   else if (kind === 'nuget') args = [...runtime, pinned ? `${id}@${version}` : id, '--yes', ...pkgArgs]
   else {
-    // Docker passes each variable through from Cloth's environment for the server: -e NAME.
     const passed = Object.keys(env).flatMap((n) => ['-e', n])
     const image = pinned && !/[:@]/.test(id.split('/').pop() ?? '') ? `${id}:${version}` : id
     args = ['run', '-i', '--rm', ...runtime, ...passed, image, ...pkgArgs]
@@ -163,7 +144,6 @@ function packageWay(p: Raw): McpRegistryWay | null {
   return { label: runner.label, where, config: { transport: 'stdio', command: runner.command, args, env, headers: {} }, inputs: inputs.all }
 }
 
-/** Registry arguments as command-line words; a value still to fill in becomes an input. */
 function argsOf(items: Raw[], inputs: Inputs): string[] {
   const out: string[] = []
   for (const a of items) {
@@ -173,7 +153,6 @@ function argsOf(items: Raw[], inputs: Inputs): string[] {
     const def = str(a.default)
     let filled = value ? inputs.template(value, a.variables, 'argument', str(a.description)) : ''
     if (!filled) {
-      // Optional and nothing to put: leave it out (an optional flag stays off).
       if (!a.isRequired && !def) continue
       const label = str(a.valueHint ?? a.value_hint) || name.replace(/^-+/, '') || 'argument'
       filled = `{${inputs.add({ label, kind: 'argument', description: str(a.description), secret: !!a.isSecret, required: !!a.isRequired, ...(def ? { default: def } : {}) }, label)}}`
@@ -184,11 +163,6 @@ function argsOf(items: Raw[], inputs: Inputs): string[] {
   return out
 }
 
-/**
- * A way's config with what was typed filled in. An optional value left empty leaves out the environment
- * variable, header or argument it belongs to (and Docker's `-e NAME` for it). Returns the problem when a
- * required value is missing.
- */
 export function fillWay(way: McpRegistryWay, values: Record<string, string>): { config: McpRegistryWay['config']; missing: string | null } {
   const val = (key: string) => {
     const i = way.inputs.find((x) => x.key === key)
@@ -210,13 +184,11 @@ export function fillWay(way: McpRegistryWay, values: Record<string, string>): { 
   for (let i = 0; i < src.length; i++) {
     const a = src[i]
     const next = src[i + 1]
-    // `-e NAME` for a variable that was left out.
     if (a === '-e' && next && dropped.has(next)) {
       i++
       continue
     }
     if (holes(a)) {
-      // The flag before an empty value goes too.
       if (args.length && /^--?[\w-]+$/.test(args[args.length - 1]) && src[i - 1] === args[args.length - 1]) args.pop()
       continue
     }
@@ -228,7 +200,6 @@ export function fillWay(way: McpRegistryWay, values: Record<string, string>): { 
   }
 }
 
-/** Results in a useful order: a name or title that is the query first, then ones starting with it, then the rest. */
 export function rankRegistry(servers: McpRegistryServer[], query: string): McpRegistryServer[] {
   const q = query.trim().toLowerCase()
   const score = (s: McpRegistryServer) => {

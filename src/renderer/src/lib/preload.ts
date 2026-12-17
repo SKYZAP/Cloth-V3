@@ -1,6 +1,5 @@
 import type { Page } from './store'
 
-/** Lazy page module loaders shared by App.tsx and tab headers so chunks prefetch on hover/focus. */
 export const PAGE_LOADERS = {
   chat: () => import('@/pages/Chat'),
   dashboard: () => import('@/pages/Dashboard'),
@@ -23,7 +22,6 @@ export const PAGE_LOADERS = {
 
 const preloaded = new Set<Page>()
 
-/** Warm a page's JS chunk ahead of click; safe to call repeatedly. */
 export function preloadPage(page: Page): void {
   if (preloaded.has(page)) return
   preloaded.add(page)

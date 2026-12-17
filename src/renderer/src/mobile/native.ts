@@ -9,7 +9,6 @@ import { Device } from '@capacitor/device'
 import { BarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning'
 import { Keyboard } from '@capacitor/keyboard'
 
-/** Thin wrappers over Capacitor plugins, with browser fallbacks so the phone UI also runs in a desktop browser for development. */
 export const native = Capacitor.isNativePlatform()
 
 export async function getPref(key: string): Promise<string | null> {
@@ -29,7 +28,6 @@ export async function setPref(key: string, value: string | null): Promise<void> 
       if (value === null) localStorage.removeItem(key)
       else localStorage.setItem(key, value)
     } catch {
-      /* storage unavailable */
     }
     return
   }
@@ -49,7 +47,6 @@ export async function deviceName(): Promise<string> {
 
 export const canScan = native
 
-/** Google's code scanner: no camera permission needed, returns the QR text or null if cancelled. */
 export async function scanQr(): Promise<string | null> {
   const { available } = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable()
   if (!available) {
@@ -71,7 +68,6 @@ export async function openExternal(url: string): Promise<void> {
   else window.open(url, '_blank', 'noopener')
 }
 
-/** Hands an image to Android's share sheet (save to Photos/Files, send, …). */
 export async function shareImage(base64: string, mime: string, name: string): Promise<void> {
   if (!native) {
     const a = document.createElement('a')
@@ -100,7 +96,6 @@ export function onResume(handler: () => void): () => void {
   return () => void sub.then((s) => s.remove())
 }
 
-/** Soft keyboard shown/hidden (the tab bar steps aside while typing). */
 export function onKeyboard(handler: (open: boolean) => void): () => void {
   if (!native) return () => {}
   const subs = [Keyboard.addListener('keyboardWillShow', () => handler(true)), Keyboard.addListener('keyboardWillHide', () => handler(false))]
@@ -117,13 +112,11 @@ export async function styleSystemBars(): Promise<void> {
     await StatusBar.setStyle({ style: Style.Dark })
     await StatusBar.setBackgroundColor({ color: '#09090c' })
   } catch {
-    /* edge-to-edge devices ignore this */
   }
 }
 
 let notifId = 1
 
-/** Trigger a local notification on Android (via Capacitor LocalNotifications if present) or Web Notifications API. */
 export async function notifyLocal(title: string, body: string): Promise<void> {
   try {
     const cap = (Capacitor as unknown as { Plugins?: { LocalNotifications?: { checkPermissions(): Promise<{ display: string }>; requestPermissions(): Promise<{ display: string }>; schedule(o: unknown): Promise<void> } } }).Plugins?.LocalNotifications
@@ -139,6 +132,5 @@ export async function notifyLocal(title: string, body: string): Promise<void> {
       new Notification(title, { body })
     }
   } catch {
-    /* notification unavailable */
   }
 }

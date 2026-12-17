@@ -13,7 +13,6 @@ import type { Runner } from '../src/shared/types'
 
 const GB = 1024 ** 3
 
-/** A minimal GGUF file: header and key/values, no tensors. */
 function gguf(kv: [string, number, unknown][]): Buffer {
   const parts: Buffer[] = []
   const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b }
@@ -44,7 +43,6 @@ describe('GGUF header', () => {
     ['qwen3.attention.head_count_kv', 4, 8],
     ['qwen3.attention.key_length', 4, 128],
     ['qwen3.attention.value_length', 4, 128],
-    // A vocabulary bigger than kept arrays: skipped, and reading carries on past it.
     ['tokenizer.ggml.tokens', 9, Array.from({ length: 3000 }, (_, i) => `tok${i}`)],
     ['tokenizer.chat_template', 8, "{%- if enable_thinking is defined and enable_thinking is false %}<think>\n\n</think>{% endif %}"]
   ]))
@@ -59,7 +57,6 @@ describe('GGUF header', () => {
   it('works out the trained context, the cache per token and the reasoning kind', () => {
     const meta = modelMeta(file)
     expect(meta).toMatchObject({ architecture: 'qwen3', name: 'Qwen3 8B', trainedContext: 40960, reasoning: 'toggle' })
-    // 36 layers Ã— 8 KV heads Ã— (128 + 128) Ã— 2 bytes.
     expect(meta.kvBytesPerToken).toBe(36 * 8 * 256 * 2)
   })
 
@@ -85,7 +82,6 @@ describe('GGUF header', () => {
   })
 
   it('reads the levels, default and off switch a template takes', () => {
-    // Bonsai 2.5's template, as it ships.
     const bonsai25 = [
       "{%- if enable_thinking is undefined or enable_thinking is true %}",
       "{%- set resolved_reasoning_effort = reasoning_effort|default('xhigh') %}",
@@ -94,7 +90,6 @@ describe('GGUF header', () => {
       "{%- if resolved_reasoning_effort == 'xhigh' %}"
     ].join('\n')
     expect(reasoningOptions(bonsai25)).toEqual({ levels: ['low', 'medium', 'xhigh'], default: 'xhigh', thinkingOff: true })
-    // gpt-oss prints whatever level it's given: no list of its own.
     expect(reasoningOptions("{%- if not reasoning_effort is defined %}{%- set reasoning_effort = 'medium' %}{%- endif %}Reasoning: {{ reasoning_effort }}")).toEqual({ default: 'medium', thinkingOff: false })
     expect(reasoningOptions('{%- if enable_thinking is defined and enable_thinking is false %}<think></think>')).toEqual({ thinkingOff: true })
     expect(reasoningOptions(undefined)).toEqual({ thinkingOff: false })
@@ -112,7 +107,6 @@ describe('Hugging Face files', () => {
     expect(quantOf('big-Q4_K_M-00001-of-00003.gguf')).toBe('Q4_K_M')
     expect(quantOf('Q6_K/model-00001-of-00002.gguf')).toBe('Q6_K')
     expect(prettyName('Qwen3-8B-GGUF')).toBe('Qwen3 8B')
-    // A repo whose GGUF total is only its MTP head: the name's size wins.
     expect(paramsOf('cdiamond/Qwen3.8-27B-NVFP4-MTP-GGUF', 461e6)).toBe(27e9)
     expect(paramsOf('unsloth/Qwen3-30B-A3B-GGUF', 30.5e9)).toBe(30.5e9)
     expect(paramsOf('mudler/locate-anything.cpp', 3.8e9)).toBe(3.8e9)
@@ -137,7 +131,6 @@ describe('Hugging Face files', () => {
     expect(files.projectors.map((p) => p.path)).toEqual(['mmproj-F16.gguf'])
     expect(files.groups.map((g) => g.quant)).toEqual(['Q4_K_M', 'Q6_K', 'Q8_0', 'BF16'])
     expect(files.groups.find((g) => g.quant === 'BF16')?.fit).toBe('ram')
-    // Q8_0 needs ~9.8 GB, within three quarters of 16 GB: the best quality with room to spare.
     expect(files.groups.filter((g) => g.recommended).map((g) => g.quant)).toEqual(['Q8_0'])
     const split = groupFiles('x/y', [{ path: 'm-Q4_K_M-00002-of-00002.gguf', size: GB }, { path: 'm-Q4_K_M-00001-of-00002.gguf', size: GB }], hw, null)
     expect(split.groups[0].files.map((f) => f.path)).toEqual(['m-Q4_K_M-00001-of-00002.gguf', 'm-Q4_K_M-00002-of-00002.gguf'])
@@ -191,7 +184,6 @@ describe('reasoning flags', () => {
     expect(reasoningArgs('off', 'levels')).toEqual([])
     expect(reasoningArgs('high', null)).toEqual([])
     expect(reasoningArgs('default', 'levels')).toEqual([])
-    // Bonsai 2.5 takes low, medium and xhigh, and can turn thinking off.
     const bonsai25 = { reasoningLevels: ['low', 'medium', 'xhigh'] as ('low' | 'medium' | 'xhigh')[], thinkingOff: true }
     expect(reasoningArgs('high', 'levels', bonsai25)).toEqual(['--chat-template-kwargs', '{"reasoning_effort":"xhigh"}'])
     expect(reasoningArgs('medium', 'levels', bonsai25)).toEqual(['--chat-template-kwargs', '{"reasoning_effort":"medium"}'])
@@ -199,7 +191,6 @@ describe('reasoning flags', () => {
     const r ={ modelPath: 'm.gguf', mmprojPath: null, device: null, gpuLayers: 99, flashAttention: true, contextSize: 8192, port: 8091, alias: 'm', sampling: {}, extraArgs: '--jinja', reasoning: 'medium' } as unknown as Runner
     const args = buildCommand(r, 'C:/llama/llama-server.exe', 'levels').args
     expect(args.slice(args.indexOf('--chat-template-kwargs'), args.indexOf('--chat-template-kwargs') + 2)).toEqual(['--chat-template-kwargs', '{"reasoning_effort":"medium"}'])
-    // Extra flags still come last, so they can override.
     expect(args.at(-1)).toBe('--jinja')
   })
 })
@@ -216,7 +207,6 @@ describe('macOS', () => {
     expect(a.files.metal?.name).toBe('llama-b11815-bin-macos-arm64.tar.gz')
     expect(releaseAssets('prism', prism, mac)!.files.metal?.name).toBe('llama-prism-b10787-73bfe6c-bin-macos-arm64.tar.gz')
     expect(releaseAssets('official', official, { platform: 'darwin', arch: 'x64' })!.files.metal?.name).toBe('llama-b11815-bin-macos-x64.tar.gz')
-    // A release with only Windows builds is skipped for the newest Mac one.
     expect(newestRelease('official', [{ tag_name: 'b11816', assets: [asset('llama-b11816-bin-win-cpu-x64.zip')] }, official], mac)?.release.tag).toBe('b11815')
     expect(backendsFor(mac)).toEqual(['metal'])
     expect(backendsFor({ platform: 'linux', arch: 'x64' })).toEqual(['vulkan', 'rocm', 'cuda', 'cpu'])
@@ -228,7 +218,6 @@ describe('macOS', () => {
     expect(gpus).toEqual([{ name: 'Apple M3 Pro GPU', totalMiB: Math.round(36 * 1024 * 0.7), freeMiB: null, vendor: 'apple' }])
     expect(parseMacSysctl(`${16 * GB}\nIntel(R) Core(TM) i7\n`)).toEqual([])
     expect(recommendedBackend(gpus, 'darwin')).toBe('metal')
-    // Unified memory: no slower pool to spill into.
     expect(fitOf(20 * GB, { gpus, ramMiB: 36 * 1024 })).toBe('gpu')
     expect(fitOf(30 * GB, { gpus, ramMiB: 36 * 1024 })).toBe('too-big')
   })

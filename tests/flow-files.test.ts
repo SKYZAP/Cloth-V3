@@ -55,7 +55,6 @@ describe('flow workspace', () => {
     expect(run.files).toEqual([join(ws, 'out', 'board.pptx')])
     expect(readFileSync(join(ws, 'out', 'board.pptx')).subarray(0, 2).toString()).toBe('PK')
 
-    // A run can use another workspace, and paths cannot escape it.
     const other = mkdtempSync(join(tmpdir(), 'cloth-flowws-'))
     const escaped = await services.workflows.run(wf.id, { name: '../../evil' }, 'manual', { workspace: other })
     expect(escaped.status).toBe('error')

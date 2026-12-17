@@ -17,7 +17,6 @@ export interface CustomTool {
   params: ToolParam[]
   config: Record<string, any>
   enabled: boolean
-  /** Who made it: the user on the Tools page, or a model (chat `tool_create` / MCP). */
   createdBy: ToolOrigin
   createdAt: number
   updatedAt: number
@@ -33,7 +32,6 @@ export interface BuiltinToolInfo {
   description: string
   group: 'knowledge' | 'skills' | 'web' | 'workspace' | 'planning' | 'modeling' | 'tools' | 'hub'
   availability: string
-  /** Where an agent can call it: chats, subagents, flow Agent steps, and apps connected to Cloth over MCP. */
   where: ToolWhere
   schema: unknown
 }
@@ -45,12 +43,10 @@ export interface ToolWhere {
   apps: boolean
 }
 
-/** Calls of one tool over the last 30 days, from every source (chats, flows, MCP…). */
 export interface ToolUsage {
   calls: number
   errors: number
   lastAt: number
-  /** Calls per day for the last 14 days, oldest first. */
   daily: number[]
 }
 

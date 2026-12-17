@@ -1,7 +1,6 @@
 import type { BoardProject, TicketPriority, TrackerKind, TrackerState } from '@shared/boards'
 import { projectIdentifiers } from '@shared/board-key'
 
-/** A ticket as the tracker has it. */
 export interface RawTicket {
   id: string
   key: string
@@ -12,7 +11,6 @@ export interface RawTicket {
   url: string
 }
 
-/** What Boards needs from Plane or Jira. */
 export interface Tracker {
   kind: TrackerKind
   projects(): Promise<BoardProject[]>
@@ -22,7 +20,6 @@ export interface Tracker {
   setState(project: BoardProject, ticket: RawTicket, stateId: string): Promise<void>
   setDescription(project: BoardProject, ticket: RawTicket, text: string): Promise<void>
   comment(project: BoardProject, ticket: RawTicket, text: string): Promise<void>
-  /** Make a project with this name, and this ticket key when given (Plane only: Jira projects need an admin, a lead and a template). */
   createProject?(name: string, key?: string): Promise<BoardProject>
 }
 
@@ -57,7 +54,6 @@ async function request(url: string, init: RequestInit & { headers: Record<string
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** Plain text → simple HTML: "## " headings, "- " list items, paragraphs. */
 export function textToHtml(text: string): string {
   const out: string[] = []
   let list: string[] = []
@@ -93,8 +89,6 @@ export function htmlToText(html: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
-
-// ---- Plane ----
 
 const PLANE_DEFAULT_STATES = new Set(['backlog', 'todo', 'in progress', 'done', 'cancelled'])
 const planePriority = (p: unknown): TicketPriority => (['urgent', 'high', 'medium', 'low'].includes(String(p)) ? (p as TicketPriority) : 'none')
@@ -153,7 +147,6 @@ export function planeTracker(c: TrackerConfig): Tracker {
           const p = (await call('/projects/', 'creating the project', { method: 'POST', body: JSON.stringify({ name, identifier }) })) as Record<string, unknown>
           return { id: String(p.id), key: String(p.identifier ?? identifier), name: String(p.name ?? name) }
         } catch (err) {
-          // Taken identifier: try the next; anything else (the token, the network) stops here.
           last = err
           if (!/\b(400|409)\b/.test(String((err as Error).message))) throw err
         }
@@ -177,11 +170,8 @@ export function planeTracker(c: TrackerConfig): Tracker {
   }
 }
 
-// ---- Jira (Cloud, REST v3) ----
-
 const JIRA_DEFAULT_STATES = new Set(['to do', 'in progress', 'done', 'backlog', 'selected for development', 'in review'])
 
-/** Plain text → Atlassian Document Format. */
 export function textToAdf(text: string): unknown {
   const content: unknown[] = []
   let list: unknown[] = []
@@ -293,7 +283,6 @@ export function jiraTracker(c: TrackerConfig): Tracker {
 
 export const makeTracker = (c: TrackerConfig): Tracker => (c.kind === 'plane' ? planeTracker(c) : jiraTracker(c))
 
-/** A first stage → state map: the closest state for each stage, by name and then by group. */
 export function defaultStateMap(states: TrackerState[]): Record<string, string | null> {
   const byName = (re: RegExp, groups?: TrackerState['group'][]) => states.find((s) => re.test(s.name) && (!groups || groups.includes(s.group)))
   const inGroup = (g: TrackerState['group']) => states.find((s) => s.group === g)

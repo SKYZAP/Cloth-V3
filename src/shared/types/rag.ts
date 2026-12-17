@@ -49,23 +49,19 @@ export interface RagSearchInput {
   collectionIds?: string[]
   k?: number
   mode?: RagMode
-  /** Model used for agentic query planning and for reranking when no local reranker runs; falls back to settings.defaultModel. */
   model?: ModelRef
-  /** Hybrid only: rerank the results (default true). A local cross-encoder is used when one is running, else the model. */
   rerank?: boolean
 }
 
 export interface RagSearchResult {
   hits: RagHit[]
   mode: RagMode
-  /** Sub-queries issued in agentic mode. */
   queries: string[]
   notes: string[]
   tookMs: number
 }
 
 export interface RagAskResult {
-  /** Null when no model is configured or nothing relevant was retrieved. */
   answer: string | null
   model: string | null
   search: RagSearchResult
@@ -79,7 +75,6 @@ export interface IngestUrlInput {
   crawl?: boolean
   maxPages?: number
   sameOrigin?: boolean
-  /** auto = render with the bundled browser only when the page is a JavaScript shell. */
   render?: 'auto' | 'always' | 'never'
 }
 

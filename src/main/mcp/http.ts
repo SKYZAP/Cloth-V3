@@ -2,15 +2,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
-/**
- * Answer one MCP request (stateless Streamable HTTP, JSON replies), sending the reply chunked.
- *
- * Some security software on Windows intercepts local HTTP traffic that looks like MCP (paths ending in /mcp,
- * the Mcp-Protocol-Version and Mcp-Session-Id headers) and rewrites replies that carry a Content-Length into
- * "Transfer-Encoding: chunked" with an unchunked body, which every client rejects ("Invalid character in chunk
- * size"). Chunked replies pass through it intact. The SDK's Node transport always sets a length, so this uses
- * the web-standard transport and writes the reply itself.
- */
 export async function serveMcp(server: McpServer, req: IncomingMessage, res: ServerResponse, body: unknown): Promise<void> {
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   res.on('close', () => {

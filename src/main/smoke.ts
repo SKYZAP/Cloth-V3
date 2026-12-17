@@ -1,5 +1,3 @@
-// Dev-only smoke run (CLOTH_SMOKE=<dir>): seeds data against scripts/mock-llm.mjs,
-// sends a chat message, runs a workflow and screenshots every page, then quits.
 import { newOpenSpecRun } from './agent/openspec'
 import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -25,7 +23,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     if (process.env.CLOTH_PROBE === 'planning') return await probePlanning(win, s, outDir, note)
     if (process.env.CLOTH_PROBE === 'subagents') return await probeSubagents(win, s, outDir, note)
     if (process.env.CLOTH_PROBE === 'lsp') {
-      // Bundled language servers must start from the packaged app (asar unpacked).
       const { writeFileSync: wf, mkdirSync: mk } = await import('node:fs')
       const dir = join(outDir, 'lsp')
       mk(dir, { recursive: true })
@@ -49,7 +46,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
       const lm = s.providers.create({ name: 'LM Studio', kind: 'openai-compatible', baseUrl: 'http://localhost:1234/v1' })
       await s.providers.refreshModels(lm.id)
       const chat = s.chat.create({ model: { providerId: lm.id, modelId: 'qwen/qwen3.5-9b' }, workspace: outDir, webEnabled: true })
-      // Seed some history so the context meter shows a real percentage.
       const t = Date.now()
       s.ctx.db
         .prepare('UPDATE sessions SET messages = ? WHERE id = ?')
@@ -69,7 +65,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
       writeFileSync(join(outDir, 'context-open.png'), await screenshot(win))
       await js(`document.querySelector('button[aria-label="Context usage"]')?.click()`)
       await wait(400)
-      // Real mouse input: hover (tooltip shows), then click — the tooltip must not linger over the sheet.
       const r = (await js(`(() => { const b = document.querySelector('button[aria-label="Thinking"]').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } })()`)) as { x: number; y: number }
       win.webContents.sendInputEvent({ type: 'mouseMove', x: r.x, y: r.y })
       await wait(500)
@@ -81,7 +76,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     }
     if (process.env.CLOTH_PROBE === 'images') return await probeImages(win, s, outDir, note)
     if (process.env.CLOTH_PROBE === 'hub') {
-      // ask_user in a chat (answered by clicking an option), tool_create → Tools page review, Skills → Generate with AI.
       const js = (code: string) => win.webContents.executeJavaScript(code)
       const errors: string[] = []
       win.webContents.on('console-message', (e) => e.level === 'error' && errors.push(e.message.slice(0, 1500)))
@@ -155,7 +149,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
       return
     }
     if (process.env.CLOTH_PROBE === 'export') {
-      // Flow workspace + agent pickers in the editor, a run that makes a .pptx, then Export → installer with the live log.
       const js = (code: string) => win.webContents.executeJavaScript(code)
       const errors: string[] = []
       win.webContents.on('console-message', (e) => e.level === 'error' && errors.push(e.message.slice(0, 1500)))
@@ -203,7 +196,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
           { id: 'e4', source: 'k', target: 'o' }
         ]
       })
-      // Run just the file-making part so the run panel has a file to show (no model or network needed).
       const quick = s.workflows.create({ name: 'Deck (tool only)' })
       s.workflows.save(quick.id, { workspace: ws, nodes: [s.workflows.get(wf.id).nodes[0], s.workflows.get(wf.id).nodes[3], s.workflows.get(wf.id).nodes[4]], edges: [{ id: 'q1', source: 't', target: 'k' }, { id: 'q2', source: 'k', target: 'o' }] })
       const run = await s.workflows.run(quick.id, { topic: 'Q3 business review' })
@@ -243,7 +235,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
       return
     }
     if (process.env.CLOTH_PROBE === 'phone') {
-      // Settings → Phone: QR pairing dialog, a phone connecting (simulated with the real client), device list.
       const js = (code: string) => win.webContents.executeJavaScript(code)
       const { RemoteClient } = await import('@shared/remote-client')
       const { decodePairing, encodePairing } = await import('@shared/remote')
@@ -259,7 +250,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
       const link = (await js(`new Promise((resolve) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Copy code'); navigator.clipboard.readText = async () => ''; resolve(b ? 'found' : 'missing') })`)) as string
       const pending = s.remote.status().devices.find((d) => d.pending)
       note(`copy button ${link}; pending device ${pending ? 'yes' : 'no'}; running=${s.remote.status().running} hosts=${s.remote.status().hosts.map((h) => h.address).join(',')}`)
-      // The phone's side of the pairing the dialog is showing: its device and key, as the QR carries them.
       const stored = s.ctx.kv.get<{ id: string; key: string; pending: boolean }[]>('remoteDevices', []).find((d) => d.pending)!
       const p = decodePairing(encodePairing({ v: 1, id: stored.id, k: s.ctx.secrets.decrypt(Buffer.from(stored.key, 'base64')), port: 7899, h: [], n: 'test' }))
       const client = new RemoteClient({ ...p, h: ['127.0.0.1'] }, { name: 'Pixel 9', platform: 'android', onEvent: () => undefined, onState: (st) => note(`phone state: ${st}`) })
@@ -310,7 +300,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     }
     if (process.env.CLOTH_PROBE === 'codeintel') return await probeCodeIntel(win, s, outDir, note)
     if (process.env.CLOTH_PROBE === 'ast') {
-      // Native ast-grep + bundled grammars must load in the packaged app (asar unpacked).
       const { astSearch, resolveLanguage, supportedLanguages } = await import('./agent/ast')
       const { writeFileSync: wf, mkdirSync: mk } = await import('node:fs')
       const dir = join(outDir, 'ast')
@@ -346,13 +335,11 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     const wr = await s.workflows.run(wf.id, {})
     note(`workflow: ${wr.status} ${wr.error ?? JSON.stringify(wr.output).slice(0, 120)}`)
 
-    // Bundled example knowledge.
     const examples = await s.examples.load()
     for (let i = 0; i < 100 && (s.rag.getCollection(examples!.id).docCount < s.examples.files().length || s.rag.listDocuments(examples!.id).some((d) => d.status !== 'ready')); i++) await wait(100)
     const exHit = await s.rag.search({ query: 'undo the last commit', collectionIds: [examples!.id] })
     note(`examples: ${s.rag.getCollection(examples!.id).docCount} docs; "undo the last commit" → ${exHit.hits[0]?.title} › ${exHit.hits[0]?.headingPath}`)
 
-    // Custom tool.
     const tool = s.custom.create({
       name: 'date_math',
       description: 'Add or subtract days from a date.',
@@ -362,7 +349,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     })
     note(`custom tool: ${JSON.stringify(await s.custom.test(tool, { days: 10 }))}`)
 
-    // Web search through the bundled engines.
     for (const engine of ['obscura', 'searxng'] as const) {
       s.settings.update({ webEngine: engine })
       const res = await s.web.search('sqlite fts5 bm25', { k: 3 }).catch((err: Error) => ({ results: [], tookMs: 0, error: err.message }))
@@ -386,11 +372,9 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     note(`web chat: ${webTurn?.blocks.map((b) => (b.type === 'tool' ? `tool:${b.trace.name}(${b.trace.status},${b.trace.references.length} refs)` : b.type)).join(',')} error=${webTurn?.error ?? 'none'}`)
     await wait(800)
     writeFileSync(join(outDir, 'chat-answer.png'), await screenshot(win))
-    // Composer focus ring, context sheet, expanded trace.
     await win.webContents.executeJavaScript(`document.querySelector('textarea').focus()`)
     await wait(500)
     writeFileSync(join(outDir, 'chat-focus.png'), await screenshot(win))
-    // Side panel from its dock: Setup, then Terminal stacked below it, then closed again.
     const dock = (label: string) => `[...document.querySelectorAll('nav[aria-label="Side panel tabs"] button')].find(b => b.getAttribute('aria-label').startsWith(${JSON.stringify(label)}))`
     await win.webContents.executeJavaScript(`${dock('Setup')}?.click()`)
     await wait(900)
@@ -406,7 +390,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     writeFileSync(join(outDir, 'chat-panel-stacked.png'), await screenshot(win))
     await win.webContents.executeJavaScript(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '.', ctrlKey: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: '.', ctrlKey: true }))`)
     await wait(800)
-    // The chat's ··· menu, a chat row's Archive button on hover, and OpenSpec's progress strip.
     await win.webContents.executeJavaScript(`document.querySelector('button[aria-label="Chat actions"]')?.click()`)
     await wait(500)
     writeFileSync(join(outDir, 'chat-menu.png'), await screenshot(win))
@@ -431,7 +414,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     await wait(700)
     writeFileSync(join(outDir, 'chat-trace.png'), await screenshot(win))
 
-    // Slash command: type "/nes" in the real composer, pick with Enter, send.
     await win.webContents.executeJavaScript(`(() => {
       const ta = document.querySelector('textarea')
       ta.focus()
@@ -459,7 +441,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     note(`slash: skills=${JSON.stringify(slashUser?.skills)} text="${slashUser?.blocks[0]?.type === 'text' ? slashUser.blocks[0].text : ''}"`)
     writeFileSync(join(outDir, 'chat-slash-sent.png'), await screenshot(win))
 
-    // JS-rendered docs site (real network, rendered by the bundled Obscura).
     const nest = s.rag.createCollection({ name: 'nestjs-live', embedding: null })
     const t0 = Date.now()
     await s.rag.ingestUrl({ collectionId: nest.id, url: 'https://docs.nestjs.com', crawl: true, maxPages: 12 })
@@ -484,7 +465,6 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
   }
 }
 
-// capturePage can fail with UnknownVizError on some GPUs; CDP screenshots are reliable.
 async function screenshot(win: BrowserWindow): Promise<Buffer> {
   const dbg = win.webContents.debugger
   if (!dbg.isAttached()) dbg.attach('1.3')
@@ -493,7 +473,6 @@ async function screenshot(win: BrowserWindow): Promise<Buffer> {
 }
 
 function clickNav(win: BrowserWindow, label: string) {
-  // The full sidebar labels its pages in text; the icon rail on Chat names them with aria-label.
   return win.webContents.executeJavaScript(`[...document.querySelectorAll('nav[aria-label="Pages"] button')].find(b => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute('aria-label') === ${JSON.stringify(label)})?.click()`)
 }
 
@@ -514,7 +493,6 @@ async function typeSearch(win: BrowserWindow) {
   await wait(800)
 }
 
-/** Settings → Chat → Formatting and linting: the two groups, then a real install of Biome into this run's data folder. */
 async function probeFormatting(win: BrowserWindow, s: Services, outDir: string, note: (m: string) => void) {
   try {
     await wait(1500)
@@ -541,7 +519,6 @@ async function probeFormatting(win: BrowserWindow, s: Services, outDir: string, 
     const text = (await win.webContents.executeJavaScript('document.body.innerText')) as string
     note(`biome: ${/Biome [\d.]+ installed/.exec(text)?.[0] ?? 'not installed'}`)
     note(`settings: ${JSON.stringify(s.settings.get().codeChecks)}`)
-    // The bundled Prettier must run from the packaged app too (unpacked from app.asar).
     const { checkChanged } = await import('./agent/formatters')
     const dir = join(outDir, 'prettier-check')
     mkdirSync(dir, { recursive: true })
@@ -554,7 +531,6 @@ async function probeFormatting(win: BrowserWindow, s: Services, outDir: string, 
   }
 }
 
-/** skills.sh search + install through the dialog, then Draft with AI against a local LM Studio model. */
 async function probeSkills(win: BrowserWindow, s: Services, outDir: string, note: (m: string) => void) {
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const setInput = (selector: string, value: string) =>
@@ -582,7 +558,6 @@ async function probeSkills(win: BrowserWindow, s: Services, outDir: string, note
   await wait(600)
 }
 
-/** A real chat against LM Studio that edits files in a workspace, approved through the UI. */
 async function probeCoding(win: BrowserWindow, s: Services, outDir: string, note: (m: string) => void) {
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const { mkdirSync: mk, writeFileSync: wf, readFileSync: rf, existsSync: ex } = await import('node:fs')
@@ -623,18 +598,15 @@ async function probeCoding(win: BrowserWindow, s: Services, outDir: string, note
   await js(`document.querySelector('main .overflow-y-auto')?.scrollTo(0, 999999)`)
   await wait(600)
   writeFileSync(join(outDir, 'coding-done.png'), await screenshot(win))
-  // Open the workspace sheet to show the new settings.
   await js(`document.querySelector('button[aria-label="Workspace"]')?.click()`)
   await wait(1200)
   writeFileSync(join(outDir, 'coding-sheet.png'), await screenshot(win))
 }
 
-/** A fake Images API (slow on purpose) + LM Studio chat calling generate_image, then the Models playground. */
 async function probeImages(win: BrowserWindow, s: Services, outDir: string, note: (m: string) => void) {
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const { createServer } = await import('node:http')
   const { nativeImage } = await import('electron')
-  // A 768×512 "sunset over hills" drawn pixel by pixel, so the reveal has something to show.
   const W = 768
   const H = 512
   const bmp = Buffer.alloc(W * H * 4)
@@ -700,7 +672,6 @@ async function probeImages(win: BrowserWindow, s: Services, outDir: string, note
   const loaded = await js(`[...document.querySelectorAll('img')].filter((i) => i.src.startsWith('cloth-image://')).map((i) => i.naturalWidth + 'x' + i.naturalHeight)`)
   note(`images rendered from cloth-image://: ${JSON.stringify(loaded)}`)
 
-  // Models page playground.
   await clickNav(win, 'Models')
   await wait(900)
   await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Local images'))?.click()`)
@@ -715,7 +686,6 @@ async function probeImages(win: BrowserWindow, s: Services, outDir: string, note
   server.close()
 }
 
-/** A small TS project with a type error: the model should find it with lsp and fix it. */
 async function probeCodeIntel(win: BrowserWindow, s: Services, outDir: string, note: (m: string) => void) {
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const { mkdirSync: mk, writeFileSync: wf, readFileSync: rf } = await import('node:fs')
@@ -748,7 +718,6 @@ async function probeCodeIntel(win: BrowserWindow, s: Services, outDir: string, n
   s.lsp.disposeAll()
 }
 
-/** Two scouts in parallel over Cloth's own source (read-only). */
 async function probeSubagents(win: BrowserWindow, s: Services, outDir: string, note: (m: string) => void) {
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const lm = s.providers.create({ name: 'LM Studio', kind: 'openai-compatible', baseUrl: 'http://localhost:1234/v1' })
@@ -790,7 +759,6 @@ async function probeSubagents(win: BrowserWindow, s: Services, outDir: string, n
   writeFileSync(join(outDir, 'subagents-done.png'), await screenshot(win))
 }
 
-/** Multi-step task with a live plan, then a manual summarise from the context meter. */
 async function probePlanning(win: BrowserWindow, s: Services, outDir: string, note: (m: string) => void) {
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const { mkdirSync: mk } = await import('node:fs')
@@ -835,7 +803,6 @@ async function probePlanning(win: BrowserWindow, s: Services, outDir: string, no
   await wait(800)
   const before = await s.chat.contextUsage(chat.id)
   note(`context before: ${before.tokens} / ${before.window} (threshold ${before.threshold})`)
-  // Manual summarise through the context meter.
   await js(`document.querySelector('button[aria-label="Summarise conversation"]')?.click()`)
   for (let i = 0; i < 300 && !s.chat.messages(chat.id).some((m) => m.summary); i++) await wait(400)
   await wait(1200)
@@ -847,7 +814,6 @@ async function probePlanning(win: BrowserWindow, s: Services, outDir: string, no
   await js(`document.querySelector('main .overflow-y-auto')?.scrollTo(0, 0)`)
   await wait(500)
   writeFileSync(join(outDir, 'summary.png'), await screenshot(win))
-  // Workspace settings in the context sheet.
   await js(`document.querySelector('button[aria-label="Workspace"]')?.click()`)
   await wait(1200)
   await js(`document.getElementById('sheet-workspace')?.scrollIntoView({ block: 'start' })`)

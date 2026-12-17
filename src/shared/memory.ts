@@ -1,8 +1,3 @@
-/*
- * An agent's memory file: one Markdown note a line. Notes the remember tool writes end with an HTML comment saying
- * when and where they were learned (`<!-- 2026-12-04 chat:<id> -->`); the model never sees it.
- */
-
 export type MemoryScopeKind = 'global' | 'project' | 'repo' | 'agent'
 
 export interface MemoryScopeRef {
@@ -23,11 +18,8 @@ export interface MemoryRecord {
 
 export interface MemoryNote {
   text: string
-  /** YYYY-MM-DD, when the note was kept. */
   date: string | null
-  /** The chat it was learned in. */
   chatId: string | null
-  /** The line as stored. */
   line: string
 }
 
@@ -49,12 +41,10 @@ export function parseMemory(text: string): MemoryNote[] {
     })
 }
 
-/** A note line with where it came from. */
 export function memoryLine(note: string, date: Date, chatId?: string | null): string {
   return `- ${note.replace(/^[-*]\s*/, '')} <!-- ${date.toISOString().slice(0, 10)}${chatId ? ` chat:${chatId}` : ''} -->`
 }
 
-/** The notes as the model reads them: without the where-from comments. */
 export function memoryForPrompt(text: string): string {
   return text
     .split(/\r?\n/)

@@ -15,7 +15,6 @@ import { CADENCES, DAYS, OUTCOME_WORD, cronOf, formatDuration, nextRuns, readSch
 
 export const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line'
 
-/** The current time, ticking every `ms` (for "in 18 min" and a running run's elapsed time). */
 export function useNow(ms: number, active = true): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -27,13 +26,11 @@ export function useNow(ms: number, active = true): number {
   return now
 }
 
-/** Opens a chat on the Chat page (an automation's runs report in the Automation project). */
 export function openChat(id: string | null): void {
   if (id) {
     try {
       localStorage.setItem('cloth.chat', id)
     } catch {
-      /* storage unavailable */
     }
   }
   useApp.getState().setPage('chat')
@@ -54,10 +51,6 @@ function OutcomeIcon({ outcome }: { outcome: RunOutcome }) {
 const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-/**
- * One automation, edited in place: what it does, when it runs, what it can use, and its recent runs.
- * Every change saves itself a moment later (or when a field loses focus).
- */
 export function AutomationDetail({
   workflow,
   drafted,
@@ -66,7 +59,6 @@ export function AutomationDetail({
   onDuplicated
 }: {
   workflow: Workflow
-  /** Just drafted from a description: the sub-line asks to check it before turning it on. */
   drafted: boolean
   onSaved(w: Workflow): void
   onDeleted(): void
@@ -106,21 +98,19 @@ export function AutomationDetail({
   useEffect(() => {
     if (savedWatch) void api.workflows.watchState(workflow.id).then(setChecked, () => undefined)
     else setChecked(null)
-  }, [workflow.id, savedWatch?.kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workflow.id, savedWatch?.kind])
   useEffect(() => {
     if (commands?.mode === 'container' && !docker) void api.containers.status().then(setDocker, () => undefined)
-  }, [commands?.mode]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [commands?.mode])
   useEvent('workflow', (e) => {
     if (e.type !== 'run' || e.run.workflowId !== workflow.id) return
     setRuns((rs) => [e.run, ...rs.filter((r) => r.id !== e.run.id)].sort((x, y) => y.startedAt - x.startedAt))
     setStarting(false)
   })
 
-  // ─── What gets saved ───────────────────────────────────────────────────────
   const cron = cronOf(schedule)
   const upcoming = nextRuns(cron)
   const automation: Automation = { prompt, agentId, ...picked, watch, commands }
-  /** It works in an empty folder of its own inside a container (Cloth makes the folder when it's saved). */
   const emptyBox = commands?.mode === 'container' && !!commands.empty
   const snapshot = JSON.stringify({ n: name.trim(), a: automation, c: cron, w: workspace, on })
   const savedSnapshot = useRef<string | null>(null)
@@ -140,7 +130,6 @@ export function AutomationDetail({
                 ? 'List the commands it may run.'
                 : null
 
-  // Saves run one after another; each saves the latest state.
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   const latest = useRef({ snapshot, problem, input: { name: name.trim() || workflow.name, automation, cron, cronEnabled: on, workspace } })
   latest.current = { snapshot, problem, input: { name: name.trim() || workflow.name, automation, cron, cronEnabled: on, workspace } }
@@ -154,7 +143,6 @@ export function AutomationDetail({
     }
   }, [])
 
-  /** Saves now if anything changed; false when it can't be saved (a problem, or the save failed). */
   const flush = (): Promise<boolean> => {
     const next = chain.current.then(async () => {
       const { snapshot: snap, problem: why, input } = latest.current
@@ -181,7 +169,6 @@ export function AutomationDetail({
   const flushRef = useRef(flush)
   flushRef.current = flush
 
-  // Autosave a moment after the last change; a toggle saves straight away.
   const immediate = useRef(false)
   useEffect(() => {
     if (!dirty) {
@@ -195,14 +182,12 @@ export function AutomationDetail({
     const t = setTimeout(() => void flushRef.current(), immediate.current ? 0 : SAVE_DELAY)
     immediate.current = false
     return () => clearTimeout(t)
-  }, [snapshot]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Leaving this automation (another one selected, or the page closed) saves what's pending.
+  }, [snapshot])
   useEffect(() => () => void flushRef.current(), [])
 
   const isOn = (i: AccessItem) => isOnIn(picked, i)
   const mention = (i: AccessItem) => setPicked((p) => toggleIn(p, i, true))
 
-  // ─── Runs ──────────────────────────────────────────────────────────────────
   const running = runs.find((r) => r.status === 'running') ?? null
   const now = useNow(running ? 1000 : 30_000)
   const lastDone = runs.find((r) => r.status !== 'running')
@@ -217,15 +202,12 @@ export function AutomationDetail({
   }
   const busy = !!running || starting
 
-  // ─── Sub-line ──────────────────────────────────────────────────────────────
-  // On/Paused covers the schedule and the watch alike; with neither there's nothing to turn on.
   const canTurnOn = !!cron || !!watch
   const active = on && canTurnOn
   const scheduledOn = active && !!cron && upcoming.ok
   const nextAt = scheduledOn ? (workflow.nextRunAt && workflow.nextRunAt > now ? workflow.nextRunAt : (upcoming.runs[0]?.getTime() ?? null)) : null
   const first = drafted && !on ? 'Check it, then turn it on.' : nextAt ? `Next run ${shortWhen(nextAt, now)} (${relativeIn(nextAt, now)}).` : cron && !upcoming.ok ? 'It won’t run on its schedule until the schedule is fixed.' : canTurnOn && !on ? 'Paused: it won’t run until you turn it on.' : watch ? `Runs when ${watchWhen(watch.kind)}.` : 'Runs only when you run it.'
 
-  // ─── What it can use ──────────────────────────────────────────────────────
   const agent = agents.find((x) => x.id === agentId)
   const model = agent?.model ?? settings?.defaultModel ?? null
   const modelName = model ? (providers.find((p) => p.id === model.providerId)?.models.find((m) => m.id === model.modelId)?.name ?? model.modelId) : null
@@ -238,7 +220,6 @@ export function AutomationDetail({
     const [dir] = await api.app.pickPaths({ directory: true, title: 'Folder the automation works in' })
     if (!dir) return
     setWorkspace(dir)
-    // Leaving the empty container folder: commands go on in a container, on a copy of the folder picked.
     if (emptyBox && commands?.mode === 'container') setCommands({ mode: 'container', image: commands.image, network: commands.network })
   }
   const where: 'none' | 'folder' | 'empty' = emptyBox ? 'empty' : workspace ? 'folder' : 'none'
@@ -255,7 +236,7 @@ export function AutomationDetail({
 
   const remove = async () => {
     if (!(await confirmAction('Its schedule stops and its run history goes too.', { title: `Delete “${workflow.name}”?`, confirmLabel: 'Delete automation', danger: true }))) return
-    savedSnapshot.current = latest.current.snapshot // nothing left to save
+    savedSnapshot.current = latest.current.snapshot
     if (await attempt(() => api.workflows.remove(workflow.id).then(() => true))) onDeleted()
   }
   const duplicate = async () => {
@@ -624,7 +605,6 @@ function Tags({ items }: { items: string[] }) {
   )
 }
 
-/** A row of "What it can use": icon, label, what's set, and Change (expands its picker below; one at a time). */
 function UseRow({ id, icon, label, value, open, setOpen, children }: { id: Row; icon: typeof Bot; label: string; value: ReactNode; open: Row | null; setOpen(r: Row | null): void; children: ReactNode }) {
   const expanded = open === id
   const panel = `use-${id}`
@@ -651,7 +631,6 @@ function UseRow({ id, icon, label, value, open, setOpen, children }: { id: Row; 
 
 const pickClass = clsx('inline-flex h-8 rounded-lg border border-line-strong bg-elev-2 px-2.5 align-middle text-ui hover:border-crimson-line', FOCUS)
 
-/** "Every weekday at 8:30", with the cadence, day and time as inline pickers. */
 function ScheduleSentence({ schedule, onChange, ok }: { schedule: Schedule; onChange(s: Schedule): void; ok: boolean }) {
   const timed = schedule.cadence === 'daily' || schedule.cadence === 'weekdays' || schedule.cadence === 'weekly'
   return (

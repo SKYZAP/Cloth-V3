@@ -43,7 +43,6 @@ rule:
   pattern: System.out.println($$$ARGS)
 `
 
-/** A workspace with its own sgconfig.yml rules, the way the coding-rules kit lays them out. */
 function workspace(): string {
   const root = mkdtempSync(join(tmpdir(), 'cloth-rules-'))
   mkdirSync(join(root, '.rules', 'ast-grep', 'rules'), { recursive: true })

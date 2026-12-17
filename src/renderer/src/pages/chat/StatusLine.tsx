@@ -15,10 +15,6 @@ export { effortLabel }
 
 type Update = (p: Partial<ChatSession>) => Promise<void>
 
-/**
- * A control in the message box's row that opens its own small popover above it (a bottom sheet on the
- * phone). `trigger` draws the button; it gets whether the popover is open and the toggle.
- */
 export function ComposerPopover({
   trigger,
   width,
@@ -31,7 +27,6 @@ export function ComposerPopover({
   width: number
   sheetTitle: string
   role?: 'dialog' | 'menu'
-  /** Let the trigger give up width (and truncate) when the row is tight. */
   shrink?: boolean
   children(close: () => void): ReactNode
 }) {
@@ -80,7 +75,6 @@ export function ComposerPopover({
   )
 }
 
-/** `efforts`: the only efforts the chat's model takes (Bonsai 2), when it doesn't take all four. */
 export function ModelEffortMenu({ session, update, reasoning, efforts, onPicked }: { session: ChatSession; update: Update; reasoning: boolean; efforts?: readonly Effort[]; onPicked(): void }) {
   const list = (
     <div key="list" className="flex min-h-0 flex-1 flex-col" style={{ height: isMobile ? undefined : 360 }}>
@@ -97,7 +91,6 @@ export function ModelEffortMenu({ session, update, reasoning, efforts, onPicked 
       )}
     </div>
   )
-  // On the phone the model list runs long, so the effort switch goes first where it can be reached.
   return <>{isMobile ? [effort, list] : [list, effort]}</>
 }
 
@@ -215,7 +208,6 @@ export function Segmented<T extends string>({
   )
 }
 
-/** Image and network for a container chat, and a warning when Docker can't be reached. */
 function ContainerOptions({ session, update }: { session: ChatSession; update: Update }) {
   const settings = session.container ?? DEFAULT_CONTAINER
   const [image, setImage] = useState(settings.image)

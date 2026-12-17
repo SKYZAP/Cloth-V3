@@ -2,11 +2,6 @@ import type { BoardProject, TicketComment, TrackerState } from '@shared/boards'
 import { rekeyTicket, suggestBoardKey } from '@shared/board-key'
 import type { RawTicket, Tracker } from './trackers'
 
-/*
- * The Cloth board: a tracker kept in Cloth's own storage, for working fully offline. Its states are the agent
- * stages themselves (each state's id is the stage it stands for), so its stage map never needs setting up.
- */
-
 const K_LOCAL = 'boards.local'
 
 interface LocalTicket extends RawTicket {
@@ -16,9 +11,7 @@ interface LocalTicket extends RawTicket {
 
 interface LocalStore {
   projects: BoardProject[]
-  /** project id → the last ticket number used. */
   seq: Record<string, number>
-  /** project id → its tickets, newest first. */
   tickets: Record<string, LocalTicket[]>
 }
 
@@ -27,7 +20,6 @@ export interface KvLike {
   set(key: string, value: unknown): void
 }
 
-/** The Cloth board's states: one per stage, plus cancelled. Ids are stage names. */
 export const LOCAL_STATES: TrackerState[] = [
   { id: 'new', name: 'Backlog', group: 'backlog', custom: false },
   { id: 'req', name: 'Requirements', group: 'unstarted', custom: false },
@@ -38,19 +30,15 @@ export const LOCAL_STATES: TrackerState[] = [
   { id: 'cancelled', name: 'Cancelled', group: 'cancelled', custom: false }
 ]
 
-/** Every stage maps to the state with its own name. */
 export const LOCAL_STATE_MAP = { new: 'new', req: 'req', rev: 'rev', build: 'build', pr: 'pr', merged: 'merged' } as const
 
 const id = (prefix: string) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
 export interface LocalTracker extends Tracker {
-  /** A ticket's comments, oldest first. */
   comments(projectId: string, ticketId: string): TicketComment[]
   deleteTicket(project: BoardProject, ticketId: string): Promise<void>
   renameProject(projectId: string, name: string): Promise<void>
-  /** Change a project's ticket key; its tickets are renamed to match (MB-3 → WEB-3). */
   setProjectKey(projectId: string, key: string): Promise<void>
-  /** The project, its tickets and its ticket numbering. */
   deleteProject(projectId: string): Promise<void>
 }
 
@@ -60,7 +48,6 @@ export function localTracker(kv: KvLike): LocalTracker {
     return { projects: s.projects ?? [], seq: s.seq ?? {}, tickets: s.tickets ?? {} }
   }
   const save = (s: LocalStore) => kv.set(K_LOCAL, s)
-  /** Change one ticket in place; throws when it's gone. */
   const edit = (p: BoardProject, ticketId: string, fn: (t: LocalTicket) => void) => {
     const s = load()
     const t = s.tickets[p.id]?.find((x) => x.id === ticketId)

@@ -41,10 +41,8 @@ describe('agents', () => {
     expect(services.agents.find('agt_scout')).toBeNull()
     expect(services.agents.byName('worker')).toBeNull()
     expect(services.agents.byName('scout')).toBeNull()
-    // The rows stay in the database.
     expect(services.ctx.db.prepare("SELECT COUNT(*) AS n FROM agents WHERE builtin IN ('scout', 'worker')").get()).toMatchObject({ n: 2 })
     expect(services.settings.get().subagents.instructions).toBe('Cite files as path:line.')
-    // Only once: clearing them later sticks.
     services.settings.update({ subagents: { ...services.settings.get().subagents, instructions: '' } })
     services.agents.list()
     expect(services.settings.get().subagents.instructions).toBe('')
@@ -56,7 +54,6 @@ describe('agents', () => {
     const reviewer = services.agents.builtin('reviewer')
     expect(reviewer).toMatchObject({ name: 'Code reviewer', fileAccess: 'read', shell: false })
     expect(reviewer.instructions).toContain('never edit files')
-    // It stays read-only whatever is asked of it.
     expect(services.agents.update(reviewer.id, { fileAccess: 'write', shell: true })).toMatchObject({ fileAccess: 'read', shell: false })
   })
 
@@ -87,7 +84,6 @@ describe('agents', () => {
     const chat = services.chat.create({ model: { providerId: provider.id, modelId: 'faux-1' }, knowledgeEnabled: false, workspace: mkdtempSync(join(tmpdir(), 'cloth-agent-')), fileAccess: 'read' })
     const set = services.chat.useAgent(chat.id, agent.id)
     expect(set).toMatchObject({ agentId: agent.id, webEnabled: true, skillsAlways: ['x'] })
-    // A chat that may only read keeps that, whatever the agent may do.
     expect(set.fileAccess).toBe('read')
 
     const seen: TranscriptContext[] = []
@@ -166,7 +162,6 @@ describe('agents', () => {
     await services.chat.send(chat.id, 'make me a landing page')
     for (let i = 0; i < 300 && services.chat.isRunning(chat.id); i++) await wait(10)
     expect(parentSystem).toContain('- Designer: Designs and builds UI')
-    // Scout and worker stay plain roles, not named agents.
     expect(parentSystem).not.toContain('- Scout:')
     for (const name of ['ui-ux-pro-max', 'frontend-design', 'web-design-guidelines']) {
       expect(childSystem).toContain(`## Skill: ${name} (always on)`)
@@ -180,7 +175,6 @@ describe('agents', () => {
       .map((b) => (b as { trace: ToolTrace }).trace)
       .find((t) => t.id === 't1')!
     expect(task.subagent).toMatchObject({ agent: 'Designer', role: 'worker' })
-    // The job counts toward Designer's activity on the Agents page.
     expect(services.agents.activity()[designer.id]).toMatchObject({ jobs: 1, failed: 0, days: [0, 0, 0, 0, 0, 0, 1], running: 0 })
   })
 
@@ -192,7 +186,6 @@ describe('agents', () => {
     const now = Date.now()
     usage.agentRun(a.id, 'scout', 10, true)
     usage.agentRun(a.id, 'scout', 10, false)
-    // Two days ago, and one from before the week that no longer counts.
     const starts = weekDayStarts(now)
     ctx.db.prepare("UPDATE usage_events SET at = ? WHERE rowid = (SELECT MIN(rowid) FROM usage_events WHERE kind = 'agent')").run(starts[4] + 1000)
     usage.agentRun(a.id, 'scout', 10, true)

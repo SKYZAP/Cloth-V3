@@ -15,7 +15,6 @@ describe('MCP server JSON', () => {
     ])
     expect(parseMcpServers(`{ "mcpServers": ${fragment.slice(fragment.indexOf('{'))} }`).servers).toHaveLength(2)
     expect(parseMcpServers('{ "servers": { "gh": { "type": "sse", "url": "https://x.dev/sse", "headers": { "Authorization": "Bearer t" } } } }').servers[0]).toMatchObject({ transport: 'http', headers: { Authorization: 'Bearer t' } })
-    // No type: a url means HTTP, a command means a program.
     expect(parseMcpServers('{ "a": { "url": "https://a.dev/mcp" }, "b": { "command": "uvx", "args": ["x", 1], "env": { "N": 2 } } }').servers).toMatchObject([
       { transport: 'http' },
       { transport: 'stdio', args: ['x', '1'], env: { N: '2' } }

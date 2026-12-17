@@ -1,9 +1,5 @@
-// Saved agents tagged inline in a chat message: "@slug" at the start of the message or after whitespace.
-
-/** A "@slug" at the start of the message or after whitespace, ending at whitespace or the end (so "a@b.com" is not one). */
 export const AGENT_TOKEN = /(^|\s)@([a-z0-9][a-z0-9-]*)(?=\s|$)/gi
 
-/** The handle an agent is tagged by: its name lower-cased, each run of other characters a "-" ("Code reviewer" → "code-reviewer"). */
 export function agentSlug(name: string): string {
   return name
     .toLowerCase()
@@ -11,7 +7,6 @@ export function agentSlug(name: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
-/** The agents a message tags: every "@slug" that names a known agent, in order, once each (as slugs). */
 export function mentionedAgents(text: string, known: ReadonlySet<string>): string[] {
   const out: string[] = []
   for (const m of text.matchAll(AGENT_TOKEN)) {
@@ -21,7 +16,6 @@ export function mentionedAgents(text: string, known: ReadonlySet<string>): strin
   return out
 }
 
-/** The "@query" being typed just before the caret, for the agent menu. */
 export function mentionAt(value: string, caret: number): { query: string; start: number; end: number } | null {
   const m = /(^|\s)@([a-z0-9-]*)$/i.exec(value.slice(0, caret))
   if (!m) return null

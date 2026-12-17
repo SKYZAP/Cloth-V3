@@ -3,25 +3,13 @@ import clsx from 'clsx'
 import { Check, Code, Copy, Maximize, Workflow, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Mounted, MountOptions } from 'pele'
 
-/**
- * What diagrams may do: they come from model replies, so no images (they'd fetch from the network)
- * and no links (a click would navigate the app's window). Pele escapes text and drops scripts itself.
- */
-// Pele's own zoom buttons float over the drawing's corner (covering it, and the buttons below); zoom works without them and
-// the header here offers it instead, only while the diagram is scaled down to fit.
 const OPTIONS: MountOptions = { images: false, links: false, zoom: { controls: false } }
 
-/** While a reply streams in, redraw at most this often. */
 const STREAM_DEBOUNCE_MS = 150
 
-// Pele (and each diagram type) loads the first time a diagram shows.
 let pele: Promise<typeof import('pele/lazy')> | null = null
 const loadPele = () => (pele ??= import('pele/lazy'))
 
-/**
- * A Mermaid diagram drawn with Pele. Until it draws (still streaming, or a mistake in it) the source
- * shows instead, with the reason once the reply is complete. "Code" switches to the source any time.
- */
 export function Diagram({ source, streaming }: { source: string; streaming?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const mounted = useRef<Mounted | null>(null)
@@ -29,7 +17,6 @@ export function Diagram({ source, streaming }: { source: string; streaming?: boo
   const [error, setError] = useState<string | null>(null)
   const [showCode, setShowCode] = useState(false)
   const [copied, setCopied] = useState(false)
-  // Scaled down to fit the column: zooming in shows it full size (wheel/pinch and drag work too).
   const [zoomable, setZoomable] = useState(false)
   const syncZoom = () => {
     const z = mounted.current?.zoom
@@ -46,7 +33,6 @@ export function Diagram({ source, streaming }: { source: string; streaming?: boo
         onRender: () => {
           setDrawn(true)
           setError(null)
-          // The zoom is set up when mounting returns; read it once that has happened.
           window.setTimeout(syncZoom, 0)
         },
         onError: (err) => {
@@ -55,7 +41,6 @@ export function Diagram({ source, streaming }: { source: string; streaming?: boo
         }
       }
       try {
-        // Each diagram type's code loads on demand.
         await lib.load(lib.detectType(source))
         if (cancelled || !host.current) return
         if (mounted.current) mounted.current.update(source, opts)
@@ -90,7 +75,6 @@ export function Diagram({ source, streaming }: { source: string; streaming?: boo
 
   return (
     <figure className="diagram my-3 overflow-hidden rounded-[10px] border border-line bg-panel">
-      {/* The buttons sit in their own strip, so they never cover the drawing. */}
       <div className="flex h-8 items-center gap-0.5 border-b border-line pl-3 pr-1.5">
         <span className="mr-auto text-caption text-dim">{showCode || !drawn ? 'Mermaid' : 'Diagram'}</span>
         {drawn && !showCode && zoomable && (
@@ -116,7 +100,6 @@ export function Diagram({ source, streaming }: { source: string; streaming?: boo
           {copied ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
         </button>
       </div>
-      {/* Pele draws here and fits the diagram to this width: until it has drawn, it keeps its width at no height. */}
       <div ref={host} className={clsx('pele-host overflow-x-auto overflow-y-hidden', showCode ? 'hidden' : drawn ? 'p-3' : 'h-0')} role="img" aria-label="Diagram" />
       {code && (
         <pre className="!m-0 !rounded-none !border-0 !bg-transparent" translate="no">

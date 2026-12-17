@@ -1,12 +1,3 @@
-// Dev-only probe (CLOTH_PROBE=modes): runs one feature request in an existing project in one of Cloth's modes, with a
-// real model, answering as a hands-off person would (every question gets the agent's own recommendation, every
-// approval is allowed, every stage gate is approved), and writes what it cost and did to report.json.
-//   CLOTH_PROBE_MODE       chat | plan | spec | openspec (plan: the plan it presents is approved in Auto)
-//   CLOTH_PROBE_WORKSPACE  the project folder (a git repo)
-//   CLOTH_PROBE_PROMPT     a file holding the request
-//   CLOTH_PROBE_MODEL      a model id (or part of one) from the providers in CLOTH_HOME
-//   CLOTH_PROBE_THINKING   effort (default medium)
-//   CLOTH_PROBE_MINUTES    time limit (default 90)
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Services } from './services'
@@ -70,7 +61,6 @@ export async function probeModes(s: Services, outDir: string, note: (m: string) 
   if (!ws || !promptFile) throw new Error('Set CLOTH_PROBE_WORKSPACE and CLOTH_PROBE_PROMPT')
   const prompt = readFileSync(promptFile, 'utf8').trim()
   const want = process.env.CLOTH_PROBE_MODEL ?? 'gpt-6-luna'
-  // A fresh CLOTH_HOME has no providers: set up OpenAI from the environment's key, so a run never needs a copy of real data.
   if (!s.providers.list().some((p) => p.enabled && p.models.some((m) => m.id === want)) && process.env.OPENAI_API_KEY) {
     const p = s.providers.create({ name: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: process.env.OPENAI_API_KEY })
     await s.providers.refreshModels(p.id)
@@ -79,9 +69,7 @@ export async function probeModes(s: Services, outDir: string, note: (m: string) 
   if (!provider) throw new Error(`No provider has the model ${want}`)
   const model = { providerId: provider.id, modelId: want }
   const thinking = (process.env.CLOTH_PROBE_THINKING ?? 'medium') as ThinkingLevel
-  // Titles are written by an extra model call; leave them out of the measurement.
   s.settings.update({ aiTitles: false })
-  // Formatting and linting for this run, e.g. {"when":"cloth"} (Settings → Chat).
   if (process.env.CLOTH_PROBE_CODECHECKS) s.settings.update({ codeChecks: { ...s.settings.get().codeChecks, ...JSON.parse(process.env.CLOTH_PROBE_CODECHECKS) } })
   note(`mode ${mode}, model ${model.modelId} (${thinking}) via ${provider.name}, folder ${ws}`)
 

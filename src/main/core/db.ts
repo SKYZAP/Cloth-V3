@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 export type Db = DatabaseSync
 
 const MIGRATIONS: string[] = [
-  /* 1 — initial schema */ `
+  `
   CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
   CREATE TABLE providers (
@@ -100,7 +100,7 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX workflow_runs_wf ON workflow_runs(workflow_id, started_at);
   `,
-  /* 2 — user-defined tools */ `
+  `
   CREATE TABLE tools (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -113,7 +113,7 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
-  /* 3 — usage log for the dashboard */ `
+  `
   CREATE TABLE usage_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     at INTEGER NOT NULL,
@@ -135,13 +135,13 @@ const MIGRATIONS: string[] = [
   CREATE INDEX usage_at ON usage_events(at);
   CREATE INDEX usage_kind_at ON usage_events(kind, at);
   `,
-  /* 4 — chat turns summarised away by compaction */ `
+  `
   ALTER TABLE sessions ADD COLUMN archive TEXT NOT NULL DEFAULT '[]';
   `,
-  /* 5 — custom tools made by a model */ `
+  `
   ALTER TABLE tools ADD COLUMN created_by TEXT NOT NULL DEFAULT 'user';
   `,
-  /* 6 — flow change history */ `
+  `
   CREATE TABLE workflow_versions (
     id TEXT PRIMARY KEY,
     workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
@@ -154,7 +154,7 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX workflow_versions_flow ON workflow_versions(workflow_id, created_at);
   `,
-  /* 7 — projects (chats point at theirs through config.projectId) */ `
+  `
   CREATE TABLE projects (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -166,7 +166,7 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
-  /* 8 — design systems; a project can follow one */ `
+  `
   CREATE TABLE design_systems (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -177,7 +177,7 @@ const MIGRATIONS: string[] = [
   );
   ALTER TABLE projects ADD COLUMN design_id TEXT;
   `,
-  /* 9 — component library of a design system */ `
+  `
   CREATE TABLE design_components (
     id TEXT PRIMARY KEY,
     design_id TEXT NOT NULL REFERENCES design_systems(id) ON DELETE CASCADE,
@@ -193,10 +193,10 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX design_components_design ON design_components(design_id, created_at);
   `,
-  /* 10 — a line of the latest message, for the chat list (null = not worked out yet) */ `
+  `
   ALTER TABLE sessions ADD COLUMN preview TEXT;
   `,
-  /* 11 — saved agents (scout and worker are built-in rows) */ `
+  `
   CREATE TABLE agents (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -206,7 +206,7 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
-  /* 12 — local model runners (llama-server); Bonsai is a built-in row */ `
+  `
   CREATE TABLE runners (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -216,12 +216,12 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
-  /* 13 — query performance indexes */ `
+  `
   CREATE INDEX IF NOT EXISTS usage_source_ref ON usage_events(source, ref, cost);
   CREATE INDEX IF NOT EXISTS workflow_runs_started ON workflow_runs(started_at DESC);
   CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated_at DESC);
   `,
-  /* 14 — scoped semantic memory hierarchy & FTS5 cross-chat search */ `
+  `
   CREATE TABLE IF NOT EXISTS memories (
     id TEXT PRIMARY KEY,
     scope TEXT NOT NULL,
@@ -248,7 +248,7 @@ const MIGRATIONS: string[] = [
     tokenize = 'porter unicode61 remove_diacritics 2'
   );
   `,
-  /* 15 — agent version history: every create, edit, rollback and delete, with the agent as it was after */ `
+  `
   CREATE TABLE IF NOT EXISTS agent_versions (
     id TEXT PRIMARY KEY,
     agent_id TEXT NOT NULL,
@@ -263,7 +263,7 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS agent_versions_agent ON agent_versions(agent_id, version);
   `,
-  /* 16 — ModelRuntime credential/model stores and enriched usage accounting */ `
+  `
   CREATE TABLE IF NOT EXISTS provider_credentials (
     provider_id TEXT PRIMARY KEY,
     credential BLOB NOT NULL,

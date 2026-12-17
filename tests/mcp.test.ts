@@ -83,10 +83,8 @@ describe('MCP server', () => {
     const a = services.agents.byName('Docs writer')!
     expect(a).toMatchObject({ instructions: 'Write plainly.', shell: false })
     expect(services.agents.history(a.id)[0]).toMatchObject({ version: 3, action: 'rolled back', note: 'Rolled back to version 1', changes: ['instructions', 'shell'] })
-    // Already there: refused rather than recorded twice.
     expect((await client.callTool({ name: 'rollback_agent', arguments: { agent: a.id, version: 1 } })).isError).toBe(true)
 
-    // Deleted in Cloth, restored through MCP under its old id.
     services.agents.remove(a.id)
     const listed = await client.callTool({ name: 'list_agents', arguments: { includeDeleted: true } })
     expect((listed.structuredContent as { deleted: { id: string }[] }).deleted.map((d) => d.id)).toContain(a.id)
@@ -108,7 +106,6 @@ describe('MCP server', () => {
     const bad = await client.callTool({ name: 'skill_use', arguments: { name: 'nope' } })
     expect(bad.isError).toBe(true)
     expect(services.mcp.status().recent.length).toBeGreaterThanOrEqual(4)
-    // Calls are put down to the app that introduced itself in the handshake.
     expect(services.mcp.status().recent[0]).toMatchObject({ direction: 'in', peer: 'cloth-test' })
     expect(services.mcp.status().apps.find((a) => a.name === 'cloth-test')?.calls).toBeGreaterThanOrEqual(4)
     await client.close()
@@ -148,7 +145,6 @@ describe('MCP server', () => {
     expect(weather).toMatchObject({ enabled: true, createdBy: 'mcp', kind: 'http' })
     expect(weather.params[0]).toMatchObject({ name: 'city', type: 'string', required: true })
     expect(JSON.parse(weather.config.headers)).toEqual({ accept: 'text/plain' })
-    // Code-running kinds are on at once too.
     await client.callTool({ name: 'tool_create', arguments: { name: 'list_home', description: 'List files', kind: 'command', config: { command: 'ls', args: ['-la', '{{dir}}'] } } })
     expect(services.custom.findByName('list_home')).toMatchObject({ enabled: true, createdBy: 'mcp' })
     expect(services.custom.findByName('list_home')!.config.args).toBe('-la\n{{dir}}')

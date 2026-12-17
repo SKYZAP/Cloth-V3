@@ -8,9 +8,7 @@ export interface ConfirmOptions {
   title?: string
   confirmLabel?: string
   cancelLabel?: string
-  /** Destructive action: red confirm button, Cancel focused by default. */
   danger?: boolean
-  /** A third, gentler way out (e.g. "Archive instead"), between Cancel and the confirm button. */
   alternative?: string
 }
 
@@ -26,21 +24,18 @@ let seq = 0
 let push: ((r: Request) => void) | null = null
 const pending: Request[] = []
 
-/** In-app replacement for window.confirm: resolves true when the user confirms. */
 export function confirmAction(message: string, opts: ConfirmOptions = {}): Promise<boolean> {
   return chooseAction(message, opts).then((c) => c === 'confirm')
 }
 
-/** Like confirmAction, with the dialog's alternative button: which of the three the user picked. */
 export function chooseAction(message: string, opts: ConfirmOptions = {}): Promise<ConfirmChoice> {
   return new Promise((resolve) => {
     const req: Request = { ...opts, id: ++seq, message, resolve }
     if (push) push(req)
-    else pending.push(req) // host not mounted yet
+    else pending.push(req)
   })
 }
 
-/** Mounted once (in App); shows queued confirmation requests one at a time. */
 export function ConfirmHost() {
   const [queue, setQueue] = useState<Request[]>([])
   useEffect(() => {
@@ -70,11 +65,9 @@ function Dialog({ req, onClose }: { req: Request; onClose(choice: ConfirmChoice)
   }
   useBackHandler(true, () => finish('cancel'))
   useEffect(() => {
-    // Destructive: default to the safe choice so Enter doesn't delete by accident.
     ;(req.danger ? cancelRef : confirmRef).current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        // Capture phase + stop: Escape answers this dialog only, not a modal underneath it.
         e.preventDefault()
         e.stopPropagation()
         finish('cancel')
@@ -82,7 +75,6 @@ function Dialog({ req, onClose }: { req: Request; onClose(choice: ConfirmChoice)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const Icon = req.danger ? Warning : Question
   const [first, ...rest] = req.message.split(/\n\n+/)

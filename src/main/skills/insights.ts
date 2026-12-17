@@ -13,7 +13,6 @@ const WEEKS = 6
 const SCRIPT = /\.(py|js|mjs|cjs|ts|sh|ps1|bash)$/i
 const TEXT = /\.(md|txt|py|js|mjs|cjs|ts|sh|ps1|bash|json|ya?ml|toml|html|css|csv)$/i
 
-/** Patterns worth a look in an imported skill, by what they touch. Not proof of harm: a list to read. */
 const RISKS: { kind: SkillSafetyFinding['kind']; re: RegExp; scripts?: boolean; docs?: boolean }[] = [
   { kind: 'network', re: /\b(fetch\(|axios|requests\.(get|post|put)|urllib|http\.client|XMLHttpRequest|curl\s|wget\s|Invoke-WebRequest|Invoke-RestMethod)/, scripts: true },
   { kind: 'shell', re: /\b(subprocess|child_process|os\.system|os\.popen|execSync|execFile|spawn\(|Invoke-Expression|\beval\(|\bexec\()/, scripts: true },
@@ -24,7 +23,6 @@ const RISKS: { kind: SkillSafetyFinding['kind']; re: RegExp; scripts?: boolean; 
 const STOP = new Set('this that with when from your have will them they then than what which into about such also uses using used user users skill skills these those their there where while more most must should would could each other only very just like make made does when'.split(' '))
 const words = (s: string) => new Set(s.toLowerCase().match(/[a-z][a-z-]{3,}/g)?.filter((w) => !STOP.has(w)) ?? [])
 
-/** What the Skills page shows about a skill besides its text: use, checks, a safety scan and trigger checks. */
 export class SkillInsights {
   private runtimes = new Map<string, boolean>()
 
@@ -49,13 +47,11 @@ export class SkillInsights {
     }
   }
 
-  /** How many times each skill was used, and when last (for the skill list). */
   usageAll(): Record<string, { total: number; lastUsedAt: number }> {
     const rows = this.ctx.db.prepare("SELECT name, COUNT(*) AS n, MAX(at) AS last FROM usage_events WHERE kind = 'skill' GROUP BY name").all() as { name: string; n: number; last: number }[]
     return Object.fromEntries(rows.map((r) => [r.name, { total: r.n, lastUsedAt: r.last }]))
   }
 
-  /** Last used, how often per week, how it was invoked and in how many chats. */
   usage(name: string, now = Date.now()): SkillUsage {
     const rows = this.ctx.db.prepare("SELECT at, detail, source, ref FROM usage_events WHERE kind = 'skill' AND name = ? ORDER BY at").all(name) as { at: number; detail: string | null; source: string; ref: string | null }[]
     const weeks = Array.from({ length: WEEKS }, () => 0)
@@ -71,7 +67,6 @@ export class SkillInsights {
     return { total: rows.length, byVia, weeks, chats: chats.size, lastUsedAt: rows.at(-1)?.at ?? null }
   }
 
-  /** Quick local checks: the description, references to files, paths and runtimes, and size. */
   private async checks(skill: Skill, files: Map<string, string>, overlaps: string[]): Promise<SkillCheck[]> {
     const out: SkillCheck[] = []
     const d = skill.description.trim()
@@ -122,7 +117,6 @@ export class SkillInsights {
     return ok
   }
 
-  /** Skills whose descriptions share many words with this one. */
   private overlaps(skill: Skill, all: Skill[]): string[] {
     const mine = words(skill.description)
     if (mine.size < 3) return []
@@ -145,13 +139,11 @@ export class SkillInsights {
         if ((await stat(path)).size > 400_000) continue
         out.set(f, await readFile(path, 'utf8'))
       } catch {
-        /* unreadable: skip */
       }
     }
     return out
   }
 
-  /** Lines in scripts that reach the network, run commands or write files, and instructions that read like prompt injection. */
   private scan(files: Map<string, string>): SkillSafetyFinding[] {
     const out: SkillSafetyFinding[] = []
     for (const [file, text] of files) {
@@ -178,7 +170,6 @@ export class SkillInsights {
     return { reviewedAt: r?.at ?? null, reviewed: !!r && r.hash === this.hash(files) }
   }
 
-  /** Record that the user read the skill as it is now; any change to its files clears it. */
   async markReviewed(name: string, reviewed = true): Promise<void> {
     const skill = await this.skills.get(name)
     this.ctx.kv.set(`skillReview:${name}`, reviewed ? { hash: this.hash(await this.texts(skill)), at: Date.now() } : null)
@@ -190,7 +181,6 @@ export class SkillInsights {
     return clean
   }
 
-  /** Requests that should and shouldn't load the skill, written by a model from its description. */
   async draftTriggers(name: string, model: ModelRef): Promise<SkillTrigger[]> {
     const skill = await this.skills.get(name)
     const system = 'You write test requests for an AI skill router. Given a skill, write 3 realistic requests a developer might type where this skill should be loaded, and 2 related-sounding requests where it should NOT be. Vary the wording; do not repeat the description\'s words verbatim. Reply with JSON only: {"should": ["..."], "shouldNot": ["..."]}'
@@ -200,10 +190,6 @@ export class SkillInsights {
     return this.saveTriggers(name, [...(parsed.should ?? []).map((prompt) => ({ prompt, should: true })), ...(parsed.shouldNot ?? []).map((prompt) => ({ prompt, should: false }))])
   }
 
-  /**
-   * Ask the model which skill it would load for each request, choosing among every installed skill's
-   * description the way a chat does, and compare with what each request expects.
-   */
   async runTriggers(name: string, model: ModelRef): Promise<SkillTriggerRun> {
     const triggers = this.ctx.kv.get<SkillTrigger[]>(`skillTriggers:${name}`, [])
     if (!triggers.length) throw new Error('Add a few requests to check first')

@@ -3,15 +3,10 @@ import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 
-/** Room a tip above its trigger needs below the window's top: the strip there (36px, 52px on macOS) holds the window
- *  controls, which the system draws over the page, plus the tip itself. A trigger closer to the top shows its tip below. */
 const TOP_CLEARANCE = 96
-/** Gap kept between a tip and the window's left and right edges. */
 const EDGE = 8
 
-/** Hover/focus tooltip that scales and fades in above its trigger (below it near the top of the window). */
 export function Tooltip({ content, children, side = 'top' }: { content: ReactNode; children: ReactElement<{ 'aria-label'?: string }>; side?: 'top' | 'left' | 'right' }) {
-  // A plain-text tip doubles as the trigger's accessible name when it has none (icon-only buttons).
   const named = typeof content === 'string' && !children.props['aria-label'] ? cloneElement(children, { 'aria-label': content }) : children
   const ref = useRef<HTMLSpanElement>(null)
   const tip = useRef<HTMLDivElement>(null)
@@ -26,7 +21,6 @@ export function Tooltip({ content, children, side = 'top' }: { content: ReactNod
     else if (r.top < TOP_CLEARANCE) setPos({ x: r.left + r.width / 2, y: r.bottom, place: 'bottom' })
     else setPos({ x: r.left + r.width / 2, y: r.top, place: 'top' })
   }
-  // A centred tip near a side of the window slides inward to stay whole.
   useLayoutEffect(() => {
     if (!pos || (pos.place !== 'top' && pos.place !== 'bottom') || !tip.current) return
     const w = tip.current.offsetWidth

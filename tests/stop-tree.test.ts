@@ -10,7 +10,6 @@ const alive = (pid: number) => {
     return false
   }
 }
-// A server that stays up for a while after it is asked to stop (or never stops when `ignore`).
 const server = (ignore: boolean) =>
   spawn(process.execPath, ['-e', `process.on('SIGTERM', () => { ${ignore ? '' : 'setTimeout(() => process.exit(0), 300)'} }); setInterval(() => {}, 1000)`], { detached: true, stdio: 'ignore' })
 

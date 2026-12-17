@@ -13,11 +13,7 @@ const GAP = 56
 const PAD = 40
 const PHONE = 390
 
-/**
- * A mockup on its canvas: every board side by side (All boards), or one board full size with its controls working
- * and its Tweaks (Play). Boards are the served pages, in sandboxed frames; tweak values reach them by postMessage.
- */
-export function MockupCanvas({ swatch, base, compact }: { swatch: Swatch; /** The swatch's link (this PC's, or a network one on a phone). */ base: string; compact?: boolean }) {
+export function MockupCanvas({ swatch, base, compact }: { swatch: Swatch; base: string; compact?: boolean }) {
   const [info, setInfo] = useState<MockupInfo | null>(null)
   const [version, setVersion] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -25,7 +21,6 @@ export function MockupCanvas({ swatch, base, compact }: { swatch: Swatch; /** Th
   const [selected, setSelected] = useState<string | null>(null)
   const [tweaks, setTweaks] = useState<Record<string, Values>>({})
 
-  // A new version published while it's open shows at once, unless an older one was picked.
   useEffect(() => {
     let live = true
     api.swatches.mockup(swatch.id, version ?? undefined).then(
@@ -120,7 +115,6 @@ export function MockupCanvas({ swatch, base, compact }: { swatch: Swatch; /** Th
   )
 }
 
-/** Every board at once, scaled to fit the width (zoom with the buttons); click to select, double-click to play. */
 function Board({ boards, src, selected, onSelect, onPlay }: { boards: MockupBoard[]; src(b: MockupBoard): string; selected: string | null; onSelect(n: string | null): void; onPlay(n: string): void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -133,7 +127,6 @@ function Board({ boards, src, selected, onSelect, onPlay }: { boards: MockupBoar
     setWidth(el.clientWidth)
     return () => ro.disconnect()
   }, [])
-  // Fit: two boards to a row when there's room, else one.
   const fit = useMemo(() => {
     if (!width || !boards.length) return 0.25
     const widest = Math.max(...boards.map((b) => b.width))
@@ -197,7 +190,6 @@ function Board({ boards, src, selected, onSelect, onPlay }: { boards: MockupBoar
   )
 }
 
-/** One board, full size (shrunk to fit), its controls working, with its Tweaks beside it. */
 function PlayView({
   board,
   src,
@@ -236,9 +228,8 @@ function PlayView({
   const h = board.height
   const scale = box.w ? Math.min(1, (box.w - 48) / w, (box.h - 48) / h) : 1
 
-  // The board gets the values on load and on every change.
   const send = () => frame.current?.contentWindow?.postMessage({ type: 'cloth:tweaks', values }, '*')
-  useEffect(send, [values]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(send, [values])
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -358,7 +349,6 @@ function TweakControl({ tweak: t, value, onChange }: { tweak: MockupTweak; value
   )
 }
 
-/** Ask the chat that made the mockup for a change, naming the board on screen. Queued if the chat is busy. */
 function AskBar({ sessionId, title, board, version }: { sessionId: string; title: string; board: MockupBoard | null; version: number }) {
   const [text, setText] = useState('')
   const send = () => {
@@ -395,11 +385,10 @@ function AskBar({ sessionId, title, board, version }: { sessionId: string; title
   )
 }
 
-/** Thumbnails of a mockup's boards at a version; null until made (they're made in the background). */
 export function useThumbs(id: string, version?: number): Record<string, string | null> | null {
   const [thumbs, setThumbs] = useState<Record<string, string | null> | null>(null)
   const load = () => void api.swatches.thumbs(id, version).then(setThumbs, () => setThumbs({}))
-  useEffect(load, [id, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [id, version])
   useEvent('swatches', (e) => {
     if (e.type === 'thumbs' && e.id === id) load()
   })

@@ -36,11 +36,17 @@ const RULES = {
     applies: () => true,
     message: 'Fix the type error instead of silencing it; if a library is wrong, wrap it in one typed function.'
   },
+  'style/no-comments': {
+    applies: (file) => under(file, 'src', 'tests'),
+    message: 'Delete the comment. Name things so the code says what it does, turn a rule into a test, a type or a check in scripts/lint.mjs, and put the why in the commit message.'
+  },
   'size/max-lines': {
     applies: (file) => under(file, 'src'),
     message: `Split this file by what each part does. Files over ${MAX_LINES} lines are listed in scripts/file-sizes.json and may only shrink.`
   }
 }
+
+const KEPT_COMMENTS = [/^\/\/ lint-allow [\w/-]+:\s*\S/, /^\/\*\s*@vite-ignore\s*\*\/$/]
 
 let ceilings
 const loadCeilings = () => (ceilings ??= existsSync(SIZES) ? JSON.parse(readFileSync(SIZES, 'utf8')) : {})
@@ -83,6 +89,9 @@ export function lintSource(file, text, sizes = loadCeilings()) {
     if (n.parent()?.kind() !== 'type_arguments') report('types/no-any', n)
   }
   for (const n of root.findAll({ rule: { kind: 'comment', regex: '@ts-(ignore|expect-error|nocheck)' } })) report('types/no-ts-ignore', n)
+  for (const n of root.findAll({ rule: { kind: 'comment' } })) {
+    if (!KEPT_COMMENTS.some((k) => k.test(n.text()))) report('style/no-comments', n)
+  }
   const rel = relative(ROOT, abs).split(sep).join('/')
   const limit = sizes[rel] ?? MAX_LINES
   const n = lineCount(lines)

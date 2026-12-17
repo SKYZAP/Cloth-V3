@@ -62,7 +62,6 @@ interface SectionDef {
   title: string
   icon: Icon
   blurb: string
-  /** Extra words the search matches besides the title and blurb. */
   keywords: string
   desktopOnly?: boolean
 }
@@ -86,12 +85,10 @@ const SECTIONS: SectionDef[] = [
 
 const LAST_SECTION = 'cloth.settingsSection'
 
-/** Opens Settings on one section (the toast for a found update uses it). */
 export function openSettingsSection(id: SectionId): void {
   try {
     localStorage.setItem(LAST_SECTION, id)
   } catch {
-    // Without storage Settings opens on its first section.
   }
   useApp.getState().setPage('settings')
 }
@@ -114,12 +111,10 @@ const saveSection = (id: SectionId) => {
   try {
     localStorage.setItem(LAST_SECTION, id)
   } catch {
-    /* storage unavailable */
   }
 }
 const matches = (s: SectionDef, q: string) => !q || `${s.title} ${s.blurb} ${s.keywords}`.toLowerCase().includes(q)
 
-/** Settings changed from their defaults: a blue outline, wash and Reset on the row, a count in the index. */
 interface Tracked {
   section: SectionId
   changed(s: Settings): boolean
@@ -152,7 +147,6 @@ const TRACKED = new Map<string, Tracked>([
 ])
 const changedKeys = (s: Settings) => [...TRACKED].filter(([, t]) => t.changed(s)).map(([k]) => k)
 
-/** Desktop: every section on one scrolling page, with an index that follows the scroll. */
 function SettingsDocument({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const [query, setQuery] = useState('')
@@ -182,13 +176,10 @@ function SettingsDocument({ settings }: { settings: Settings }) {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: behavior ?? (reduce ? 'auto' : 'smooth'), block: 'start' })
   }
-  // Open where the user left off (or where openSettingsSection pointed).
   useEffect(() => {
     const id = savedSection()
     if (id !== 'models') requestAnimationFrame(() => jump(id, 'auto'))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // Ctrl+F finds a setting.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -316,7 +307,6 @@ function SettingsDocument({ settings }: { settings: Settings }) {
   )
 }
 
-/** Phone: a list of sections, each opening on its own screen. */
 function SettingsSplit({ settings }: { settings: Settings }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<SectionId>(savedSection)
@@ -325,7 +315,6 @@ function SettingsSplit({ settings }: { settings: Settings }) {
 
   const sections = useMemo(() => SECTIONS.filter((s) => !(s.desktopOnly && isMobile)), [])
   const shown = useMemo(() => sections.filter((s) => matches(s, query.trim().toLowerCase())), [sections, query])
-  // Searching jumps to the first matching section.
   useEffect(() => {
     if (shown.length && !shown.some((s) => s.id === active)) setActive(shown[0].id)
   }, [shown, active])
@@ -498,7 +487,6 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
   }
 }
 
-/** The swatch server: whether it's running (and why not), sharing with the network, and its port. */
 function SwatchSettings({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const [status, setStatus] = useState<SwatchServerStatus | null>(null)
@@ -627,7 +615,6 @@ const FORMAT_GROUPS: { name: string; langs: LanguageId[] }[] = [
   { name: 'Java', langs: ['java'] }
 ]
 
-/** Formatting and linting: when they run, and each tool with where it stands (Cloth installs some itself). */
 function FormattingSection({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const checks = settings.codeChecks
@@ -653,7 +640,6 @@ function FormattingSection({ settings }: { settings: Settings }) {
   }
   const off = checks.when === 'off'
   const chosen = settings.languages ?? []
-  // Before any language is picked (no setup yet), every tool shows.
   const shown = (langs: LanguageId[]) => !chosen.length || langs.some((l) => chosen.includes(l))
   return (
     <>
@@ -714,7 +700,6 @@ function FormattingSection({ settings }: { settings: Settings }) {
   )
 }
 
-/** One formatter or linter: where it stands, and Install / Update / Remove when Cloth handles it. */
 function FormatToolState({ info, name, progress, onInstall, onRemove }: { info: FormatToolStatus | undefined; name: string; progress?: { text: string; fraction: number | null }; onInstall(): void; onRemove(): void }) {
   if (!info) return <span className="text-caption text-dim">Checking…</span>
   if (progress)
@@ -789,8 +774,6 @@ function FormatToolState({ info, name, progress, onInstall, onRemove }: { info: 
   }
 }
 
-/** Rules for all code agents write: instructions in their prompt, and the global ast-grep rules folder checked after each edit. */
-/** The languages the user works in (they gate PATH servers and shape setup's library), and each one's language server. */
 function LanguagesSection({ languages }: { languages: LanguageId[] }) {
   const update = useApp((s) => s.updateSettings)
   const ls = useLanguageServers(LANGUAGES.map((l) => l.id))
@@ -833,7 +816,6 @@ function CodingRulesSection() {
   )
 }
 
-/** The tiers (model + effort) agents can run at, in order. */
 function TierSection({ tiers }: { tiers: AgentTier[] }) {
   const update = useApp((s) => s.updateSettings)
   const save = (next: AgentTier[]) => void update({ agentTiers: next })
@@ -973,7 +955,6 @@ function AboutSection() {
   )
 }
 
-/** The chat background: which theme, how strongly it shows, and the themes you or the agent made. */
 function BackgroundRows({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const themes = allThemes(settings.chatThemes)
@@ -1047,7 +1028,6 @@ function BackgroundRows({ settings }: { settings: Settings }) {
   )
 }
 
-/** Wipe everything Cloth has saved and restart as if just installed. Downloaded models can stay (they're large). */
 function ResetGroup() {
   const [resetting, setResetting] = useState(false)
   const reset = async () => {
@@ -1078,7 +1058,6 @@ function ResetGroup() {
 const UPDATE_REPO = 'SKYZAP/Cloth-V3'
 const mb = (bytes: number) => `${Math.round(bytes / 1_048_576)} MB`
 
-/** Check for updates from the GitHub releases, download when asked, restart into the new version. */
 function UpdatesGroup() {
   const [st, setSt] = useState<UpdateStatus | null>(null)
   useEffect(() => {
@@ -1147,14 +1126,8 @@ function UpdatesGroup() {
   )
 }
 
-/** A titled card of setting rows. */
-/** The operating system's certificate store, as people know it. */
 const settingsStoreName = () => (/Mac/i.test(navigator.platform) ? 'the macOS Keychain' : /Win/i.test(navigator.platform) ? 'Windows' : 'the system certificates')
 
-/**
- * The certificate Cloth trusts on top of the computer's own, for networks that inspect HTTPS (company proxies, some
- * antivirus): the whole app and the programs it starts use it. Shows what the file holds, so a wrong pick is caught here.
- */
 function NetworkSection({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const [path, setPath] = useState(settings.webCaCertPath)
@@ -1253,15 +1226,13 @@ function Group({ title, note, children }: { title?: string; note?: ReactNode; ch
   )
 }
 
-/** One setting: what it does on the left, its control on the right (or below when `stacked`). */
-function Row({ label, hint, children, stacked, track }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean; /** A TRACKED key: marks the row when it differs from the default. */ track?: string }) {
+function Row({ label, hint, children, stacked, track }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean; track?: string }) {
   const settings = useApp((s) => s.settings)
   const update = useApp((s) => s.updateSettings)
   const t = track ? TRACKED.get(track) : undefined
   const changed = !!(t && settings && t.changed(settings))
   return (
     <div className={clsx('relative gap-x-6 gap-y-2.5 rounded-[7px] px-3 py-3.5', changed && 'bg-info/[0.07]', stacked ? 'space-y-2.5' : 'flex items-center mobile:flex-col mobile:items-stretch')}>
-      {/* The ring sits above the dividers on either side, so a changed row reads as one outlined block. */}
       {changed && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -inset-y-px z-[1] rounded-[7px] ring-1 ring-inset ring-info/45" />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-ui font-medium">
@@ -1281,7 +1252,6 @@ function Row({ label, hint, children, stacked, track }: { label: string; hint?: 
   )
 }
 
-/** Number field that saves a clamped value on blur or Enter. */
 function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: number; min: number; max: number; step?: number; suffix?: string; onCommit(n: number): void }) {
   const [text, setText] = useState(String(value))
   useEffect(() => setText(String(value)), [value])
@@ -1299,7 +1269,6 @@ function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: n
   )
 }
 
-/** Highlights matching search query substrings in Settings headings and blurbs. */
 function HighlightMatch({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>
   const idx = text.toLowerCase().indexOf(query)
@@ -1313,7 +1282,6 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   )
 }
 
-/** Optional per-run and daily USD spend limits for autonomous chats and workflows. */
 function SpendGuardrailsGroup({ settings, onUpdate }: { settings: Settings; onUpdate(patch: Partial<Settings>): Promise<void> }) {
   const g = settings.spendGuardrails ?? { dailyLimitUsd: null, runLimitUsd: null }
   const [daily, setDaily] = useState(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')

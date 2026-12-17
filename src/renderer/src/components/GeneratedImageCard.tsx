@@ -24,7 +24,6 @@ function useElapsed(since: number | undefined, active: boolean): number {
   return since ? Math.max(0, Math.round((now - since) / 1000)) : 0
 }
 
-/** A generated image (or one in progress) in the beui ImageGeneration surface, with Open / Save. */
 export function GeneratedImageCard({ image, onRetry, className }: { image: GeneratedImage; onRetry?: () => void; className?: string }) {
   const status = useRevealStatus(image.status)
   const src = useImageSrc(image.id)

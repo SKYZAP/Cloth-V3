@@ -3,16 +3,13 @@ import type { NodeRunTrace, Workflow, WorkflowEdge, WorkflowNode } from '@shared
 import { errorMessage } from '../core/context'
 
 export interface ExecInput {
-  /** Values addressable from templates: `input`, every executed node's key, `prev`, and `loop` inside a loop body. */
   scope: Record<string, unknown>
-  /** Output of the first active upstream node. */
   prev: unknown
   signal: AbortSignal
 }
 
 export interface ExecResult {
   output: unknown
-  /** For branching nodes: the source handle that stays active. */
   branch?: string
 }
 
@@ -20,11 +17,8 @@ export type Executor = (node: WorkflowNode, input: ExecInput) => Promise<ExecRes
 
 export interface EngineHooks {
   onUpdate?: (traces: NodeRunTrace[]) => void
-  /** Max independent DAG nodes executing concurrently in a scope (default 4). */
   maxParallel?: number
-  /** Previously completed node results for resuming from a saved checkpoint. */
   initialResults?: Record<string, ExecResult>
-  /** Human-in-the-loop handler for `approval` nodes; returning 'pause' suspends the run cleanly with a checkpoint. */
   onApproval?: (
     node: WorkflowNode,
     prev: unknown,
@@ -60,19 +54,16 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-/** Loop node handles: `body` runs once per iteration, `done` continues after the loop, `next` (target) closes the loop. */
 export const LOOP_BODY = 'body'
 export const LOOP_DONE = 'done'
 export const LOOP_BACK = 'next'
 export const MAX_LOOP_ITEMS = 1000
 export const MAX_LOOP_ITERATIONS = 100
 
-/** Edges that close a loop (body → loop's `next` handle). They are not part of the forward DAG. */
 export function isLoopBack(e: WorkflowEdge): boolean {
   return e.targetHandle === LOOP_BACK
 }
 
-/** Topologically sort nodes over forward edges; throws on cycles that don't go through a loop node. */
 export function topoSort(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[] {
   const indeg = new Map(nodes.map((n) => [n.id, 0]))
   const out = new Map<string, string[]>()
@@ -81,7 +72,6 @@ export function topoSort(nodes: WorkflowNode[], edges: WorkflowEdge[]): Workflow
     indeg.set(e.target, indeg.get(e.target)! + 1)
     out.set(e.source, [...(out.get(e.source) ?? []), e.target])
   }
-  // Stable: seed by canvas position (left→right, top→bottom).
   const byPos = (a: WorkflowNode, b: WorkflowNode) => a.position.x - b.position.x || a.position.y - b.position.y
   const queue = nodes.filter((n) => indeg.get(n.id) === 0).sort(byPos)
   const order: WorkflowNode[] = []
@@ -99,10 +89,6 @@ export function topoSort(nodes: WorkflowNode[], edges: WorkflowEdge[]): Workflow
   return order
 }
 
-/**
- * Loop bodies: every node reachable from a loop's `body` handle over forward edges. A node nested
- * in several loops belongs to the innermost one (the smallest body containing it).
- */
 export function loopBodies(nodes: WorkflowNode[], edges: WorkflowEdge[]): { bodies: Map<string, Set<string>>; owner: Map<string, string | null> } {
   const out = new Map<string, WorkflowEdge[]>()
   for (const e of edges) if (!isLoopBack(e)) out.set(e.source, [...(out.get(e.source) ?? []), e])
@@ -127,7 +113,6 @@ export function loopBodies(nodes: WorkflowNode[], edges: WorkflowEdge[]): { bodi
   return { bodies, owner }
 }
 
-/** Resolve a loop's `items` field to an array: a lone {{path}} keeps its type; JSON text is parsed; other text splits into lines. */
 export function resolveItems(template: string, scope: Record<string, unknown>): unknown[] {
   const src = String(template ?? '').trim() || '{{prev}}'
   const lone = src.match(/^\{\{\s*([\w$.[\]-]+)\s*\}\}$/)
@@ -142,7 +127,6 @@ export function resolveItems(template: string, scope: Record<string, unknown>): 
   }
   if (Array.isArray(value)) return value
   if (value && typeof value === 'object') {
-    // Common shapes from other nodes: { hits: [...] }, { results: [...] }, or a single array field.
     const arrays = Object.values(value).filter(Array.isArray)
     if (arrays.length === 1) return arrays[0] as unknown[]
     return Object.entries(value).map(([key, v]) => ({ key, value: v }))
@@ -158,14 +142,6 @@ interface LoopState {
   last: unknown
 }
 
-/**
- * Execute a workflow graph. A node runs when at least one incoming edge is active: its source
- * finished OK and, for branching sources, the edge leaves from the chosen handle. Nodes with
- * no active inputs are skipped, so condition nodes prune whole branches.
- *
- * Loop nodes run their body sub-graph once per item (`each`) or until an expression holds
- * (`until`), then activate their `done` handle with the collected results.
- */
 export async function executeGraph(
   wf: Pick<Workflow, 'nodes' | 'edges'>,
   input: unknown,
@@ -187,7 +163,6 @@ export async function executeGraph(
   const results = new Map<string, ExecResult>()
   const scope: Record<string, unknown> = { input }
   const maxParallel = Math.max(1, Math.min(hooks.maxParallel ?? 4, 16))
-  // Hydrate checkpoint results when resuming a paused or failed run.
   if (hooks.initialResults) {
     for (const n of order) {
       const saved = hooks.initialResults[n.id]
@@ -216,7 +191,6 @@ export async function executeGraph(
       return r.branch === undefined || !e.sourceHandle || e.sourceHandle === r.branch
     })
 
-  /** Execute one node with optional retries & exponential backoff. */
   const runNodeWithRetry = async (
     node: WorkflowNode,
     prev: unknown,
@@ -256,10 +230,6 @@ export async function executeGraph(
     throw lastErr
   }
 
-  /**
-   * Run every node directly owned by `loopId` (null = top level) using a true parallel DAG scheduler:
-   * nodes whose upstream dependencies in this scope have settled run concurrently up to `maxParallel`.
-   */
   const runScope = async (
     loopId: string | null,
     resMap: Map<string, ExecResult> = results,
@@ -289,7 +259,6 @@ export async function executeGraph(
       check()
       const wave = readyNodes()
       if (!wave.length) break
-      // Execute ready wave in bounded concurrent batches (preserves order for sequential fallback when maxParallel=1).
       for (let i = 0; i < wave.length; i += maxParallel) {
         const batch = wave.slice(i, i + maxParallel)
         await Promise.all(
@@ -372,7 +341,6 @@ export async function executeGraph(
     const concurrency = mode === 'each' ? Math.max(1, Math.min(Number(d.concurrency) || 1, 8)) : 1
 
     if (mode === 'each' && concurrency > 1 && items && items.length > 1) {
-      // Bounded concurrent loop execution with isolated per-item scopes and ordered result collection.
       const outResults = new Array<unknown>(items.length)
       let completed = 0
       let nextIdx = 0
@@ -415,7 +383,6 @@ export async function executeGraph(
       check()
       state.index = i
       state.item = items ? items[i] : i === 0 ? prev : state.last
-      // Fresh results for the body each iteration, so branching and skips are per-iteration.
       for (const id of body) results.delete(id)
       results.set(loop.id, { output: state.item, branch: LOOP_BODY })
       scope[loop.data.key] = { ...state }
@@ -443,7 +410,6 @@ export async function executeGraph(
     return { output, branch: LOOP_DONE }
   }
 
-  /** What one iteration produced: whatever feeds the loop's `next` handle, else the last body node that ran. */
   const iterationResult = (loop: WorkflowNode, body: Set<string>, resMap: Map<string, ExecResult> = results): unknown => {
     for (const e of loopBack.get(loop.id) ?? []) {
       const r = resMap.get(e.source)
@@ -477,7 +443,6 @@ function evaluate(expression: string, context: Record<string, unknown>): boolean
   }
 }
 
-/** `{{ path.to.value }}` interpolation. Objects render as JSON. Unknown paths render empty. */
 export function renderTemplate(template: string, scope: Record<string, unknown>): string {
   return String(template ?? '').replace(/\{\{\s*([\w$.[\]-]+)\s*\}\}/g, (_, path: string) => {
     const value = lookup(scope, path)
@@ -486,10 +451,6 @@ export function renderTemplate(template: string, scope: Record<string, unknown>)
   })
 }
 
-/**
- * Tool arguments: JSON text with {{templates}}, or an object whose values are filled in one by one —
- * a value that is exactly one "{{path}}" keeps the referenced value's type (an array stays an array).
- */
 export function renderArgs(args: unknown, scope: Record<string, unknown>): Record<string, unknown> {
   if (args && typeof args === 'object' && !Array.isArray(args)) return renderValue(args, scope) as Record<string, unknown>
   const text = renderTemplate(String(args ?? '') || '{}', scope)
@@ -516,7 +477,6 @@ export function lookup(scope: unknown, path: string): unknown {
   for (const part of path.replace(/\[(\d+)\]/g, '.$1').split('.')) {
     if (cur === null || cur === undefined) return undefined
     if (typeof cur === 'string' && part !== 'length') {
-      // Allow templating into JSON strings produced by earlier nodes.
       try {
         cur = JSON.parse(cur)
       } catch {

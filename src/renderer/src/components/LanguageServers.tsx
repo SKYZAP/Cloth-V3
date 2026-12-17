@@ -8,7 +8,6 @@ import { Button, Spinner } from './ui'
 
 type Progress = { text: string; fraction: number | null }
 
-/** Language servers for some languages, with installs Cloth runs itself and their progress. */
 export function useLanguageServers(ids: LanguageId[]) {
   const [servers, setServers] = useState<LanguageServerInfo[] | null>(null)
   const [busy, setBusy] = useState<Partial<Record<LanguageId, Progress>>>({})
@@ -19,7 +18,7 @@ export function useLanguageServers(ids: LanguageId[]) {
     return () => {
       live = false
     }
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key])
   useEvent('languageServers', (e) => setBusy((b) => (b[e.id] ? { ...b, [e.id]: { text: e.text, fraction: e.fraction } } : b)))
   const swap = (info: LanguageServerInfo) => setServers((list) => (list ?? []).map((s) => (s.id === info.id ? info : s)))
   const run = async (id: LanguageId, fn: () => Promise<LanguageServerInfo>, done: string) => {
@@ -39,7 +38,6 @@ export function useLanguageServers(ids: LanguageId[]) {
 
 export type LanguageServers = ReturnType<typeof useLanguageServers>
 
-/** One language's server: where it stands, and Install / Update / Remove when Cloth can do that itself. */
 export function LanguageServerStatus({ info, progress, onInstall, onRemove, compact }: { info: LanguageServerInfo | undefined; progress?: Progress; onInstall(): void; onRemove?(): void; compact?: boolean }) {
   if (!info) return <span className="text-caption text-dim">Checking…</span>
   if (progress)

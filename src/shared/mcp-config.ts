@@ -1,11 +1,9 @@
 import type { McpClientConfig } from './types'
 
-/** A server as the standard JSON config describes it (Claude Desktop, Cursor, VS Code, Claude Code). */
 export type McpServerEntry = Pick<McpClientConfig, 'name' | 'transport' | 'command' | 'args' | 'env' | 'url' | 'headers' | 'oauth'>
 
 const NAME = /^[a-zA-Z0-9_-]{1,32}$/
 
-/** One server as standard JSON, keyed by its name: `{ "playwright": { "type": "stdio", … } }`. */
 export function mcpServerJson(c: McpServerEntry): string {
   const body: Record<string, unknown> =
     c.transport === 'http'
@@ -14,16 +12,10 @@ export function mcpServerJson(c: McpServerEntry): string {
   return JSON.stringify({ [c.name]: body }, null, 2)
 }
 
-/**
- * Servers from pasted JSON in any of the usual shapes: `{ "name": {…} }`, `{ "mcpServers": {…} }`,
- * VS Code's `{ "servers": {…} }`, or the `"mcpServers": {…}` fragment copied out of a bigger file.
- * Returns the servers, or a plain error saying what's wrong.
- */
 export function parseMcpServers(text: string): { servers: McpServerEntry[]; error: null } | { servers: []; error: string } {
   const fail = (error: string) => ({ servers: [] as [], error })
   let src = text.trim()
   if (!src) return fail('Paste or write a server’s JSON config.')
-  // A fragment like `"mcpServers": { … }` (copied from inside a file) becomes an object.
   if (src.startsWith('"')) src = `{${src.replace(/,\s*$/, '')}}`
   let data: unknown
   try {
@@ -33,7 +25,6 @@ export function parseMcpServers(text: string): { servers: McpServerEntry[]; erro
   }
   if (!isObject(data)) return fail('Write the server as an object, like { "playwright": { "command": "npx", … } }.')
   const root = isObject(data.mcpServers) ? data.mcpServers : isObject(data.servers) ? data.servers : data
-  // A single server written without its name around it.
   if (typeof root.command === 'string' || typeof root.url === 'string') return fail('Put the server under a name, like { "my-server": { … } }. The name is how its tools are labelled.')
   const out: McpServerEntry[] = []
   for (const [name, raw] of Object.entries(root)) {
@@ -61,7 +52,6 @@ export function parseMcpServers(text: string): { servers: McpServerEntry[]; erro
   return { servers: out, error: null }
 }
 
-/** A server's "oauth" block (Claude Code writes clientId and callbackPort); undefined when absent, null when malformed. */
 export function oauthOf(v: unknown): McpClientConfig['oauth'] | null | undefined {
   if (v === undefined || v === null) return undefined
   if (!isObject(v)) return null
@@ -77,7 +67,6 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
-/** A { name: text } map (numbers and booleans count as text); null when it isn't one. */
 function strings(v: unknown): Record<string, string> | null {
   if (v === undefined) return {}
   if (!isObject(v)) return null
@@ -89,7 +78,6 @@ function strings(v: unknown): Record<string, string> | null {
   return out
 }
 
-/** What's wrong with a server filled in field by field (null when it can be saved). */
 export function serverProblem(e: McpServerEntry, taken: string[]): string | null {
   if (!e.name.trim()) return 'Give it a name.'
   if (!NAME.test(e.name)) return 'Names use up to 32 letters, digits, - or _.'
@@ -105,10 +93,6 @@ export function serverProblem(e: McpServerEntry, taken: string[]): string | null
   return null
 }
 
-/**
- * A pasted command line as a program and its arguments: `npx -y "@scope/pkg" --flag` →
- * npx, [-y, @scope/pkg, --flag]. Quotes group words; nothing else is interpreted.
- */
 export function splitCommandLine(line: string): { command: string; args: string[] } {
   const words: string[] = []
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g
@@ -116,7 +100,6 @@ export function splitCommandLine(line: string): { command: string; args: string[
   return { command: words[0] ?? '', args: words.slice(1) }
 }
 
-/** A suggested server name from what it runs or where it is: @playwright/mcp → playwright, mcp.example.com → mcp. */
 export function suggestName(e: Pick<McpServerEntry, 'transport' | 'command' | 'args' | 'url'>): string {
   let base = ''
   if (e.transport === 'http') {
@@ -134,10 +117,8 @@ export function suggestName(e: Pick<McpServerEntry, 'transport' | 'command' | 'a
   return base.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32)
 }
 
-/** The servers found in pasted text, or why none could be read; null when nothing was pasted. */
 export type DetectedServers = { servers: McpServerEntry[]; summary: string } | { error: string } | null
 
-/** `claude mcp add` as READMEs write it: `claude mcp add [-t http] [-e K=V] [-H "K: V"] name (url | -- command…)`. */
 export function fromClaudeAdd(line: string): McpServerEntry | null {
   const words = splitCommandLine(line).args
   if (words[0] !== 'mcp' || words[1] !== 'add') return null
@@ -170,7 +151,6 @@ export function fromClaudeAdd(line: string): McpServerEntry | null {
   return { name, transport: 'stdio', command: cmd[0], args: cmd.slice(1), env }
 }
 
-/** What was pasted into Add new server: a JSON config, a web address, a `claude mcp add` command, or a command line. */
 export function detectServers(text: string): DetectedServers {
   const t = text.trim()
   if (!t) return null

@@ -7,11 +7,6 @@ import { Badge, Button, Segmented, Spinner } from '@/components/ui'
 import { useApp } from '@/lib/store'
 import type { ContainerRuntime } from '@shared/types'
 
-/*
- * Settings → Dependencies: what Cloth ships, and the programs it uses from this PC, each with what it's for.
- * The check runs a few short commands, so it happens when the section first opens and when asked again.
- */
-
 const STATUS: Record<Dependency['status'], { dot: string; label: string }> = {
   ok: { dot: 'bg-ok', label: 'Found' },
   warn: { dot: 'bg-warn', label: 'Needs attention' },
@@ -55,7 +50,6 @@ export function DependencySettings() {
   )
 }
 
-/** Which program container chats use. Automatic takes whichever engine answers: Docker first, then Rancher Desktop. */
 function ContainerEngine({ onChange }: { onChange(): void }) {
   const value = useApp((s) => s.settings?.containerRuntime) ?? 'auto'
   const pick = async (v: ContainerRuntime) => {
@@ -95,7 +89,6 @@ function DependencyGroup({ title, items }: { title: string; items: Dependency[] 
 }
 
 function DependencyRow({ dep: d }: { dep: Dependency }) {
-  // A missing optional program isn't a problem: it reads as quiet, not red.
   const quiet = d.status === 'missing' && d.optional
   const st = STATUS[d.status]
   return (

@@ -20,7 +20,6 @@ afterEach(() => {
   faux = null
 })
 
-/** A chat on a faux model with the given context window, reading from a scratch folder. */
 function setup(contextWindow: number) {
   const env = makeServices()
   const root = mkdtempSync(join(tmpdir(), 'cloth-compact-'))
@@ -46,7 +45,6 @@ async function send(env: ReturnType<typeof setup>, text: string) {
   expect(env.services.chat.isRunning(env.session.id)).toBe(false)
 }
 
-/** A file of roughly `tokens` tokens (4 characters a token), in lines the read tool keeps whole. */
 function bigFile(env: ReturnType<typeof setup>, name: string, tokens: number) {
   const line = `${name} `.padEnd(99, 'x')
   writeFileSync(join(env.root, name), Array.from({ length: Math.ceil((tokens * 4) / 100) }, () => line).join('\n'))
@@ -57,7 +55,6 @@ const toolCallIds = (msgs: Msg[]) =>
   msgs.flatMap((m) => (m.role === 'assistant' && Array.isArray(m.content) ? (m.content as { type: string; id?: string }[]).filter((c) => c.type === 'toolCall').map((c) => c.id!) : []))
 const toolResultIds = (msgs: Msg[]) => msgs.filter((m) => m.role === 'toolResult').map((m) => m.toolCallId!)
 
-/** Every tool call has its result, every result follows its call. */
 function expectPaired(msgs: Msg[]) {
   const seen = new Set<string>()
   for (const m of msgs) {
@@ -75,7 +72,6 @@ describe('cutting a long turn', () => {
   const text = (n: number, w: string) => Array.from({ length: n }, (_, i) => `${w}${i}`).join(' ')
   const call = (id: string, ts: number) => ({ role: 'assistant', content: [{ type: 'toolCall', id, name: 'read', arguments: { path: `${id}.txt` } }], stopReason: 'toolUse', timestamp: ts })
   const result = (id: string, ts: number) => ({ role: 'toolResult', toolCallId: id, toolName: 'read', content: [{ type: 'text', text: text(600, id) }], isError: false, timestamp: ts })
-  // One request, three tool steps, a final answer.
   const turn = [
     { role: 'system', content: 'You are Cloth.', timestamp: 0 },
     { role: 'user', content: 'Read c1, c2 and c3.', timestamp: 1 },
@@ -102,7 +98,6 @@ describe('cutting a long turn', () => {
       expect(kept[1].role).toBe('user')
       expectPaired(kept as Msg[])
       expectPaired(plan.older as Msg[])
-      // The request is repeated to carry the summary; at least the first step was summarised.
       expect(plan.inTurn).toBe(true)
       expect(toolCallIds(plan.older as Msg[])).toContain('c1')
       expect(kept.length).toBeLessThan(turn.length)
@@ -137,7 +132,6 @@ describe('cutting a long turn', () => {
     const plan = planCompaction(planned(['completed', 'in_progress', 'pending', 'pending', 'pending']), 300, { steps: true })!
     expect(toolCallIds(plan.older as Msg[])).toContain('t2')
     const kept = compactedHistory(plan, 'summary') as Msg[]
-    // Right after the request: the latest list (the call alone, no usage counted twice), then its result, then the kept steps.
     expect(kept[2].role).toBe('assistant')
     expect(toolCallIds([kept[2]])).toEqual(['t2'])
     expect((kept[2].content as unknown[]).length).toBe(1)
@@ -153,7 +147,6 @@ describe('cutting a long turn', () => {
     expect(done.todos).toEqual([])
     expect(toolCallIds(compactedHistory(done, 'summary') as Msg[])).toEqual(['c3'])
     const open = planned(['completed', 'in_progress', 'pending', 'pending', 'pending'])
-    // Keep exactly from the newer list on: the cut falls on it, so it stays and the older list is summarised.
     const fromT2 = open.slice(6).reduce((n, m) => n + estimateTokens(m), 0)
     const newer = planCompaction(open, fromT2, { steps: true })!
     expect(toolCallIds(newer.rest as Msg[])).toContain('t2')
@@ -162,7 +155,6 @@ describe('cutting a long turn', () => {
   })
 
   it('keeps the latest steps and repeats the request with the summary', () => {
-    // A result is about 700 tokens: keeping 300 keeps the last call and its result, not the one before.
     const plan = planCompaction(turn, 300, { steps: true })!
     expect(toolCallIds(plan.rest as Msg[])).toEqual(['c3'])
     expect(toolCallIds(plan.older as Msg[])).toEqual(['c1', 'c2'])
@@ -174,19 +166,16 @@ describe('cutting a long turn', () => {
   })
 
   it('dates the summary when it was made, so usage reported before it no longer sizes the reply', () => {
-    // As it happened: a step sent ~284k tokens and was kept whole; after summarising, the history is far smaller.
     const model = { contextWindow: 288_000 } as Parameters<typeof clampMaxTokensToContext>[0]
     const plan = planCompaction(turn, 300, { steps: true })!
     const kept = compactedHistory(plan, 'summary').map((m) =>
       m.role === 'assistant' ? ({ ...m, usage: { input: 0, output: 100, cacheRead: 24_000, cacheWrite: 260_000, totalTokens: 284_100 } } as AgentMessage) : m
     )
     const at = 100
-    // With the request's old date the stale usage wins: the reply gets almost nothing.
     expect(clampMaxTokensToContext(model, { messages: kept } as never, 32_000)).toBeLessThan(100)
     const dated = datedSummaries(kept, at)
     expect(dated[1].timestamp).toBe(at)
     expect(clampMaxTokensToContext(model, { messages: dated } as never, 32_000)).toBe(32_000)
-    // Only the summary's carrier changes; nothing to date gives the same array back.
     expect(dated.filter((m, i) => m !== kept[i])).toHaveLength(1)
     expect(datedSummaries(turn, at)).toBe(turn)
     expect(datedSummaries(kept, 0)).toBe(kept)
@@ -218,7 +207,6 @@ describe('automatic summarising threshold', () => {
     expect(budget(32_768).threshold).toBe(24_576)
     for (const w of [8000, 32_768, 128_000, 272_000, 1_000_000]) {
       const b = budget(w)
-      // The reserve covers the rest of the window; the verbatim tail fits well under the threshold.
       expect(b.reserve + b.threshold).toBe(w)
       expect(b.keep).toBeLessThan(b.threshold / 2)
     }
@@ -233,7 +221,7 @@ describe('automatic summarising threshold', () => {
 
 describe('automatic summarising during a turn', () => {
   it('summarises before the next model call when tool results outgrow the context, and the turn completes', async () => {
-    const env = setup(16_000) // summarises above 12k
+    const env = setup(16_000)
     bigFile(env, 'a.txt', 5500)
     bigFile(env, 'b.txt', 5500)
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
@@ -254,26 +242,22 @@ describe('automatic summarising during a turn', () => {
     ])
     await send(env, 'Read a.txt and then b.txt, then compare them.')
 
-    // The summary covered the earlier step of this turn.
     expect(summaryPrompt).toContain('a.txt')
     const types = chatEvents(env).map((e) => e.type)
     expect(types).toContain('compacting')
     const compacted = chatEvents(env).find((e) => e.type === 'compacted') as Extract<ChatEvent, { type: 'compacted' }>
     expect(compacted).toBeTruthy()
     expect(compacted.error).toBeUndefined()
-    // Compaction happened inside the turn: between its start and its end.
     expect(types.indexOf('compacting')).toBeGreaterThan(types.indexOf('start'))
     expect(types.indexOf('compacted')).toBeLessThan(types.lastIndexOf('end'))
     const end = chatEvents(env).filter((e) => e.type === 'end').at(-1) as Extract<ChatEvent, { type: 'end' }>
     expect(end.error).toBeUndefined()
 
-    // The model's next request: summary up front, the in-flight call and its result intact, the older step gone.
     expect(JSON.stringify(finalContext.filter((m) => m.role === 'user')[0])).toContain('conversation-summary')
     expect(JSON.stringify(finalContext.filter((m) => m.role === 'user')[0])).toContain('Read a.txt and then b.txt')
     expect(toolCallIds(finalContext)).toEqual(['r2'])
     expectPaired(finalContext)
 
-    // The chat shows the summarised step as archived and finishes the turn live.
     const ui = env.services.chat.messages(env.session.id)
     expect(traces(ui.filter((m) => m.archived)).map((t) => t.id)).toEqual(['r1'])
     const live = ui.filter((m) => !m.archived)
@@ -303,7 +287,6 @@ describe('automatic summarising during a turn', () => {
     expect(compacted?.error).toContain('summary model unavailable')
     const end = chatEvents(env).filter((e) => e.type === 'end').at(-1) as Extract<ChatEvent, { type: 'end' }>
     expect(end.error).toBeUndefined()
-    // Nothing was dropped: the model got the whole turn.
     expect(toolCallIds(finalContext)).toEqual(['r1', 'r2'])
     expectPaired(finalContext)
     const ui = env.services.chat.messages(env.session.id)
@@ -315,7 +298,7 @@ describe('automatic summarising during a turn', () => {
 describe('automatic summarising before a turn', () => {
   it('summarises a chat whose only turn is one long agentic run before the next message', async () => {
     const env = setup(16_000)
-    bigFile(env, 'a.txt', 7800) // read numbers its lines (~5% more text): still just under the threshold
+    bigFile(env, 'a.txt', 7800)
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     let summarised = false
     let nextContext: Msg[] = []
@@ -332,7 +315,6 @@ describe('automatic summarising before a turn', () => {
       }
     ])
     await send(env, 'Read a.txt')
-    // Below the threshold until the next message arrives.
     expect(chatEvents(env).some((e) => e.type === 'compacting')).toBe(false)
     await send(env, `Now summarise it for me. ${'please '.repeat(200)}`)
 

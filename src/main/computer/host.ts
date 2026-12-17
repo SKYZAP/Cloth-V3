@@ -7,7 +7,6 @@ import { ComputerController, type ComputerHost } from './tool'
 const SCREEN_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 const ACCESSIBILITY_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
 
-/** The stop shortcut, and the one used when the first can't be registered. */
 const SHORTCUTS = [
   { accelerator: 'Control+Alt+Escape', win: 'Ctrl+Alt+Esc', mac: 'Ctrl+Option+Esc' },
   { accelerator: 'Control+Alt+Shift+X', win: 'Ctrl+Alt+Shift+X', mac: 'Ctrl+Option+Shift+X' }
@@ -22,7 +21,6 @@ body{display:flex;align-items:center;justify-content:center}
 .dot{width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.25)}
 </style></head><body><div class="pill"><span class="dot"></span>Cloth is using your computer · ${keys} to stop</div></body></html>`
 
-/** Electron's side of computer use: Cloth's windows, the banner, the stop shortcut and macOS permissions. */
 export class ElectronComputerHost implements ComputerHost {
   private banner: BrowserWindow | null = null
   private minimised: BrowserWindow[] = []
@@ -55,7 +53,6 @@ export class ElectronComputerHost implements ComputerHost {
   }
 
   async begin(display: ScreenDisplay, onStop: () => void): Promise<void> {
-    // The stop shortcut, with a fallback when another app holds it.
     if (!this.shortcut) {
       for (const s of SHORTCUTS) {
         try {
@@ -64,7 +61,6 @@ export class ElectronComputerHost implements ComputerHost {
             break
           }
         } catch {
-          /* try the next one */
         }
       }
     }
@@ -72,7 +68,6 @@ export class ElectronComputerHost implements ComputerHost {
     const visible = this.ownWindows().filter((w) => w.isVisible() && !w.isMinimized())
     for (const w of visible) w.minimize()
     this.minimised.push(...visible)
-    // Let the minimise animation finish before anything looks at the screen.
     if (visible.length) await new Promise((r) => setTimeout(r, 500))
   }
 
@@ -109,7 +104,6 @@ export class ElectronComputerHost implements ComputerHost {
     win.setIgnoreMouseEvents(true)
     win.setAlwaysOnTop(true, 'screen-saver')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    // Keep the banner out of the screenshots the model sees.
     win.setContentProtection(true)
     win.once('ready-to-show', () => !win.isDestroyed() && win.showInactive())
     void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(bannerHtml(this.stopKeys()))}`)
@@ -117,7 +111,6 @@ export class ElectronComputerHost implements ComputerHost {
   }
 
   clothWindowAt(p: Point): boolean {
-    // Windows bounds are DIP; the point is physical pixels on Windows.
     const dip = process.platform === 'win32' ? screen.screenToDipPoint(p) : p
     return this.ownWindows().some((w) => {
       if (!w.isVisible() || w.isMinimized()) return false
@@ -132,7 +125,6 @@ export class ElectronComputerHost implements ComputerHost {
   }
 }
 
-/** Computer use on this machine, or null where it isn't supported. */
 export function createComputer(notify: (n: PermissionNotice) => void): ComputerController | null {
   if (!inputSupported()) return null
   return new ComputerController({
@@ -150,7 +142,6 @@ export function createComputer(notify: (n: PermissionNotice) => void): ComputerC
   })
 }
 
-/** Open the macOS privacy pane a permission notice points at. */
 export function openPermissionPane(kind: 'screen' | 'accessibility'): Promise<void> {
   if (process.platform !== 'darwin') return Promise.resolve()
   return shell.openExternal(kind === 'screen' ? SCREEN_PANE : ACCESSIBILITY_PANE)

@@ -1,18 +1,14 @@
 import { BOARD_MAX, BOARD_MIN, BOARD_NAME, tweakValues, type MockupBoard, type MockupTweak } from '@shared/swatches'
 
-/** A board as stored: its details and its page. */
 export interface StoredBoard extends MockupBoard {
   html: string
 }
 
-/** One version of a mockup on disk. */
 export interface MockupVersion {
   boards: StoredBoard[]
-  /** The design system's name and its CSS (tokens and components), put into every board. */
   design: { name: string; css: string } | null
 }
 
-/** A board as the agent sends it; tweaks and interactive are optional. */
 export interface BoardInput {
   name?: unknown
   title?: unknown
@@ -68,7 +64,6 @@ function tweak(raw: unknown, board: string): MockupTweak {
   return out
 }
 
-/** Check one board from the agent; a board it already has fills in what this one leaves out (an update of one field). */
 export function board(raw: BoardInput, prev?: StoredBoard): StoredBoard {
   const name = typeof raw.name === 'string' ? raw.name.trim() : ''
   if (!BOARD_NAME.test(name)) fail(`A board's name must be a short slug (lowercase letters, digits, hyphens), got ${JSON.stringify(raw.name)}`)
@@ -86,10 +81,6 @@ export function board(raw: BoardInput, prev?: StoredBoard): StoredBoard {
   return { name, title, width, height, interactive, tweaks, html }
 }
 
-/**
- * The boards of the next version: the previous ones, with boards of the same name replaced (only the fields given),
- * new names added at the end, and `remove` taken out.
- */
 export function mergeBoards(prev: StoredBoard[], input: BoardInput[], remove: string[] = []): StoredBoard[] {
   const out = prev.filter((b) => !remove.includes(b.name))
   const seen = new Set<string>()
@@ -109,13 +100,8 @@ export function mergeBoards(prev: StoredBoard[], input: BoardInput[], remove: st
   return out
 }
 
-/** JSON safe inside a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
 
-/**
- * What every board gets first in its <head>: the design system's CSS, and `window.tweaks` (the defaults, then any
- * `#tweaks=` in the address, then what the canvas sends by postMessage, with a `tweaks` event on window each time).
- */
 export function boardPage(b: StoredBoard, design: MockupVersion['design']): string {
   const runtime = `<script>(function(){var t=${scriptJson(tweakValues(b))};try{var h=/[#&]tweaks=([^&]*)/.exec(location.hash);if(h){var v=JSON.parse(decodeURIComponent(h[1]));for(var k in v)if(k in t&&typeof v[k]===typeof t[k])t[k]=v[k]}}catch(e){}window.tweaks=t;addEventListener('message',function(e){var m=e.data;if(!m||m.type!=='cloth:tweaks'||!m.values||typeof m.values!=='object')return;for(var k in m.values)if(k in t&&typeof m.values[k]===typeof t[k])t[k]=m.values[k];dispatchEvent(new CustomEvent('tweaks',{detail:t}))})})()</script>`
   const css = design ? `<style data-cloth-design="${design.name.replace(/[^\w .-]/g, '')}">${design.css.replace(/<\/style/gi, '<\\/style')}</style>` : ''
@@ -129,8 +115,6 @@ export function boardPage(b: StoredBoard, design: MockupVersion['design']): stri
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-/** A mockup opened by its link outside Cloth (a browser, a phone): every board, scaled to fit, each opening full size. */
-/** `base` is the mockup's own path (/s/<id>/<key>): links are absolute, since the page's URL has no trailing slash for relative ones to resolve under. */
 export function overviewPage(title: string, version: number, boards: StoredBoard[], base: string): string {
   const cards = boards
     .map(

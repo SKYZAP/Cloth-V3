@@ -6,7 +6,6 @@ import { PageTitle } from '@/components/ui'
 export interface SectionTab {
   id: string
   label: ReactNode
-  /** Shown after the label; null or undefined hides it. */
   count?: string | number | null
   open(): void
   onPrefetch?(): void
@@ -14,10 +13,6 @@ export interface SectionTab {
 
 const TAB_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
 
-/**
- * The header of a section with several pages (Knowledge, Extensions, Models): its title, a switch between its pages,
- * and the open page's own buttons on the right. One look for every section's tabs.
- */
 export function SectionHeader({
   title,
   tabs,
@@ -27,7 +22,6 @@ export function SectionHeader({
 }: {
   title: string
   tabs: SectionTab[]
-  /** The open tab's id. */
   current: string
   actions?: ReactNode
   className?: string

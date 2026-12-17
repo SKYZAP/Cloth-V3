@@ -1,7 +1,6 @@
 import { DEFAULT_CODE_CHECKS } from './formatters'
 import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type Settings } from './types'
 
-/** The tiers a chat agent picks from when it delegates; model null = the chat's own model. */
 export const DEFAULT_AGENT_TIERS: AgentTier[] = [
   { id: 'light', name: 'Low', model: null, thinking: 'low', purpose: 'Mechanical edits, renames, running builds or tests, small isolated fixes.', instructions: DEFAULT_TIER_INSTRUCTIONS.light },
   { id: 'medium', name: 'Medium', model: null, thinking: 'medium', purpose: 'Standard features and bug fixes with a known cause, a few files.', instructions: DEFAULT_TIER_INSTRUCTIONS.medium },

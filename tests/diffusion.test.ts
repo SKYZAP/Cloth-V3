@@ -21,7 +21,6 @@ describe('image (diffusion) models', () => {
     expect(isImageArch('qwen3')).toBe(false)
     expect(isImageHubModel({ pipelineTag: 'text-to-image', architecture: 'qwen_image' })).toBe(true)
     expect(isImageHubModel({ pipelineTag: 'text-to-image', architecture: null })).toBe(true)
-    // A text encoder tagged text-to-image is still a language model.
     expect(isImageHubModel({ pipelineTag: 'text-to-image', architecture: 'qwen3vl' })).toBe(false)
     expect(isImageHubModel({ pipelineTag: 'text-generation', architecture: 'llama' })).toBe(false)
   })

@@ -1,11 +1,6 @@
 import { THEME_PATTERNS, type ChatTheme } from '@shared/chat-themes'
 import { FRAG, VERT, hexToRgb } from '@/components/ChatBackdrop'
 
-/*
- * Still frames of the chat background patterns, for agents' faces. One hidden WebGL canvas draws them all
- * (a page of agents would run out of WebGL contexts with one each) and each frame is kept as an image URL.
- */
-
 type Painter = { canvas: HTMLCanvasElement; gl: WebGLRenderingContext; u: Record<'colors' | 'scene' | 'shape' | 'finish', WebGLUniformLocation | null> }
 
 let painter: Painter | null | undefined
@@ -39,7 +34,6 @@ function getPainter(): Painter | null {
     shape: gl.getUniformLocation(program, 'u_shape'),
     finish: gl.getUniformLocation(program, 'u_finish')
   }
-  // The context can be lost (GPU reset, too many contexts elsewhere): start again on the next request.
   canvas.addEventListener('webglcontextlost', () => {
     painter = undefined
     cache.clear()
@@ -47,7 +41,6 @@ function getPainter(): Painter | null {
   return (painter = { canvas, gl, u })
 }
 
-/** A still of `theme` at `time`, `px` pixels square, as an image URL; null when WebGL isn't there. */
 export function patternStill(theme: ChatTheme, time: number, px: number): string | null {
   const key = `${theme.id}|${theme.colors.join()}|${time}|${px}`
   const hit = cache.get(key)

@@ -35,7 +35,6 @@ function MdLink({ href, children }: { href?: string; children?: React.ReactNode 
   return <ReplyLink href={href}>{children}</ReplyLink>
 }
 
-// Inline code naming a file in the chat's folder opens it in the file viewer (blocks end in a newline).
 function MdCode({ className, children }: { className?: string; children?: React.ReactNode }) {
   const text = extractText(children)
   if (className || text.includes('\n')) return <code className={className}>{children}</code>
@@ -46,7 +45,6 @@ function MdImg({ src, alt }: { src?: string; alt?: string }) {
   return <ReplyImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} />
 }
 
-// The wrapper draws the frame and scrolls sideways, so the table itself can fill the width.
 function MdTable({ children }: { children?: React.ReactNode }) {
   return (
     <div className="table-wrap">
@@ -57,13 +55,11 @@ function MdTable({ children }: { children?: React.ReactNode }) {
 
 function MdPre({ children }: { children?: React.ReactNode }) {
   const { streaming } = useContext(MarkdownCtx)
-  // ```mermaid blocks are drawn as diagrams.
   const mermaid = mermaidSource(children)
   if (mermaid !== null) return <Diagram source={mermaid} streaming={streaming} />
   return <CodeBlock>{children}</CodeBlock>
 }
 
-/** Module-level stable component map so React never unmounts/remounts CodeBlock, Diagram, or ReplyImage during streaming. */
 const COMPONENTS: Components = {
   a: MdLink,
   code: MdCode,
@@ -84,10 +80,6 @@ const REF_DEF_RE = /^\s{0,3}\[[^\]]+\]:\s/m
 const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})/
 const CONTINUATION_RE = /^\s*(?:[-*+]\s|\d+[.)]\s|>\s|\|| {2,}|\t)/
 
-/**
- * Splits a streaming Markdown document at safe top-level blank-line boundaries outside fenced code blocks
- * so completed paragraphs/fences stay memoized and only the live tail block re-parses on each token delta.
- */
 function splitStreamingBlocks(source: string): string[] {
   if (source.length < 600 || REF_DEF_RE.test(source)) return [source]
   const lines = source.split('\n')
@@ -130,10 +122,6 @@ function splitStreamingBlocks(source: string): string[] {
   return blocks
 }
 
-/**
- * Markdown renderer with code-copy buttons and [n] citation chips linked to RAG hits. `user`: a message the person
- * wrote: line breaks kept as typed, long lines and code wrapped, and its `/skill` and `@agent` tags shown as tokens.
- */
 export const Markdown = memo(function Markdown({ text, references, streaming, className, user }: { text: string; references?: RagHit[]; streaming?: boolean; className?: string; user?: MessageTags }) {
   const source = useMemo(() => {
     const withCites = references?.length ? text.replace(/\[(\d{1,2})\](?!\()/g, (m, n) => (Number(n) <= references.length ? `[${n}](#cite-${n})` : m)) : text
@@ -166,7 +154,6 @@ export const Markdown = memo(function Markdown({ text, references, streaming, cl
   )
 })
 
-/** A link in a reply: a file path opens in the chat's file viewer, anything else in the browser. */
 function ReplyLink({ href, children }: { href?: string; children: React.ReactNode }) {
   const file = useFileHref(href)
   if (file)
@@ -189,11 +176,6 @@ function ReplyLink({ href, children }: { href?: string; children: React.ReactNod
   )
 }
 
-/**
- * An image in a reply. Replies can be steered by what the model reads (pages, tickets, tool results), and
- * loading an image sends its address, which can carry data out. So images from the web wait for a click;
- * Cloth's own (cloth-image:, data:, blob:) show straight away.
- */
 function ReplyImage({ src, alt }: { src: string; alt: string }) {
   const remote = /^https?:/i.test(src)
   const [load, setLoad] = useState(!remote)
@@ -203,7 +185,6 @@ function ReplyImage({ src, alt }: { src: string; alt: string }) {
   try {
     host = new URL(src).host
   } catch {
-    /* show the raw address */
   }
   return (
     <button
@@ -278,7 +259,6 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The text of a ```mermaid code block, or null for any other block. */
 function mermaidSource(children: React.ReactNode): string | null {
   const code = (Array.isArray(children) ? children[0] : children) as { props?: { className?: string; children?: React.ReactNode } } | null
   if (!code?.props || !/\blanguage-mermaid\b/.test(code.props.className ?? '')) return null

@@ -37,15 +37,12 @@ describe('external MCP servers', () => {
     const img = await byName.mcp__echo__pixel.execute('t2', {})
     expect(img.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png' })
     await expect(byName.mcp__echo__fail.execute('t3', {})).rejects.toThrow('it broke')
-    // Each call lands in the MCP page's live log, newest first.
     expect(services.mcpClients.calls().map((c) => [c.peer, c.tool, c.ok, c.direction])).toEqual([
       ['echo', 'fail', false, 'out'],
       ['echo', 'pixel', true, 'out'],
       ['echo', 'echo', true, 'out']
     ])
-    // A chat that didn't turn the server on gets nothing.
     expect(services.mcpClients.tools({ collectionIds: [], skillsEnabled: false, workspace: null, mcpServers: [] })).toEqual([])
-    // Once stopped, the MCP page still knows what it offers.
     await services.mcpClients.stopAll()
     const idle = services.mcpClients.status().find((s) => s.id === 'mcs_echo')!
     expect(idle.state).toBe('off')
@@ -82,7 +79,6 @@ describe('external MCP servers', () => {
       const chat = services.chat.create({ model: { providerId: provider.id, modelId: 'faux-1' }, knowledgeEnabled: false })
       expect(chat.mcpServers).toBeNull()
       await services.chat.send(chat.id, 'use the echo tool')
-      // The call waits for approval.
       let pending = services.chat.pendingApprovals(chat.id)
       for (let i = 0; i < 100 && !pending.length; i++) {
         await new Promise((r) => setTimeout(r, 50))
@@ -98,7 +94,6 @@ describe('external MCP servers', () => {
       expect(JSON.stringify(toolResult)).toContain('echo: from chat')
       expect(events.some((e) => e.channel === 'mcpClients')).toBe(true)
 
-      // Turned off for this chat: no tools.
       services.chat.update(chat.id, { mcpServers: [] })
       expect(JSON.parse(services.runtime.toolDefinitions({ collectionIds: [], skillsEnabled: false, workspace: null, mcpServers: [] })).some((t: { name: string }) => t.name.startsWith('mcp__'))).toBe(false)
     } finally {
@@ -120,7 +115,6 @@ describe('external MCP servers', () => {
     expect(await until('off')).toBe('off')
     services.settings.update({ mcpClients: [echo()] })
     expect(await until('ready')).toBe('ready')
-    // Start-up starts every switched-on server.
     await services.mcpClients.stopAll()
     expect(state()).toBe('off')
     await services.mcpClients.startAll()
@@ -151,12 +145,10 @@ describe('external MCP servers', () => {
     try {
       const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
       const chat = services.chat.create({ model: { providerId: provider.id, modelId: 'faux-1' }, knowledgeEnabled: false })
-      // The chat's setup lists the server's tools even while they wait behind mcp_discover.
       const setup = await services.chat.setup(chat.id)
       expect(setup.tools.filter((t) => t.name.startsWith('mcp__echo__'))).toHaveLength(33)
       await services.chat.send(chat.id, 'use the echo tool')
       for (let i = 0; i < 200 && services.chat.isRunning(chat.id); i++) await new Promise((r) => setTimeout(r, 50))
-      // The tool runs (before the fix it was missing until the next message, so the call failed).
       expect(seen).toHaveLength(3)
       const results = JSON.stringify(seen[2].messages.filter((m) => m.role === 'toolResult'))
       expect(results).toContain('echo: after discover')

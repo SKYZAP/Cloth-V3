@@ -19,7 +19,6 @@ import { ChatView } from './chat/ChatView'
 import { SPRING_PRESS, chatMessagesCache } from './chat/state'
 
 const COLLAPSED_KEY = 'cloth.projects.collapsed'
-/** The collapse key for the chats that belong to no project. */
 const LOOSE = 'chats'
 const LIST_HIDDEN_KEY = 'cloth.chat.listHidden'
 const ARCHIVED_OPEN_KEY = 'cloth.chat.archivedOpen'
@@ -36,7 +35,6 @@ function prefetchChat(sessionId: string): void {
     .finally(() => chatPrefetchInflight.delete(sessionId))
 }
 
-/** A chat row's hover action (on phones always shown). */
 function RowAction({ label, danger, onClick, children }: { label: string; danger?: boolean; onClick(): void; children: ReactNode }) {
   return (
     <button
@@ -70,13 +68,11 @@ function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {
-    /* storage unavailable */
   }
 }
 
 export function ChatPage() {
   const [sessions, setSessions] = useState<ChatSession[]>([])
-  // Only say there are no chats once the list has actually loaded (not while the phone is reconnecting).
   const [loaded, setLoaded] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('cloth.chat') || null)
   const runningIds = useChatRuntime((s) => s.runningIds)
@@ -87,7 +83,6 @@ export function ChatPage() {
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState(false)
   const side = useSideBySide()
-  // The chat list folds away (Ctrl+Shift+B; Ctrl+B folds the page sidebar) so the conversation can take the room; remembered per device.
   const [listHidden, setListHidden] = useState(() => readJson<boolean>(LIST_HIDDEN_KEY, false))
   useEffect(() => writeJson(LIST_HIDDEN_KEY, listHidden), [listHidden])
 
@@ -99,12 +94,10 @@ export function ChatPage() {
   }
   useEffect(() => {
     void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
     if (reconnectTick > 0) void api.chat.list().then(setSessions).catch(() => undefined)
   }, [reconnectTick])
-  // Another screen (first-run setup) made a chat and asked for it: reload the list and show it.
   const chatToOpen = useApp((s) => s.chatToOpen)
   useEffect(() => {
     if (!chatToOpen) return
@@ -122,7 +115,6 @@ export function ChatPage() {
     try {
       if (activeId) localStorage.setItem('cloth.chat', activeId)
     } catch {
-      /* storage unavailable */
     }
     useApp.getState().setActiveChatId(activeId)
     if (!isMobile) void api.chat.setActive(activeId).catch(() => undefined)
@@ -130,11 +122,9 @@ export function ChatPage() {
 
   useEvent('chat', (e) => {
     if (e.type === 'end') {
-      // The list shows each chat's latest line and order by activity. (Queue draining & running state live in useChatRuntimeBridge.)
       void api.chat.list().then(setSessions)
     }
     if (e.type === 'title') setSessions((ss) => ss.map((s) => (s.id === e.sessionId ? { ...s, title: e.title } : s)))
-    // Setup is shared between chats: one chat's change shows in the others.
     if (e.type === 'setup') void api.chat.list().then(setSessions)
   })
 
@@ -161,7 +151,6 @@ export function ChatPage() {
     if (choice !== 'confirm') return
     await destroy(id)
   }
-  /** Delete a chat already confirmed (in its dialog, or in the list's menu). */
   const destroy = async (id: string) => {
     const title = sessions.find((s) => s.id === id)?.title
     if (!(await attempt(async () => (await api.chat.remove(id), true)))) return
@@ -169,23 +158,19 @@ export function ChatPage() {
     setSessions(rest)
     if (activeId === id) setActiveId(rest.find((s) => !s.archivedAt)?.id ?? rest[0]?.id ?? null)
     if (title) useApp.getState().toast(`“${title}” deleted`, 'info')
-    // After its view has gone (which keeps what was in the box on the way out).
     setTimeout(() => forgetUnsent(id))
   }
 
-  /** Archive a chat (hidden from its project, every message kept) or bring it back; archiving offers Undo. */
   const archive = async (id: string, on: boolean) => {
     const s = await attempt(() => api.chat.update(id, { archivedAt: on ? Date.now() : null }))
     if (!s) return
     setSessions((ss) => ss.map((x) => (x.id === id ? s : x)))
     if (on) {
-      // The open chat steps aside to the next one still in the list.
       if (activeId === id && side) setActiveId(sessions.find((x) => x.id !== id && !x.archivedAt)?.id ?? id)
       useApp.getState().toast(`“${s.title}” archived`, 'info', { label: 'Undo', run: () => void archive(id, false).then(() => setActiveId(id)) })
     }
   }
 
-  // Projects: collapsible groups of chats, remembered per device.
   const [projects, setProjects] = useState<Project[]>([])
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(readJson<string[]>(COLLAPSED_KEY, [])))
   const [editing, setEditing] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null })
@@ -205,13 +190,11 @@ export function ChatPage() {
   const q = filter.trim().toLowerCase()
   const shown = sessions.filter((s) => !q || s.title.toLowerCase().includes(q) || !!s.preview?.toLowerCase().includes(q))
 
-  // Ctrl+N starts a chat (in the current chat's project); Ctrl+K jumps to the chat search.
   const search = useRef<HTMLInputElement>(null)
   const pageKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   pageKeyRef.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null
     const editing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm'))
-    // Alt+↑/↓ moves the open chat up or down its group (its place is then set by hand).
     if (!editing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && active && !active.archivedAt && !q) {
       e.preventDefault()
       const list = ordered(live.filter((c) => groupOf(c) === groupOf(active)))
@@ -253,7 +236,6 @@ export function ChatPage() {
   const known = new Set(projects.map((p) => p.id))
   const listed = shown.filter((s) => !s.archivedAt)
   const archivedChats = shown.filter((s) => !!s.archivedAt)
-  // Background jobs sit under the chat that started them while it's listed; otherwise they're listed like any chat.
   const listedIds = new Set(listed.map((s) => s.id))
   const jobParent = (s: ChatSession) => (s.origin?.kind === 'job' && listedIds.has(s.origin.parentId) ? s.origin.parentId : null)
   const jobsOf = new Map<string, ChatSession[]>()
@@ -270,10 +252,8 @@ export function ChatPage() {
   }
   const live = listed.filter((s) => !jobParent(s))
   const loose = ordered(live.filter((s) => !s.projectId || !known.has(s.projectId)))
-  /** The group a chat shows in: its project, or LOOSE. */
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : LOOSE)
 
-  /** Move a chat to a project (null: out of any). It goes to the top of its new group, newest first. */
   const moveTo = async (c: ChatSession, projectId: string | null) => {
     const p = projects.find((x) => x.id === projectId)
     const next = await attempt(() => api.chat.update(c.id, { projectId, sortOrder: null, ...(p?.folder && !c.workspace ? { workspace: p.folder } : {}) }))
@@ -283,13 +263,11 @@ export function ChatPage() {
     useApp.getState().toast(`Moved to ${p?.name ?? 'Chats'}`, 'info')
     return next
   }
-  /** Save a group's order by hand. */
   const saveOrder = async (ids: string[], clear: string[] = []) => {
     const next = await attempt(() => api.chat.reorder(ids, clear))
     if (next) setSessions(next)
   }
 
-  // Right-click menus (a chat, or a group's heading) and renaming a chat in place in the list.
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; entries: MenuEntry[]; label: string } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const rename = async (c: ChatSession, title: string) => {
@@ -334,8 +312,6 @@ export function ChatPage() {
     ], p?.name ?? 'Chats')
   }
 
-  // Dragging a chat: between chats sets its place by hand; onto a project's heading moves it there. Starts after a
-  // 4px move so a click still opens the chat; Esc cancels. Not on phones (the list scrolls by touch) or while searching.
   type Drop = { group: string; before?: string; after?: string }
   const [drag, setDrag] = useState<{ id: string; title: string; x: number; y: number; target: Drop | null } | null>(null)
   const dragged = useRef(false)
@@ -391,7 +367,6 @@ export function ChatPage() {
       window.removeEventListener('keydown', key, true)
       setDrag(null)
       if (!on) return
-      // The click that ends a drag doesn't open the chat.
       dragged.current = true
       setTimeout(() => (dragged.current = false), 0)
       if (drop && target) void dropChat(c, target)
@@ -409,11 +384,9 @@ export function ChatPage() {
     window.addEventListener('pointercancel', cancel)
     window.addEventListener('keydown', key, true)
   }
-  // The Archived section: closed by default; a search opens it on its matches.
   const [archivedOpen, setArchivedOpen] = useState(() => readJson<boolean>(ARCHIVED_OPEN_KEY, false))
   useEffect(() => writeJson(ARCHIVED_OPEN_KEY, archivedOpen), [archivedOpen])
 
-  /** A chat's row, then its background jobs' rows indented under it. */
   const rows = (s: ChatSession, nested: boolean) => (
     <Fragment key={s.id}>
       {row(s, nested)}
@@ -460,7 +433,6 @@ export function ChatPage() {
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return
           if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), setActiveId(s.id), setOpen(true))
-          // The menu key or Shift+F10 opens the same menu as a right-click, under the row.
           if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
             e.preventDefault()
             const b = e.currentTarget.getBoundingClientRect()
@@ -548,9 +520,7 @@ export function ChatPage() {
       >
         {projects.map((p) => {
           const chats = ordered(live.filter((s) => s.projectId === p.id))
-          // While searching, only projects with matches show, opened up.
           if (filter && !chats.length) return null
-          // An empty project is just its header (its + starts a chat), with nothing to fold.
           const isCollapsed = !filter && chats.length > 0 && collapsed.has(p.id)
           return (
             <div key={p.id}>
@@ -637,7 +607,6 @@ export function ChatPage() {
         onSaved={(p) => {
           setEditing({ open: false, project: null })
           void loadProjects()
-          // A new folder may have moved chats with it.
           void load()
           setCollapsed((c) => toggled(c, p.id, false))
         }}

@@ -17,7 +17,6 @@ describe('Spec → Ship on its own', () => {
 
   it('stops for the person when a must-fix finding is still open, or when switched off', () => {
     expect(autoAdvances(gate('review', [mustFix('open')]), flow())).toBe(false)
-    // A finding from before statuses existed counts as open.
     expect(autoAdvances(gate('review', [mustFix()]), flow())).toBe(false)
     expect(autoAdvances(gate('build'), flow({ autoContinue: false }))).toBe(false)
     expect(autoAdvances(undefined, flow())).toBe(false)
@@ -41,17 +40,14 @@ describe('the review stage', () => {
     const text = workflowSection(flow()) ?? ''
     expect(text).toContain('start two checks in one turn (`task`, kind check')
     expect(text).toContain('- Spec: drive every criterion')
-    // The break check also covers what else the change could break (the old safety check).
     expect(text).toContain('- Break: break it')
     expect(text).toContain('check what depends on what changed')
     expect(text).toContain('review the diff yourself')
     expect(text).not.toContain('second opinion')
-    // Findings must be reachable by real callers; fixes keep to public APIs and leave the project's mocks alone.
     expect(text).toContain('a failure a real caller can reach')
     expect(text).toContain('the libraries\' public APIs')
     expect(text).toContain('no edits to existing test helpers or mocks')
     expect(text).toContain('At most two rounds')
-    // Work happens without the person; they are told when it's done.
     expect(text).toContain('Work on your own.')
     expect(stageNote('done', 'x')).toContain('Report in a short message')
     expect(stageNote('done', 'x')).toContain('docs/specs/FINDINGS.md')

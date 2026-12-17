@@ -59,7 +59,6 @@ function size(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-/** Extract leading YAML frontmatter (`--- ... ---`) into compact key/value pairs and remaining Markdown body. */
 function splitFrontmatter(raw: string): { meta: [string, string][]; body: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)
   if (!m) return { meta: [], body: raw }
@@ -71,7 +70,6 @@ function splitFrontmatter(raw: string): { meta: [string, string][]; body: string
   return { meta, body: raw.slice(m[0].length) }
 }
 
-/** The chat's folder (or its container copy) as a live-updating tree, with code, image, and Markdown preview. */
 export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: { sessionId: string; visible: boolean; onAttach(f: WorkspaceFile): void; onInsert(path: string): void; onPickFolder(): void }) {
   const cached = treeCache.get(sessionId)
   const [root, setRoot] = useState<WorkspaceRoot | null>(() => cached?.root ?? null)
@@ -93,7 +91,6 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
   const refreshSeq = useRef(0)
   const searchSeq = useRef(0)
 
-  // Keep per-session tree cached across chat switches.
   useEffect(() => {
     lruSet(treeCache, sessionId, { root, dirs, open: [...open] }, 20)
   }, [sessionId, root, dirs, open])
@@ -109,7 +106,6 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
         if (dir === '') {
           setError(err instanceof Error ? err.message : String(err))
         } else {
-          // Expanded subfolder was removed or renamed on disk: prune it cleanly.
           setDirs((d) => {
             if (!(dir in d)) return d
             const next = { ...d }
@@ -141,10 +137,8 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
           setDirs({})
           return
         }
-        // Re-read root + every expanded folder (external edits, terminal commands, or agent writes).
         const folders = ['', ...openRef.current]
         await Promise.all(folders.map((d) => load(d)))
-        // Also keep the currently previewed file fresh in place without resetting scroll/view mode.
         const currentFile = fileRef.current
         if (currentFile && seq === refreshSeq.current) {
           try {
@@ -182,7 +176,6 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
     if (visible) void refresh(true)
   }, [visible, sessionId, refresh])
 
-  // Live OS file watcher while this Files tab is visible and has a folder.
   const watchRoot = root?.path ?? null
   useEffect(() => {
     if (!visible || !watchRoot) return
@@ -192,7 +185,6 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
     }
   }, [visible, watchRoot, sessionId])
 
-  // Refresh immediately when the watcher reports workspace changes.
   useEvent('panel', (e) => {
     if (e.sessionId === sessionId && e.type === 'files-changed' && visible) {
       void refresh(true)
@@ -200,7 +192,6 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
     }
   })
 
-  // Refresh after chat turns or workspace setup changes as a fallback (e.g. remote/mobile or container init).
   useEvent('chat', (e) => {
     if (e.sessionId === sessionId && (e.type === 'end' || e.type === 'setup') && visible) {
       void refresh(true)
@@ -208,7 +199,6 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
     }
   })
 
-  // Catch up whenever the user switches back to Cloth.
   useEffect(() => {
     if (!visible) return
     const onFocus = () => void refresh(true)
@@ -255,13 +245,11 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
       setFile(f)
     }
   }
-  // A file clicked in the chat (a path in a reply, a tool's changed file): show it once this tab is on screen.
   const request = useSetupNav((n) => n.file)
   useEffect(() => {
     if (!request || !visible) return
     takeWorkspaceFile(request.seq)
     void preview(request.path)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.seq, visible])
 
   const q = filter.trim()
@@ -436,7 +424,6 @@ function Preview({
   const [copied, setCopied] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
 
-  // Reset scroll when switching to a different file.
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0
   }, [file.path])

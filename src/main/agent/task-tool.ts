@@ -11,15 +11,12 @@ import { parseOutcome } from './chat-text'
 import { agentScope } from './session-config'
 import { JOB_INSTRUCTIONS, SUBAGENT_INSTRUCTIONS, type AgentRunOptions, resolveDelegation, resolveModelArg, throttle, AgentRuntime } from './runtime'
 
-/** The `task` tool: run a subagent with a fresh context and a scoped toolset. */
 export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt'>): AgentTool<any, ToolDetails> {
   const tiers = parent.scope.autoTiers ? rt.tiers() : []
   const steps = !!parent.scope.sessionId && !parent.scope.depth
   const flowNow = parent.scope.workflow?.()
-  // Spec → Ship and OpenSpec wait on every job's report, and a container chat's jobs share its copy: there jobs run in the turn.
   const guided = (!!flowNow && flowNow.stage !== 'done') || (!!parent.scope.openspec?.() && parent.scope.openspec()!.step !== 'done')
   const background = !!rt.jobs && steps && !parent.scope.container && !guided
-  // A job that changes files can work in a git copy of its own (Spec → Ship's build and review stages always do).
   const isolation = maxDelegatedAccess(rt.subagentSettings()) !== 'reader' && !!parent.scope.workspace && !parent.scope.container && flowNow?.stage !== 'build' && flowNow?.stage !== 'review'
   return {
     name: 'task',
@@ -71,29 +68,24 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
         : {})
     }),
     execute: async (id, params, signal, onUpdate) => {
-      // `role` is what older turns sent (scout, worker, verifier); it maps onto access and kind.
       const p = params as { description: string; prompt: string; access?: AgentAccess; kind?: 'build' | 'check'; role?: SubagentRun['role']; agent?: string; tier?: string; model?: string; step?: number; continueFrom?: string; background?: boolean; worktree?: boolean }
       const cfg = rt.subagentSettings()
       const named = p.agent ? rt.ws.agents?.byName(p.agent) : null
       if (p.agent && !named) throw new Error(`There is no agent called "${p.agent}". Run a plain job with an access level instead.`)
-      // What was asked (a saved agent's own level, else the job's), capped by Settings → Subagents and by what the chat itself may do.
       const asked: AgentAccess = named ? accessOf(named) : (p.access ?? (p.role === 'worker' ? 'operator' : 'reader'))
       const chatAccess: AgentAccess = parent.scope.fileAccess !== 'write' ? 'reader' : parent.scope.shell ? 'operator' : 'writer'
       const limit = capAccess(maxDelegatedAccess(cfg), chatAccess)
       const access = capAccess(asked, limit)
       const why = limit === chatAccess && chatAccess !== maxDelegatedAccess(cfg) ? (chatAccess === 'reader' ? 'this chat can only read right now' : 'this chat can’t run commands') : 'Settings → Subagents limits what delegated jobs may do'
-      // Asking for more than may be given is refused with the reason, so the agent can plan around it instead of being quietly capped.
       if (!named && p.access && access !== p.access) {
         throw new Error(`A job from this chat can be at most a ${accessLabel(limit)} (${why}), so access "${p.access}" isn’t allowed. Ask for "${limit}"${limit === 'reader' ? '' : ' or less'}, or tell the user what you’d need.`)
       }
       const capped = named && access !== asked ? `Ran as a ${accessLabel(access)} rather than the agent’s own ${accessLabel(asked)}: ${why}.` : ''
       if (p.background && !background) throw new Error('Background jobs aren’t available here: run it without background, and wait for its report.')
       if (p.worktree && !isolation) throw new Error('A worktree of its own isn’t available here: run it without worktree.')
-      // A check runs things, so it needs a chat that may run commands; without that it is a reader.
       const verify = !named && (p.kind === 'check' || p.role === 'verifier') && !!parent.scope.shell && !!parent.scope.workspace
       const role: SubagentRun['role'] = verify ? 'verifier' : access === 'reader' ? 'scout' : 'worker'
       const nextDepth = (parent.scope.depth ?? 0) + 1
-      // Bounded recursive delegation: depth-1 worker leads may delegate leaf scout/verifier sub-tasks (depth 2), never deeper.
       const canRecurse = nextDepth < 2 && !!parent.scope.subagents && role === 'worker'
       let scope: ToolScope = {
         ...parent.scope,
@@ -108,13 +100,10 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
           await rt.ws.mcp.ensure(scope.mcpServers)
         }
       }
-      // Spec → Ship reviewers read the change and the spec: no browser, web, knowledge, MCP or custom tools to wander into.
       if (parent.scope.workflow?.()?.stage === 'review' && role === 'scout') {
         scope = { ...scope, mcpServers: [], webEnabled: false, knowledgeEnabled: false, customTools: false, computerUse: false, images: false }
       }
       const usable = (m: ModelRef | null | undefined): m is ModelRef => !!m && rt.providers.list().some((pr) => pr.id === m.providerId && pr.enabled)
-      // The tier asked for, the agent's own model and effort, its tier, then Settings → Subagents and the chat.
-      // A plain job (no saved agent) goes straight from the tier to Settings → Subagents and the chat.
       const delegation = resolveDelegation({
         tierArg: p.tier,
         autoTiers: !!parent.scope.autoTiers,
@@ -125,7 +114,6 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
         usable
       })
       const { thinking, tier } = delegation
-      // A model the call names wins; otherwise checks run on the review model when one is set (a second family catches what the builder's own misses).
       const pinned = resolveModelArg(p.model, rt.providers.list())
       const note = [delegation.note, pinned.note].filter(Boolean).join(' ') || undefined
       const model = pinned.model ?? (role === 'verifier' && usable(cfg.reviewModel) ? cfg.reviewModel : delegation.model)
@@ -140,7 +128,6 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
         ...(tier ? { tier: tier.id, tierName: tier.name } : {}),
         ...step
       }
-      // In the background: a chat of its own runs the job and reports back here when it ends; this call returns now.
       if (p.background && rt.jobs && parent.scope.sessionId) {
         const most = Math.max(1, cfg.maxParallel)
         const busy = rt.jobs.running(parent.scope.sessionId)
@@ -164,7 +151,6 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
           details: { subagent: { ...base, blocks: [], running: false, chatId: started.chatId, ...(started.branch ? { branch: started.branch } : {}) } } as unknown as ToolDetails
         }
       }
-      // Show the job as an agent run straight away: until its first update it would be a plain tool card.
       onUpdate?.({ content: [{ type: 'text', text: 'Starting…' }], details: { subagent: { ...base, blocks: [], running: true } } as unknown as ToolDetails })
       const release = await rt.subagentSlot(signal, () =>
         onUpdate?.({ content: [{ type: 'text', text: 'Queued…' }], details: { subagent: { ...base, blocks: [], running: true, queued: true } } as unknown as ToolDetails })
@@ -173,14 +159,10 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
       const job = p.description || named?.name || 'Subagent'
       if (named) rt.ws.agents?.jobStarted(named.id, job)
       let files: string[] = []
-      // Spec → Ship builds tickets in parallel: a worker gets its own git checkout, merged back when it ends (in Review
-      // too, where workers fix what the checks proved). A verifier gets a throwaway checkout with the change as it
-      // stands, uncommitted files included, and may change anything there for its probes.
       const flow = parent.scope.workflow?.()
       let tree: WorkerTree | null = null
       let treeNote = ''
       const inFlow = flow?.stage === 'build' || flow?.stage === 'review'
-      // Asked for in any chat: its own checkout, merged back when it ends, as in Spec → Ship.
       const ownTree = !inFlow && !!p.worktree && role !== 'scout'
       if ((inFlow || ownTree) && (role === 'worker' || role === 'verifier') && scope.workspace && !scope.container) {
         const label = role === 'verifier' ? `check ${p.description || ''}`.trim() : p.description || 'ticket'
@@ -203,11 +185,9 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
         if (tree && role === 'verifier') await copyWorkingChanges(tree).catch((err) => (treeNote = `Its copy may miss uncommitted changes (${errorMessage(err)}).`))
         if (tree) {
           scope = { ...scope, workspace: tree.workspace, ...(role === 'verifier' ? { fileAccess: 'write' as const } : {}) }
-          // Going on by itself, work in its own copy doesn't stop for approvals (risky actions still ask in Manual).
           if (inFlow && flow!.autoContinue !== false) scope = { ...scope, autoApprove: () => 'all' }
         }
       }
-      // Live progress for the chat, at most four updates a second.
       const progress = throttle((run: SubagentRun) => onUpdate?.({ content: [{ type: 'text', text: 'Working…' }], details: { subagent: run } as unknown as ToolDetails }), 250)
       const { result, changes } = await runAsCall(id, 'task', signal, () =>
         rt.run({
@@ -236,7 +216,6 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
           scope,
           thinking,
           signal,
-          // A ticket is a whole vertical slice: Build workers get more room than a quick job, and so do checks that drive the app.
           maxTurns: Math.max(1, cfg.maxTurns, tree ? 80 : 0, role === 'verifier' ? 40 : 0),
           onEvent: (turn, now) => {
             files = now.files
@@ -264,10 +243,8 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
       if (named) rt.providers.usage.agentRun(named.id, role, Date.now() - started, true)
       if (named) rt.ws.agents?.jobEnded(named.id, job, true)
       for (const c of changes) if (!files.includes(c.path)) files = [...files, c.path]
-      // Its own checkout: commit and merge back. Its changes are commits now, so they aren't offered for undo.
       let merged = ''
       if (tree && role === 'verifier') {
-        // A check's copy is thrown away: its probes and scratch files never reach the chat's folder.
         await removeWorkerTree(tree, true).catch((err) => console.warn('[cloth] removing a check copy failed:', errorMessage(err)))
         files = []
       } else if (tree) {
@@ -283,7 +260,6 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
               ['merge-conflict']
             )
           }
-          // Auto-invoke a scoped merge-conflict resolver worker once when enabled (default on).
           if (cfg.autoResolveConflicts !== false && !signal?.aborted && parent.scope.workspace) {
             const resolverTree = await createWorkerTree(parent.scope.workspace, WORKTREES_DIR, { slug: 'merge-fix', label: `resolve ${t.branch}`, id: `${id}_fix`, from: t.branch }).catch(() => null)
             if (resolverTree) {
@@ -321,7 +297,6 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
       }
       const report = result.text || '(the subagent finished without a report)'
       const outcome = role === 'verifier' ? undefined : parseOutcome(result.text)
-      // A check counts only with its verdict and proof: a report without them is a gap, never a pass.
       const check = role === 'verifier' ? parseCheckReport(result.text) : null
       const notes = [note, capped, treeNote, merged, check ? checkNote(check) : ''].filter(Boolean)
       const keep = tree ? [] : changes

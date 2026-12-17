@@ -8,7 +8,6 @@ import { SplitBack } from './SplitView'
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline'
 
 const variants: Record<Variant, string> = {
-  // Disabled turns grey rather than faded crimson, so it can't be mistaken for a ready primary button.
   primary: 'bg-crimson text-white hover:bg-crimson-hi shadow-[0_0_0_1px_rgb(255_255_255/0.06)_inset] disabled:bg-elev-2 disabled:text-dim disabled:shadow-none disabled:opacity-100',
   secondary: 'bg-elev-2 text-fg border border-line hover:bg-hover hover:border-line-strong',
   outline: 'border border-line text-muted hover:text-fg hover:border-line-strong hover:bg-elev',
@@ -89,10 +88,9 @@ export function Select({ className, children, pill, ...rest }: SelectHTMLAttribu
 }
 const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236c6c76' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`
 
-/** The visible label of the setting row a control sits in; a Switch with no name of its own takes it. */
 export const RowLabel = createContext<string | undefined>(undefined)
 
-export function Switch({ checked, onChange, label, ariaLabel, disabled }: { checked: boolean; onChange(v: boolean): void; label?: ReactNode; /** Its name when no visible label says it (a row label beside it). */ ariaLabel?: string; disabled?: boolean }) {
+export function Switch({ checked, onChange, label, ariaLabel, disabled }: { checked: boolean; onChange(v: boolean): void; label?: ReactNode; ariaLabel?: string; disabled?: boolean }) {
   const rowLabel = useContext(RowLabel)
   ariaLabel ??= label ? undefined : rowLabel
   return (
@@ -124,7 +122,6 @@ const tones: Record<Tone, string> = {
   dim: 'bg-transparent text-dim border-line'
 }
 
-/** A short status or count label. `pill`: fully rounded, for values that sit in a row (timings, ranks, names). */
 export function Badge({ tone = 'neutral', pill, children, className, title }: { tone?: Tone; pill?: boolean; children: ReactNode; className?: string; title?: string }) {
   return (
     <span title={title} className={clsx('inline-flex items-center gap-1 border px-1.5 py-px text-micro font-medium leading-4 whitespace-nowrap', pill ? 'rounded-full px-2' : 'rounded', tones[tone], className)}>
@@ -133,7 +130,6 @@ export function Badge({ tone = 'neutral', pill, children, className, title }: { 
   )
 }
 
-/** A toggle pill for filters and multi-choice picks; `on` marks it chosen. */
 export function Chip({ on, onClick, children, className }: { on: boolean; onClick(): void; children: ReactNode; className?: string }) {
   return (
     <button
@@ -151,7 +147,6 @@ export function Chip({ on, onClick, children, className }: { on: boolean; onClic
   )
 }
 
-/** A status dot. `label` names it for screen readers when nothing beside it says the same; `className` may set its own colour (a provider's). */
 export function Dot({ tone = 'neutral', pulse, label, className }: { tone?: Tone; pulse?: boolean; label?: string; className?: string }) {
   const color = { neutral: 'bg-dim', crimson: 'bg-crimson', danger: 'bg-danger', ok: 'bg-ok', warn: 'bg-warn', info: 'bg-info', dim: 'bg-line-strong' }[tone]
   return (
@@ -239,7 +234,6 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
       ;(first ?? panel).focus()
     }
     const onKey = (e: KeyboardEvent) => {
-      // A dialog opened from this one is on top: Escape and Tab are its.
       const dialogs = document.querySelectorAll('[aria-modal="true"]')
       if (panel && dialogs.length > 1 && dialogs[dialogs.length - 1] !== panel) return
       if (e.key === 'Escape') {
@@ -309,7 +303,6 @@ export function Spinner({ size = 14, className }: { size?: number; className?: s
   return <Loader2 size={size} className={clsx('animate-spin text-dim', className)} />
 }
 
-/** The one title style for top-level pages (Dashboard, Boards, Agents, …): no description under it. */
 export function PageTitle({ children, className }: { children: ReactNode; className?: string }) {
   return <h1 className={clsx('truncate text-title font-semibold tracking-tight', className)}>{children}</h1>
 }
@@ -327,14 +320,10 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
   )
 }
 
-/** Left-hand list column used by several pages. */
-/** A list beside its detail. `frame`: the list sits on the window frame (no surface or divider of its own), beside a detail drawn as its own card. */
 export function ListPane({ header, children, width = 272, frame = false }: { header: ReactNode; children: ReactNode; width?: number; frame?: boolean }) {
   const side = useSideBySide()
   const onFrame = frame && side
   if (onFrame)
-    // On the grey frame: a raised card with a gap around it, so it doesn't merge with the sidebar.
-    // Inside, hover and selected shades step up one level so rows still show against the card.
     return (
       <div className="flex h-full shrink-0 flex-col pb-2 pr-2" style={{ width }}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden raised rounded-xl border border-line">
@@ -352,7 +341,6 @@ export function ListPane({ header, children, width = 272, frame = false }: { hea
 }
 
 export function ListItem({ active, onClick, children, className }: { active?: boolean; onClick?(): void; children: ReactNode; className?: string }) {
-  // A narrow phone shows the list on its own, so nothing reads as selected there.
   const side = useSideBySide()
   return (
     <div

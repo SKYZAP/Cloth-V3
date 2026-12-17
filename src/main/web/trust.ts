@@ -5,12 +5,10 @@ import { connect, getCACertificates, rootCertificates, setDefaultCACertificates,
 import type { CertificateInfo, NetworkCheck, NetworkProbe } from '@shared/types'
 import { trustedCertificates, webCaBundlePath } from './transport'
 
-/** Variables programs Cloth starts read for extra trust: Node, Python (pip, uv, requests), curl-style tools. */
 const ENV_KEYS = ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'] as const
 
 let startupEnv: Record<string, string | undefined> | null = null
 
-/** What the person calls the operating system's certificate store. */
 export function systemStoreName(platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'the macOS Keychain' : 'the system certificates'
 }
@@ -18,13 +16,6 @@ export function systemStoreName(platform: NodeJS.Platform = process.platform): s
 const pemBlocks = (text: string) => text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? []
 const commonName = (dn: string) => /CN=([^\n,]+)/.exec(dn)?.[1]?.trim() ?? dn.split('\n')[0]
 
-/**
- * Trust, across Cloth, what this computer trusts (Node's roots, NODE_EXTRA_CA_CERTS, and Windows' store or the macOS
- * Keychain, where antivirus and company proxies install theirs) plus the certificate set in Settings → Network: every
- * HTTPS call the app makes (model providers, web search, MCP, updates, the skills registry) and, when a certificate is set,
- * every program it starts (the shell tool, terminals, MCP servers). Returns an error message when the file can't be used;
- * the computer's own certificates are trusted then all the same.
- */
 export function applyNetworkCertificate(path: string, dataDir: string): string | null {
   startupEnv ??= Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
   for (const k of ENV_KEYS) {
@@ -48,13 +39,11 @@ export function applyNetworkCertificate(path: string, dataDir: string): string |
     try {
       setDefaultCACertificates(base)
     } catch {
-      /* keep Node's own list */
     }
     return err instanceof Error ? err.message : String(err)
   }
 }
 
-/** What a certificate file holds, for Settings → Network to show before (and after) it is used. */
 export function certificateInfo(path: string): CertificateInfo {
   try {
     const blocks = pemBlocks(readFileSync(resolve(path.trim()), 'utf8'))
@@ -67,7 +56,6 @@ export function certificateInfo(path: string): CertificateInfo {
   }
 }
 
-/** Sites the check connects to: ones setup needs first (model providers, GitHub). */
 export const CHECK_HOSTS = ['api.openai.com', 'api.anthropic.com', 'github.com']
 
 let publicRootsCache: Set<string> | null = null
@@ -75,18 +63,12 @@ function publicRoots(): Set<string> {
   return (publicRootsCache ??= new Set(rootCertificates.map((pem) => new X509Certificate(pem).fingerprint256)))
 }
 
-/** The certificate at the top of what the site sent (the root, or the last one it sent when the root is left out). */
 function topOf(cert: DetailedPeerCertificate): DetailedPeerCertificate {
   let c = cert
   for (let i = 0; i < 10 && c.issuerCertificate && c.issuerCertificate !== c && c.issuerCertificate.fingerprint256 !== c.fingerprint256; i++) c = c.issuerCertificate
   return c
 }
 
-/**
- * Connect to one site and look at who signed what came back. Verification is off for this one handshake only so an
- * untrusted chain can be read and named; nothing is sent over it, and whether the chain is trusted is still reported
- * (socket.authorized checks it against the same trust everything else uses).
- */
 export function probeHost(host: string, timeoutMs = 8000): Promise<NetworkProbe> {
   return new Promise((done) => {
     const socket = connect({ host, port: 443, servername: host, rejectUnauthorized: false, timeout: timeoutMs })
@@ -99,7 +81,6 @@ export function probeHost(host: string, timeoutMs = 8000): Promise<NetworkProbe>
       if (!cert?.raw) return finish({ host, state: 'error', error: 'The site sent no certificate' })
       const top = topOf(cert)
       const issuer = commonName(top.issuer ? Object.entries(top.issuer).map(([k, v]) => `${k}=${v}`).join('\n') : '')
-      // Signed under a public root: the site's own certificate. Anything else is something on the way re-signing it.
       const publicRoot = publicRoots().has(top.fingerprint256) || publicIssuer(top)
       const trusted = socket.authorized
       if (publicRoot && trusted) return finish({ host, state: 'direct' })
@@ -110,7 +91,6 @@ export function probeHost(host: string, timeoutMs = 8000): Promise<NetworkProbe>
   })
 }
 
-/** Whether a top certificate the site sent (not always the root) was issued by one of the public roots Node ships. */
 function publicIssuer(top: DetailedPeerCertificate): boolean {
   if (!top.raw) return false
   try {
@@ -124,11 +104,6 @@ function publicIssuer(top: DetailedPeerCertificate): boolean {
   }
 }
 
-/**
- * Whether this computer's connections reach sites directly, are inspected by something Cloth trusts (antivirus, a company
- * proxy whose certificate is in Windows or the Keychain), or are inspected by something it doesn't, and in that last case
- * the matching certificate in the system store, if there is one, to offer instead of a file.
- */
 export async function checkNetwork(hosts = CHECK_HOSTS): Promise<NetworkCheck> {
   const probes = await Promise.all(hosts.map((h) => probeHost(h)))
   const reached = probes.filter((p) => p.state !== 'error')
@@ -139,7 +114,6 @@ export async function checkNetwork(hosts = CHECK_HOSTS): Promise<NetworkCheck> {
   return { state, issuer, store: systemStoreName(), candidate: untrusted?.issuer ? systemCandidate(untrusted.issuer) : null, probes, checkedAt: Date.now() }
 }
 
-/** A certificate in the system store named like the one re-signing connections (the person's to choose). */
 function systemCandidate(issuer: string): NetworkCheck['candidate'] {
   let list: string[] = []
   try {
@@ -153,13 +127,11 @@ function systemCandidate(issuer: string): NetworkCheck['candidate'] {
       if (commonName(x.subject) !== issuer) continue
       return { subject: issuer, validTo: new Date(x.validTo).getTime(), fingerprint: x.fingerprint256 }
     } catch {
-      /* skip unreadable entries */
     }
   }
   return null
 }
 
-/** Save a certificate from the system store as a PEM file in Cloth's data folder; returns its path for the setting. */
 export function saveSystemCertificate(fingerprint: string, dataDir: string): string {
   const pem = getCACertificates('system').find((p) => {
     try {
@@ -178,7 +150,6 @@ export function saveSystemCertificate(fingerprint: string, dataDir: string): str
 
 const TLS_CODES = /UNABLE_TO_GET_ISSUER_CERT|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_UNTRUSTED|unable to verify the first certificate|self[- ]signed certificate|unable to get local issuer certificate/i
 
-/** Whether an error (or any error it wraps) is a certificate that isn't trusted. */
 export function isCertificateError(err: unknown): boolean {
   for (let e: unknown = err, i = 0; e && i < 6; i++) {
     const o = e as { message?: string; code?: string; cause?: unknown }

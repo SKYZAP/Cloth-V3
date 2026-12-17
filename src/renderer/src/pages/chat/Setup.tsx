@@ -10,15 +10,12 @@ import { filterOnOff, firstSentence, matches, nothingMatches, onOffCounts, serve
 import { takeSetupSection, useSetupNav, type SetupSection } from './setupNav'
 import { ContextSlider } from '@/components/ContextSlider'
 
-/** What the capability lists edit: a chat, or a saved agent. */
 export type Target = Pick<AgentSetup, 'skillsEnabled' | 'skillsOff' | 'skillsAlways' | 'webEnabled' | 'customTools' | 'subagents' | 'codeIntel' | 'imagesEnabled' | 'knowledgeEnabled' | 'collectionIds' | 'mcpServers' | 'disabledTools'>
 export type Update = (p: Partial<AgentSetup>) => Promise<void>
 type View = 'overview' | SetupSection
 
-/** The switches a chat takes from its agent; any difference means the chat was changed since. */
 export const AGENT_KEYS: (keyof AgentSetup)[] = ['skillsEnabled', 'skillsOff', 'skillsAlways', 'webEnabled', 'customTools', 'subagents', 'codeIntel', 'imagesEnabled', 'knowledgeEnabled', 'collectionIds', 'mcpServers', 'disabledTools']
 
-/** Colours of the four parts of the request budget, shared by the bar and the legend. */
 const PART = { servers: '#6cb2ec', builtin: '#bdbdc5', skills: '#c9a3f5', knowledge: '#5ccb89' }
 
 type FlagKey = 'webEnabled' | 'subagents' | 'imagesEnabled' | 'codeIntel' | 'customTools'
@@ -26,11 +23,9 @@ interface Group {
   id: string
   label: string
   names?: string[]
-  /** The chat setting that switches the whole group. */
   flag?: FlagKey
   note?: string
 }
-/** Built-in tools by what they're for. Tools not listed here are custom tools (from the Tools page). */
 const GROUPS: Group[] = [
   { id: 'files', label: 'Files', names: ['read', 'ls', 'find', 'grep', 'ast_grep', 'write', 'edit', 'ast_edit', 'read_file', 'list_dir'] },
   { id: 'shell', label: 'Commands', names: ['bash', 'powershell', 'shell_output', 'shell_stop', 'terminal_read'] },
@@ -49,11 +44,9 @@ const groupOf = (name: string) => GROUPS.find((g) => g.names?.includes(name)) ??
 export const k = (n: number) => (n >= 100 ? `${(n / 1000).toFixed(1)}k` : String(n))
 const sum = (ts: { tokens: number }[]) => ts.reduce((n, t) => n + t.tokens, 0)
 
-/** Which tools and skills are on for a chat or agent, what each part costs, and how to switch them. */
 export function useCapabilities(target: Target, update: Update, setup: ChatSetup | null) {
   const settings = useApp((s) => s.settings)
   const collections = useApp((s) => s.collections)
-  // The lists below are memoised on the data; the latest update function is read when a switch is used.
   const updateRef = useRef(update)
   updateRef.current = update
   return useMemo(() => {
@@ -97,7 +90,6 @@ export function useCapabilities(target: Target, update: Update, setup: ChatSetup
       if (isOn(name)) return void update({ disabledTools: [...nextOff.add(name)] })
       nextOff.delete(name)
       const patch: Partial<AgentSetup> = {}
-      // Switching on one tool of a switched-off group turns the group on with just that tool.
       const g = name.startsWith('mcp__') ? null : groupOf(name)
       if (g?.flag && !target[g.flag]) {
         patch[g.flag] = true
@@ -115,7 +107,6 @@ export function useCapabilities(target: Target, update: Update, setup: ChatSetup
 }
 export type Capabilities = ReturnType<typeof useCapabilities>
 
-/** The Setup tab: what this chat can use, each part with what it adds to every request. */
 export function SetupPanel({ session, update }: { session: ChatSession; update: (p: Partial<ChatSession>) => Promise<void> }) {
   const [view, setView] = useState<View>('overview')
   const [setup, setSetup] = useState<ChatSetup | null>(null)
@@ -129,17 +120,14 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
     void api.chat.setup(session.id).then(setSetup, () => undefined)
     void api.mcp.clients().then(setServers, () => undefined)
   }
-  // Reload whenever the chat's settings change (any update bumps updatedAt).
-  useEffect(load, [session.id, session.updatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [session.id, session.updatedAt])
   useEvent('mcpClients', load)
   useEffect(() => setView('overview'), [session.id])
   const loadAgents = () => void api.agents.list().then(setAgents, () => undefined)
   useEffect(loadAgents, [])
-  // Computer use runs on Windows and macOS only.
   const computerSupported = window.cloth.platform === 'win32' || window.cloth.platform === 'darwin'
   useEvent('agents', (e) => e.type === 'changed' && loadAgents())
 
-  // openSetupSection(): show the section afresh and focus its Filter box (the instructions' text on that page).
   const pending = useSetupNav((s) => s.pending)
   const [opened, setOpened] = useState(0)
   const root = useRef<HTMLDivElement>(null)
@@ -173,7 +161,6 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
           changed={changed}
           onPick={async (id) => {
             const s = await attempt(() => api.chat.useAgent(session.id, id))
-            // useAgent saves the chat itself: hand the new state to the page through a no-op update.
             if (s) await update({})
             back()
           }}
@@ -189,7 +176,6 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
   }
   if (view !== 'overview')
     return (
-      // A request to open a section starts it afresh (its filter cleared, a server page closed).
       <div ref={root} key={`${view}:${opened}`} className="h-full">
         {page()}
       </div>
@@ -210,7 +196,6 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
   const contextValue = session.contextLimit ? `${tokensLabel(session.contextLimit)}, set for all chats` : modelWindow ? `${tokensLabel(modelWindow)}, the model’s` : 'The model’s'
   return (
     <div ref={root} className="h-full overflow-y-auto">
-      {/* minmax(0,1fr): a long agent purpose truncates instead of widening the column past the panel. */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-3">
         <button
           onClick={() => setView('agent')}
@@ -316,7 +301,6 @@ const agentInitials = (name: string) =>
     .join('')
     .toUpperCase()
 
-/** A bordered list of setup rows, divided by hairlines. */
 function Group({ children }: { children: ReactNode }) {
   return <div className="overflow-hidden rounded-xl border border-line [&>*+*]:border-t [&>*+*]:border-line">{children}</div>
 }
@@ -330,7 +314,6 @@ function Caption({ children, aside }: { children: ReactNode; aside?: string }) {
   )
 }
 
-/** An overview row that opens its section: icon, name, what it's set to, and what it adds to each request. */
 function SetupRow({ icon: Icon, label, sub, meta, on, onOpen }: { icon: PhosphorIcon; label: string; sub: string; meta?: string; on?: boolean; onOpen(): void }) {
   return (
     <button onClick={onOpen} aria-label={`${label}: ${sub}${meta ? `, adds about ${meta.slice(1)} tokens` : ''}`} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-elev">
@@ -345,7 +328,6 @@ function SetupRow({ icon: Icon, label, sub, meta, on, onOpen }: { icon: Phosphor
   )
 }
 
-/** An overview row with a switch instead of a section. */
 function SetupToggle({ icon: Icon, label, sub, on, onChange }: { icon: PhosphorIcon; label: string; sub: string; on: boolean; onChange(): void }) {
   return (
     <div className="flex items-center gap-2.5 px-3 py-2.5">
@@ -371,7 +353,6 @@ function Legend({ color, label, value }: { color: string; label: string; value: 
   )
 }
 
-/** A drill-in tab: a back link, the section's title and cost, a search box, and its list. */
 function Drill({
   title,
   titleMono,
@@ -442,7 +423,6 @@ function SearchBox({ placeholder, search, onSearch }: { placeholder: string; sea
   )
 }
 
-/** A drill-in page's master switch, above its filter. */
 function Master({ on, onChange, label, children }: { on: boolean; onChange(): void; label: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-2 px-1 text-caption text-muted">
@@ -452,7 +432,6 @@ function Master({ on, onChange, label, children }: { on: boolean; onChange(): vo
   )
 }
 
-/** Pick the chat's agent: its setup is applied to the chat, and its instructions come with every request. */
 function AgentPicker({ back, agents, tiers, current, changed, onPick, onManage }: { back(): void; agents: Agent[]; tiers: { id: string; name: string }[]; current: string | null; changed: boolean; onPick(id: string | null): void; onManage(): void }) {
   const [q, setQ] = useState('')
   const shown = useMemo(() => agents.filter((a) => matches(q, a.name, a.purpose)), [agents, q])
@@ -500,7 +479,6 @@ function Chips<T extends string>({ value, onChange, items }: { value: T; onChang
   )
 }
 
-/** All / On / Off chips with their counts. */
 function OnOffChips({ value, onChange, counts }: { value: OnOff; onChange(v: OnOff): void; counts: Record<OnOff, number> }) {
   return (
     <Chips<OnOff>
@@ -534,7 +512,6 @@ function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange(): vo
   )
 }
 
-/** A list row: name, a one-line description, its cost and its control. With onClick the whole row opens or picks. */
 function Row({
   title,
   sub,
@@ -552,7 +529,6 @@ function Row({
   title: ReactNode
   sub?: ReactNode
   tokens?: number
-  /** Text in the normal font where the cost would be. */
   meta?: ReactNode
   dim?: boolean
   children?: ReactNode
@@ -648,7 +624,6 @@ export function SkillsView({ back, target: session, update, m }: { back?: () => 
   )
 }
 
-/** The MCP page: one row per server (its switch turns all its tools on or off); a row opens the server's tools. */
 export function ServersView({ back, target: session, update, m, status }: { back?: () => void; target: Target; update: Update; m: Capabilities; status: McpClientStatus[] }) {
   const { configs, chosen, enabledIds, external, serverOf, isOn } = m
   const total = m.parts.servers
@@ -678,7 +653,6 @@ export function ServersView({ back, target: session, update, m, status }: { back
   )
   const counts = useMemo(() => onOffCounts(rows, (r) => r.on), [rows])
   const shown = useMemo(() => rows.filter((r) => (chip === 'all' || (chip === 'on') === r.on) && serverMatches(q, r.c.name, r.desc, r.toolNames)), [rows, chip, q])
-  /** All of a server's tools on (the server joins the chat), or the server off. */
   const setServer = (id: string, on: boolean) => {
     const own = rows.find((r) => r.c.id === id)?.own.map((t) => t.name) ?? []
     void update(on ? { mcpServers: withServer(session.mcpServers, enabledIds, id, true), disabledTools: session.disabledTools.filter((n) => !own.includes(n)) } : { mcpServers: withServer(session.mcpServers, enabledIds, id, false) })
@@ -701,7 +675,6 @@ export function ServersView({ back, target: session, update, m, status }: { back
 
 type ServerRow = { c: Capabilities['configs'][number]; own: ChatSetup['tools']; onTools: ChatSetup['tools']; st?: McpClientStatus; on: boolean; desc: string; tokens: number }
 
-/** One server's tools, each with its switch and approval rule. */
 function ServerPage({ row, m, initialQuery, back, setServer }: { row: ServerRow; m: Capabilities; initialQuery: string; back(): void; setServer(on: boolean): void }) {
   const { c, own, onTools, on, tokens } = row
   const { isOn, toggleTool } = m
@@ -751,8 +724,7 @@ interface ToolItem {
   toggle(): void
 }
 
-/** The Tools page: switched groups (Subagents, Images, …), single built-in tools and custom tools; web is the master switch. */
-export function ToolsView({ back, target: session, update, m, access }: { back?: () => void; target: Target; update: Update; m: Capabilities; /** Shown above the filter (the agent editor's access controls). */ access?: ReactNode }) {
+export function ToolsView({ back, target: session, update, m, access }: { back?: () => void; target: Target; update: Update; m: Capabilities; access?: ReactNode }) {
   const { builtin: tools, isOn, toggleTool } = m
   const total = m.parts.builtin
   const [q, setQ] = useState('')
@@ -825,20 +797,17 @@ export function KnowledgeView({ back, target: session, update, total }: { back?:
   )
 }
 
-/** 131072 → "128K", 1_000_000 → "1M". */
 export function tokensLabel(n: number): string {
   if (n >= 1_000_000) return `${Math.round(n / 100_000) / 10}M`
   return `${Math.round(n / 1024)}K`
 }
 
-/** The chat model's own context window (null when it isn't known), and whether that size is a guess. */
 function useModelWindow(session: ChatSession): number | null {
   const providers = useApp((s) => s.providers)
   const m = session.model && providers.find((p) => p.id === session.model!.providerId)?.models.find((x) => x.id === session.model!.modelId)
   return m ? m.contextWindow : null
 }
 
-/** The context window override: a slider (as on the Run page) from 4K up to the model's size, or any exact number. */
 function ContextView({ back, session, update }: { back(): void; session: ChatSession; update: (p: Partial<ChatSession>) => Promise<void> }) {
   const providers = useApp((s) => s.providers)
   const model = session.model && providers.find((p) => p.id === session.model!.providerId)?.models.find((x) => x.id === session.model!.modelId)
@@ -848,7 +817,6 @@ function ContextView({ back, session, update }: { back(): void; session: ChatSes
   const shown = limit ?? own ?? 32_768
   const [draft, setDraft] = useState(shown)
   useEffect(() => setDraft(shown), [shown])
-  // The model's own size means no override.
   const save = async (n: number) => {
     await update({ contextLimit: own !== null && n === own ? null : n })
     return true

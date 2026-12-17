@@ -58,12 +58,10 @@ interface VectorIndex {
 const RRF_K = 60
 const CANDIDATES = 60
 const MAX_PER_DOC = 3
-/** Fused candidates hybrid search reranks before keeping the top k. */
 const RERANK_POOL = 20
 const MAX_VECTOR_CACHE_BYTES = 128 * 1024 * 1024
 const STOPWORDS = new Set('a an and are as at be by for from how i in is it of on or that the this to was what when where which who why with do does can you my me'.split(' '))
 
-/** Zero-allocation binary min-heap Top-K dot product over packed Float32Array vectors. */
 export function topKDot(data: Float32Array, chunkIds: string[], dim: number, q: Float32Array, k = CANDIDATES): { id: string; score: number }[] {
   const n = chunkIds.length
   if (!n || !k) return []
@@ -142,13 +140,9 @@ export class RagService {
     private ctx: Ctx,
     private providers: ProviderService,
     private settings: SettingsService,
-    /** Browser renderer for JavaScript-heavy pages (bundled Obscura), if available. */
     private renderer: () => PageRenderer | null = () => null,
-    /** Optional local cross-encoder reranker (llama-server --reranking) for ~20ms offline reranking. */
     private reranker: () => { url: string; model: string } | null = () => null
   ) {}
-
-  // ─── Collections ──────────────────────────────────────────────────────────
 
   listCollections(): Collection[] {
     const rows = this.ctx.db
@@ -213,7 +207,6 @@ export class RagService {
       .prepare('UPDATE collections SET name = ?, description = ?, embedding = ? WHERE id = ?')
       .run(patch.name ?? cur.name, patch.description ?? cur.description, embedding ? JSON.stringify(embedding) : null, id)
     if (embeddingChanged) {
-      // Vectors from another model are meaningless — drop them; user can re-embed.
       tx(this.ctx.db, () => {
         this.ctx.db.prepare('UPDATE chunks SET embedding = NULL WHERE collection_id = ?').run(id)
         this.ctx.db.prepare('UPDATE documents SET embedded = 0 WHERE collection_id = ?').run(id)
@@ -232,8 +225,6 @@ export class RagService {
     })
     this.evictVectorCache(id)
   }
-
-  // ─── Documents ────────────────────────────────────────────────────────────
 
   listDocuments(collectionId: string): RagDocument[] {
     const rows = this.ctx.db
@@ -259,10 +250,6 @@ export class RagService {
     if (doc) this.patchVectorCache(doc.collection_id, docId, [], null)
   }
 
-  /**
-   * Bring the documents that came from one source up to date: a folder is re-indexed (unchanged files are
-   * skipped) and documents whose files are gone are removed; web pages are fetched again.
-   */
   async syncSource(collectionId: string, prefix: string): Promise<{ removed: number; queued: number }> {
     const rows = this.ctx.db.prepare('SELECT id, source, source_type FROM documents WHERE collection_id = ?').all(collectionId) as { id: string; source: string; source_type: string }[]
     const under = (r: { source: string; source_type: string }) => {
@@ -282,7 +269,6 @@ export class RagService {
       }
     }
     let queued = 0
-    // A folder that still exists is walked again, so new files come in too.
     const folder = await stat(prefix).then((st) => st.isDirectory(), () => false)
     if (folder) queued += (await this.ingestPaths(collectionId, [prefix])).queued
     else if (kept.length) queued += (await this.ingestPaths(collectionId, kept)).queued
@@ -290,12 +276,6 @@ export class RagService {
     return { removed, queued }
   }
 
-  // ─── Ingestion ────────────────────────────────────────────────────────────
-
-  /**
-   * Add a note. With `replace`, it takes the place of every note of the same title in the collection (an automation
-   * that refreshes "Python best practices" keeps one note, not one per run).
-   */
   ingestText(collectionId: string, title: string, text: string, opts: { replace?: boolean } = {}): Promise<RagDocument> {
     const key = opts.replace ? `title:${title.trim().toLowerCase()}` : title + text
     const source = `text:${createHash('sha1').update(key).digest('hex').slice(0, 12)}`
@@ -382,13 +362,11 @@ export class RagService {
         }
       }
 
-      // A few pages in flight at once — rendering a page takes a couple of seconds.
       const concurrency = input.crawl ? 4 : 1
       const workers = Array.from({ length: concurrency }, async () => {
         while (started < maxPages) {
           const url = frontier.shift()
           if (!url) {
-            // Let in-flight pages discover more links before giving up.
             if (started - indexed - failed - empty > 0) {
               await new Promise((r) => setTimeout(r, 150))
               continue
@@ -420,7 +398,6 @@ export class RagService {
     return this.enqueue(() => this.index(doc.collection_id, doc.source_type, doc.source, loader))
   }
 
-  /** Embed any chunks that are missing vectors (e.g. after setting an embedding model). */
   embedMissing(collectionId: string): Promise<number> {
     return this.enqueue(async () => {
       const col = this.getCollection(collectionId)
@@ -538,9 +515,6 @@ export class RagService {
     }
   }
 
-  // ─── Snapshots (exported flow apps) ───────────────────────────────────────
-
-  /** A collection's documents and chunks as plain data. Vectors are left out: they belong to the embedding model. */
   snapshot(collectionId: string): CollectionSnapshot {
     const col = this.getCollection(collectionId)
     const docs = this.ctx.db.prepare("SELECT * FROM documents WHERE collection_id = ? AND status = 'ready' ORDER BY updated_at").all(collectionId) as unknown as DocRow[]
@@ -561,7 +535,6 @@ export class RagService {
     }
   }
 
-  /** Recreate a snapshot as a new keyword-searchable collection (no embedding model). */
   importSnapshot(snap: CollectionSnapshot): Collection {
     const col = this.createCollection({ name: snap.name, description: snap.description, embedding: null })
     const db = this.ctx.db
@@ -596,8 +569,6 @@ export class RagService {
     this.evictVectorCache(collectionId)
   }
 
-  // ─── Search ───────────────────────────────────────────────────────────────
-
   async search(input: RagSearchInput): Promise<RagSearchResult> {
     const started = Date.now()
     const mode: RagMode = input.mode ?? 'hybrid'
@@ -609,7 +580,6 @@ export class RagService {
 
     const notes: string[] = []
     const ranked = await this.rankedLists(input.query, collections, mode, notes)
-    // Hybrid reranks a wider pool of fused candidates, then keeps the top k.
     if (mode === 'hybrid' && input.rerank !== false) {
       const pool = this.fuse(ranked, Math.max(k, RERANK_POOL))
       const hits = (await this.rerank(input.query, pool, input.model ?? this.settings.get().defaultModel, notes, false)).slice(0, k)
@@ -619,7 +589,6 @@ export class RagService {
     return { hits, mode, queries: [input.query], notes, tookMs: Date.now() - started }
   }
 
-  /** Retrieve, then answer strictly from the retrieved passages with [n] citations. */
   async ask(input: RagSearchInput): Promise<RagAskResult> {
     const started = Date.now()
     const search = await this.search(input)
@@ -648,7 +617,6 @@ export class RagService {
     return ids.map((id) => all.find((c) => c.id === id || c.name.toLowerCase() === id.toLowerCase())).filter((c): c is Collection => !!c)
   }
 
-  /** Returns BM25 and vector rankings (chunk ids, best first). */
   private async rankedLists(query: string, collections: Collection[], mode: RagMode, notes: string[]): Promise<{ bm25: string[]; vector: string[] }> {
     const bm25 = mode === 'vector' ? [] : this.keywordSearch(query, collections.map((c) => c.id))
     let vector: string[] = []
@@ -658,7 +626,6 @@ export class RagService {
         if (mode === 'vector') notes.push('No collection has embeddings — vector search unavailable')
         else notes.push('No embeddings configured — keyword-only results')
       }
-      // Group collections by embedding model so each query is embedded once per model.
       const groups = new Map<string, Collection[]>()
       for (const c of embeddable) {
         const key = JSON.stringify(c.embedding)
@@ -716,7 +683,6 @@ export class RagService {
     this.vectorCacheBytes += index.bytes
   }
 
-  /** Incrementally patch the in-memory vector index for a single updated document instead of reloading the entire collection. */
   private patchVectorCache(collectionId: string, docId: string, chunkIds: string[], vectors: Float32Array[] | null): void {
     const cached = this.vectorCache.get(collectionId)
     if (!cached) return
@@ -781,7 +747,6 @@ export class RagService {
     return index
   }
 
-  /** Reciprocal-rank fusion over any number of rankings, with a per-document cap for diversity. */
   private fuse(ranked: { bm25: string[]; vector: string[] } | { bm25: string[]; vector: string[] }[], k: number): RagHit[] {
     const lists = Array.isArray(ranked) ? ranked : [ranked]
     const score = new Map<string, number>()
@@ -839,11 +804,6 @@ export class RagService {
       }))
   }
 
-  /**
-   * Agentic retrieval: the model decomposes the question into focused sub-queries, we run
-   * hybrid search for each, the model reflects on coverage and may issue follow-ups, and
-   * finally it reranks the fused candidates by relevance.
-   */
   private async agenticSearch(query: string, collections: Collection[], k: number, modelRef: ModelRef | undefined, started: number): Promise<RagSearchResult> {
     const model = modelRef ?? this.settings.get().defaultModel
     const notes: string[] = []
@@ -871,7 +831,6 @@ export class RagService {
     const lists = await Promise.all(queries.map((q) => this.rankedLists(q, collections, 'hybrid', notes)))
     let candidates = this.fuse(lists, 20)
 
-    // Reflection: does the evidence cover the question? If not, one round of follow-up queries.
     if (candidates.length) {
       const reflect = await this.providers
         .complete(model, {
@@ -895,11 +854,6 @@ export class RagService {
     return { hits: candidates.slice(0, k), mode: 'agentic', queries, notes: [...new Set(notes)], tookMs: Date.now() - started }
   }
 
-  /**
-   * Rerank fused candidates by relevance to `query`: a local cross-encoder (llama-server --reranking, ~20ms)
-   * when one is running, else the model rates each snippet 0-3 with thinking off. `dropIrrelevant` drops the
-   * ones rated 0; otherwise, when every one is rated 0, the search order is kept.
-   */
   private async rerank(query: string, candidates: RagHit[], model: ModelRef | null | undefined, notes: string[], dropIrrelevant: boolean): Promise<RagHit[]> {
     if (candidates.length < 2) return candidates
     const localRerank = this.reranker()
@@ -928,7 +882,6 @@ export class RagService {
           }
         }
       } catch {
-        /* fall back to LLM rerank */
       }
     }
     if (!reranked && !model) notes.push('Not reranked: no reranker running and no default model')

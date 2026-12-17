@@ -5,10 +5,6 @@ import { openFix } from '@shared/types'
 import type { ContextSliceKey, SubagentRun } from '@shared/types'
 import { FILE_OPEN } from './attachments'
 
-/**
- * Whether a finished stage moves on without the person: a build, and a review with nothing left that must be fixed.
- * Grilling always waits: its decisions and the spec are the person's. (An older chat's Spec stage goes on, as it did.)
- */
 export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | null | undefined): boolean {
   if (!gate || !flow || flow.autoContinue === false) return false
   if (gate.stage === 'spec' || gate.stage === 'tickets') return true
@@ -17,7 +13,6 @@ export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | n
   return false
 }
 
-/** The notice a Spec → Ship run sends when it ends: finished, waiting for the person, or failed (null: it went on by itself). */
 export function workflowReport(r: { error?: string; finished?: StageGate; onward: boolean; wrapped: boolean; slug: string | null; reply: string }): { title: string; body: string } | null {
   const what = r.slug ? ` (${r.slug})` : ''
   const clipped = (s: string) => (s.length > 180 ? `${s.slice(0, 180)}…` : s)
@@ -34,7 +29,6 @@ export function workflowReport(r: { error?: string; finished?: StageGate; onward
   return { title: `Spec → Ship needs you${what}`, body }
 }
 
-/** What a subagent's report says it achieved: its first `Result:` line, or undefined without one. */
 export function parseOutcome(text: string): SubagentRun['outcome'] {
   const m = /^\s*\**result\**\s*:\s*\**\s*(done|partly done|partially done|blocked)/im.exec(text)
   if (!m) return undefined
@@ -54,7 +48,6 @@ export const SLICE_LABELS: Record<ContextSliceKey, string> = {
 
 export const TITLE_SYSTEM = `You name chat conversations for a sidebar. Reply with the title only: 2 to 6 words that say specifically what the conversation is about — the project, task, file or question — in sentence case. No quotes, no trailing punctuation, no emoji, and never generic words like "Chat", "Help", "Question" or "Conversation".`
 
-/** A model's reply turned into a sidebar title (or '' when it gave nothing usable). */
 export function cleanTitle(raw: string): string {
   const line =
     raw
@@ -72,7 +65,6 @@ export function cleanTitle(raw: string): string {
   return t
 }
 
-/** Sent when an unattended agent reaches its step limit. */
 export const OUT_OF_STEPS = "You've reached your step limit. Don't call any more tools: finish now with your final answer in the format your instructions ask for, saying what's done and what's left."
 export const SKILL_OPEN = '<skill-invocation name="'
 export const SKILL_CLOSE = '</skill-invocation>'
@@ -80,21 +72,15 @@ export const AGENT_OPEN = '<agent-mention name="'
 export const AGENT_CLOSE = '</agent-mention>'
 export const PLAN_OPEN = '<plan-approval mode="'
 export const PLAN_CLOSE = '</plan-approval>'
-/** What the user sees for the message that approves a plan. */
 export const PLAN_APPROVED_TEXT = 'Approved the plan'
-/** A background job's brief starts with this block (naming the chat that started it). */
 export const JOB_BRIEF_OPEN = '<job-brief from="'
 export const JOB_BRIEF_CLOSE = '</job-brief>'
-/** The message that brings background jobs' reports back: which jobs (as JSON), then the reports. */
 export const JOBS_OPEN = '<job-reports jobs="'
 const JOBS_CLOSE = '</job-reports>'
-/** The most of the reports one message carries; a longer one is cut, and stays whole in its job's chat. */
 const JOB_REPORTS_CHARS = 24_000
 
-/** A finished job's report on its way back, with its text for the model. */
 export type PendingJobReport = JobReport & { text: string }
 
-/** The message that hands finished background jobs' reports to the agent that started them. */
 export function jobReportMessage(reports: PendingJobReport[], now = Date.now()): UserMessage {
   const each = Math.floor(JOB_REPORTS_CHARS / Math.max(1, reports.length))
   const said = { done: 'finished', failed: 'failed', stopped: 'was stopped' } as const
@@ -110,7 +96,6 @@ export function jobReportMessage(reports: PendingJobReport[], now = Date.now()):
   return { role: 'user', content: [{ type: 'text', text }], timestamp: now }
 }
 
-/** Which jobs a report message brought back (empty when its list can't be read). */
 export function parseJobReports(text: string): JobReport[] {
   try {
     const list = JSON.parse(text.slice(JOBS_OPEN.length, text.indexOf('"', JOBS_OPEN.length)).replace(/&quot;/g, '"')) as JobReport[]
@@ -120,17 +105,10 @@ export function parseJobReports(text: string): JobReport[] {
   }
 }
 
-/** Blocks the user message carries for the model only (never shown as the user's text). */
 export const hidden = (text: string) => text.startsWith(SKILL_OPEN) || text.startsWith(AGENT_OPEN) || text.startsWith(FILE_OPEN) || text.startsWith(PLAN_OPEN) || text.startsWith(STAGE_OPEN) || text.startsWith(JOB_BRIEF_OPEN) || text.startsWith(JOBS_OPEN)
 
-/** The system prompt section that says which permission mode the chat is in now. */
 export const PERMISSIONS_SECTION = 'permissions'
 
-/**
- * What the agent is told about the chat's permission mode. A chat's system prompt is fixed at its
- * first run (it lives in the history), so this goes in a named section that a later system message
- * replaces whenever the mode changes. null = nothing to say (no folder, not planning).
- */
 export function permissionSection(p: Permissions, where: { workspace: string | null; container: unknown }): string | null {
   if (p === 'plan') {
     return [

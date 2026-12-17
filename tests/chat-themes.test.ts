@@ -32,12 +32,10 @@ describe('chat themes', () => {
 
     const ocean = themes.create({ name: 'Ocean', colors: ['#000814', '#001d3d', '#003566', '#4cc9f0'] }, null, true)
     expect(services.settings.get().chatTheme).toBe(ocean.id)
-    // Starts from the theme that was on: the flow field's dials.
     expect(ocean).toMatchObject({ pattern: 'flow', scale: 1.5 })
 
     expect(themes.update(ocean.id, { speed: 0.2 }).speed).toBe(0.2)
 
-    // A built-in theme stays as it is: the change goes to a copy, which is put on.
     const copy = themes.update('crimson-waves', { speed: 0.3 }, true)
     expect(copy).toMatchObject({ name: 'Crimson waves (custom)', pattern: 'waves', speed: 0.3 })
     expect(copy.builtin).toBeUndefined()

@@ -4,24 +4,14 @@ import { join } from 'node:path'
 import { stringify } from 'yaml'
 import type { Kv } from '../core/db'
 
-/**
- * Code rule checks Cloth ships with, written to the global rules folder once each (like the built-in
- * skills): a rule the user edits or deletes stays that way. Most are ports of oh-my-pi's bundled rules
- * (https://github.com/can1357/oh-my-pi, packages/coding-agent/src/discovery/builtin-rules, MIT licence),
- * which OMP matches with regular expressions on the model's output; here they are ast-grep rules, so
- * strings and comments don't trigger them. The last three check the "how to write code" guidance.
- */
 export interface BuiltinRule {
   id: string
-  /** ast-grep languages; the rule file holds one copy per language. */
   languages: string[]
   severity: 'error' | 'warning' | 'hint'
   message: string
-  /** The ast-grep rule, or one per language where the grammars' node kinds differ. */
   rule: Record<string, unknown> | ((language: string) => Record<string, unknown>)
   files?: string[]
   ignores?: string[]
-  /** Where the rule comes from, for the file's header. */
   source: 'omp' | 'cloth'
 }
 
@@ -30,14 +20,11 @@ const JS_AND_TS = ['TypeScript', 'Tsx', 'JavaScript']
 const TESTS = ['*.test.*', '*.spec.*', '**/tests/**', '**/__tests__/**']
 const FUNCTION_KINDS = ['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']
 const functionBoundary = { any: FUNCTION_KINDS.map((kind) => ({ kind })) }
-/** A single- or double-quoted string literal, and a Map entry keyed by one, for regexes over source text. */
 const STRING = `(?:'[^'\\n]*'|"[^"\\n]*")`
 const MAP_ENTRY = `\\[\\s*${STRING}\\s*,[^\\[\\]]*\\]`
-/** A Go import of exactly this path. */
 const goImport = (path: string) => ({ kind: 'import_spec', has: { field: 'path', regex: `^"${path.replace(/[./]/g, (c) => `\\${c}`)}"$` } })
 
 export const BUILTIN_RULES: BuiltinRule[] = [
-  // Go
   {
     id: 'go-add-cleanup',
     source: 'omp',
@@ -103,7 +90,6 @@ export const BUILTIN_RULES: BuiltinRule[] = [
     message: 'Write `for i := range n` (Go 1.22) instead of `for i := 0; i < n; i++` when the loop only counts.',
     rule: { pattern: 'for $I := 0; $I < $N; $I++ { $$$BODY }', not: { pattern: 'for $I := 0; $I < $B.N; $I++ { $$$BODY }' } }
   },
-  // Rust
   {
     id: 'rs-box-leak',
     source: 'omp',
@@ -144,7 +130,6 @@ export const BUILTIN_RULES: BuiltinRule[] = [
     message: 'Give a Result alias a defaulted error parameter, `type Result<T, E = Error> = std::result::Result<T, E>;`, so callers can still name another error type.',
     rule: { pattern: 'type Result<$T> = $R;' }
   },
-  // TypeScript
   {
     id: 'ts-bare-catch',
     source: 'omp',
@@ -159,7 +144,6 @@ export const BUILTIN_RULES: BuiltinRule[] = [
     languages: TS,
     severity: 'warning',
     message: "Import types with `import type { Foo } from 'pkg'` at the top of the file, not inline `import('pkg').Foo` or `typeof import('pkg')`.",
-    // In a type position an inline import parses as a call to `import`.
     rule: { kind: 'call_expression', has: { kind: 'import' }, inside: { stopBy: 'end', any: [{ kind: 'type_annotation' }, { kind: 'type_query' }, { kind: 'type_arguments' }, { kind: 'type_alias_declaration' }] } }
   },
   {
@@ -218,7 +202,6 @@ export const BUILTIN_RULES: BuiltinRule[] = [
     languages: TS,
     severity: 'hint',
     message: 'Name the type instead of `ReturnType<typeof fn>`: export an interface from the module that owns the function and import it where it is used.',
-    // Timer handles differ between Node and the browser, so ReturnType<typeof setTimeout> is the usual way to type them.
     rule: {
       kind: 'generic_type',
       has: { field: 'name', regex: '^ReturnType$' },
@@ -270,7 +253,6 @@ export const BUILTIN_RULES: BuiltinRule[] = [
     languages: JS_AND_TS,
     severity: 'hint',
     message: 'Use `const { promise, resolve, reject } = Promise.withResolvers<T>()` instead of `new Promise((resolve, reject) => …)` when resolve or reject are needed outside the executor.',
-    // An executor that takes resolve (and maybe reject): `(resolve) =>`, `resolve =>` or `function (resolve)`.
     rule: {
       kind: 'new_expression',
       all: [
@@ -302,14 +284,11 @@ export const BUILTIN_RULES: BuiltinRule[] = [
     rule: {
       kind: 'new_expression',
       any: [
-        // new Set(['a', 'b']): every item a string literal
         { all: [{ has: { field: 'constructor', regex: '^Set$' } }, { has: { field: 'arguments', regex: `^\\(\\s*\\[\\s*${STRING}(\\s*,\\s*${STRING})*\\s*,?\\s*\\]\\s*\\)$` } }] },
-        // new Map([['a', 1], ['b', 2]]): every entry a pair keyed by a string literal
         { all: [{ has: { field: 'constructor', regex: '^Map$' } }, { has: { field: 'arguments', regex: `^\\(\\s*\\[\\s*${MAP_ENTRY}(\\s*,\\s*${MAP_ENTRY})*\\s*,?\\s*\\]\\s*\\)$` } }] }
       ]
     }
   },
-  // How to write code
   {
     id: 'no-magic-numbers',
     source: 'cloth',
@@ -317,7 +296,6 @@ export const BUILTIN_RULES: BuiltinRule[] = [
     severity: 'hint',
     ignores: TESTS,
     message: 'Give this number a name: a constant (UPPER_CASE at the top of the module) or a config value, unless its meaning is obvious where it stands.',
-    // A number is named when it is the value of a constant, a config property, a default, a field or an enum member.
     rule: (language) => ({
       kind: 'number',
       not: {
@@ -369,7 +347,6 @@ export const BUILTIN_RULES: BuiltinRule[] = [
 
 const SEEDED_KEY = 'builtin.rulesSeeded'
 
-/** The YAML rule file for one built-in rule: a short header, then one document per language. */
 export function ruleFile(rule: BuiltinRule): string {
   const header =
     rule.source === 'omp'
@@ -381,7 +358,6 @@ export function ruleFile(rule: BuiltinRule): string {
   return header + docs.join('---\n')
 }
 
-/** Writes the built-in rules that are missing and were never added before into the global rules folder. Returns their ids. */
 export async function seedBuiltinRules(dir: string, kv: Pick<Kv, 'get' | 'set'>, rules = BUILTIN_RULES): Promise<string[]> {
   const seeded = kv.get<string[]>(SEEDED_KEY, [])
   const added: string[] = []

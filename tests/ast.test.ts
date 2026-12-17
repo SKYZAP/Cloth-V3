@@ -49,7 +49,6 @@ describe('ast-grep tools', () => {
     const a = changes.find((c) => c.abs.endsWith('a.ts'))!
     expect(a.after).toContain('logger.debug("a", x)')
     const b = changes.find((c) => c.abs.endsWith('b.ts'))!
-    // $$$A keeps the captured arguments' original text, line breaks and trailing comma included.
     expect(b.after).toContain('logger.debug("b",\n    1,)')
     expect(b.after).toContain('logger.debug(console.log("nested"))')
   })
@@ -75,7 +74,6 @@ describe('ast-grep tools', () => {
       }
       await wait(10)
     }
-    // Manual (the old ask-for-everything switches) asks only before risky actions.
     expect(asked).toHaveLength(0)
     const trace = env.services.chat
       .messages(session.id)

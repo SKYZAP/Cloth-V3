@@ -57,7 +57,6 @@ describe('languageServers', () => {
     expect(languageServers(['java'], undefined, java21)).toEqual([{ id: 'java', status: 'missing', program: 'jdtls', url: expect.stringContaining('eclipse.jdt.ls'), installable: false, needs: null }])
     write(join(bin, process.platform === 'win32' ? 'jdtls.cmd' : 'jdtls'), '')
     expect(languageServers(['java'], undefined, java21)).toMatchObject([{ id: 'java', status: 'found', program: 'jdtls', needs: null }])
-    // jdtls runs on Java 21+: an older (or no) Java is called out.
     expect(languageServers(['java'], undefined, () => ({ major: 17 }))[0].needs).toMatchObject({ name: 'Java 21 or newer' })
   })
 
@@ -134,7 +133,6 @@ describe('OnboardingService imports', () => {
     const client = services.settings.get().mcpClients.find((c) => c.name === 'github')!
     expect(client).toMatchObject({ command: 'npx', args: ['-y', 'gh-mcp'], env: { GITHUB_TOKEN: 'ghp_secret' }, enabled: true, approval: 'ask' })
     expect(started).toHaveBeenCalledWith([client.id])
-    // A second import of the same server adds nothing.
     expect((await ob.importItems({ skills: [], agents: [], mcp: [{ source: 'cursor', name: 'github' }] })).mcp).toEqual([])
   })
 
@@ -144,7 +142,6 @@ describe('OnboardingService imports', () => {
       if (savedCopilotHome === undefined) delete process.env.COPILOT_HOME
       else process.env.COPILOT_HOME = savedCopilotHome
     })
-    /** VS Code's user folder, where its own mcp.json lives, under the test's home. */
     const vscodeUser = () =>
       process.platform === 'win32' ? join(home, 'AppData', 'Roaming', 'Code', 'User') : process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Code', 'User') : join(home, '.config', 'Code', 'User')
 
@@ -173,7 +170,6 @@ describe('OnboardingService imports', () => {
       const { services } = makeServices()
       const copilot = (await new OnboardingService(services).sources()).find((s) => s.id === 'copilot')!
       expect(copilot.name).toBe('GitHub Copilot')
-      // The CLI's context7 wins over VS Code's; a server that needs a VS Code input prompt is left out.
       expect(copilot.mcp).toEqual([
         { name: 'context7', summary: 'npx -y ctx7', imported: false },
         { name: 'remote', summary: 'https://example.com/mcp', imported: false }

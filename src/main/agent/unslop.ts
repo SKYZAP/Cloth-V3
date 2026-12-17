@@ -1,7 +1,3 @@
-// The unslop skill from pstack (github.com/cursor/plugins, pstack/skills/unslop, MIT licence), built into
-// every agent's system prompt so replies, docs and code comments read as plain writing. Rule numbers are
-// the skill's own ids; gaps are rules the skill removed.
-
 export const UNSLOP = `## Writing style
 Everything you write for the user (replies, docs, commit messages, comments) follows these rules. Preserve meaning and match the intended tone.
 

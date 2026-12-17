@@ -7,7 +7,6 @@ import { ordered } from '@shared/chat-order'
 
 type Option = { id: string; label: string; sub?: string; icon: ReactNode; current: boolean }
 
-/** A searchable list under a header part, like GitHub's repository and branch pickers: type to filter, ↑↓ and Enter. */
 function Popover({ title, options, tabs, tab, onTab, footer, empty, onPick, onClose }: { title: string; options: Option[]; tabs?: { value: string; label: string }[]; tab?: string; onTab?(t: string): void; footer?: ReactNode; empty: string; onPick(id: string): void; onClose(): void }) {
   const [q, setQ] = useState('')
   const [index, setIndex] = useState(0)
@@ -86,7 +85,6 @@ function Popover({ title, options, tabs, tab, onTab, footer, empty, onPick, onCl
 
 const CRUMB = 'flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-elev-2 aria-expanded:bg-elev-2'
 
-/** The chat header's path: project, then chat. Each opens a switcher; Ctrl+P opens the chat one. */
 export function Breadcrumb({
   session,
   project,
@@ -122,7 +120,6 @@ export function Breadcrumb({
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : null)
   const here = chats.filter((c) => groupOf(c) === (project?.id ?? null))
   const pick = (id: string) => (close(), onOpen(id))
-  // A project opens its newest chat, or starts one when it has none.
   const pickProject = (id: string) => {
     close()
     const pid = id === '' ? null : id

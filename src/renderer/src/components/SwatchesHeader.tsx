@@ -7,11 +7,6 @@ import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 
 type View = 'swatches' | 'design'
 
-/**
- * The Swatches section's header: its title, a switch between swatches and design systems with how many of each,
- * and the open view's own buttons. The open view passes its own count, so it follows changes at once;
- * the other one is read when the header mounts.
- */
 export function SwatchesHeader({ page, count, actions }: { page: View; count?: number | null; actions?: ReactNode }) {
   const setPage = useApp((s) => s.setPage)
   const [swatchesCount, setSwatchesCount] = useCachedState<number | null>('swatches:count', null)

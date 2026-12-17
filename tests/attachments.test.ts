@@ -4,7 +4,6 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import { makeServices } from './helpers'
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64')
-// 1×1 transparent PNG.
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 
 async function setup(name: string, replies = 1) {

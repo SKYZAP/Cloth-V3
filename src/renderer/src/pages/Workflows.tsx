@@ -10,13 +10,8 @@ import { AutomationDetail, FOCUS, useNow } from './automation/AutomationDetail'
 import { Compose } from './automation/Compose'
 import { FlowLane } from './automation/FlowLane'
 
-/** On: its switch (`cronEnabled`) is on and it has a schedule or a watch to act on. */
 const isActive = (w: Workflow) => w.cronEnabled && (!!w.cron || !!w.automation?.watch)
 
-/**
- * Automations as flow lanes: each one a line from when it starts to where its result goes, the ones that are on
- * first. An automation, or a new one, opens in the inspector.
- */
 export function WorkflowsPage() {
   const [flows, setFlows] = useCachedState<Workflow[]>('workflows:flows', [])
   const [overview, setOverview] = useCachedState<WorkflowOverview | null>('workflows:overview', null)
@@ -25,7 +20,6 @@ export function WorkflowsPage() {
   const [composing, setComposing] = useState(false)
   const [drafted, setDrafted] = useState<Set<string>>(new Set())
   const [retired, setRetired] = useCachedState<string[]>('workflows:retired', [])
-  // The latest run status per automation, from run events (the overview is a snapshot).
   const [live, setLive] = useState<Record<string, WorkflowRun['status']>>({})
   const now = useNow(30_000)
   const [agents, setAgents] = useCachedState<Map<string, Agent>>('workflows:agents', () => new Map())
@@ -48,7 +42,6 @@ export function WorkflowsPage() {
     }
   })
 
-  // Newest first; stable while editing (saving doesn't reorder).
   const ordered = useMemo(() => [...flows].sort((a, b) => b.createdAt - a.createdAt), [flows])
   const onList = ordered.filter(isActive)
   const pausedList = ordered.filter((f) => !isActive(f))

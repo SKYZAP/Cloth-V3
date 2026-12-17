@@ -94,11 +94,6 @@ export type LocalInspectorTarget =
   | { kind: 'lemonade'; model: LemonadeModel }
   | { kind: 'prism'; runner: Runner; status: RunnerStatus; download: Progress | null }
 
-/**
- * Single unified inspector for Models › Local: handles both Lemonade models (LLM, vision, embedding, image, NPU)
- * and managed PrismML ternary models (Bonsai 2 & Bonsai 2.5) with one consistent vocabulary (`Load` / `Unload`),
- * unified KV-aware memory breakdown, and shared context/KV/FlashAttention/sampling controls.
- */
 export function LocalModelInspector({ target }: { target: LocalInspectorTarget }) {
   return target.kind === 'lemonade' ? (
     <LemonadeModelPanel model={target.model} />
@@ -106,8 +101,6 @@ export function LocalModelInspector({ target }: { target: LocalInspectorTarget }
     <PrismModelPanel runner={target.runner} status={target.status} download={target.download} />
   )
 }
-
-// ─── Lemonade Model Panel (Unified Layout) ───────────────────────────────────
 
 interface ImageDraft {
   steps: string
@@ -239,7 +232,7 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
 
   const opts = (loaded?.recipe_options ?? model.recipeOptions ?? {}) as Record<string, unknown>
   const optsKey = JSON.stringify(opts)
-  const initial = useMemo(() => lemDraftFrom(opts, model, fallbackCtx), [optsKey, model.id, model.contextWindow, fallbackCtx]) // eslint-disable-line react-hooks/exhaustive-deps
+  const initial = useMemo(() => lemDraftFrom(opts, model, fallbackCtx), [optsKey, model.id, model.contextWindow, fallbackCtx])
   const [draft, setDraft] = useState<LemDraft>(initial)
   const [showAdvanced, setShowAdvanced] = useState(false)
   useEffect(() => setDraft(initial), [initial])
@@ -262,7 +255,6 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
   const gpuGB = hardware?.gpus[0] ? hardware.gpus[0].totalMiB / 1024 : 0
   const gpuName = hardware?.gpus[0]?.name ?? 'GPU'
 
-  // Estimate KV cache alongside weights for Lemonade GGUFs so memory breakdown matches PrismML models.
   const mem = useMemo(() => {
     const weightsGB = model.sizeGB ?? 0
     if (!isLlamaCpp || !weightsGB) return { weightsGB, kvGB: 0, bufGB: 0, totalGB: weightsGB, fits: gpuGB ? weightsGB <= gpuGB * 0.92 : true, spillGB: Math.max(0, weightsGB - gpuGB) }
@@ -701,8 +693,6 @@ function ImageOptions({ id, draft, saved, error, onChange }: { id: string; draft
     </>
   )
 }
-
-// ─── PrismML / Runner Model Panel (Unified Layout & Vocabulary) ──────────────
 
 interface PrismDraft {
   contextSize: number

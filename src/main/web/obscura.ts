@@ -8,10 +8,6 @@ import { webCaBundlePath } from './transport'
 
 const SERP = 'https://html.duckduckgo.com/html/'
 
-/**
- * Obscura (https://github.com/h4ckf0r0day/obscura) is a stealthy headless browser. We invoke its
- * `fetch` CLI per request — no long-running CDP server — and scrape the DuckDuckGo HTML results page.
- */
 export class Obscura {
   constructor(
     private ctx: Ctx,
@@ -57,14 +53,12 @@ export class Obscura {
     const html = await this.fetch(url.toString(), 'html', { signal })
     const results = parseDuckDuckGo(html).slice(0, k)
     if (!results.length && /anomaly|captcha|unusual traffic/i.test(html)) throw new Error('DuckDuckGo served a bot challenge — try again shortly or switch to SearXNG')
-    // A genuine empty result page says so; anything else is a block or an unexpected page.
     if (!results.length && !/no-results|No results\./i.test(html)) {
       throw new Error('DuckDuckGo returned no result list (likely rate-limiting after many searches) — try again shortly or switch to SearXNG')
     }
     return results
   }
 
-  /** Rendered DOM as HTML (JavaScript executed) — used to index client-rendered docs sites. */
   renderHtml(url: string, signal?: AbortSignal): Promise<string> {
     return this.fetch(url, 'html', { signal, allowPrivate: true, timeoutS: 30 })
   }

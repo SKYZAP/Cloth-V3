@@ -18,10 +18,8 @@ export interface RunnerState {
   workspace: string
 }
 
-/** What the Flow Runner window can ask its main process for. */
 export interface RunnerApi {
   state(): Promise<RunnerState>
-  /** Save an OpenAI key after checking it works; loads the model list. */
   setKey(key: string): Promise<RunnerState>
   clearKey(): Promise<RunnerState>
   setModel(id: string): Promise<RunnerState>

@@ -1,4 +1,3 @@
-// The bridge must be installed before anything reads window.cloth.
 import './install'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -15,7 +14,6 @@ function Root() {
   useEffect(() => {
     void initConnection()
     void styleSystemBars()
-    // Folding, unfolding or rotating can reset the bars to the system's light/dark default.
     let t: ReturnType<typeof setTimeout> | undefined
     const restyle = () => {
       clearTimeout(t)
