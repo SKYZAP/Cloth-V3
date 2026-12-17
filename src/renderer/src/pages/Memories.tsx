@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { Brain, MagnifyingGlass, Plus } from '@phosphor-icons/react'
-import type { MemoryRecord, MemoryScopeKind } from '../../../main/agent/memory-store'
+import type { MemoryRecord, MemoryScopeKind } from '@shared/memory'
 import { api } from '@/lib/api'
 import { getCache, setCache } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'

@@ -654,16 +654,16 @@ export interface ClothApi {
   }
   /** Scoped durable memory hierarchy (global / project / repo / agent) backed by SQLite + FTS5. */
   memories: {
-    list(scope: 'global' | 'project' | 'repo' | 'agent', scopeId: string, limit?: number): Promise<import('../main/agent/memory-store').MemoryRecord[]>
-    search(opts: { query?: string; scopes?: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string }[]; scope?: 'global' | 'project' | 'repo' | 'agent'; limit?: number }): Promise<import('../main/agent/memory-store').MemoryRecord[]>
-    save(input: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string; content: string; tags?: string[]; sourceSession?: string | null }): Promise<import('../main/agent/memory-store').MemoryRecord>
+    list(scope: 'global' | 'project' | 'repo' | 'agent', scopeId: string, limit?: number): Promise<import('./memory').MemoryRecord[]>
+    search(opts: { query?: string; scopes?: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string }[]; scope?: 'global' | 'project' | 'repo' | 'agent'; limit?: number }): Promise<import('./memory').MemoryRecord[]>
+    save(input: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string; content: string; tags?: string[]; sourceSession?: string | null }): Promise<import('./memory').MemoryRecord>
     delete(id: string): Promise<boolean>
   }
   /** Built-in Eval Suite & Side-by-Side Model Arena Runner. */
   evals: {
-    history(): Promise<import('../main/evals').EvalSuiteReport[]>
-    runSuite(input: { name: string; models: ModelRef[]; cases: import('../main/evals').EvalCase[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('../main/evals').EvalSuiteReport>
-    compareModels(input: { prompt: string; system?: string; models: ModelRef[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('../main/evals').ArenaComparison>
+    history(): Promise<import('./evals').EvalSuiteReport[]>
+    runSuite(input: { name: string; models: ModelRef[]; cases: import('./evals').EvalCase[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('./evals').EvalSuiteReport>
+    compareModels(input: { prompt: string; system?: string; models: ModelRef[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('./evals').ArenaComparison>
   }
   dashboard: {
     stats(range: UsageRange): Promise<DashboardStats>

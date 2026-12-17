@@ -3,6 +3,24 @@
  * when and where they were learned (`<!-- 2026-12-04 chat:<id> -->`); the model never sees it.
  */
 
+export type MemoryScopeKind = 'global' | 'project' | 'repo' | 'agent'
+
+export interface MemoryScopeRef {
+  scope: MemoryScopeKind
+  scopeId: string
+}
+
+export interface MemoryRecord {
+  id: string
+  scope: MemoryScopeKind
+  scopeId: string
+  content: string
+  tags: string[]
+  sourceSession: string | null
+  createdAt: number
+  updatedAt: number
+}
+
 export interface MemoryNote {
   text: string
   /** YYYY-MM-DD, when the note was kept. */

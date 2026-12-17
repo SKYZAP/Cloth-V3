@@ -75,6 +75,7 @@ export class Obscura {
 }
 
 export function parseDuckDuckGo(html: string): WebResult[] {
+  // lint-allow types/no-any: linkedom's DOM has no types here (the main process has no DOM lib)
   const { document } = parseHTML(html) as unknown as { document: any }
   const out: WebResult[] = []
   const seen = new Set<string>()

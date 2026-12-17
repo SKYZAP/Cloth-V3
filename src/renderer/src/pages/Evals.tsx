@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { CheckCircle, Play, Plus, Trash, WarningCircle } from '@phosphor-icons/react'
-import type { ArenaComparison, EvalCase, EvalSuiteReport } from '../../../main/evals'
+import type { ArenaComparison, EvalCase, EvalSuiteReport } from '@shared/evals'
 import { api } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'

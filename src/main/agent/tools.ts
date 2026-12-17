@@ -15,7 +15,8 @@ import { join, relative, sep } from 'node:path'
 import { searchCodeIndex } from './repomap'
 import type { McpClientService } from '../mcp/client'
 import type { SwarmBlackboard } from './blackboard'
-import type { MemoryScopeKind, MemoryScopeRef, MemoryStore, SessionSearchIndex } from './memory-store'
+import type { MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
+import type { MemoryStore, SessionSearchIndex } from './memory-store'
 import { SCULTA_TOPICS, SCULTA_TX_ACTIONS, SCULTA_UNITS, SCULTA_VIEWS, scultaManager, type ScultaIoOpts } from './sculta'
 
 const execFileAsync = promisify(execFile)

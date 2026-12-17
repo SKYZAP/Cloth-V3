@@ -1,24 +1,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { newId, type Ctx } from '../core/context'
 import { json } from '../core/db'
-
-export type MemoryScopeKind = 'global' | 'project' | 'repo' | 'agent'
-
-export interface MemoryScopeRef {
-  scope: MemoryScopeKind
-  scopeId: string
-}
-
-export interface MemoryRecord {
-  id: string
-  scope: MemoryScopeKind
-  scopeId: string
-  content: string
-  tags: string[]
-  sourceSession: string | null
-  createdAt: number
-  updatedAt: number
-}
+import type { MemoryRecord, MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
 
 export interface SessionSearchHit {
   sessionId: string

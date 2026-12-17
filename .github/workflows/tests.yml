@@ -1,4 +1,4 @@
-# Typecheck and run the test suite on every push to master and every pull request, on GitHub's own runners.
+# Typecheck, lint and run the test suite on every push to master and every pull request, on GitHub's own runners.
 name: Tests
 
 on:
@@ -17,7 +17,7 @@ permissions:
 jobs:
   test:
     # Cloth ships for Windows and macOS: every change is tested on both, and on Linux (the benchmark runner).
-    name: Typecheck and tests (${{ matrix.os }})
+    name: Typecheck, lint and tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +37,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Lint
+        run: npm run lint
       - name: Tests
         run: npx vitest run --testTimeout=60000 --reporter=default --reporter=json --outputFile.json=test-results.json
       - name: Summary

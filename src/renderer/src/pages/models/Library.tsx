@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState
 import clsx from 'clsx'
 import { CaretDoubleRight, Check, Copy, Cpu, MagnifyingGlass, SidebarSimple, Star, X } from '@phosphor-icons/react'
 import { contextIsGuess } from '@shared/types'
-import type { EvalSuiteReport } from '../../../../main/evals'
+import type { EvalSuiteReport } from '@shared/evals'
 import { api, useEvent } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'

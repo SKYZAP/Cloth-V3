@@ -140,6 +140,7 @@ export function htmlToMarkdown(html: string): string {
 
 // linkedom's DOM is untyped for a Node tsconfig (no DOM lib); keep the `any` contained here.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+// lint-allow types/no-any: linkedom's DOM has no types here (the main process has no DOM lib)
 type Dom = any
 const parseDom = (html: string): Dom => (parseHTML(html) as Dom).document
 
