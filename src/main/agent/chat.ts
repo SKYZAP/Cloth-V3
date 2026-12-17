@@ -3561,7 +3561,8 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
       }
     }
     if (a.usage) {
-      turn.usage!.input += a.usage.input
+      // Tokens written to the provider's cache are new input too: providers report them apart from `input`.
+      turn.usage!.input += a.usage.input + (a.usage.cacheWrite ?? 0)
       turn.usage!.output += a.usage.output
       turn.usage!.cached = (turn.usage!.cached ?? 0) + (a.usage.cacheRead ?? 0)
       turn.usage!.cost += a.usage.cost?.total ?? 0
