@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { Agent, Workflow, WorkflowOverview, WorkflowRun } from '@shared/types'
@@ -27,7 +28,7 @@ export function WorkflowsPage() {
 
   const refreshOverview = () => void api.workflows.overview().then(setOverview, () => undefined)
   useEffect(() => {
-    void Promise.all([api.workflows.list(), api.workflows.overview().catch(() => null)]).then(([list, o]) => {
+    void Promise.all([api.workflows.list(), api.workflows.overview().catch(warned('loading the workflow overview', null))]).then(([list, o]) => {
       setFlows(list.filter((f) => f.automation))
       setOverview(o)
       setLoaded(true)

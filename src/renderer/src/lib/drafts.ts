@@ -1,10 +1,10 @@
+import { warn } from '@shared/failures'
+import { remember } from './prefs'
+
 const key = (sessionId: string) => `cloth.draft.${sessionId}`
 
 export function leaveDraft(sessionId: string, text: string): void {
-  try {
-    localStorage.setItem(key(sessionId), text)
-  } catch {
-  }
+  remember(key(sessionId), text)
 }
 
 export function takeDraft(sessionId: string): string | null {
@@ -20,11 +20,8 @@ export function takeDraft(sessionId: string): string | null {
 const unsentKey = (sessionId: string) => `cloth.unsent.${sessionId}`
 
 export function saveUnsent(sessionId: string, text: string): void {
-  try {
-    if (text.trim()) localStorage.setItem(unsentKey(sessionId), text)
-    else localStorage.removeItem(unsentKey(sessionId))
-  } catch {
-  }
+  if (text.trim()) remember(unsentKey(sessionId), text)
+  else localStorage.removeItem(unsentKey(sessionId))
 }
 
 export function loadUnsent(sessionId: string): string {
@@ -75,7 +72,8 @@ export async function saveUnsentFiles(sessionId: string, files: UnsentFile[]): P
   try {
     const keep = files.map(({ name, mimeType, data, size }) => ({ name, mimeType, data, size }))
     await filesTx<unknown>('readwrite', (s) => (keep.length ? s.put(keep, sessionId) : s.delete(sessionId)) as IDBRequest<unknown>)
-  } catch {
+  } catch (err) {
+    warn('saving the draft attachments', err)
   }
 }
 

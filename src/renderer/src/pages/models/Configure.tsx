@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ModelMeta, Runner, RunnerPatch, RunnerReasoning } from '@shared/types'
@@ -85,7 +86,7 @@ export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; ope
     if (r) {
       useLocal.getState().replace(r)
       if (running) {
-        await api.runs.stop(r.id).catch(() => undefined)
+        await api.runs.stop(r.id).catch(warned('stopping the runner'))
         await api.runs.start(r.id).catch((err) => useApp.getState().toast(message(err), 'error'))
       }
       onClose()

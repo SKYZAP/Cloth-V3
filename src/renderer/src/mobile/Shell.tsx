@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react'
@@ -63,9 +64,9 @@ export function MobileShell() {
 
   const firstGen = useRef(true)
   useEffect(() => {
-    void loadProviders().catch(() => undefined)
-    void loadCollections().catch(() => undefined)
-    void loadSettings().catch(() => undefined)
+    void loadProviders().catch(warned('loading the providers'))
+    void loadCollections().catch(warned('loading the collections'))
+    void loadSettings().catch(warned('loading the settings'))
     if (firstGen.current) {
       firstGen.current = false
     } else {
@@ -203,18 +204,18 @@ function AttentionInbox({ onClose }: { onClose(): void }) {
     void api.chat
       .list()
       .then((list) => live && setTitles(new Map(list.map((c) => [c.id, c.title]))))
-      .catch(() => undefined)
+      .catch(warned('listing chats'))
     void api.chat
       .active()
       .then((active) => live && setDesktopChat(active))
-      .catch(() => undefined)
+      .catch(warned('reading the desktop chat'))
     void api.boards
       .overview()
       .then((ov) => {
         if (!live) return
         setTickets(ov.tickets.filter((t) => cardState(t) === 'failing' || t.pipeline?.status === 'needsYou').slice(0, 6))
       })
-      .catch(() => undefined)
+      .catch(warned('loading boards'))
     void Promise.all([api.workflows.list(), api.workflows.overview()])
       .then(([wfs, ov]) => {
         if (!live) return
@@ -226,7 +227,7 @@ function AttentionInbox({ onClose }: { onClose(): void }) {
             .map((run) => ({ run, name: byId.get(run.workflowId) ?? 'Automation' }))
         )
       })
-      .catch(() => undefined)
+      .catch(warned('loading automations'))
     return () => {
       live = false
     }

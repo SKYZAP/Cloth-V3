@@ -11,7 +11,7 @@ import { parseOutcome } from './chat-text'
 import { agentScope } from './session-config'
 import { JOB_INSTRUCTIONS, SUBAGENT_INSTRUCTIONS, type AgentRunOptions, resolveDelegation, resolveModelArg, AgentRuntime } from './runtime'
 import { throttle } from '@shared/time'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt'>): AgentTool<any, ToolDetails> {
   const tiers = parent.scope.autoTiers ? rt.tiers() : []

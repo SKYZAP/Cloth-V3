@@ -50,7 +50,7 @@ import { groupFiles, listRepoFiles, searchHub, HF_BASE } from './hub'
 import { fromDevices, hardwareFrom, parseMacSysctl, parseNvidiaSmi, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
 import { assetPatterns, ENGINE_BACKENDS, ENGINE_REPOS, isNewer, newestRelease, type EngineAssets, type EngineTarget, type ReleaseJson as EngineReleaseJson } from './engines'
 import { BUILTIN_SPECS, builtinRequiresPrism, featuredLocalModels, loadBuiltinPreset, PINNED_BUILTINS, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
-import { absent, isMissing, warn, warned } from '../core/failures'
+import { absent, isMissing, warn, warned } from '@shared/failures'
 
 export const PRISM_RELEASES_LATEST = 'https://api.github.com/repos/PrismML-Eng/llama.cpp/releases/latest'
 export const BONSAI_REPO = BUILTIN_SPECS['bonsai-2-27b'].repo

@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { CaretRight, ChatCircleDots, Play, Stop, Trash, Warning } from '@phosphor-icons/react'
@@ -109,11 +111,8 @@ function Header({ runner, status, meta, ready }: { runner: Runner; status: Runne
   const openChat = async () => {
     const s = await attempt(() => api.chat.create({ model: { providerId: `run-${runner.id}`, modelId: runner.alias } }))
     if (!s) return
-    await loadProviders().catch(() => undefined)
-    try {
-      localStorage.setItem('cloth.chat', s.id)
-    } catch {
-    }
+    await loadProviders().catch(warned('loading the providers'))
+    remember('cloth.chat', s.id)
     setPage('chat')
   }
 

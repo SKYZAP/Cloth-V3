@@ -7,7 +7,7 @@ import { downloadFile, USER_AGENT, type Fetch } from '../run/download'
 import { unzip } from '../run/zip'
 import { untarGz } from '../run/untar'
 import { findJava, findOnPath } from './lsp'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 export type InstallableFormatter = 'ruff' | 'biome' | 'golangci-lint' | 'google-java-format'
 export const INSTALLABLE: InstallableFormatter[] = ['ruff', 'biome', 'golangci-lint', 'google-java-format']

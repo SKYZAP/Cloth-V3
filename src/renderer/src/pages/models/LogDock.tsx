@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CaretDown, CaretUp, Check, Copy } from '@phosphor-icons/react'
@@ -80,10 +81,7 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
   const toggleHidden = () => {
     const next = !hidden
     setHidden(next)
-    try {
-      localStorage.setItem(HIDDEN_KEY, next ? '1' : '0')
-    } catch {
-    }
+    remember(HIDDEN_KEY, next ? '1' : '0')
   }
 
   const copy = () => {

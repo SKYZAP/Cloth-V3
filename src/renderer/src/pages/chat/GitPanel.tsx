@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ArrowDown, ArrowLeft, ArrowUp, ArrowUUpLeft, CaretDown, CaretRight, CaretUpDown, Check, GitBranch, GitCommit as CommitIcon, Minus, Plus, Sparkle, Stack } from '@phosphor-icons/react'
@@ -41,10 +43,7 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
     setStatus(null)
     setLog([])
     setDiff(null)
-    try {
-      localStorage.setItem(repoKey(sessionId), r)
-    } catch {
-    }
+    remember(repoKey(sessionId), r)
   }
   const [everything, setEverything] = useState<{ repo: GitRepo; status: GitStatus }[] | null>(null)
   const repo = pick === ALL ? '' : pick
@@ -63,11 +62,11 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
     if (pick !== ALL && list.length && !list.some((x) => x.path === pick)) return setPick(list[0].path)
     if (pick === ALL) {
       if (list.length < 2) return setPick(list[0]?.path ?? '')
-      const all = await Promise.all(list.map(async (x) => ({ repo: x, status: await api.panel.gitStatus(sessionId, x.path || undefined).catch(() => null) })))
+      const all = await Promise.all(list.map(async (x) => ({ repo: x, status: await api.panel.gitStatus(sessionId, x.path || undefined).catch(warned('reading the git status', null)) })))
       setEverything(all.filter((x): x is { repo: GitRepo; status: GitStatus } => !!x.status))
       return
     }
-    const s = await api.panel.gitStatus(sessionId, arg).catch(() => null)
+    const s = await api.panel.gitStatus(sessionId, arg).catch(warned('reading the git status', null))
     setStatus(s)
     if (s?.repo) void api.panel.gitLog(sessionId, arg).then(setLog)
   }, [sessionId, pick])

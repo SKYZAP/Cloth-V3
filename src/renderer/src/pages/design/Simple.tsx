@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { CaretDown, Check, FolderSimple, Shuffle } from '@phosphor-icons/react'
@@ -102,7 +103,7 @@ export function UseInProject({ designId, version, forProjectId = null }: { desig
     setSync(s)
   }
   useEffect(() => {
-    if (open) void load().catch(() => undefined)
+    if (open) void load().catch(warned('loading design projects'))
   }, [open, version])
   useEffect(() => {
     if (!open) return
@@ -133,13 +134,13 @@ export function UseInProject({ designId, version, forProjectId = null }: { desig
         if (p.folder) await write(p)
       }
     })
-    await load().catch(() => undefined)
+    await load().catch(warned('loading design projects'))
     setBusy(null)
   }
   const update = async (p: Project) => {
     setBusy(p.id)
     await attempt(() => write(p))
-    await load().catch(() => undefined)
+    await load().catch(warned('loading design projects'))
     setBusy(null)
   }
   const linked = projects.filter((p) => p.designId === designId).length

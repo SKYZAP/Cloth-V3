@@ -181,11 +181,7 @@ function ReplyImage({ src, alt }: { src: string; alt: string }) {
   const [load, setLoad] = useState(!remote)
   if (!src) return null
   if (load) return <img src={src} alt={alt} loading="lazy" />
-  let host = src
-  try {
-    host = new URL(src).host
-  } catch {
-  }
+  const host = URL.canParse(src) ? new URL(src).host : src
   return (
     <button
       type="button"

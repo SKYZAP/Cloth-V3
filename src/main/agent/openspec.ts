@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { OPENSPEC_STEP_LABEL, OPENSPEC_STEPS, type OpenSpecRun, type OpenSpecStep } from '@shared/types'
-import { isMissing, warn } from '../core/failures'
+import { isMissing, warn } from '@shared/failures'
 
 export const OPENSPEC_SECTION = 'openspec'
 

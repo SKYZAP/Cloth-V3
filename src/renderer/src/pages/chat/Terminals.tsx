@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Lightning, Plus, Stop, TerminalWindow, X } from '@phosphor-icons/react'
@@ -73,7 +74,7 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
       e.preventDefault()
       if (action === 'copy') {
         const text = t.getSelection()
-        if (text) void navigator.clipboard.writeText(text).catch(() => undefined)
+        if (text) void navigator.clipboard.writeText(text).catch(warned('copying to the clipboard'))
         t.clearSelection()
       } else if (action === 'paste') {
         if (!info.background) void navigator.clipboard.readText().then((text) => text && t.paste(text), () => undefined)
@@ -92,6 +93,7 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
         try {
           f.fit()
         } catch {
+          // lint-allow errors/no-swallow: fit throws while the terminal is hidden, and it fits again once shown
         }
       }
     })
@@ -112,6 +114,7 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
       try {
         fit.current?.fit()
       } catch {
+        // lint-allow errors/no-swallow: fit throws while the terminal is hidden, and it fits again once shown
       }
       if (!info.background) term.current?.focus()
     })

@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ChatCircleDots, CheckCircle, Info, Plus, ShieldCheck, Sparkle, Warning, X } from '@phosphor-icons/react'
@@ -97,7 +99,7 @@ function TriggerCheck({ skill, info, model, onModel, onChanged }: { skill: Skill
   }
   const check = async () => {
     if (!model) return
-    await api.skills.saveTriggers(skill.name, rows).catch(() => undefined)
+    await api.skills.saveTriggers(skill.name, rows).catch(warned('saving the triggers'))
     setBusy('run')
     await attempt(() => api.skills.runTriggers(skill.name, model))
     setBusy(null)
@@ -515,10 +517,7 @@ function TryCard({ skill }: { skill: Skill }) {
   const open = async () => {
     const chat = await attempt(() => api.skills.tryInChat(skill.name))
     if (!chat) return
-    try {
-      localStorage.setItem('cloth.chat', chat.id)
-    } catch {
-    }
+    remember('cloth.chat', chat.id)
     setPage('chat')
   }
   return (

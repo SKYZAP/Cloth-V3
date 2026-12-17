@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CaretRight, ChatsCircle, Flask, Folder, Plus, Trash, UserMinus } from '@phosphor-icons/react'
@@ -10,10 +11,7 @@ import { Button, Input, Modal, Textarea, confirmAction } from '@/components/ui'
 import { AgentFace } from '@/components/AgentFace'
 
 function openChat(id: string): void {
-  try {
-    localStorage.setItem('cloth.chat', id)
-  } catch {
-  }
+  remember('cloth.chat', id)
   useApp.getState().setPage('chat')
 }
 

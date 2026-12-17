@@ -18,7 +18,7 @@ import type { SwarmBlackboard } from './blackboard'
 import type { MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
 import type { MemoryStore, SessionSearchIndex } from './memory-store'
 import { SCULTA_TOPICS, SCULTA_TX_ACTIONS, SCULTA_UNITS, SCULTA_VIEWS, scultaManager, type ScultaIoOpts } from './sculta'
-import { absent, isMissing, warn, warned } from '../core/failures'
+import { absent, isMissing, warn, warned } from '@shared/failures'
 
 const execFileAsync = promisify(execFile)
 let rgBin: string | null | undefined

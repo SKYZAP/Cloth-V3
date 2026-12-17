@@ -2,7 +2,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { newId, type Ctx } from '../core/context'
 import { json } from '../core/db'
 import type { MemoryRecord, MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
-import { warn } from '../core/failures'
+import { warn } from '@shared/failures'
 
 export interface SessionSearchHit {
   sessionId: string

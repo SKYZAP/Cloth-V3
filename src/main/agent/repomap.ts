@@ -2,7 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { parse } from '@ast-grep/napi'
 import { languageOf } from './ast'
-import { absent, warn } from '../core/failures'
+import { absent, warn } from '@shared/failures'
 
 export interface CodeSymbol {
   name: string

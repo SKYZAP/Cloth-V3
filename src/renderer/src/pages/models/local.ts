@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { create } from 'zustand'
 import type { EnginesState, Hardware, Runner, RunnerStatus } from '@shared/types'
 import { api, onEvent } from '@/lib/api'
@@ -44,7 +45,7 @@ export function ensureLocal(): void {
     const s = useLocal.getState()
     if (e.type === 'status') {
       const was = s.statuses[e.status.id]?.state
-      if ((was === 'running') !== (e.status.state === 'running')) void useApp.getState().loadProviders().catch(() => undefined)
+      if ((was === 'running') !== (e.status.state === 'running')) void useApp.getState().loadProviders().catch(warned('loading the providers'))
       useLocal.setState({ statuses: { ...s.statuses, [e.status.id]: e.status } })
     } else if (e.type === 'progress') {
       const next = { ...s.progress }

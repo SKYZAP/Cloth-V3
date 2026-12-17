@@ -118,12 +118,7 @@ function summarize(t: Trace): string {
 }
 
 const refLabel = (r: RagHit) => {
-  if (/^https?:\/\//.test(r.source)) {
-    try {
-      return new URL(r.source).hostname.replace(/^www\./, '')
-    } catch {
-    }
-  }
+  if (/^https?:\/\//.test(r.source) && URL.canParse(r.source)) return new URL(r.source).hostname.replace(/^www\./, '')
   return r.headingPath ? `${r.title} › ${r.headingPath.split(' › ').pop()}` : r.title
 }
 

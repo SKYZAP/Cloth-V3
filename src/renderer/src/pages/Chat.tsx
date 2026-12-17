@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
@@ -31,7 +33,7 @@ function prefetchChat(sessionId: string): void {
   void api.chat
     .messages(sessionId)
     .then((ms) => lruSet(chatMessagesCache, sessionId, ms, 30))
-    .catch(() => undefined)
+    .catch(warned('prefetching a chat'))
     .finally(() => chatPrefetchInflight.delete(sessionId))
 }
 
@@ -65,10 +67,7 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 function writeJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-  }
+  remember(key, JSON.stringify(value))
 }
 
 export function ChatPage() {
@@ -96,7 +95,7 @@ export function ChatPage() {
     void load()
   }, [])
   useEffect(() => {
-    if (reconnectTick > 0) void api.chat.list().then(setSessions).catch(() => undefined)
+    if (reconnectTick > 0) void api.chat.list().then(setSessions).catch(warned('listing chats'))
   }, [reconnectTick])
   const chatToOpen = useApp((s) => s.chatToOpen)
   useEffect(() => {
@@ -112,12 +111,9 @@ export function ChatPage() {
     })
   }, [chatToOpen])
   useEffect(() => {
-    try {
-      if (activeId) localStorage.setItem('cloth.chat', activeId)
-    } catch {
-    }
+    if (activeId) remember('cloth.chat', activeId)
     useApp.getState().setActiveChatId(activeId)
-    if (!isMobile) void api.chat.setActive(activeId).catch(() => undefined)
+    if (!isMobile) void api.chat.setActive(activeId).catch(warned('marking the open chat'))
   }, [activeId])
 
   useEvent('chat', (e) => {
@@ -176,7 +172,7 @@ export function ChatPage() {
   const [editing, setEditing] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null })
   const loadProjects = async () => setProjects(await api.projects.list())
   useEffect(() => {
-    void loadProjects().catch(() => undefined)
+    void loadProjects().catch(warned('loading the projects'))
   }, [])
   useEffect(() => writeJson(COLLAPSED_KEY, [...collapsed]), [collapsed])
   const toggled = (set: Set<string>, id: string, value = !set.has(id)) => {

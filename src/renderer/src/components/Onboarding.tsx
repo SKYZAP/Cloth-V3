@@ -1,8 +1,9 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LanguageServerStatus, useLanguageServers } from './LanguageServers'
 import clsx from 'clsx'
 import { ArrowSquareOut, CaretDown, Check, CheckCircle, Circle, FolderSimple, Info, Warning, X, XCircle } from '@phosphor-icons/react'
-import type { Dependency, DependencyReport } from '@shared/deps'
+import { requiredBy, type DependencyReport } from '@shared/deps'
 import type { NetworkCheck, Provider, ProviderPreset } from '@shared/types'
 import { NetworkNotice, NetworkRow } from './NetworkTrust'
 import {
@@ -56,7 +57,7 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
   const [netLater, setNetLater] = useState(false)
   const recheckNet = () => void api.network.check().then(setNet, () => undefined)
   useEffect(() => {
-    void api.deps.list().then(setDeps).catch(() => undefined)
+    void api.deps.list().then(setDeps).catch(warned('checking dependencies'))
     recheckNet()
   }, [])
   const netChecked = (c: NetworkCheck) => {
@@ -505,7 +506,7 @@ function FolderStep({ advance, back, skip, scan, onScan }: StepProps & { scan: F
       const sep = folder.includes('\\') ? '\\' : '/'
       for (const name of scan.subprojects) {
         const path = `${folder.replace(/[\\/]+$/, '')}${sep}${name}`
-        if (!existing.some((p) => p.folder?.toLowerCase() === path.toLowerCase())) await api.projects.create({ name, folder: path }).catch(() => undefined)
+        if (!existing.some((p) => p.folder?.toLowerCase() === path.toLowerCase())) await api.projects.create({ name, folder: path }).catch(warned('adding the project'))
       }
     }
     advance()
@@ -710,14 +711,6 @@ function LanguagesStep({
       </div>
     </Pane>
   )
-}
-
-function requiredBy(d: Dependency, langs: Set<LanguageId>): boolean {
-  if (d.id === 'python') return langs.has('python')
-  if (d.id === 'node') return langs.has('typescript') || langs.has('javascript')
-  if (d.id === 'git') return true
-  if (d.id === 'gh') return true
-  return !d.optional
 }
 
 const DEP_HELP: Partial<Record<string, string>> = {

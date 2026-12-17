@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { create } from 'zustand'
 import type { LemonadeConfig, LemonadeModel, LemonadeStatus } from '@shared/types'
 import { api, onEvent } from '@/lib/api'
@@ -33,7 +34,7 @@ export const useLemonade = create<LemonadeState>((set, get) => ({
     else set({ models: [] })
   },
   loadModels: async () => {
-    const models = await api.lemonade.models(true).catch(() => null)
+    const models = await api.lemonade.models(true).catch(warned('listing the Lemonade models', null))
     if (models) set({ models })
   }
 }))
@@ -51,7 +52,7 @@ export function ensureLemonade(): void {
       useLemonade.setState({ status: e.status, ...(now ? {} : { models: [] }) })
       const loadedChanged = (s.status?.loadedModels.map((m) => m.model_name).join() ?? '') !== e.status.loadedModels.map((m) => m.model_name).join()
       if (was !== now || loadedChanged) {
-        void useApp.getState().loadProviders().catch(() => undefined)
+        void useApp.getState().loadProviders().catch(warned('loading the providers'))
         if (now) void s.loadModels()
       }
     } else if (e.type === 'log') {
@@ -69,7 +70,7 @@ export function ensureLemonade(): void {
         useLemonade.setState({ pulls })
         if (e.state === 'done') {
           void s.loadModels()
-          void useApp.getState().loadProviders().catch(() => undefined)
+          void useApp.getState().loadProviders().catch(warned('loading the providers'))
         }
       }
     }

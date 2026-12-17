@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, CaretRight, Check, Copy, Key, Warning } from '@phosphor-icons/react'
@@ -37,10 +38,7 @@ export function ShareCard({ status, setStatus, foldByDefault }: { status: McpSta
   const [open, setOpenState] = useState(() => readOpen(!foldByDefault))
   const setOpen = (v: boolean) => {
     setOpenState(v)
-    try {
-      localStorage.setItem(OPEN_KEY, v ? '1' : '0')
-    } catch {
-    }
+    remember(OPEN_KEY, v ? '1' : '0')
   }
   const on = settings.mcpEnabled
   const headline = !on ? 'Other apps can’t use Cloth' : status.running ? 'Other apps can use Cloth' : status.error ? 'Cloth’s server isn’t running' : 'Starting Cloth’s server…'

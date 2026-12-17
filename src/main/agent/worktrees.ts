@@ -3,7 +3,7 @@ import { appendFile, copyFile, lstat, mkdir, rm, rmdir, symlink, unlink } from '
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { git, repoRoot } from '../panel/git'
-import { absent, isMissing, warn, warned } from '../core/failures'
+import { absent, isMissing, warn, warned } from '@shared/failures'
 
 export const WORKTREES_DIR = join(tmpdir(), 'cloth-worktrees')
 

@@ -6,7 +6,7 @@ import { dirname, extname, join, relative, sep } from 'node:path'
 import type { CodeChecks, FormatToolId } from '@shared/formatters'
 import { installedFormatter } from './formatter-install'
 import { findOnPath } from './lsp'
-import { absent } from '../core/failures'
+import { absent } from '@shared/failures'
 
 export interface Launch {
   cmd: string

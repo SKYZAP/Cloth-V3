@@ -35,7 +35,7 @@ import { toSession, previewOf, toUiMessages, contentChars } from './chat-message
 import { autoAdvances, workflowReport, SLICE_LABELS, TITLE_SYSTEM, cleanTitle, SKILL_OPEN, SKILL_CLOSE, AGENT_OPEN, AGENT_CLOSE, PLAN_OPEN, PLAN_CLOSE, PLAN_APPROVED_TEXT, JOB_BRIEF_OPEN, JOB_BRIEF_CLOSE, type PendingJobReport, jobReportMessage, hidden, PERMISSIONS_SECTION, permissionSection } from './chat-text'
 import { type JobStart, latestTodos, AgentRuntime } from './runtime'
 import { type SessionConfig, type SessionInput, resolvePermissions, withoutCaps, type SessionRow, DEFAULT_CONFIG, SETUP_KEYS, type SharedSetup, SHARED_KV, EFFORT_KV, modelKey, pickShared, agentScope } from './session-config'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 interface HeldNudge {
   id: string

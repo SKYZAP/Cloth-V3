@@ -5,7 +5,7 @@ import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
 import { resizeImage } from '@earendil-works/pi-coding-agent'
 import type { ChatAttachment, UiAttachment } from '@shared/types'
 import { extractFile } from '../rag/extract'
-import { warn, warned } from '../core/failures'
+import { warn, warned } from '@shared/failures'
 
 export const FILE_OPEN = '<attached-file name="'
 export const FILE_CLOSE = '</attached-file>'

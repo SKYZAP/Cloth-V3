@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CloudArrowDown, Cpu, GearSix, Play, Stop } from '@phosphor-icons/react'
@@ -142,8 +143,8 @@ function ServerStrip() {
     setBusy(key)
     await attempt(() => (key === 'install' ? api.lemonade.install() : key === 'start' ? api.lemonade.start() : api.lemonade.stop()))
     await useLemonade.getState().refresh()
-    await useLocal.getState().load().catch(() => undefined)
-    await useApp.getState().loadProviders().catch(() => undefined)
+    await useLocal.getState().load().catch(warned('loading local models'))
+    await useApp.getState().loadProviders().catch(warned('loading the providers'))
     setBusy(null)
   }
 

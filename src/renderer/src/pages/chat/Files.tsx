@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
@@ -179,9 +180,9 @@ export function Files({ sessionId, visible, onAttach, onInsert, onPickFolder }: 
   const watchRoot = root?.path ?? null
   useEffect(() => {
     if (!visible || !watchRoot) return
-    void api.panel.watchFiles(sessionId).catch(() => undefined)
+    void api.panel.watchFiles(sessionId).catch(warned('watching files'))
     return () => {
-      void api.panel.unwatchFiles(sessionId).catch(() => undefined)
+      void api.panel.unwatchFiles(sessionId).catch(warned('unwatching files'))
     }
   }, [visible, watchRoot, sessionId])
 

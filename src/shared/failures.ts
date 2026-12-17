@@ -1,8 +1,12 @@
-import { errorMessage } from './context'
-
 const MISSING = new Set(['ENOENT', 'ENOTDIR'])
 
 const codeOf = (err: unknown) => (err && typeof err === 'object' && 'code' in err ? String(err.code) : '')
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string') return (err as { message: string }).message
+  return typeof err === 'string' ? err : JSON.stringify(err)
+}
 
 export const isMissing = (err: unknown) => MISSING.has(codeOf(err))
 

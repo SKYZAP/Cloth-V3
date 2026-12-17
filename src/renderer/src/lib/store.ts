@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { startTransition } from 'react'
 import { create } from 'zustand'
 import type { Collection, ModelRef, Provider, Settings } from '@shared/types'
@@ -67,10 +69,7 @@ let toastSeq = 0
 export const useApp = create<AppState>((set, get) => ({
   page: (localStorage.getItem('cloth.page') as Page) || 'chat',
   setPage: (page) => {
-    try {
-      localStorage.setItem('cloth.page', page)
-    } catch {
-    }
+    remember('cloth.page', page)
     preloadPage(page)
     startTransition(() => {
       set({ page })
@@ -86,10 +85,7 @@ export const useApp = create<AppState>((set, get) => ({
   closeOnboarding: () => set({ onboarding: { open: false, step: null } }),
   chatToOpen: null,
   openChatById: (id) => {
-    try {
-      localStorage.setItem('cloth.chat', id)
-    } catch {
-    }
+    remember('cloth.chat', id)
     set({ chatToOpen: id })
     get().setPage('chat')
   },
@@ -101,10 +97,7 @@ export const useApp = create<AppState>((set, get) => ({
     }
   })(),
   setSidebarFolded: (folded) => {
-    try {
-      localStorage.setItem('cloth.sidebar.folded', folded ? '1' : '0')
-    } catch {
-    }
+    remember('cloth.sidebar.folded', folded ? '1' : '0')
     set({ sidebarFolded: folded })
   },
   paletteOpen: false,
@@ -152,7 +145,7 @@ let providersReload: ReturnType<typeof setTimeout> | null = null
 onEvent('providers', (e) => {
   if (e.type !== 'changed') return
   if (providersReload) clearTimeout(providersReload)
-  providersReload = setTimeout(() => void useApp.getState().loadProviders().catch(() => undefined), 200)
+  providersReload = setTimeout(() => void useApp.getState().loadProviders().catch(warned('loading the providers')), 200)
 })
 
 export async function attempt<T>(fn: () => Promise<T>, success?: string): Promise<T | undefined> {

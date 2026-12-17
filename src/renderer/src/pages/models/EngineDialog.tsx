@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut } from '@phosphor-icons/react'
@@ -31,7 +32,7 @@ async function moveModels(path: string, flavour: EngineFlavour | null, engines: 
     if (!next) continue
     useLocal.getState().replace(next)
     if (was) {
-      await api.runs.stop(r.id).catch(() => undefined)
+      await api.runs.stop(r.id).catch(warned('stopping the runner'))
       await api.runs.start(r.id).catch((err) => useApp.getState().toast(`${r.name} didn't start again: ${message(err)}`, 'error'))
       restarted.push(r.name)
     }
@@ -62,7 +63,7 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
 
   const check = async (loud: boolean) => {
     setChecking(true)
-    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(() => undefined)
+    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(warned('checking engines'))
     if (e) setEngines(e)
     setChecking(false)
   }

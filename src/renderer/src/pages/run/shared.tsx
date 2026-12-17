@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, Check, Copy } from '@phosphor-icons/react'
@@ -150,7 +151,7 @@ export function Devices({ runner, locked, onSelect }: { runner: Runner; locked: 
   const [loading, setLoading] = useState(false)
   const load = async (loud: boolean) => {
     setLoading(true)
-    const list = loud ? await attempt(() => api.runs.devices(runner.id)) : await api.runs.devices(runner.id).catch(() => undefined)
+    const list = loud ? await attempt(() => api.runs.devices(runner.id)) : await api.runs.devices(runner.id).catch(warned('listing devices'))
     if (list) setDevices(list)
     setLoading(false)
     if (list && list.length > 1 && runner.device === null && !locked) onSelect([...list].sort((a, b) => b.totalMiB - a.totalMiB)[0].id)

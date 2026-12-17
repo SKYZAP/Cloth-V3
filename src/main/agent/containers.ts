@@ -7,7 +7,7 @@ import { dirname, join, posix, sep } from 'node:path'
 import type { ContainerChange, ContainerChanges, ContainerSettings, ContainerStatus } from '@shared/types'
 import type { Ctx } from '../core/context'
 import { makeDiff } from './workspace'
-import { absent, warned } from '../core/failures'
+import { absent, warned } from '@shared/failures'
 
 export interface DockerResult {
   code: number | null
