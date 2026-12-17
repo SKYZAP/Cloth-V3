@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Fragment, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import {
@@ -9,14 +9,18 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowBendDownRight,
+  ArrowElbowDownLeft,
   ArrowElbowDownRight,
+  ArrowSquareOut,
   Books,
   Brain,
+  CaretDown,
   CaretLeft,
   CaretRight,
   Check,
-  ChatCircleDots,
   ClockCountdown,
+  CornersIn,
+  CornersOut,
   Export,
   Copy,
   FileText,
@@ -25,7 +29,9 @@ import {
   GitBranch,
   GitFork,
   GlobeHemisphereWest,
+  ListBullets,
   SidebarSimple,
+  SlidersHorizontal,
   MagnifyingGlass,
   NotePencil,
   Paperclip,
@@ -40,11 +46,14 @@ import {
 import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, ContextUsage, PendingApproval, PendingNudge, PendingQuestion, PlanProposal, RagHit, Skill, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { lruSet } from '@/lib/cache'
+import { chatMessagesCache, chatUsageCache, prefetchChat } from '@/lib/chatCache'
+import { resolveOverviewToggle, resolveOverviewUnpin, resolveSidebarToggle, useHarness } from '@/lib/harness'
+import { ensureThreadsBridge, LOOSE_GROUP, useThreads } from '@/lib/threads'
 import { attempt, useApp } from '@/lib/store'
 import { openSwatchInPanel } from '@/lib/swatchNav'
-import { forgetUnsent, loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
+import { loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
 import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
-import { Button, Empty, Input, ListPane, chooseAction, confirmAction } from '@/components/ui'
+import { Button, Empty, Input, ListPane, confirmAction } from '@/components/ui'
 import { Markdown } from '@/components/Markdown'
 import { ReferenceCard, ToolTraceCard } from '@/components/ToolTrace'
 import { SwatchBlock } from '@/components/SwatchBlock'
@@ -58,7 +67,7 @@ import { Tooltip } from '@/components/Tooltip'
 import { Logo } from '@/components/Logo'
 import { ApprovalCard } from '@/components/ApprovalCard'
 import { QuestionCard } from '@/components/QuestionCard'
-import { WorkBar } from '@/components/WorkBar'
+import { WorkBar, WorkBarBody, WorkBarTrigger } from '@/components/WorkBar'
 import { buildWorkBar } from '@/lib/workbar'
 import { stageRecords } from '@/lib/stages'
 import { SplitBack, SplitDetail, SplitRoot } from '@/components/SplitView'
@@ -71,7 +80,11 @@ import { ordered } from '@shared/chat-order'
 import { ContextMenu, type MenuEntry } from '@/components/ContextMenu'
 import { ContainerPill } from './chat/ContainerChanges'
 import { MAX_ATTACHMENTS, PendingAttachments, readAttachments, restorePending, SentAttachments, type Pending } from './chat/Attachments'
-import { PanelDock, SidePanel, usePanelState } from './chat/SidePanel'
+import { SidePanel, usePanelState, useSessionGitInfo } from './chat/SidePanel'
+import { BottomDrawer } from './chat/BottomDrawer'
+const ThreadOverview = lazy(() => import('./chat/ThreadOverview').then((m) => ({ default: m.ThreadOverview })))
+import { SideChat } from './chat/SideChat'
+import { ComposerPopover, FolderMenu } from './chat/StatusLine'
 import { FileLinks } from '@/components/FileLink'
 import { ChatBackdrop } from '@/components/ChatBackdrop'
 import { showTab, shownTabs } from '@shared/panel-stack'
@@ -80,39 +93,20 @@ import { OpenSpecBar, OpenSpecStepCard } from './chat/OpenSpec'
 import { PlanApprovalLine, PlanCard } from './chat/PlanCard'
 import { RoundCard, StageDivider, StageGateCard } from './chat/Workflow'
 import { SquadRoom, squadHint, useSquadRoom } from './chat/SquadRoom'
-import { openSpecDocs } from './chat/setupNav'
+import { openSetupSection, openSpecDocs } from './chat/setupNav'
 import { docsVersion, ticketProgress } from '@/lib/tickets'
 import { cyclesPermission, nextModePatch, planStatus } from '@/lib/permissions'
 import { drain, enqueue, promote, requeue, setNudges, unqueue, useQueue, type QueuedMessage } from '@/lib/queue'
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
-import { agentSlug, invokedSkills, mentionAt, mentionedAgents, SkillText, SkillToken, slashAt, unknownSkills } from './chat/slash'
+import { agentSlug, invokedSkills, mentionAt, mentionedAgents, SkillText, slashAt, unknownSkills } from './chat/slash'
 import { AgentFace } from '@/components/AgentFace'
-import { CLOTH_LOOK } from '@shared/agent-look'
 
 const SPRING_PRESS = { type: 'spring', stiffness: 700, damping: 14 } as const
 /** A citation in a reply: [n], not a Markdown link [n](…). The same pattern Markdown turns into chips. */
 const CITATION = /\[(\d{1,2})\](?!\()/g
 const ENTER = { type: 'spring', stiffness: 260, damping: 28 } as const
-const COLLAPSED_KEY = 'cloth.projects.collapsed'
 /** The collapse key for the chats that belong to no project. */
-const LOOSE = 'chats'
-const LIST_HIDDEN_KEY = 'cloth.chat.listHidden'
-const ARCHIVED_OPEN_KEY = 'cloth.chat.archivedOpen'
-
-/** Bounded LRU caches so switching between chats renders immediately on frame 0 while revalidating in the background. */
-const chatMessagesCache = new Map<string, UiMessage[]>()
-const chatUsageCache = new Map<string, ContextUsage | null>()
-const chatPrefetchInflight = new Set<string>()
-
-function prefetchChat(sessionId: string): void {
-  if (chatMessagesCache.has(sessionId) || chatPrefetchInflight.has(sessionId)) return
-  chatPrefetchInflight.add(sessionId)
-  void api.chat
-    .messages(sessionId)
-    .then((ms) => lruSet(chatMessagesCache, sessionId, ms, 30))
-    .catch(() => undefined)
-    .finally(() => chatPrefetchInflight.delete(sessionId))
-}
+const LOOSE = LOOSE_GROUP
 
 /** A chat row's hover action (on phones always shown). */
 function RowAction({ label, danger, onClick, children }: { label: string; danger?: boolean; onClick(): void; children: ReactNode }) {
@@ -135,162 +129,82 @@ function RowAction({ label, danger, onClick, children }: { label: string; danger
   )
 }
 
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    /* storage unavailable */
-  }
-}
-
 export function ChatPage() {
-  const [sessions, setSessions] = useState<ChatSession[]>([])
-  // Only say there are no chats once the list has actually loaded (not while the phone is reconnecting).
-  const [loaded, setLoaded] = useState(false)
-  const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('cloth.chat') || null)
+  const sessions = useThreads((s) => s.sessions)
+  const projects = useThreads((s) => s.projects)
+  const loaded = useThreads((s) => s.loaded)
+  const activeId = useThreads((s) => s.activeId)
+  const open = useThreads((s) => s.mobileOpen)
+  const filter = useThreads((s) => s.filter)
+  const collapsedArr = useThreads((s) => s.collapsed)
+  const archivedOpen = useThreads((s) => s.archivedOpen)
+  const editing = useThreads((s) => s.projectDialog)
+
+  const load = useThreads((s) => s.load)
+  const loadProjects = useThreads((s) => s.loadProjects)
+  const setSessions = useThreads((s) => s.setSessions)
+  const setActiveIdRaw = useThreads((s) => s.setActiveId)
+  const setOpen = useThreads((s) => s.setMobileOpen)
+  const setFilter = useThreads((s) => s.setFilter)
+  const setCollapsedKey = useThreads((s) => s.setCollapsed)
+  const setArchivedOpen = useThreads((s) => s.setArchivedOpen)
+  const openProjectDialog = useThreads((s) => s.openProjectDialog)
+  const closeProjectDialog = useThreads((s) => s.closeProjectDialog)
+  const create = useThreads((s) => s.create)
+  const remove = useThreads((s) => s.remove)
+  const destroy = useThreads((s) => s.destroy)
+  const archive = useThreads((s) => s.archive)
+  const moveTo = useThreads((s) => s.moveTo)
+  const saveOrder = useThreads((s) => s.saveOrder)
+  const exportChats = useThreads((s) => s.exportChats)
+  const replaceSession = useThreads((s) => s.replaceSession)
+  const prependSession = useThreads((s) => s.prependSession)
+  const renameSession = useThreads((s) => s.rename)
+
+  const setActiveId = (id: string | null) => setActiveIdRaw(id)
+  const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr])
+
   const runningIds = useChatRuntime((s) => s.runningIds)
   const running = useMemo(() => new Set(runningIds), [runningIds])
   const runtimeApprovals = useChatRuntime((s) => s.approvals)
   const runtimeQuestions = useChatRuntime((s) => s.questions)
   const reconnectTick = useApp((s) => s.reconnectTick)
-  const [filter, setFilter] = useState('')
-  const [open, setOpen] = useState(false)
   const side = useSideBySide()
-  // The chat list folds away (Ctrl+Shift+B; Ctrl+B folds the page sidebar) so the conversation can take the room; remembered per device.
-  const [listHidden, setListHidden] = useState(() => readJson<boolean>(LIST_HIDDEN_KEY, false))
-  useEffect(() => writeJson(LIST_HIDDEN_KEY, listHidden), [listHidden])
 
-  const load = async () => {
-    const list = await api.chat.list()
-    setSessions(list)
-    setLoaded(true)
-    if (!activeId || !list.some((s) => s.id === activeId)) setActiveId(list[0]?.id ?? null)
-  }
   useEffect(() => {
-    void load()
+    ensureThreadsBridge()
+    if (!loaded) void load().catch(() => undefined)
+    void loadProjects().catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
-    if (reconnectTick > 0) void api.chat.list().then(setSessions).catch(() => undefined)
-  }, [reconnectTick])
-  // Another screen (first-run setup) made a chat and asked for it: reload the list and show it.
+    if (reconnectTick > 0) void load().catch(() => undefined)
+  }, [reconnectTick, load])
+
+  // Another screen (first-run setup, notification, command palette) asked for a specific chat.
   const chatToOpen = useApp((s) => s.chatToOpen)
   useEffect(() => {
     if (!chatToOpen) return
     void api.chat.list().then((list) => {
       setSessions(list)
-      setLoaded(true)
       if (list.some((s) => s.id === chatToOpen)) {
-        setActiveId(chatToOpen)
-        setOpen(true)
+        setActiveIdRaw(chatToOpen, { mobileOpen: true })
       }
       useApp.setState({ chatToOpen: null })
     })
-  }, [chatToOpen])
-  useEffect(() => {
-    try {
-      if (activeId) localStorage.setItem('cloth.chat', activeId)
-    } catch {
-      /* storage unavailable */
-    }
-    useApp.getState().setActiveChatId(activeId)
-    if (!isMobile) void api.chat.setActive(activeId).catch(() => undefined)
-  }, [activeId])
-
-  useEvent('chat', (e) => {
-    if (e.type === 'end') {
-      // The list shows each chat's latest line and order by activity. (Queue draining & running state live in useChatRuntimeBridge.)
-      void api.chat.list().then(setSessions)
-    }
-    if (e.type === 'title') setSessions((ss) => ss.map((s) => (s.id === e.sessionId ? { ...s, title: e.title } : s)))
-    // Setup is shared between chats: one chat's change shows in the others.
-    if (e.type === 'setup') void api.chat.list().then(setSessions)
-  })
-
-  const create = async (projectId: string | null = null) => {
-    const s = await attempt(() => api.chat.create(projectId ? { projectId } : {}))
-    if (s) {
-      setSessions((ss) => [s, ...ss])
-      setActiveId(s.id)
-      setOpen(true)
-      setCollapsed((c) => toggled(c, projectId ?? LOOSE, false))
-    }
-  }
-
-  const remove = async (id: string) => {
-    const chat = sessions.find((s) => s.id === id)
-    const title = chat?.title ?? 'this chat'
-    const choice = await chooseAction(`“${title}” and its messages are deleted. This can’t be undone.${chat?.archivedAt ? '' : ' Archive it instead to hide it and keep it.'}`, {
-      title: 'Delete chat?',
-      confirmLabel: 'Delete chat',
-      danger: true,
-      ...(chat?.archivedAt ? {} : { alternative: 'Archive instead' })
-    })
-    if (choice === 'alternative') return archive(id, true)
-    if (choice !== 'confirm') return
-    await destroy(id)
-  }
-  /** Delete a chat already confirmed (in its dialog, or in the list's menu). */
-  const destroy = async (id: string) => {
-    const title = sessions.find((s) => s.id === id)?.title
-    if (!(await attempt(async () => (await api.chat.remove(id), true)))) return
-    const rest = sessions.filter((s) => s.id !== id)
-    setSessions(rest)
-    if (activeId === id) setActiveId(rest.find((s) => !s.archivedAt)?.id ?? rest[0]?.id ?? null)
-    if (title) useApp.getState().toast(`“${title}” deleted`, 'info')
-    // After its view has gone (which keeps what was in the box on the way out).
-    setTimeout(() => forgetUnsent(id))
-  }
-
-  /** Archive a chat (hidden from its project, every message kept) or bring it back; archiving offers Undo. */
-  const archive = async (id: string, on: boolean) => {
-    const s = await attempt(() => api.chat.update(id, { archivedAt: on ? Date.now() : null }))
-    if (!s) return
-    setSessions((ss) => ss.map((x) => (x.id === id ? s : x)))
-    if (on) {
-      // The open chat steps aside to the next one still in the list.
-      if (activeId === id && side) setActiveId(sessions.find((x) => x.id !== id && !x.archivedAt)?.id ?? id)
-      useApp.getState().toast(`“${s.title}” archived`, 'info', { label: 'Undo', run: () => void archive(id, false).then(() => setActiveId(id)) })
-    }
-  }
-
-  // Projects: collapsible groups of chats, remembered per device.
-  const [projects, setProjects] = useState<Project[]>([])
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(readJson<string[]>(COLLAPSED_KEY, [])))
-  const [editing, setEditing] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null })
-  const loadProjects = async () => setProjects(await api.projects.list())
-  useEffect(() => {
-    void loadProjects().catch(() => undefined)
-  }, [])
-  useEffect(() => writeJson(COLLAPSED_KEY, [...collapsed]), [collapsed])
-  const toggled = (set: Set<string>, id: string, value = !set.has(id)) => {
-    const next = new Set(set)
-    if (value) next.add(id)
-    else next.delete(id)
-    return next
-  }
+  }, [chatToOpen, setSessions, setActiveIdRaw])
 
   const active = sessions.find((s) => s.id === activeId) ?? null
   const q = filter.trim().toLowerCase()
   const shown = sessions.filter((s) => !q || s.title.toLowerCase().includes(q) || !!s.preview?.toLowerCase().includes(q))
 
-  // Ctrl+N starts a chat (in the current chat's project); Ctrl+K jumps to the chat search.
   const search = useRef<HTMLInputElement>(null)
   const pageKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   pageKeyRef.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null
-    const editing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm'))
+    const isEditing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm'))
     // Alt+↑/↓ moves the open chat up or down its group (its place is then set by hand).
-    if (!editing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && active && !active.archivedAt && !q) {
+    if (!isEditing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && active && !active.archivedAt && !q) {
       e.preventDefault()
       const list = ordered(live.filter((c) => groupOf(c) === groupOf(active)))
       const i = list.findIndex((c) => c.id === active.id)
@@ -302,23 +216,8 @@ export function ChatPage() {
     }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return
     const k = e.key.toLowerCase()
-    if (k === 'b' && e.shiftKey && side) {
-      e.preventDefault()
-      setListHidden((h) => !h)
-      return
-    }
-    if (k === 'f' && e.shiftKey) {
-      e.preventDefault()
-      setOpen(false)
-      setListHidden(false)
-      requestAnimationFrame(() => search.current?.focus())
-      return
-    }
     if (e.shiftKey) return
-    if (k === 'n') {
-      e.preventDefault()
-      void create(active?.projectId ?? null)
-    } else if (k === 'e' && active && !editing) {
+    if (k === 'e' && active && !isEditing) {
       e.preventDefault()
       void archive(active.id, !active.archivedAt)
     }
@@ -351,35 +250,12 @@ export function ChatPage() {
   /** The group a chat shows in: its project, or LOOSE. */
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : LOOSE)
 
-  /** Move a chat to a project (null: out of any). It goes to the top of its new group, newest first. */
-  const moveTo = async (c: ChatSession, projectId: string | null) => {
-    const p = projects.find((x) => x.id === projectId)
-    const next = await attempt(() => api.chat.update(c.id, { projectId, sortOrder: null, ...(p?.folder && !c.workspace ? { workspace: p.folder } : {}) }))
-    if (!next) return null
-    setSessions((ss) => ss.map((x) => (x.id === next.id ? next : x)))
-    setCollapsed((cs) => toggled(cs, projectId ?? LOOSE, false))
-    useApp.getState().toast(`Moved to ${p?.name ?? 'Chats'}`, 'info')
-    return next
-  }
-  /** Save a group's order by hand. */
-  const saveOrder = async (ids: string[], clear: string[] = []) => {
-    const next = await attempt(() => api.chat.reorder(ids, clear))
-    if (next) setSessions(next)
-  }
-
-  // Right-click menus (a chat, or a group's heading) and renaming a chat in place in the list.
+  // Right-click menus (mobile / narrow fallback) and renaming a chat in place.
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; entries: MenuEntry[]; label: string } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const rename = async (c: ChatSession, title: string) => {
     setRenaming(null)
-    const t = title.trim()
-    if (!t || t === c.title) return
-    const next = await attempt(() => api.chat.update(c.id, { title: t }))
-    if (next) setSessions((ss) => ss.map((x) => (x.id === next.id ? next : x)))
-  }
-  const exportChats = async (ids: string[], name: string) => {
-    const file = await attempt(() => api.chat.exportChats(ids, name))
-    if (file) useApp.getState().toast(`Exported to ${file.split(/[\\/]/).pop()}`, 'ok')
+    await renameSession(c, title)
   }
   const chatEntries = (c: ChatSession): MenuEntry[] => {
     const here = groupOf(c) === LOOSE ? null : groupOf(c)
@@ -406,7 +282,7 @@ export function ChatPage() {
     const placed = chats.filter((c) => c.sortOrder !== null && c.sortOrder !== undefined)
     openMenu({ x: e.clientX, y: e.clientY }, [
       { kind: 'item', label: p ? 'New chat in this project' : 'New chat', icon: <Plus size={15} />, run: () => void create(p?.id ?? null) },
-      ...(p ? [{ kind: 'item', label: 'Edit project', icon: <PencilSimple size={15} />, run: () => setEditing({ open: true, project: p }) } as MenuEntry] : []),
+      ...(p ? [{ kind: 'item', label: 'Edit project', icon: <PencilSimple size={15} />, run: () => openProjectDialog(p) } as MenuEntry] : []),
       ...(chats.length ? [{ kind: 'item', label: chats.length === 1 ? 'Export chat…' : `Export ${chats.length} chats…`, icon: <Export size={15} />, run: () => void exportChats(chats.map((c) => c.id), p?.name ?? 'Chats') } as MenuEntry] : []),
       ...(placed.length ? [{ kind: 'sep' } as MenuEntry, { kind: 'item', label: 'Sort by date', icon: <ClockCountdown size={15} />, run: () => void saveOrder([], placed.map((c) => c.id)) } as MenuEntry] : [])
     ], p?.name ?? 'Chats')
@@ -487,10 +363,6 @@ export function ChatPage() {
     window.addEventListener('pointercancel', cancel)
     window.addEventListener('keydown', key, true)
   }
-  // The Archived section: closed by default; a search opens it on its matches.
-  const [archivedOpen, setArchivedOpen] = useState(() => readJson<boolean>(ARCHIVED_OPEN_KEY, false))
-  useEffect(() => writeJson(ARCHIVED_OPEN_KEY, archivedOpen), [archivedOpen])
-
   /** A chat's row, then its background jobs' rows indented under it. */
   const rows = (s: ChatSession, nested: boolean) => (
     <Fragment key={s.id}>
@@ -591,20 +463,21 @@ export function ChatPage() {
 
   return (
     <SplitRoot open={open} onBack={() => setOpen(false)}>
-      {!(side && listHidden) && (
+      {/* On desktop, Projects & Threads live inside the unified left HarnessSidebar — no duplicate 280px ListPane! */}
+      {isMobile && (
       <ListPane
-        frame={!isMobile}
+        frame={false}
         width={280}
         header={
           <div className="flex gap-2">
             <div className="relative flex-1">
               <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" />
-              <Input ref={search} className="pl-7" placeholder="Filter chats" title={isMobile ? 'Filter chats' : 'Filter chats (Ctrl+Shift+F)'} aria-label="Filter chats" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setFilter(''), e.currentTarget.blur())} />
+              <Input ref={search} className="pl-7" placeholder="Filter chats" title="Filter chats" aria-label="Filter chats" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setFilter(''), e.currentTarget.blur())} />
             </div>
             <motion.button
               whileTap={{ scale: 0.9 }}
               transition={SPRING_PRESS}
-              onClick={() => setEditing({ open: true, project: null })}
+              onClick={() => openProjectDialog(null)}
               title="New project"
               aria-label="New project"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line text-muted hover:border-line-strong hover:text-fg"
@@ -615,7 +488,7 @@ export function ChatPage() {
               whileTap={{ scale: 0.9 }}
               transition={SPRING_PRESS}
               onClick={() => void create()}
-              title={isMobile ? 'New chat' : 'New chat (Ctrl+N)'}
+              title="New chat"
               aria-label="New chat"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-crimson text-white hover:bg-crimson-hi"
             >
@@ -626,9 +499,7 @@ export function ChatPage() {
       >
         {projects.map((p) => {
           const chats = ordered(live.filter((s) => s.projectId === p.id))
-          // While searching, only projects with matches show, opened up.
           if (filter && !chats.length) return null
-          // An empty project is just its header (its + starts a chat), with nothing to fold.
           const isCollapsed = !filter && chats.length > 0 && collapsed.has(p.id)
           return (
             <div key={p.id}>
@@ -638,9 +509,9 @@ export function ChatPage() {
                 count={chats.length}
                 collapsed={isCollapsed}
                 running={chats.some((s) => running.has(s.id))}
-                onToggle={chats.length ? () => setCollapsed((c) => toggled(c, p.id)) : undefined}
+                onToggle={chats.length ? () => setCollapsedKey(p.id) : undefined}
                 onNewChat={() => void create(p.id)}
-                onEdit={() => setEditing({ open: true, project: p })}
+                onEdit={() => openProjectDialog(p)}
               />
               </div>
               <AnimatePresence initial={false}>
@@ -660,7 +531,7 @@ export function ChatPage() {
               count={loose.length}
               collapsed={!filter && collapsed.has(LOOSE)}
               running={loose.some((s) => running.has(s.id))}
-              onToggle={() => setCollapsed((c) => toggled(c, LOOSE))}
+              onToggle={() => setCollapsedKey(LOOSE)}
               onNewChat={() => void create(null)}
             />
             </div>
@@ -678,7 +549,7 @@ export function ChatPage() {
         {archivedChats.length > 0 && (
           <div className="mt-1.5 border-t border-line pt-1.5">
             <button
-              onClick={() => setArchivedOpen((o) => !o)}
+              onClick={() => setArchivedOpen(!archivedOpen)}
               aria-expanded={!!filter || archivedOpen}
               className="flex h-8 w-full items-center gap-1.5 rounded-[8px] px-2 text-left text-ui font-medium text-dim transition-colors hover:bg-elev hover:text-muted"
             >
@@ -699,32 +570,27 @@ export function ChatPage() {
         {loaded && !sessions.length && !projects.length && <div className="p-4 text-center text-caption text-dim">No chats yet</div>}
       </ListPane>
       )}
-      {menu && <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={() => setMenu(null)} />}
-      {drag && (
-        <div className="pointer-events-none fixed z-[70] flex h-8 max-w-64 -rotate-2 items-center gap-2 rounded-[8px] border border-line-strong bg-elev-2 px-3 text-ui text-fg shadow-[0_16px_40px_-10px_rgb(0_0_0/0.9)]" style={{ left: drag.x + 12, top: drag.y - 16 }}>
-          <ChatCircleDots size={13} className="shrink-0 text-dim" />
-          <span className="truncate">{drag.title}</span>
-        </div>
-      )}
+      {isMobile && menu && <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={() => setMenu(null)} />}
 
+      {isMobile && (
       <ProjectDialog
         open={editing.open}
         project={editing.project}
         from={active}
-        onClose={() => setEditing((e) => ({ ...e, open: false }))}
+        onClose={closeProjectDialog}
         onSaved={(p) => {
-          setEditing({ open: false, project: null })
+          closeProjectDialog()
           void loadProjects()
-          // A new folder may have moved chats with it.
           void load()
-          setCollapsed((c) => toggled(c, p.id, false))
+          setCollapsedKey(p.id, false)
         }}
         onDeleted={() => {
-          setEditing({ open: false, project: null })
+          closeProjectDialog()
           void loadProjects()
           void load()
         }}
       />
+      )}
 
       <SplitDetail>
         {active ? (
@@ -733,20 +599,14 @@ export function ChatPage() {
             session={active}
             project={projects.find((p) => p.id === active.projectId) ?? null}
             running={running.has(active.id)}
-            listHidden={side && listHidden}
-            onToggleList={() => setListHidden((h) => !h)}
-            onChange={(s) => setSessions((ss) => ss.map((x) => (x.id === s.id ? s : x)))}
+            onChange={(s) => replaceSession(s)}
             projects={projects}
             onArchive={(on) => void archive(active.id, on)}
             onDelete={() => void remove(active.id)}
             chats={sessions}
             onOpen={(id) => (setActiveId(id), setOpen(true))}
             onNewChat={(pid) => void create(pid)}
-            onFork={(forked) => {
-              setSessions((ss) => [forked, ...ss])
-              setActiveId(forked.id)
-              setOpen(true)
-            }}
+            onFork={(forked) => prependSession(forked)}
           />
         ) : (
           <Empty icon={<Logo size={22} />} title="Start a conversation" action={<Button variant="primary" onClick={() => void create()}>New chat</Button>}>
@@ -769,8 +629,6 @@ function ChatView({
   session,
   project,
   running,
-  listHidden,
-  onToggleList,
   onChange,
   projects,
   onArchive,
@@ -783,8 +641,6 @@ function ChatView({
   session: ChatSession
   project: Project | null
   running: boolean
-  listHidden: boolean
-  onToggleList(): void
   onChange(s: ChatSession): void
   projects: Project[]
   onArchive(on: boolean): void
@@ -795,11 +651,18 @@ function ChatView({
   onNewChat(projectId: string | null): void
   onFork(session: ChatSession): void
 }) {
+  const toggleBottom = useHarness((s) => s.toggleBottom)
+  const overviewOpen = useHarness((s) => s.overviewOpen)
+  const setOverviewOpen = useHarness((s) => s.setOverviewOpen)
+  const zenMode = useHarness((s) => s.zenMode)
+  const setZenMode = useHarness((s) => s.setZenMode)
+  const pendingDiffComment = useHarness((s) => s.pendingDiffComment)
+  const consumeDiffComment = useHarness((s) => s.consumeDiffComment)
+  const gitInfo = useSessionGitInfo(session)
   const titleInput = useRef<HTMLInputElement>(null)
   // The title is the chat switcher; Rename (in the ··· menu) turns it into a box to type in.
   const [renamingTitle, setRenamingTitle] = useState(false)
   useEffect(() => setRenamingTitle(false), [session.id])
-  const side = useSideBySide()
   const cachedMsgs = chatMessagesCache.get(session.id)
   const [messages, setMessages] = useState<UiMessage[]>(() => cachedMsgs ?? [])
   const msgsSynced = useRef(cachedMsgs !== undefined)
@@ -828,6 +691,7 @@ function ChatView({
   }, [session.id])
   const [approvals, setApprovals] = useState<PendingApproval[]>([])
   const [questions, setQuestions] = useState<PendingQuestion[]>([])
+  const [workOpen, setWorkOpen] = useState(false)
   const [usage, setUsage] = useState<ContextUsage | null>(() => chatUsageCache.get(session.id) ?? null)
   const [compacting, setCompacting] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -1171,32 +1035,86 @@ function ChatView({
     if (errors.length) useApp.getState().toast(errors.join(' · '), 'error')
     textarea.current?.focus()
   }
-  // ─── Side panel (terminal, files, git) ──────────────────────────────────────
+  // ─── Right Inspector Drawer (Changes, Preview, Plan, Files, Agents, Setup) ───
   const [panel, setPanel] = usePanelState()
+  const prevPanelBeforeZen = useRef(false)
+  const toggleSidebarExclusive = () => {
+    const res = resolveSidebarToggle(panel.open, panel.tabs, overviewOpen)
+    setOverviewOpen(res.overviewOpen)
+    if (res.panelOpen && zenMode) setZenMode(false)
+    if (res.tabs && res.activeTab) {
+      setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker ?? false })
+    } else {
+      setPanel({ open: res.panelOpen })
+    }
+  }
+  const toggleOverviewExclusive = () => {
+    const res = resolveOverviewToggle(panel.open, panel.tabs, shownTabs(panel, isMobile)[0], !!panel.picker, overviewOpen)
+    setOverviewOpen(res.overviewOpen)
+    if (res.tabs && res.activeTab) {
+      setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker ?? false })
+    }
+  }
+  const unpinOverview = () => {
+    const res = resolveOverviewUnpin(panel.tabs)
+    setOverviewOpen(res.overviewOpen)
+    setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker })
+  }
+  const toggleZenFocus = () => {
+    if (!zenMode) {
+      prevPanelBeforeZen.current = panel.open
+      setOverviewOpen(false)
+      setPanel({ open: false })
+      setZenMode(true)
+    } else {
+      setZenMode(false)
+      if (prevPanelBeforeZen.current) setPanel({ open: true })
+    }
+  }
   const prevPanelOpen = useRef(panel.open)
   useEffect(() => {
-    if (panel.open && !prevPanelOpen.current && !isMobile && window.innerWidth <= 1440) {
+    if (panel.open && !prevPanelOpen.current && !isMobile && window.innerWidth <= 1220) {
       useApp.getState().setSidebarFolded(true)
     }
     prevPanelOpen.current = panel.open
   }, [panel.open])
   const panelKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   panelKeyRef.current = (e: KeyboardEvent) => {
-    // Ctrl+` opens the terminal (or closes the panel when it's already showing it); Ctrl+. shows or hides the panel.
+    // Ctrl+. toggles the right inspector drawer (auto-pinning Overview if open); on mobile Ctrl+` opens terminal.
     if (e.key === '.' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !isMobile) {
       e.preventDefault()
-      setPanel({ open: !panel.open })
+      toggleSidebarExclusive()
       return
     }
-    if (e.key !== '`' || !(e.ctrlKey || e.metaKey)) return
-    e.preventDefault()
-    setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
+    if (isMobile && e.key === '`' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      setPanel(panel.open && shownTabs(panel, true).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', true) })
+    }
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => panelKeyRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  // Receive click-to-comment inline diff reviews (⌘↵) from GitPanel and send straight into this thread.
+  const sendRef = useRef(send)
+  sendRef.current = send
+  useEffect(() => {
+    if (!pendingDiffComment || pendingDiffComment.sessionId !== session.id) return
+    const { seq, file, line, code, text } = pendingDiffComment
+    consumeDiffComment(seq)
+    const loc = line ? `${file}:${line}` : file
+    const snippet = code.trim() ? `\n> \`${code.trim().slice(0, 140)}\`\n\n` : '\n\n'
+    const formatted = `Review comment on \`${loc}\`:${snippet}${text}`
+    if (session.model) {
+      void sendRef.current(formatted)
+      useApp.getState().toast(`Sent review comment on ${file.split('/').pop()}`, 'ok')
+    } else {
+      setDraft((d) => (d.trim() ? `${d}\n\n${formatted}` : formatted))
+      textarea.current?.focus()
+    }
+  }, [pendingDiffComment, session.id, session.model, consumeDiffComment])
   // Shift+Tab switches between Chat and Plan while the message box has focus or nothing does (Spec → Ship is left from the mode menu).
   const cyclePermission = () => {
     // Spec → Ship still waiting for its first message: Shift+Tab goes back to Chat.
@@ -1348,8 +1266,8 @@ function ChatView({
       {
         id: 'terminal',
         name: 'terminal',
-        description: 'Toggle the workspace terminal (Ctrl+`)',
-        run: () => setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
+        description: 'Toggle the worktree terminal drawer (Ctrl+`)',
+        run: () => (isMobile ? setPanel(panel.open && shownTabs(panel, true).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', true) }) : toggleBottom('terminal'))
       },
       { id: 'export', name: 'export', description: 'Copy this conversation as Markdown', run: () => exportMarkdown() },
       { id: 'clear', name: 'clear', description: 'Start a fresh chat in this project', run: () => onNewChat(session.projectId ?? null) },
@@ -1408,6 +1326,12 @@ function ChatView({
     if (!mention) return []
     const q = mention.query.toLowerCase()
     const items: MentionItem[] = []
+    const matchedAgents = taggable
+      .map((a) => ({ agent: a, slug: agentSlug(a.name) }))
+      .filter(({ agent: a, slug }) => (slug === q || !tagged.includes(slug)) && (!q || 'agents'.startsWith(q) || slug.includes(q) || a.name.toLowerCase().includes(q) || a.purpose.toLowerCase().includes(q)))
+      .sort((a, b) => Number(b.slug.startsWith(q)) - Number(a.slug.startsWith(q)) || Number(b.agent.name.toLowerCase().startsWith(q)) - Number(a.agent.name.toLowerCase().startsWith(q)) || a.agent.name.localeCompare(b.agent.name))
+      .slice(0, 12)
+    for (const entry of matchedAgents) items.push({ kind: 'agent', agent: entry.agent, slug: entry.slug })
     if (session.workspace) {
       const gitOpts: { label: string; description: string; insert: string }[] = [
         { label: 'git:diff', description: 'Review current uncommitted workspace changes', insert: 'Please inspect the current uncommitted `git diff` in this workspace. ' },
@@ -1417,7 +1341,7 @@ function ChatView({
       for (const g of gitOpts) {
         if (!q || g.label.includes(q) || g.description.toLowerCase().includes(q)) items.push({ kind: 'git', ...g })
       }
-      for (const path of mentionFiles) {
+      for (const path of mentionFiles.slice(0, q ? 8 : 5)) {
         items.push(path.endsWith('/') ? { kind: 'folder', path } : { kind: 'file', path })
       }
     }
@@ -1430,18 +1354,13 @@ function ChatView({
         items.push({ kind: 'knowledge', id: col.id, name: col.name, docs: col.docCount })
       }
     }
-    const matchedAgents = taggable
-      .map((a) => ({ agent: a, slug: agentSlug(a.name) }))
-      .filter(({ agent: a, slug }) => (slug === q || !tagged.includes(slug)) && (!q || slug.includes(q) || a.name.toLowerCase().includes(q)))
-      .sort((a, b) => Number(b.slug.startsWith(q)) - Number(a.slug.startsWith(q)) || a.agent.name.localeCompare(b.agent.name))
-      .slice(0, 6)
-    for (const entry of matchedAgents) items.push({ kind: 'agent', agent: entry.agent, slug: entry.slug })
     return items
   }, [mention, session.workspace, mentionFiles, collections, taggable, tagged])
 
   const detectMention = (value: string, caret: number) => {
     const at = mentionAt(value, caret)
     if (!at) return setMention(null)
+    if (!mention) loadAgents()
     setMention(at)
     setMentionIndex(0)
   }
@@ -1631,12 +1550,18 @@ function ChatView({
   // File paths in the chat open in the side panel's file viewer when the chat has a folder.
   const fileLinks = useMemo(() => (session.workspace ? { root: session.workspace } : null), [session.workspace])
 
+  const folderName = (session.worktree?.origin ?? session.workspace)?.split(/[\\/]/).pop()
+  const isMac = !isMobile && window.cloth.platform === 'darwin'
+
+  const overviewControlActive = !panel.open ? overviewOpen : !panel.picker && shownTabs(panel, isMobile)[0] === 'overview'
+
   return (
     <FileLinks.Provider value={fileLinks}>
-    {/* Desktop: the conversation is a rounded canvas on the window frame; the side panel is a card beside it and its dock sits on the frame. */}
-    <div className={clsx('relative flex h-full min-w-0', !isMobile && 'gap-2 pb-2')}>
+    {/* Atelier Floating Stage: Center Thread Canvas (+ collapsible BottomDrawer) + Floating Right Inspector */}
+    <div className={clsx('relative flex h-full min-w-0', isMobile ? 'bg-bg' : 'gap-2 bg-shell')}>
+    <div className={clsx('flex h-full min-w-0 flex-1 flex-col overflow-hidden', !isMobile && 'atelier-pane bg-bg')}>
     <div
-      className={clsx('relative isolate flex h-full min-w-0 flex-1 flex-col overflow-hidden', !isMobile && 'rounded-xl border border-line bg-bg')}
+      className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg"
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
@@ -1669,94 +1594,196 @@ function ChatView({
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Header floats over the conversation and fades into it */}
-      <header className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-3 bg-gradient-to-b from-bg from-55% to-transparent px-5 mobile:gap-1.5 mobile:px-3">
-        <SplitBack />
-        {side && (
-          <Tooltip content={listHidden ? 'Show the chat list (Ctrl+Shift+B)' : 'Hide the chat list (Ctrl+Shift+B)'}>
-            <motion.button
-              whileTap={{ scale: 0.88 }}
-              transition={SPRING_PRESS}
-              onClick={onToggleList}
-              aria-pressed={!listHidden}
-              aria-label="Show the chat list"
-              className="-ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
-            >
-              <SidebarSimple size={17} weight={listHidden ? 'regular' : 'fill'} />
-            </motion.button>
-          </Tooltip>
-        )}
-        {renamingTitle ? (
-          <input
-            ref={titleInput}
-            autoFocus
-            aria-label="Chat title"
-            className="min-w-0 flex-1 truncate rounded-md border border-crimson-line bg-bg px-2 py-1 text-body font-semibold tracking-tight outline-none"
-            defaultValue={session.title}
-            onFocus={(e) => e.currentTarget.select()}
-            onBlur={(e) => {
-              setRenamingTitle(false)
-              if (e.target.value.trim() && e.target.value !== session.title) void update({ title: e.target.value.trim() })
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur()
-              if (e.key === 'Escape') (e.preventDefault(), (e.currentTarget.value = session.title), e.currentTarget.blur())
-            }}
-          />
-        ) : (
-          <Breadcrumb session={session} project={project} projects={projects} chats={chats} showProject={listHidden || !isMobile} onOpen={onOpen} onNewChat={onNewChat} />
-        )}
-        {session.titleSource && (
-          <Tooltip content={titling ? 'Writing a title…' : 'Write a new title with AI'}>
-            <button
-              onClick={async () => {
-                setTitling(true)
-                await attempt(() => api.chat.retitle(session.id))
-                setTitling(false)
+
+      {/* Atelier Detached Top Bar (Frosted Breadcrumb Pill + Trimmed Controls Island + Icon-Only Zen Focus) */}
+      <header className={clsx('@container z-10 flex h-12 shrink-0 items-center justify-between gap-2 px-4 mobile:border-b mobile:border-line mobile:bg-bg/95 mobile:px-3', isMac && 'drag', isMac && zenMode && !isMobile && 'pl-[76px]')}>
+        <div className="no-drag flex min-w-0 flex-1 items-center gap-2">
+          <SplitBack />
+          {renamingTitle ? (
+            <input
+              ref={titleInput}
+              autoFocus
+              aria-label="Chat title"
+              className="min-w-0 flex-1 truncate rounded-md border border-crimson-line bg-bg px-2 py-1 text-body font-semibold tracking-tight outline-none"
+              defaultValue={session.title}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={(e) => {
+                setRenamingTitle(false)
+                if (e.target.value.trim() && e.target.value !== session.title) void update({ title: e.target.value.trim() })
               }}
-              disabled={titling}
-              aria-label="Write a new title with AI"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg disabled:opacity-60 mobile:hidden"
-            >
-              <Sparkle size={14} className={titling ? 'animate-pulse text-fg' : undefined} />
-            </button>
-          </Tooltip>
-        )}
-        {session.archivedAt && (
-          <button
-            onClick={() => onArchive(false)}
-            className="flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-caption text-muted transition-colors hover:border-line-strong hover:text-fg"
-            title="Bring this chat back to its project"
-          >
-            <Archive size={13} /> Archived · Unarchive
-          </button>
-        )}
-        {session.container && <ContainerPill session={session} running={running} />}
-        <ChatMenu
-          archived={!!session.archivedAt}
-          projects={projects}
-          projectId={session.projectId}
-          onRename={() => setRenamingTitle(true)}
-          onMove={(p) => void update({ projectId: p?.id ?? null, sortOrder: null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) })}
-          onArchive={onArchive}
-          onDelete={onDelete}
-        />
-        {/* The desktop opens the panel from its dock; phones keep the header button. */}
-        {isMobile && (
-        <Tooltip content={panel.open ? 'Hide the side panel' : 'Setup, files, terminal, git and agents'}>
-          <motion.button
-            whileTap={{ scale: 0.88 }}
-            transition={SPRING_PRESS}
-            onClick={() => setPanel({ open: !panel.open })}
-            aria-pressed={panel.open}
-            aria-label="Toggle side panel"
-            className={clsx('flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-elev-2', panel.open ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg')}
-          >
-            <SidebarSimple size={17} weight={panel.open ? 'fill' : 'regular'} className="-scale-x-100" />
-          </motion.button>
-        </Tooltip>
-        )}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+                if (e.key === 'Escape') (e.preventDefault(), (e.currentTarget.value = session.title), e.currentTarget.blur())
+              }}
+            />
+          ) : (
+            <Breadcrumb session={session} project={project} projects={projects} chats={chats} showProject={!isMobile} onOpen={onOpen} onNewChat={onNewChat} />
+          )}
+          {session.titleSource && (
+            <Tooltip content={titling ? 'Writing a title…' : 'Write a new title with AI'}>
+              <button
+                type="button"
+                onClick={async () => {
+                  setTitling(true)
+                  await attempt(() => api.chat.retitle(session.id))
+                  setTitling(false)
+                }}
+                disabled={titling}
+                aria-label="Write a new title with AI"
+                className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-elev hover:text-fg disabled:opacity-60 @[540px]:flex mobile:hidden"
+              >
+                <Sparkle size={14} className={titling ? 'animate-pulse text-fg' : undefined} />
+              </button>
+            </Tooltip>
+          )}
+          {session.archivedAt && (
+            <Tooltip content="Unarchive thread">
+              <button
+                type="button"
+                onClick={() => onArchive(false)}
+                aria-label="Unarchive thread"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+              >
+                <Archive size={15} />
+              </button>
+            </Tooltip>
+          )}
+          {session.container && <ContainerPill session={session} running={running} />}
+        </div>
+
+        {/* Right Harness Utility Controls (Trimmed Controls Island + Icon-Only Zen Focus) */}
+        <div className="no-drag flex shrink-0 items-center gap-1.5">
+          {!isMobile ? (
+            <div className="inline-flex items-center gap-0.5 rounded-full border border-line bg-panel/85 p-[3px] backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)]">
+              {session.workspace && (
+                <Tooltip content={`Open ${folderName ?? 'folder'} externally`}>
+                  <button
+                    type="button"
+                    onClick={() => void attempt(() => api.app.openPath(session.workspace!))}
+                    aria-label={`Open ${folderName ?? 'folder'} externally`}
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+                  >
+                    <ArrowSquareOut size={15} />
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip content={panel.open ? 'Toggle Overview tab' : 'Thread Overview'}>
+                <button
+                  type="button"
+                  onClick={toggleOverviewExclusive}
+                  aria-label="Toggle thread overview"
+                  aria-pressed={overviewControlActive}
+                  className={clsx(
+                    'flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                    overviewControlActive ? 'bg-elev-2 text-fg' : 'text-dim hover:bg-white/[0.07] hover:text-fg'
+                  )}
+                >
+                  <ListBullets size={15} weight={overviewControlActive ? 'bold' : 'regular'} />
+                </button>
+              </Tooltip>
+              <Tooltip content={panel.open ? 'Hide inspector (⌘⇧D)' : overviewOpen ? 'Pin Overview & open inspector (⌘⇧D)' : gitInfo.changes > 0 ? `Open inspector (${gitInfo.changes} changed) (⌘⇧D)` : 'Open Changes, Preview, Plan & Files (⌘⇧D)'}>
+                <button
+                  type="button"
+                  onClick={toggleSidebarExclusive}
+                  aria-label="Toggle side panel"
+                  aria-pressed={panel.open}
+                  className={clsx(
+                    'relative flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                    panel.open ? 'bg-elev-2 text-fg' : 'text-dim hover:bg-white/[0.07] hover:text-fg'
+                  )}
+                >
+                  <SidebarSimple size={15} weight={panel.open ? 'fill' : 'regular'} className="-scale-x-100" />
+                  {gitInfo.changes > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />}
+                </button>
+              </Tooltip>
+              <ChatMenu
+                archived={!!session.archivedAt}
+                projects={projects}
+                projectId={session.projectId}
+                onRename={() => setRenamingTitle(true)}
+                onSetup={() => openSetupSection('knowledge')}
+                onMove={(p) => void update({ projectId: p?.id ?? null, sortOrder: null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) })}
+                onArchive={onArchive}
+                onDelete={onDelete}
+              />
+            </div>
+          ) : (
+            <ChatMenu
+              archived={!!session.archivedAt}
+              projects={projects}
+              projectId={session.projectId}
+              onRename={() => setRenamingTitle(true)}
+              onSetup={() => openSetupSection('knowledge')}
+              onMove={(p) => void update({ projectId: p?.id ?? null, sortOrder: null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) })}
+              onArchive={onArchive}
+              onDelete={onDelete}
+            />
+          )}
+          {!isMobile && (
+            <Tooltip content={zenMode ? 'Exit Zen Focus' : 'Zen Focus'}>
+              <button
+                type="button"
+                onClick={toggleZenFocus}
+                aria-label="Toggle Zen Focus"
+                aria-pressed={zenMode}
+                className={clsx(
+                  'flex h-8 w-8 items-center justify-center rounded-full border transition-colors backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                  zenMode ? 'border-line-strong bg-elev-2 text-fg' : 'border-line bg-panel/85 text-dim hover:border-line-strong hover:text-fg'
+                )}
+              >
+                {zenMode ? <CornersIn size={15} /> : <CornersOut size={15} />}
+              </button>
+            </Tooltip>
+          )}
+          {isMobile && (
+            <Tooltip content={panel.open ? 'Hide the side panel' : 'Changes, files, terminal, preview and setup'}>
+              <motion.button
+                whileTap={{ scale: 0.88 }}
+                transition={SPRING_PRESS}
+                onClick={() => setPanel({ open: !panel.open })}
+                aria-pressed={panel.open}
+                aria-label="Toggle side panel"
+                className={clsx('flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-elev-2', panel.open ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg')}
+              >
+                <SidebarSimple size={17} weight={panel.open ? 'fill' : 'regular'} className="-scale-x-100" />
+              </motion.button>
+            </Tooltip>
+          )}
+        </div>
       </header>
+
+      {/* Floating Unpinned Overview Concept #1 (Strict mutual exclusivity: only renders when Right Sidebar is closed) */}
+      {!isMobile && overviewOpen && !panel.open && (
+        <section
+          aria-label="Floating Thread Overview"
+          className="absolute right-3.5 top-14 z-30 flex max-h-[calc(100%-72px)] w-[320px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-panel/95 shadow-[0_24px_56px_-12px_rgb(0_0_0/0.85)] backdrop-blur-xl"
+        >
+          <Suspense fallback={null}>
+            <ThreadOverview
+              session={session}
+              messages={messages}
+              gitChanges={gitInfo.changes}
+              running={running}
+              pinned={false}
+              onPinToggle={() => {
+                const res = resolveSidebarToggle(false, panel.tabs, true)
+                setOverviewOpen(false)
+                setPanel({
+                  open: true,
+                  tabs: res.tabs ?? [...panel.tabs, 'overview'],
+                  stack: [res.activeTab ?? 'overview'],
+                  picker: false
+                })
+              }}
+              onClose={() => setOverviewOpen(false)}
+              onOpenTab={(tab) => {
+                setOverviewOpen(false)
+                setPanel({ open: true, ...showTab(panel, tab, false) })
+              }}
+            />
+          </Suspense>
+        </section>
+      )}
 
       <div
         ref={scroller}
@@ -1780,7 +1807,7 @@ function ChatView({
         }}
       >
         {/* A chat log: screen readers announce new turns, and wait while a reply is still streaming. */}
-        <div role="log" aria-label="Conversation" aria-live="polite" aria-busy={running} className={clsx('mx-auto w-[min(var(--chat-col),calc(100%-64px))] pt-[84px] mobile:w-[calc(100%-28px)] mobile:pt-[64px]', showBar ? 'pb-[300px] mobile:pb-[240px]' : 'pb-[250px] mobile:pb-[190px]')}>
+        <div role="log" aria-label="Conversation" aria-live="polite" aria-busy={running} className={clsx('mx-auto w-[min(var(--chat-col),calc(100%-48px))] pt-6 mobile:w-[calc(100%-28px)] mobile:pt-4', showBar ? 'pb-[300px] mobile:pb-[240px]' : 'pb-[250px] mobile:pb-[190px]')}>
           {squadRoom && session.workflow && <SquadRoom room={squadRoom} flow={session.workflow} />}
           {!messages.length && <Welcome onPick={(t) => void send(t)} session={session} project={project} agent={agent} hasKnowledge={collections.length > 0 && session.knowledgeEnabled} />}
           {archived.length > 0 && (
@@ -1872,12 +1899,9 @@ function ChatView({
           </AnimatePresence>
           <AnimatePresence>
             {waiting && (
-              <motion.div key="thinking" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ENTER} className="mb-9 grid grid-cols-[28px_1fr] gap-4">
-                <AgentFace look={CLOTH_LOOK} size={28} mood="working" />
-                <div className="flex items-center gap-2 pt-1 text-ui text-dim">
-                  <Brain size={14} />
-                  <span className="shimmer-text">Thinking</span>
-                </div>
+              <motion.div key="thinking" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ENTER} className="mb-7 flex items-center gap-2 text-ui text-dim">
+                <Brain size={14} />
+                <span className="shimmer-text">Thinking</span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -1908,11 +1932,11 @@ function ChatView({
       </AnimatePresence>
 
       {/* Composer: floats over a gradient fade — no divider line */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 has-[[role=menu]]:z-40 has-[[role=dialog]]:z-40 bg-gradient-to-b from-transparent via-bg/90 via-40% to-bg pb-[22px] pt-12 mobile:pb-2.5 mobile:pt-8">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 has-[[role=menu]]:z-40 has-[[role=dialog]]:z-40 has-[[role=listbox]]:z-40 bg-gradient-to-b from-transparent via-bg/90 via-40% to-bg pb-[22px] pt-12 mobile:pb-2.5 mobile:pt-8">
         {/* The current turn's plan and agents, just above the message box. Opening it grows upward. */}
         <AnimatePresence>
           {openspecRun && (
-            <div key="openspec" className="pointer-events-auto mx-auto mb-2 w-[min(calc(var(--chat-col)-16px),calc(100%-80px))] mobile:w-[calc(100%-36px)]">
+            <div key="openspec" className="pointer-events-auto mx-auto mb-2 w-[min(var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
               <OpenSpecBar
                 run={openspecRun}
                 running={running}
@@ -1924,18 +1948,109 @@ function ChatView({
               />
             </div>
           )}
-          {(!!workBar || flowBar) && (
-            <div key="workbar" className="pointer-events-auto mx-auto mb-2 w-[min(calc(var(--chat-col)-16px),calc(100%-80px))] mobile:w-[calc(100%-36px)]">
+          {isMobile && (!!workBar || flowBar) && (
+            <div key="workbar" className="pointer-events-auto mx-auto mb-2 w-[min(var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
               <WorkBar bar={workBar} flow={session.workflow} stages={stages} onAutoContinue={(on) => void setAutoContinue(on)} />
             </div>
           )}
         </AnimatePresence>
         <div
           className={clsx(
-            'group/composer pointer-events-auto relative mx-auto w-[min(var(--chat-col),calc(100%-64px))] rounded-[20px] mobile:w-[calc(100%-20px)] border border-line-strong bg-panel shadow-[0_12px_40px_-12px_rgb(0_0_0/0.7)] transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(.32,.72,0,1)]',
-            'focus-within:-translate-y-px focus-within:border-crimson-line focus-within:shadow-[0_16px_44px_-14px_rgb(0_0_0/0.8),0_0_0_4px_rgb(220_38_69/0.10)]'
+            'group/composer pointer-events-auto relative mx-auto w-[min(var(--chat-col),calc(100%-48px))] rounded-[14px] mobile:w-[calc(100%-20px)] border transition-all duration-200',
+            'bg-gradient-to-b from-[#1e1e23] via-elev to-[#19191d]',
+            running
+              ? 'border-crimson/30 shadow-[0_24px_56px_-12px_rgb(0_0_0/0.8),0_0_28px_-10px_rgb(239_61_92/0.28),inset_0_1px_0_rgb(255_255_255/0.06)]'
+              : 'border-line-strong shadow-[0_20px_48px_-12px_rgb(0_0_0/0.72),0_4px_14px_rgb(0_0_0/0.45),inset_0_1px_0_rgb(255_255_255/0.055)] focus-within:border-white/20 focus-within:shadow-[0_24px_56px_-12px_rgb(0_0_0/0.78),0_4px_16px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_255_255/0.07)]'
           )}
         >
+          <div className="loom-orbit-ring" data-streaming={running ? 'true' : 'false'} aria-hidden="true" />
+          {/* Tier 1 (Loom Ribbon): Expandable steps inside upper monolith seam + unified magnetic micro-rail */}
+          {!isMobile && (
+            <>
+              <AnimatePresence initial={false}>
+                {workOpen && (!!workBar || flowBar) && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+                    className="overflow-hidden rounded-t-[14px] border-b border-line bg-bg/50"
+                  >
+                    <WorkBarBody bar={workBar} flow={session.workflow} stages={stages} onAutoContinue={(on) => void setAutoContinue(on)} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <div
+                className={clsx(
+                  'flex flex-wrap items-center justify-between gap-2 border-b border-line bg-white/[0.015] px-3.5 py-1.5 text-caption',
+                  !(workOpen && (!!workBar || flowBar)) && 'rounded-t-[14px]'
+                )}
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <ComposerPopover
+                    width={360}
+                    sheetTitle="Folder"
+                    trigger={(open, toggle) => (
+                      <button
+                        type="button"
+                        onClick={toggle}
+                        aria-haspopup="dialog"
+                        aria-expanded={open}
+                        aria-label={`Folder: ${folderName ?? 'none chosen'}`}
+                        className={clsx(
+                          'inline-flex h-6 min-w-0 items-center gap-1.5 rounded px-1.5 transition-colors',
+                          open ? 'bg-white/[0.08] text-fg' : 'text-dim hover:bg-white/[0.05] hover:text-fg'
+                        )}
+                      >
+                        <FolderSimple size={13} className="shrink-0" />
+                        <span className="max-w-[160px] truncate">{project?.name ?? folderName ?? 'Workspace'}</span>
+                        <span className="opacity-40">·</span>
+                        <span className="text-fg">
+                          {session.container ? 'Linux Docker' : session.worktree ? 'Worktree' : session.workspace ? 'Local' : 'No folder'}
+                        </span>
+                        <CaretDown size={10} className="shrink-0 opacity-70" />
+                      </button>
+                    )}
+                  >
+                    {() => <FolderMenu session={session} update={update} />}
+                  </ComposerPopover>
+                  {gitInfo.branch && (
+                    <>
+                      <span className="text-dim/35" aria-hidden="true">|</span>
+                      <span className="inline-flex items-center gap-1 font-mono text-micro text-dim">
+                        <GitBranch size={11} className="shrink-0" />
+                        <span>{gitInfo.branch}</span>
+                      </span>
+                    </>
+                  )}
+                  {gitInfo.changes > 0 && (
+                    <>
+                      <span className="text-dim/35" aria-hidden="true">|</span>
+                      <div className="flex items-center gap-2 font-mono text-micro tabular-nums">
+                        <span className="text-dim">
+                          {gitInfo.changes} {gitInfo.changes === 1 ? 'file' : 'files'} changed
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPanel({ open: true, stack: ['git'], sizes: [1], focus: 0 })}
+                          className="font-sans text-caption font-medium text-fg underline decoration-white/25 underline-offset-4 transition-colors hover:decoration-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+                        >
+                          Review
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+                {!!workBar || flowBar ? (
+                  <WorkBarTrigger bar={workBar} flow={session.workflow} open={workOpen} onToggle={() => setWorkOpen((o) => !o)} />
+                ) : (
+                  <span className="text-micro text-dim">
+                    {session.worktree ? 'Isolated git worktree ready' : session.workspace ? 'Workspace ready' : 'Pick a workspace folder'}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
           <AnimatePresence>
             {slash && <SlashMenu key="slash" items={slashItems} totalSkills={skills.length} index={slashIndex} query={slash.query} onPick={pickSlash} onHover={setSlashIndex} />}
             {mention && <AgentMenu key="mention" items={mentionItems} totalAgents={taggable.length} hasWorkspace={!!session.workspace} index={mentionIndex} query={mention.query} onPick={pickMention} onHover={setMentionIndex} />}
@@ -2079,15 +2194,31 @@ function ChatView({
         </div>
       </div>
     </div>
-    {panel.open && <SidePanel session={session} messages={messages} update={update} state={panel} set={setPanel} onAttach={(f) => void attachWorkspaceFile(f)} onInsert={insertPath} onPickFolder={() => void pickFolder()} />}
-    {!isMobile && <PanelDock session={session} messages={messages} state={panel} set={setPanel} />}
+    {!isMobile && <BottomDrawer session={session} onPickFolder={() => void pickFolder()} />}
+    </div>
+    {panel.open && (
+      <SidePanel
+        session={session}
+        messages={messages}
+        update={update}
+        state={panel}
+        set={setPanel}
+        gitChanges={gitInfo.changes}
+        running={running}
+        onUnpinOverview={unpinOverview}
+        onAttach={(f) => void attachWorkspaceFile(f)}
+        onInsert={insertPath}
+        onPickFolder={() => void pickFolder()}
+      />
+    )}
+    {!isMobile && <SideChat sessionId={session.id} sessionTitle={session.title} />}
     </div>
     </FileLinks.Provider>
   )
 }
 
-/** The chat header's ··· menu: rename, move to a project, archive, and delete (kept here, away from the list's hover buttons). */
-function ChatMenu({ archived, projects, projectId, onRename, onMove, onArchive, onDelete }: { archived: boolean; projects: Project[]; projectId: string | null; onRename(): void; onMove(p: Project | null): void; onArchive(on: boolean): void; onDelete(): void }) {
+/** The chat header's ··· menu: rename, thread setup, move to a project, archive, and delete. */
+function ChatMenu({ archived, projects, projectId, onRename, onSetup, onMove, onArchive, onDelete }: { archived: boolean; projects: Project[]; projectId: string | null; onRename(): void; onSetup(): void; onMove(p: Project | null): void; onArchive(on: boolean): void; onDelete(): void }) {
   const [open, setOpen] = useState<'menu' | 'move' | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -2111,13 +2242,14 @@ function ChatMenu({ archived, projects, projectId, onRename, onMove, onArchive, 
     <div ref={ref} className="relative shrink-0">
       <Tooltip content="More">
         <button
+          type="button"
           onClick={() => setOpen((o) => (o ? null : 'menu'))}
           aria-haspopup="menu"
           aria-expanded={!!open}
           aria-label="Chat actions"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-dim transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
         >
-          <DotsThree size={18} weight="bold" />
+          <DotsThree size={16} weight="bold" />
         </button>
       </Tooltip>
       {open && (
@@ -2126,6 +2258,9 @@ function ChatMenu({ archived, projects, projectId, onRename, onMove, onArchive, 
             <>
               <button role="menuitem" className={item} onClick={run(onRename)}>
                 <PencilSimple size={15} className="text-muted" /> Rename
+              </button>
+              <button role="menuitem" className={item} onClick={run(onSetup)}>
+                <SlidersHorizontal size={15} className="text-muted" /> Thread setup
               </button>
               <button role="menuitem" className={item} onClick={() => setOpen('move')}>
                 <FolderSimple size={15} className="text-muted" /> <span className="flex-1">Move to project</span> <CaretRight size={11} className="text-dim" />
@@ -2178,6 +2313,11 @@ type MentionItem =
 
 function SlashMenu({ items, totalSkills, index, query, onPick, onHover }: { items: SlashItem[]; totalSkills: number; index: number; query: string; onPick(item: SlashItem): void; onHover(i: number): void }) {
   const firstSkill = items.findIndex((it) => it.kind === 'skill')
+  const activeIndex = items.length ? Math.min(index, items.length - 1) : 0
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex])
   return (
     <motion.div
       initial={{ opacity: 0, y: 8, scale: 0.98 }}
@@ -2185,24 +2325,25 @@ function SlashMenu({ items, totalSkills, index, query, onPick, onHover }: { item
       exit={{ opacity: 0, y: 6, scale: 0.98, transition: { duration: 0.12 } }}
       transition={{ type: 'spring', stiffness: 520, damping: 34 }}
       style={{ transformOrigin: 'bottom left' }}
-      className="sheet-glass absolute bottom-full left-0 z-30 mb-2 w-[min(480px,100%)] overflow-hidden rounded-[14px] border border-line-strong"
+      className="absolute bottom-full left-0 z-30 mb-2 w-[min(480px,100%)] overflow-hidden rounded-xl border border-line-strong bg-elev shadow-[0_16px_40px_-12px_rgb(0_0_0/0.75)]"
       onMouseDown={(e) => e.preventDefault()}
     >
       {items.length ? (
         <LayoutGroup id="slash">
-          <div role="listbox" aria-label="Commands and skills" className="max-h-72 overflow-y-auto p-1.5">
+          <div ref={listRef} role="listbox" aria-label="Commands and skills" className="max-h-72 overflow-y-auto p-1.5">
             {items.map((item, i) => (
               <Fragment key={item.kind === 'cmd' ? `cmd:${item.cmd.id}` : `skill:${item.skill.name}`}>
                 {i === 0 && item.kind === 'cmd' && <div className="px-2.5 pb-1 pt-1 text-micro font-medium uppercase tracking-wider text-dim">Commands</div>}
                 {i === firstSkill && <div className={clsx('px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-dim', i > 0 ? 'pt-2' : 'pt-1')}>Skills</div>}
                 <button
+                  type="button"
                   role="option"
-                  aria-selected={i === index}
+                  aria-selected={i === activeIndex}
                   onMouseEnter={() => onHover(i)}
                   onClick={() => onPick(item)}
                   className="relative grid w-full grid-cols-[auto_1fr_auto] items-baseline gap-3 rounded-[10px] px-2.5 py-2 text-left"
                 >
-                  {i === index && <motion.span layoutId="slash-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
+                  {i === activeIndex && <motion.span layoutId="slash-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
                   {item.kind === 'cmd' ? (
                     <>
                       <span className="relative flex items-center gap-1.5 font-mono text-ui text-crimson-hi">
@@ -2256,6 +2397,11 @@ function AgentMenu({
   const firstWorkspace = items.findIndex((it) => it.kind === 'file' || it.kind === 'folder' || it.kind === 'git')
   const firstContext = items.findIndex((it) => it.kind === 'url' || it.kind === 'knowledge')
   const firstAgent = items.findIndex((it) => it.kind === 'agent')
+  const activeIndex = items.length ? Math.min(index, items.length - 1) : 0
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex])
   return (
     <motion.div
       initial={{ opacity: 0, y: 8, scale: 0.98 }}
@@ -2263,12 +2409,12 @@ function AgentMenu({
       exit={{ opacity: 0, y: 6, scale: 0.98, transition: { duration: 0.12 } }}
       transition={{ type: 'spring', stiffness: 520, damping: 34 }}
       style={{ transformOrigin: 'bottom left' }}
-      className="sheet-glass absolute bottom-full left-0 z-30 mb-2 w-[min(480px,100%)] overflow-hidden rounded-[14px] border border-line-strong"
+      className="absolute bottom-full left-0 z-30 mb-2 w-[min(480px,100%)] overflow-hidden rounded-xl border border-line-strong bg-elev shadow-[0_16px_40px_-12px_rgb(0_0_0/0.75)]"
       onMouseDown={(e) => e.preventDefault()}
     >
       {items.length ? (
         <LayoutGroup id="mention">
-          <div role="listbox" aria-label="Context and agents" className="max-h-72 overflow-y-auto p-1.5">
+          <div ref={listRef} role="listbox" aria-label="Context and agents" className="max-h-72 overflow-y-auto p-1.5">
             {items.map((item, i) => (
               <Fragment
                 key={
@@ -2281,17 +2427,18 @@ function AgentMenu({
                         : `${item.kind}:${item.label}`
                 }
               >
-                {i === firstWorkspace && <div className="px-2.5 pb-1 pt-1 text-micro font-medium uppercase tracking-wider text-dim">Workspace</div>}
+                {i === firstWorkspace && <div className={clsx('px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-dim', i > 0 ? 'pt-2' : 'pt-1')}>Workspace</div>}
                 {i === firstContext && <div className={clsx('px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-dim', i > 0 ? 'pt-2' : 'pt-1')}>Context</div>}
                 {i === firstAgent && <div className={clsx('px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-dim', i > 0 ? 'pt-2' : 'pt-1')}>Agents</div>}
                 <button
+                  type="button"
                   role="option"
-                  aria-selected={i === index}
+                  aria-selected={i === activeIndex}
                   onMouseEnter={() => onHover(i)}
                   onClick={() => onPick(item)}
                   className="relative flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left"
                 >
-                  {i === index && <motion.span layoutId="mention-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
+                  {i === activeIndex && <motion.span layoutId="mention-hl" transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="absolute inset-0 rounded-[10px] bg-elev-2" />}
                   {item.kind === 'git' ? (
                     <>
                       <GitBranch size={15} className="relative shrink-0 text-crimson-hi" />
@@ -2323,8 +2470,9 @@ function AgentMenu({
                     </>
                   ) : (
                     <>
-                      <AgentFace agent={item.agent} size={22} className="relative shrink-0" />
-                      <span className="relative shrink-0 text-ui text-agent">{item.agent.name}</span>
+                      <AgentFace agent={item.agent} size={20} className="relative shrink-0" />
+                      <span className="relative shrink-0 text-ui font-medium text-agent">{item.agent.name}</span>
+                      <span className="relative shrink-0 font-mono text-micro text-dim">@{item.slug}</span>
                       <span className="relative min-w-0 flex-1 truncate text-caption text-dim">{item.agent.purpose || 'No purpose given'}</span>
                     </>
                   )}
@@ -2402,18 +2550,23 @@ function SendButton({ running, queue, disabled, onSend, onLater, onStop }: { run
         disabled={disabled}
         title={stop ? 'Stop' : nudging ? (isMobile ? 'Nudge: Cloth reads it after its current step, without stopping' : 'Nudge (Enter): Cloth reads it after its current step, without stopping') : isMobile ? 'Send' : 'Send (Enter) — Shift+Enter for a new line'}
         aria-label={stop ? 'Stop the reply' : nudging ? 'Nudge: send without stopping the reply' : 'Send message'}
-        className="relative h-9 w-9 overflow-hidden rounded-[10px] bg-crimson text-white transition-colors hover:bg-crimson-hi disabled:bg-elev-2 disabled:text-dim"
+        className={clsx(
+          'relative h-7 w-7 overflow-hidden rounded-[7px] border transition-colors',
+          stop
+            ? 'border-crimson/45 bg-crimson/15 text-crimson-hi hover:border-crimson-hi hover:bg-crimson/25'
+            : 'border-white/15 bg-gradient-to-b from-crimson-hi to-crimson text-white shadow-[0_2px_10px_rgb(207_40_69/0.35),inset_0_1px_0_rgb(255_255_255/0.22)] hover:brightness-110 disabled:border-line-strong disabled:bg-elev-2 disabled:bg-none disabled:text-dim disabled:shadow-none'
+        )}
       >
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
             key={stop ? 'stop' : nudging ? 'nudge' : 'send'}
-            initial={{ opacity: 0, scale: 0.6, y: stop ? 8 : -8 }}
+            initial={{ opacity: 0, scale: 0.6, y: stop ? 6 : -6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.6, y: stop ? -8 : 8 }}
+            exit={{ opacity: 0, scale: 0.6, y: stop ? -6 : 6 }}
             transition={{ type: 'spring', stiffness: 500, damping: 26 }}
             className="absolute inset-0 flex items-center justify-center"
           >
-            {stop ? <Stop size={16} weight="fill" /> : nudging ? <ArrowBendDownRight size={17} weight="bold" /> : <ArrowUp size={17} weight="bold" />}
+            {stop ? <Stop size={12} weight="fill" /> : nudging ? <ArrowBendDownRight size={14} weight="bold" /> : <ArrowElbowDownLeft size={14} weight="bold" />}
           </motion.span>
         </AnimatePresence>
       </motion.button>
@@ -2509,24 +2662,25 @@ function Welcome({ onPick, session, project, agent, hasKnowledge }: { onPick(t: 
         'Draft a TypeScript function that debounces async calls, with tests'
       ]
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={ENTER} className="flex flex-col items-center pt-16 text-center">
-      <Logo size={40} />
-      <div className="mt-5 text-title font-semibold tracking-tight [text-wrap:balance]">{agent ? agent.name : project ? project.name : folder ? `Working in ${folder}` : 'What are we building?'}</div>
-      {agent?.purpose && <div className="mt-1 max-w-md text-ui text-muted [text-wrap:balance]">{agent.purpose}</div>}
-      <div className="mt-8 grid w-full max-w-xl gap-2">
-        {prompts.map((p, i) => (
-          <motion.button
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={ENTER} className="mx-auto flex max-w-[600px] flex-col items-center pt-14 text-center">
+      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-elev">
+        <Logo size={20} />
+      </div>
+      <h1 className="mt-3 text-[22px] font-semibold tracking-tight text-fg [text-wrap:balance]">
+        {agent ? agent.name : project ? project.name : folder ? `Working in ${folder}` : 'What should we build?'}
+      </h1>
+      {agent?.purpose && <p className="mt-1 max-w-md text-ui text-muted [text-wrap:balance]">{agent.purpose}</p>}
+      <div className="mt-6 grid w-full gap-1.5 text-left">
+        {prompts.map((p) => (
+          <button
             key={p}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...ENTER, delay: 0.08 + i * 0.06 }}
-            whileHover={{ x: 3 }}
+            type="button"
             onClick={() => onPick(p)}
-            className="flex items-center gap-2.5 rounded-[14px] border border-line bg-panel px-4 py-3 text-left text-ui text-muted transition-colors hover:border-crimson-line hover:text-fg"
+            className="flex w-full items-center gap-3 rounded-lg border border-line px-3.5 py-2.5 text-left text-ui text-dim transition-colors hover:bg-white/[0.04] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
           >
-            <ChatCircleDots size={16} className="shrink-0 text-dim" />
-            {p}
-          </motion.button>
+            <Sparkle size={14} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{p}</span>
+          </button>
         ))}
       </div>
     </motion.div>
@@ -2556,17 +2710,20 @@ const UserBubble = memo(
   const tags = useMemo(() => ({ skills: new Set([...used].map((n) => n.toLowerCase())), agents }), [used, agents])
   const [copied, setCopied] = useState(false)
   return (
-    <motion.div {...enterProps(fresh)} className="group relative mb-9 flex flex-col items-end gap-1.5">
-      {message.jobFrom && <JobBriefNote from={message.jobFrom} />}
+    <motion.div {...enterProps(fresh)} className="group relative mb-4 flex flex-col items-end gap-1">
+      {message.jobFrom && (
+        <div className="w-full">
+          <JobBriefNote from={message.jobFrom} />
+        </div>
+      )}
       {message.attachments?.length ? <SentAttachments items={message.attachments} /> : null}
       {(text.trim() || leading.length > 0) && (
-        // Written in Markdown like a reply (headings, lists, code, links), with the line breaks as typed.
-        <div className="selectable min-w-0 max-w-[78%] mobile:max-w-[86%] rounded-[20px] rounded-br-md border border-line bg-elev-2 px-4 py-[11px] text-body leading-relaxed">
+        <div className="selectable w-fit max-w-[78%] min-w-0 rounded-[20px] border border-line bg-elev px-4 py-2.5 text-body leading-relaxed mobile:max-w-[90%]">
           {leading.length > 0 && (
-            <div className="mb-1">
+            <div className="mb-1.5 flex flex-wrap gap-1.5">
               {leading.map((n) => (
-                <span key={n}>
-                  <SkillToken name={n} />{' '}
+                <span key={n} className="rounded border border-line px-1.5 py-0.5 font-mono text-micro text-dim">
+                  /{n}
                 </span>
               ))}
             </div>
@@ -2575,15 +2732,15 @@ const UserBubble = memo(
         </div>
       )}
       {text.trim() && (
-        <div className="absolute -bottom-8 right-0 flex items-center gap-0.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 mobile:opacity-100">
+        <div className="flex items-center gap-0.5 self-end opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 mobile:opacity-100">
           {onEdit && (
             <Tooltip content="Edit & resend">
               <button
                 aria-label="Edit and resend message"
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+                className="flex h-6 w-6 items-center justify-center rounded text-dim transition-colors hover:bg-elev-2 hover:text-fg"
                 onClick={onEdit}
               >
-                <PencilSimple size={15} />
+                <PencilSimple size={14} />
               </button>
             </Tooltip>
           )}
@@ -2591,24 +2748,24 @@ const UserBubble = memo(
             <Tooltip content="Fork from here">
               <button
                 aria-label="Fork chat from this message"
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+                className="flex h-6 w-6 items-center justify-center rounded text-dim transition-colors hover:bg-elev-2 hover:text-fg"
                 onClick={onFork}
               >
-                <GitFork size={15} />
+                <GitFork size={14} />
               </button>
             </Tooltip>
           )}
           <Tooltip content={copied ? 'Copied' : 'Copy'}>
             <button
               aria-label="Copy message"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+              className="flex h-6 w-6 items-center justify-center rounded text-dim transition-colors hover:bg-elev-2 hover:text-fg"
               onClick={() => {
                 void copyMarkdown(text)
                 setCopied(true)
                 setTimeout(() => setCopied(false), 1200)
               }}
             >
-              {copied ? <Check size={15} className="text-ok" /> : <Copy size={15} />}
+              {copied ? <Check size={14} className="text-ok" /> : <Copy size={14} />}
             </button>
           </Tooltip>
         </div>
@@ -2720,10 +2877,7 @@ function AssistantTurnView({
   const agents = useMemo(() => agentCost(message), [message])
 
   return (
-    <motion.div {...enterProps(fresh)} className="group mb-9 grid grid-cols-[28px_1fr] gap-4 mobile:mb-7 mobile:grid-cols-1">
-      <div className="mt-0.5 mobile:hidden">
-        <AgentFace look={CLOTH_LOOK} size={28} mood={streaming ? 'working' : 'idle'} />
-      </div>
+    <motion.div {...enterProps(fresh)} className="group mb-7 min-w-0">
       <div className="min-w-0">
         {items.map((item, n) => {
           if (item.kind === 'group')

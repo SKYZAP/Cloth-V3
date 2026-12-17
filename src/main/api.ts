@@ -340,6 +340,7 @@ export function createApi(s: Services): ClothApi {
       answerQuestion: async (questionId, answer) => s.chat.answerQuestion(questionId, answer),
       undoChange: (id, toolCallId, force) => s.chat.undoChange(id, toolCallId, force),
       retitle: (id) => s.chat.retitle(id, { force: true }),
+      sideAsk: (id, question, history) => s.chat.sideAsk(id, question, history),
       compact: (id, instructions) => s.chat.compact(id, { instructions, splitTurns: true }),
       stripToolResults: async (id) => s.chat.stripToolResults(id),
       contextUsage: (id) => s.chat.contextUsage(id),

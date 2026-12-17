@@ -77,23 +77,24 @@ export function ApprovalCard({
   return (
     <motion.div
       role="alert"
-      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.18 } }}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -6, transition: { duration: 0.16 } }}
       transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-      className="mb-4 ml-11 overflow-hidden rounded-[14px] border border-warn/40 bg-panel shadow-[0_0_0_4px_rgb(245_225_71/0.06)] mobile:ml-0"
+      className="mb-4 overflow-hidden rounded-xl border border-warn/40 bg-elev"
     >
-      <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">
-        <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg bg-warn/15 text-warn">
-          <k.icon size={14} weight="fill" />
-        </span>
-        <span className="text-ui font-semibold">{k.verb}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted">{approval.kind === 'command' ? `in ${approval.path}` : approval.kind === 'tool' ? `${approval.tool?.server} · ${approval.tool?.name}` : approval.kind === 'computer' ? '' : approval.path}</span>
-        {(approval.kind === 'write' || approval.kind === 'edit') && <DiffStat added={approval.added ?? 0} removed={approval.removed ?? 0} />}
-        <span className="ml-1 flex items-center gap-1 rounded-full bg-warn/10 px-2 py-0.5 text-micro font-medium text-warn">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warn" />
-          needs approval
-        </span>
+      <div className="flex items-center justify-between gap-2.5 border-b border-line px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <k.icon size={14} weight="regular" className="shrink-0 text-warn" />
+          <span className="text-caption font-medium text-warn">{k.verb}</span>
+          <span className="min-w-0 truncate font-mono text-caption text-dim">
+            {approval.kind === 'command' ? (approval.path ? `in ${approval.path}` : '') : approval.kind === 'tool' ? `${approval.tool?.server} · ${approval.tool?.name}` : approval.kind === 'computer' ? '' : approval.path}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {(approval.kind === 'write' || approval.kind === 'edit') && <DiffStat added={approval.added ?? 0} removed={approval.removed ?? 0} />}
+          {!isMobile && <span className="font-mono text-micro text-dim">Y / A / N</span>}
+        </div>
       </div>
       {approval.risk && (
         <div className="flex items-center gap-2 border-b border-line bg-warn/[0.08] px-3 py-2 text-ui font-medium text-warn">

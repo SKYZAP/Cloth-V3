@@ -84,7 +84,7 @@ function Popover({ title, options, tabs, tab, onTab, footer, empty, onPick, onCl
   )
 }
 
-const CRUMB = 'flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-elev-2 aria-expanded:bg-elev-2'
+const CRUMB = 'flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2 text-left transition-colors hover:bg-white/[0.06] aria-expanded:bg-white/[0.08]'
 
 /** The chat header's path: project, then chat. Each opens a switcher; Ctrl+P opens the chat one. */
 export function Breadcrumb({
@@ -135,7 +135,12 @@ export function Breadcrumb({
   const plural = (n: number) => `${n} chat${n === 1 ? '' : 's'}`
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+    <div
+      className={clsx(
+        'flex min-w-0 items-center gap-0.5',
+        !isMobile && 'max-w-full rounded-full border border-line-strong bg-elev/80 px-1 py-0.5 backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)]'
+      )}
+    >
       {showProject && (
         <>
           <div className="relative min-w-0 max-w-[40%] shrink">

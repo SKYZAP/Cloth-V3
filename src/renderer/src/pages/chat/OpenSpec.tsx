@@ -13,7 +13,7 @@ const ENTER = { type: 'spring', stiffness: 260, damping: 28 } as const
 export function OpenSpecBar({ run, running, onWait, onStop }: { run: OpenSpecRun; running: boolean; onWait(on: boolean): void; onStop(): void }) {
   const at = run.step === 'done' ? OPENSPEC_STEPS.length : OPENSPEC_STEPS.indexOf(run.step)
   return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={ENTER} className="rounded-[14px] border border-ospec-line bg-card px-3 pb-2.5 pt-2 shadow-[0_12px_32px_-14px_rgb(0_0_0/0.8)]" role="group" aria-label="OpenSpec progress">
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={ENTER} className="rounded-xl border border-line bg-elev px-3.5 pb-2.5 pt-2" role="group" aria-label="OpenSpec progress">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-caption">
         <span className="flex items-center gap-1.5 font-semibold text-ospec">
           <FileText size={13} weight="bold" /> OpenSpec

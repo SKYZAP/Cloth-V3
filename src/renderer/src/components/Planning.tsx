@@ -170,13 +170,32 @@ export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: Conte
         )}
       </AnimatePresence>
       <button
+        type="button"
         onClick={() => setOpen(!open)}
         aria-label="Context usage"
         title="Context window: how full it is and what fills it"
         aria-expanded={open}
-        className={clsx('flex h-7 items-center gap-2 rounded-lg px-2 transition-colors', open ? 'bg-elev-2' : 'hover:bg-elev')}
+        className={clsx('flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors', open ? 'bg-white/[0.08] text-fg' : 'text-dim hover:bg-white/[0.05] hover:text-muted')}
       >
-        {busy ? <CircleNotch size={12} className="animate-spin text-muted" /> : <Bar className="h-2.5 w-12 @[560px]:w-20 mobile:hidden" />}
+        {busy ? (
+          <CircleNotch size={13} className="animate-spin text-muted" />
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" className="-rotate-90 shrink-0">
+            <circle cx="8" cy="8" r="5.5" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2" />
+            <circle
+              cx="8"
+              cy="8"
+              r="5.5"
+              fill="none"
+              stroke={near >= 0.9 ? 'var(--color-danger-hi)' : near >= 0.7 ? 'var(--color-warn)' : 'rgba(242,242,245,0.68)'}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeDasharray={34.558}
+              strokeDashoffset={34.558 * (1 - Math.min(1, used / window_))}
+              style={{ transition: 'stroke-dashoffset 260ms ease' }}
+            />
+          </svg>
+        )}
         <span className={clsx('font-mono text-caption tabular-nums', busy ? 'text-dim' : tone)}>{busy ? 'summarising' : pctOf(usage.tokens, window_)}</span>
       </button>
     </div>

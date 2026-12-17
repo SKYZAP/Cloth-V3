@@ -83,16 +83,17 @@ export function DesignPage() {
   const empty = loaded && !designs.length
   const actions = !empty && (
     <>
-      <Button onClick={() => setGuided('presets')}>Start from a finished look</Button>
-      <Button variant="primary" icon={<Plus size={13} />} onClick={() => setGuided('describe')}>
+      <Button size="sm" onClick={() => setGuided('presets')}>Start from a finished look</Button>
+      <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setGuided('describe')}>
         New design system
       </Button>
     </>
   )
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto grid w-[calc(100%-48px)] max-w-[2200px] gap-4 py-6 mobile:w-[calc(100%-24px)] mobile:py-4">
-        <SwatchesHeader page="design" count={loaded ? designs.length : null} actions={actions} />
+    <div className="flex h-full flex-col bg-bg">
+      <SwatchesHeader page="design" count={loaded ? designs.length : null} actions={actions} />
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
+        <div className="mx-auto grid max-w-5xl gap-4">
         {hint}
         {empty ? (
           <div className="grid justify-items-center gap-3 rounded-[14px] border border-dashed border-line-strong px-5 py-14 text-center">
@@ -123,6 +124,7 @@ export function DesignPage() {
             ))}
           </div>
         )}
+        </div>
       </div>
     </div>
   )

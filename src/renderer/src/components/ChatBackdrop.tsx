@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { activeTheme, clampStrength, THEME_PATTERNS, type ChatTheme } from '@shared/chat-themes'
+import { activeTheme, clampStrength, DEFAULT_CHAT_THEME, THEME_PATTERNS, type ChatTheme } from '@shared/chat-themes'
+import { DEFAULT_SETTINGS } from '@shared/settings-defaults'
 import { useEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
 
@@ -121,7 +122,11 @@ export function ChatBackdrop() {
   // The chat agent's chat_theme tool (or another window) changed it.
   useEvent('themes', () => void loadSettings())
   const theme = chatTheme !== undefined ? activeTheme(chatTheme, chatThemes) : null
-  if (!theme) return null
+  // Default unmodified theme renders the calm flat #111113 canvas from the nextgen overhaul mockup.
+  const isDefaultUnmodified =
+    chatTheme === DEFAULT_CHAT_THEME &&
+    (chatThemeStrength === undefined || Math.abs(chatThemeStrength - DEFAULT_SETTINGS.chatThemeStrength) < 0.001)
+  if (!theme || isDefaultUnmodified) return null
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       <ShaderCanvas theme={theme} />

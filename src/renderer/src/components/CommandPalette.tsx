@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Bell, Books, Brain, ChartLineUp, ChatCircleDots, Cpu, Flask, FlowArrow, GearSix, Kanban, Keyboard, MagnifyingGlass, Palette, Play, PlugsConnected, Plus, Pulse, Robot, SidebarSimple, Sparkle, Swatches, Trash, Wrench } from '@phosphor-icons/react'
+import { Bell, Books, Brain, ChartLineUp, ChatCircleDots, Cpu, Flask, FlowArrow, GearSix, GitDiff, Kanban, Keyboard, MagnifyingGlass, Palette, Play, PlugsConnected, Plus, Pulse, Robot, SidebarSimple, Sparkle, Swatches, TerminalWindow, Trash, Tray, Wrench } from '@phosphor-icons/react'
 import type { ChatSession } from '@shared/types'
 import { cardState, CARD_STATE_LABELS, type BoardTicket } from '@shared/boards'
 import { api } from '@/lib/api'
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
+import { useHarness } from '@/lib/harness'
 import { attempt, useApp, type Page } from '@/lib/store'
 import { Modal } from './ui'
 import { useMcpSection } from './ExtensionsHeader'
@@ -21,24 +22,25 @@ interface PaletteItem {
 }
 
 const PAGES: { page: Page; label: string; sub: string; icon: ReactNode; section?: 'servers' | 'activity' }[] = [
-  { page: 'chat', label: 'Chat', sub: 'Conversations & coding sessions', icon: <ChatCircleDots size={15} /> },
+  { page: 'inbox', label: 'Inbox', sub: 'Approvals, questions, ready-to-review threads & automation runs', icon: <Tray size={15} /> },
+  { page: 'chat', label: 'Threads', sub: 'Conversations & coding harness sessions', icon: <ChatCircleDots size={15} /> },
   { page: 'boards', label: 'Boards', sub: 'Tickets & automated PR pipelines', icon: <Kanban size={15} /> },
   { page: 'workflows', label: 'Automations', sub: 'Scheduled & on-demand runs', icon: <FlowArrow size={15} /> },
-  { page: 'agents', label: 'Agents & Squads', sub: 'Saved agents and multi-role teams', icon: <Robot size={15} /> },
-  { page: 'knowledge', label: 'Knowledge · Collections', sub: 'Local documents, PDFs & web collections', icon: <Books size={15} /> },
-  { page: 'memories', label: 'Knowledge · Memories', sub: 'What Cloth remembers for every chat, a project, a repository or an agent', icon: <Brain size={15} /> },
+  { page: 'agents', label: 'Library · Agents & Squads', sub: 'Saved agents and multi-role teams', icon: <Robot size={15} /> },
+  { page: 'knowledge', label: 'Library · Knowledge Collections', sub: 'Local documents, PDFs & web collections', icon: <Books size={15} /> },
+  { page: 'memories', label: 'Library · Memories', sub: 'What Cloth remembers across chats, projects, repos and agents', icon: <Brain size={15} /> },
   { page: 'skills', label: 'Skills', sub: 'Reusable instructions & skills.sh registry', icon: <Sparkle size={15} /> },
-  { page: 'swatches', label: 'Swatches', sub: 'Published pages, mockups & themes', icon: <Swatches size={15} /> },
-  { page: 'design', label: 'Design systems', sub: 'Tokens, palettes & component kits', icon: <Palette size={15} /> },
+  { page: 'swatches', label: 'Library · Swatches', sub: 'Published pages, mockups & themes', icon: <Swatches size={15} /> },
+  { page: 'design', label: 'Library · Design systems', sub: 'Tokens, palettes & component kits', icon: <Palette size={15} /> },
   { page: 'providers', label: 'Models · Library', sub: 'Every cloud and local model, favourites and connections', icon: <Cpu size={15} /> },
-  { page: 'run', label: 'Models · Local models', sub: 'llama.cpp models on this PC', icon: <Play size={15} /> },
+  { page: 'run', label: 'Models · Local (Lemonade & Bonsai)', sub: 'Managed Lemonade Server & pinned PrismML Bonsai models', icon: <Play size={15} /> },
   { page: 'arena', label: 'Models · Arena', sub: 'Compare models side by side', icon: <Flask size={15} /> },
   { page: 'evals', label: 'Models · Evals', sub: 'Run assertion suites on models', icon: <Flask size={15} /> },
   { page: 'mcp', label: 'Extensions · MCP servers', sub: 'External & inbound MCP connections', icon: <PlugsConnected size={15} />, section: 'servers' },
   { page: 'tools', label: 'Extensions · Tools', sub: 'HTTP, script, command & prompt tools', icon: <Wrench size={15} /> },
   { page: 'mcp', label: 'Extensions · Activity', sub: 'Every MCP tool call, both directions', icon: <Pulse size={15} />, section: 'activity' },
-  { page: 'dashboard', label: 'Dashboard', sub: 'Token usage, cost & performance stats', icon: <ChartLineUp size={15} /> },
-  { page: 'settings', label: 'Settings', sub: 'Preferences, code checks, phone & data', icon: <GearSix size={15} /> }
+  { page: 'dashboard', label: 'Settings · Usage & Cost', sub: 'Token usage, spend & performance analytics', icon: <ChartLineUp size={15} /> },
+  { page: 'settings', label: 'Settings · Preferences', sub: 'Models, chat, code checks, phone & data', icon: <GearSix size={15} /> }
 ]
 
 /** Global Ctrl+K command palette — styled identically to ModelPicker in Cloth's dark theme. */
@@ -137,7 +139,7 @@ export function CommandPalette() {
         id: 'act:new-chat',
         group: 'Actions',
         label: 'New chat',
-        sub: 'Start a fresh conversation (Ctrl+N)',
+        sub: 'Start a fresh chat (⌘N / Ctrl+N)',
         icon: <Plus size={15} />,
         run: () => {
           close()
@@ -145,10 +147,58 @@ export function CommandPalette() {
         }
       },
       {
+        id: 'act:toggle-diff',
+        group: 'Actions',
+        label: 'Toggle Diff Review & Inspector Drawer',
+        sub: 'Review uncommitted changes, Preview, Plan & Files (⌘⇧D)',
+        icon: <GitDiff size={15} />,
+        run: () => {
+          close()
+          setPage('chat')
+          useHarness.getState().requestToggleInspector('git')
+        }
+      },
+      {
+        id: 'act:toggle-terminal',
+        group: 'Actions',
+        label: 'Toggle Worktree Terminal Drawer',
+        sub: 'Terminal, Local Models Log & MCP Calls (Ctrl+` / ⌘J)',
+        icon: <TerminalWindow size={15} />,
+        run: () => {
+          close()
+          setPage('chat')
+          useHarness.getState().toggleBottom('terminal')
+        }
+      },
+      {
+        id: 'act:cycle-density',
+        group: 'Actions',
+        label: 'Cycle tool output density',
+        sub: `Current: ${useHarness.getState().density} · Compact / Normal / Verbose (Ctrl+O)`,
+        icon: <Pulse size={15} />,
+        run: () => {
+          close()
+          const next = useHarness.getState().cycleDensity()
+          useApp.getState().toast(`Output density: ${next}`, 'info')
+        }
+      },
+      {
+        id: 'act:side-chat',
+        group: 'Actions',
+        label: 'Toggle Quick Side Chat',
+        sub: 'Ask a tangential question without polluting thread history (⌘;)',
+        icon: <ChatCircleDots size={15} />,
+        run: () => {
+          close()
+          setPage('chat')
+          useHarness.getState().toggleSideChat()
+        }
+      },
+      {
         id: 'act:toggle-sidebar',
         group: 'Actions',
         label: sidebarFolded ? 'Expand sidebar' : 'Collapse sidebar',
-        sub: 'Ctrl+B',
+        sub: '⌘B / Ctrl+B',
         icon: <SidebarSimple size={15} />,
         run: () => {
           close()
@@ -447,15 +497,17 @@ const SHORTCUT_GROUPS: { title: string; rows: [string, string][] }[] = [
   {
     title: 'Chat & Navigation',
     rows: [
-      ['Ctrl + N', 'Start a new chat'],
-      ['Ctrl + P', 'Switch chat across projects'],
-      ['Ctrl + Shift + F', 'Filter chat sidebar'],
-      ['Ctrl + Shift + B', 'Hide / show chat list'],
-      ['Ctrl + .', 'Toggle right side panel'],
-      ['Ctrl + `', 'Toggle terminal tab'],
-      ['Shift + Tab', 'Toggle Chat / Plan mode'],
-      ['Ctrl + E', 'Archive active chat (outside text box)'],
-      ['Alt + ↑ / ↓', 'Reorder chat in group (outside text box)']
+      ['⌘ / Ctrl + N', 'Start a new thread'],
+      ['⌘ / Ctrl + B', 'Collapse / expand sidebar'],
+      ['⌘ / Ctrl + Shift + D', 'Toggle Right Inspector & Diff Review'],
+      ['Ctrl + `  or  ⌘ + J', 'Toggle bottom worktree terminal & logs'],
+      ['Ctrl + O', 'Cycle tool output density (Compact / Normal / Verbose)'],
+      ['⌘ / Ctrl + ;', 'Toggle floating Quick Side Chat'],
+      ['⌘ / Ctrl + ,', 'Open Settings & Usage'],
+      ['⌘ / Ctrl + Shift + F', 'Filter threads in sidebar'],
+      ['Shift + Tab', 'Toggle Agent / Plan mode'],
+      ['⌘ / Ctrl + E', 'Archive active thread (outside text box)'],
+      ['Alt + ↑ / ↓', 'Reorder thread in group (outside text box)']
     ]
   },
   {

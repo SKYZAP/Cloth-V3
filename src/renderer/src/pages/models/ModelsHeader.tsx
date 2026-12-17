@@ -87,7 +87,7 @@ export function ModelsHeader() {
   const m = meters(usage, lemGpuMiB)
 
   return (
-    <header className="shrink-0 border-b border-line px-6 py-5 mobile:px-3 mobile:py-3">
+    <header className="shrink-0 border-b border-line bg-bg px-5 py-2 mobile:px-3 mobile:py-2.5">
       <SectionHeader
         title="Models"
         current={TABS.find((t) => t.page === page)?.page ?? 'providers'}
@@ -98,10 +98,10 @@ export function ModelsHeader() {
                 type="button"
                 onClick={() => open('pc')}
                 aria-label={`This PC: GPU ${m[0].pct}%, CPU ${m[1].pct}%, memory ${m[2].pct}%. Show details`}
-                className="flex h-[34px] items-center gap-3.5 rounded-lg border border-line bg-panel px-3 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:hidden"
+                className="flex h-8 items-center gap-3.5 rounded-lg border border-line bg-elev px-2.5 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:hidden"
               >
                 {m.map((x) => (
-                  <span key={x.label} aria-hidden="true" className="flex w-[84px] flex-col gap-1">
+                  <span key={x.label} aria-hidden="true" className="flex w-[78px] flex-col gap-0.5">
                     <span className="flex justify-between text-micro">
                       <span className="text-muted">{x.label}</span>
                       <span className="font-mono tabular-nums">{x.pct}%</span>
@@ -112,10 +112,10 @@ export function ModelsHeader() {
                   </span>
                 ))}
               </button>
-            <Button className="h-[34px]" onClick={() => open('addLocal')}>
+            <Button size="sm" onClick={() => open('addLocal')}>
               Add local model
             </Button>
-            <Button variant="primary" className="h-[34px]" onClick={() => open('addProvider')}>
+            <Button size="sm" variant="primary" onClick={() => open('addProvider')}>
               Add provider
             </Button>
           </>

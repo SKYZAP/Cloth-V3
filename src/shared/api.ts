@@ -347,6 +347,8 @@ export interface ClothApi {
     stripToolResults(id: string): Promise<{ messages: UiMessage[]; count: number }>
     /** Write a new AI title now (also replaces a title the user typed). */
     retitle(id: string): Promise<string | null>
+    /** Ask a quick tangential question with this thread's context without modifying its history. */
+    sideAsk(id: string, question: string, history?: { role: 'user' | 'assistant'; text: string }[]): Promise<string>
     contextUsage(id: string): Promise<ContextUsage>
     /** The chat's tools and skills with what each adds to a request. */
     setup(id: string): Promise<ChatSetup>

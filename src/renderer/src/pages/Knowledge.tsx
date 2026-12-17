@@ -146,10 +146,8 @@ export function KnowledgePage() {
 
   if (loaded && !collections.length)
     return (
-      <div className="flex h-full flex-col overflow-y-auto">
-        <div className="mx-auto w-[calc(100%-48px)] max-w-[2200px] pt-6 mobile:w-[calc(100%-24px)] mobile:pt-4">
-          <KnowledgeHeader page="knowledge" />
-        </div>
+      <div className="flex h-full flex-col overflow-y-auto bg-bg">
+        <KnowledgeHeader page="knowledge" />
         <div className="mx-auto grid max-w-[520px] flex-1 content-center justify-items-center gap-3 px-5 py-10 text-center">
           <h2 className="text-section font-semibold tracking-tight">Give Cloth something to know</h2>
           <p className="text-ui text-muted">Chats search your collections and cite what they find.</p>
@@ -167,9 +165,26 @@ export function KnowledgePage() {
     )
 
   return (
-    <div className="relative h-full">
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto grid w-[calc(100%-48px)] max-w-[2200px] gap-4 py-6 mobile:w-[calc(100%-24px)] mobile:py-4">
+    <div className="relative flex h-full flex-col bg-bg">
+      {!active && (
+        <KnowledgeHeader
+          page="knowledge"
+          actions={
+            <>
+              {!hasExamples && (
+                <Button size="sm" icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
+                  Load the examples
+                </Button>
+              )}
+              <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setCreating(true)}>
+                New collection
+              </Button>
+            </>
+          }
+        />
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
+        <div className="mx-auto flex max-w-5xl flex-col gap-4">
           {active ? (
             <CollectionPage
               key={active.id}
@@ -182,22 +197,6 @@ export function KnowledgePage() {
             />
           ) : (
             <>
-              <KnowledgeHeader
-                page="knowledge"
-                actions={
-                  <>
-                    {!hasExamples && (
-                      <Button icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
-                        Load the examples
-                      </Button>
-                    )}
-                    <Button variant="primary" icon={<Plus size={13} />} onClick={() => setCreating(true)}>
-                      New collection
-                    </Button>
-                  </>
-                }
-              />
-
               {collections.length > 0 && <SearchPanel collections={collections} placeholder="Search all collections" names={names} />}
 
               <CollectionTable collections={collections} docsBy={docsBy} onOpen={openCollection} />

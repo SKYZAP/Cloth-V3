@@ -31,6 +31,7 @@ import { compact, duration, timeAgo } from '@/lib/format'
 import { Badge, Button, IconButton, Segmented, Spinner, confirmAction, PageTitle } from '@/components/ui'
 import type { OnboardingStep } from '@shared/onboarding'
 import { Tooltip } from '@/components/Tooltip'
+import { openSettingsSection } from './Settings'
 import { INPUT, OTHER, OUTPUT, SERIES, SOURCE, TOOL_KIND, VIA, assignModelSlots, heat, modelColor } from '@/lib/chart-colors'
 
 const RANGES: { value: UsageRange; label: string }[] = [
@@ -104,29 +105,65 @@ export function DashboardPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-4 border-b border-line py-3.5 px-5 mobile:flex-wrap mobile:gap-2 mobile:px-4 mobile:py-3">
-        <div className="min-w-0 flex-1 mobile:basis-full">
-          <PageTitle>Dashboard</PageTitle>
+      <header className="shrink-0 border-b border-line bg-bg/95 px-6 pt-4 pb-3 backdrop-blur-sm mobile:px-4">
+        <div className="mx-auto max-w-[1480px] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <PageTitle>Settings</PageTitle>
+            <div className="flex items-center gap-2">
+              <Segmented value={range} onChange={setRange} items={RANGES} />
+              <Tooltip content="Refresh">
+                <IconButton onClick={() => void load(range)} aria-label="Refresh">
+                  {loading ? <Spinner size={14} /> : <ArrowClockwise size={15} />}
+                </IconButton>
+              </Tooltip>
+              <Tooltip content="Clear usage history">
+                <IconButton
+                  aria-label="Clear usage history"
+                  onClick={async () => {
+                    if (!(await confirmAction('All recorded model calls, tokens, tool calls and skill uses will be deleted. Chats, flows and skills are not touched.', { title: 'Clear usage history?', confirmLabel: 'Clear history', danger: true }))) return
+                    await attempt(() => api.dashboard.clearUsage())
+                    void load(range)
+                  }}
+                >
+                  <Trash size={15} />
+                </IconButton>
+              </Tooltip>
+            </div>
+          </div>
+          <nav aria-label="Settings categories" className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <div role="tablist" aria-label="Settings views" className="inline-flex items-center gap-1">
+              {(
+                [
+                  ['models', 'Models & Agents'],
+                  ['chat', 'General'],
+                  ['coding', 'Code Quality'],
+                  ['web', 'Services & Remote'],
+                  ['deps', 'Data & About']
+                ] as const
+              ).map(([sec, label]) => (
+                <button
+                  key={sec}
+                  type="button"
+                  role="tab"
+                  aria-selected={false}
+                  onClick={() => openSettingsSection(sec)}
+                  className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-caption text-muted transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                role="tab"
+                aria-selected="true"
+                className="inline-flex h-7 shrink-0 items-center rounded-md bg-elev-2 px-2.5 text-caption font-medium text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+              >
+                Usage &amp; Cost
+              </button>
+            </div>
+          </nav>
         </div>
-        <Segmented value={range} onChange={setRange} items={RANGES} />
-        <Tooltip content="Refresh">
-          <IconButton onClick={() => void load(range)} aria-label="Refresh">
-            {loading ? <Spinner size={14} /> : <ArrowClockwise size={15} />}
-          </IconButton>
-        </Tooltip>
-        <Tooltip content="Clear usage history">
-          <IconButton
-            aria-label="Clear usage history"
-            onClick={async () => {
-              if (!(await confirmAction('All recorded model calls, tokens, tool calls and skill uses will be deleted. Chats, flows and skills are not touched.', { title: 'Clear usage history?', confirmLabel: 'Clear history', danger: true }))) return
-              await attempt(() => api.dashboard.clearUsage())
-              void load(range)
-            }}
-          >
-            <Trash size={15} />
-          </IconButton>
-        </Tooltip>
-      </div>
+      </header>
 
       {!stats ? (
         <div className="flex flex-1 items-center justify-center">
@@ -347,19 +384,23 @@ function Kpis({ t, prev, onPricing }: { t: DashboardTotals; prev: DashboardTotal
     }
   ]
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel md:grid-cols-3 lg:grid-cols-5 lg:divide-x lg:divide-y-0">
       {cards.map((c, i) => (
-        <Panel key={c.label} delay={0.04 * i} className={clsx('group relative overflow-hidden p-4', i === cards.length - 1 && cards.length % 2 === 1 && 'col-span-2 md:col-span-1')}>
-          <div className="flex items-center gap-2 text-caption font-medium text-dim">
-            <c.icon size={14} className="text-muted" />
-            {c.label}
-            <div className="flex-1" />
+        <div
+          key={c.label}
+          className={clsx(
+            'flex flex-col justify-between p-4',
+            i === cards.length - 1 && cards.length % 2 === 1 && 'col-span-2 md:col-span-1'
+          )}
+        >
+          <div className="flex items-center justify-between gap-2 text-caption font-medium text-dim">
+            <span>{c.label}</span>
             {c.delta}
           </div>
           <div className="mt-2 font-mono text-figure font-semibold leading-none tracking-tight text-fg tabular-nums">{c.value}</div>
           <div className="mt-2 truncate text-caption text-dim mobile:line-clamp-2 mobile:whitespace-normal">{c.sub}</div>
           {c.foot && <div className="mt-2.5">{c.foot}</div>}
-        </Panel>
+        </div>
       ))}
     </div>
   )
@@ -965,7 +1006,7 @@ function SetupCard() {
   if (isMobile || !settings) return null
   const ob = settings.onboarding
   if (ob?.cardDismissed) return null
-  const left = ob ? ob.skipped.filter((s) => s !== 'welcome') : []
+  const left = Array.isArray(ob?.skipped) ? ob.skipped.filter((s) => s !== 'welcome') : []
   if (ob && ob.completedAt && !left.length) return null
   const resume = left[0] ?? ob?.step ?? 'welcome'
   const text = !ob ? 'Pick your main folder and languages, check your tools, and bring over skills and MCP servers from other coding tools.' : left.length ? `Still to do: ${left.map((s) => SETUP_LABEL[s]).join(', ')}.` : 'Pick up where you left off.'

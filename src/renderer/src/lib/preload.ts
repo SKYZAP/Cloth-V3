@@ -3,6 +3,7 @@ import type { Page } from './store'
 /** Lazy page module loaders shared by App.tsx and tab headers so chunks prefetch on hover/focus. */
 export const PAGE_LOADERS = {
   chat: () => import('@/pages/Chat'),
+  inbox: () => import('@/pages/Inbox'),
   dashboard: () => import('@/pages/Dashboard'),
   knowledge: () => import('@/pages/Knowledge'),
   memories: () => import('@/pages/Memories'),

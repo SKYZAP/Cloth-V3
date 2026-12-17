@@ -1,18 +1,36 @@
 import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { FolderSimple, GitBranch, ListChecks, Robot, Rows, SlidersHorizontal, Swatches, TerminalWindow, X } from '@phosphor-icons/react'
-import type { ChatSession, TerminalInfo, UiMessage, WorkspaceFile } from '@shared/types'
-import { terminalsAfter } from '@shared/terminal-tabs'
+import {
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  ChatCircleDots,
+  CheckCircle,
+  FileText,
+  FolderSimple,
+  GitBranch,
+  ListBullets,
+  ListChecks,
+  MagnifyingGlass,
+  Plus,
+  Robot,
+  SidebarSimple,
+  SlidersHorizontal,
+  Swatches,
+  TerminalWindow,
+  WarningCircle,
+  X
+} from '@phosphor-icons/react'
+import type { ChatSession, UiMessage, WorkspaceFile } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { lruSet } from '@/lib/cache'
+import { resolveSidebarToggle, useHarness } from '@/lib/harness'
 import { chatAgents } from '@/lib/workbar'
-import { Tooltip } from '@/components/Tooltip'
-import { canStack, focusOrReplace, focusSection, migrate, resize, shownTabs, stackBelow, unstack, type PanelStack, type PanelTab } from '@shared/panel-stack'
+import { shownTabs, type PanelStack, type PanelTab } from '@shared/panel-stack'
 import { isMobile } from '@/lib/platform'
-import { IconButton } from '@/components/ui'
-import { useSetupNav } from './setupNav'
+import { openAgentRun, openPlan, openSwatchesTab, openWorkspaceFile, useSetupNav } from './setupNav'
 
 const PANEL_LOADERS = {
+  overview: () => import('./ThreadOverview'),
   terminal: () => import('./Terminals'),
   files: () => import('./Files'),
   git: () => import('./GitPanel'),
@@ -23,12 +41,13 @@ const PANEL_LOADERS = {
 } satisfies Record<PanelTab, () => Promise<unknown>>
 
 const preloadedTabs = new Set<PanelTab>()
-function preloadPanelTab(tab: PanelTab): void {
+export function preloadPanelTab(tab: PanelTab): void {
   if (preloadedTabs.has(tab)) return
   preloadedTabs.add(tab)
   void PANEL_LOADERS[tab]().catch(() => preloadedTabs.delete(tab))
 }
 
+const ThreadOverview = lazy(() => PANEL_LOADERS.overview().then((m) => ({ default: m.ThreadOverview })))
 const Terminals = lazy(() => PANEL_LOADERS.terminal().then((m) => ({ default: m.Terminals })))
 const Files = lazy(() => PANEL_LOADERS.files().then((m) => ({ default: m.Files })))
 const GitPanel = lazy(() => PANEL_LOADERS.git().then((m) => ({ default: m.GitPanel })))
@@ -37,8 +56,7 @@ const AgentsPanel = lazy(() => PANEL_LOADERS.agents().then((m) => ({ default: m.
 const SpecTab = lazy(() => PANEL_LOADERS.spec().then((m) => ({ default: m.SpecTab })))
 const SwatchesPanel = lazy(() => PANEL_LOADERS.swatches().then((m) => ({ default: m.SwatchesPanel })))
 
-const dockTerminalsCache = new Map<string, TerminalInfo[]>()
-const dockGitCache = new Map<string, number | null>()
+const gitInfoCache = new Map<string, { changes: number; branch: string | null }>()
 
 export type { PanelTab } from '@shared/panel-stack'
 const KEY = 'cloth.chat.panel'
@@ -46,18 +64,59 @@ const KEY = 'cloth.chat.panel'
 export interface PanelState extends PanelStack {
   open: boolean
   width: number
+  /** Tabs currently open in the right sidebar strip (defaults to ['setup']). */
+  tabs: PanelTab[]
+  /** Whether the '+' launcher view is open inside the sidebar body. */
+  picker?: boolean
 }
 
-/** Whether the side panel is open, which tabs it stacks, and how big — remembered across chats and restarts. */
+const VALID_TABS = new Set<PanelTab>(['overview', 'git', 'swatches', 'spec', 'files', 'agents', 'setup', 'terminal'])
+
+function normalizeTabs(raw: unknown): PanelTab[] {
+  if (!Array.isArray(raw)) return ['setup']
+  const clean = [...new Set(raw.filter((t): t is PanelTab => typeof t === 'string' && VALID_TABS.has(t as PanelTab)))]
+  return clean.length ? clean : ['setup']
+}
+
+function normalizeDesktopPanel(raw: Partial<PanelState>): PanelState {
+  if (isMobile) {
+    const tabs = normalizeTabs(raw.tabs)
+    const active = raw.stack?.[0] && VALID_TABS.has(raw.stack[0]) ? raw.stack[0] : tabs[0]
+    return {
+      open: false,
+      width: raw.width ?? 480,
+      tabs: tabs.includes(active) ? tabs : [...tabs, active],
+      stack: [active],
+      sizes: [1],
+      focus: 0,
+      picker: false
+    }
+  }
+  const tabs = normalizeTabs(raw.tabs)
+  const rawActive = raw.stack?.[0]
+  const active = rawActive && tabs.includes(rawActive) ? rawActive : tabs[0]
+  return {
+    open: !!raw.open,
+    width: raw.width ?? 480,
+    tabs,
+    stack: [active],
+    sizes: [1],
+    focus: 0,
+    picker: !!raw.picker
+  }
+}
+
+/** Whether the on-demand Right Inspector Drawer is open, which tab is active, and its tabs/width. */
 export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] {
   const [state, setState] = useState<PanelState>(() => {
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PanelState>
-      return { open: !isMobile && !!raw.open, width: raw.width ?? 400, ...migrate(raw) }
+      return normalizeDesktopPanel(raw)
     } catch {
-      return { open: false, width: 400, ...migrate(null) }
+      return { open: false, width: 480, tabs: ['setup'], stack: ['setup'], sizes: [1], focus: 0, picker: false }
     }
   })
+
   const write = (fn: (cur: PanelState) => PanelState) =>
     setState((cur) => {
       const next = fn(cur)
@@ -68,35 +127,445 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
       }
       return next
     })
-  const set = (p: Partial<PanelState>) => write((cur) => ({ ...cur, ...p }))
-  // openSetupSection() / openAgentRun(): open the panel with Setup or Agents shown (the tab then shows the section or run itself).
+
+  const set = (p: Partial<PanelState>) => {
+    const h = useHarness.getState()
+    const autoPinFromFloating = !isMobile && p.open === true && h.overviewOpen && !p.stack?.[0] && !p.tabs
+    if (!isMobile && p.open === true && h.overviewOpen) {
+      h.setOverviewOpen(false)
+    }
+    write((cur) => {
+      const nextStackTab = p.stack?.[0] && VALID_TABS.has(p.stack[0]) ? p.stack[0] : autoPinFromFloating ? 'overview' : null
+      let nextTabs = p.tabs ? normalizeTabs(p.tabs) : cur.tabs
+      if (nextStackTab && !p.tabs && !nextTabs.includes(nextStackTab)) {
+        nextTabs = [...nextTabs, nextStackTab]
+      }
+      const nextActive = nextStackTab ?? (nextTabs.includes(cur.stack[0]) ? cur.stack[0] : nextTabs[0])
+      return {
+        ...cur,
+        ...p,
+        tabs: nextTabs,
+        stack: [nextActive],
+        sizes: [1],
+        focus: 0,
+        picker: p.picker ?? (nextStackTab ? false : cur.picker)
+      }
+    })
+  }
+
+  // Deep links from composer / messages / file links / swatches / plans open the drawer directly on that tab.
   const navSeq = useSetupNav((s) => s.seq)
   const handledSeq = useRef(navSeq)
   useEffect(() => {
     if (navSeq === handledSeq.current) return
     handledSeq.current = navSeq
     const tab = useSetupNav.getState().tab
-    // open last: focusOrReplace returns the whole state, including open: false.
-    write((cur) => ({ ...cur, ...(isMobile ? { stack: [tab], sizes: [1], focus: 0 } : focusOrReplace(cur, tab)), open: true }))
-  }, [navSeq]) // eslint-disable-line react-hooks/exhaustive-deps
+    const h = useHarness.getState()
+    const wasFloatingOverview = !isMobile && h.overviewOpen
+    if (wasFloatingOverview) h.setOverviewOpen(false)
+    write((cur) => {
+      const baseTabs: PanelTab[] = cur.tabs.includes(tab) ? cur.tabs : [...cur.tabs, tab]
+      const tabs: PanelTab[] = wasFloatingOverview && !baseTabs.includes('overview') ? [...baseTabs, 'overview'] : baseTabs
+      return {
+        ...cur,
+        tabs,
+        stack: [tab],
+        sizes: [1],
+        focus: 0,
+        open: true,
+        picker: false
+      }
+    })
+  }, [navSeq])
+
+  // Global ⌘⇧D shortcut from App.tsx toggles the Right Inspector Drawer cleanly (auto-pinning floating Overview if open).
+  const toggleSeq = useHarness((s) => s.inspectorToggleSeq)
+  const handledToggle = useRef(toggleSeq)
+  useEffect(() => {
+    if (toggleSeq === handledToggle.current) return
+    handledToggle.current = toggleSeq
+    const h = useHarness.getState()
+    const targetTab = h.inspectorTargetTab
+    write((cur) => {
+      if (!targetTab) {
+        const res = resolveSidebarToggle(cur.open, cur.tabs, h.overviewOpen)
+        if (res.overviewOpen !== h.overviewOpen) h.setOverviewOpen(res.overviewOpen)
+        const nextTabs = res.tabs ?? cur.tabs
+        const nextActive = res.activeTab ?? cur.stack[0]
+        return {
+          ...cur,
+          open: res.panelOpen,
+          tabs: nextTabs,
+          stack: [nextActive],
+          picker: res.picker ?? cur.picker
+        }
+      }
+      if (h.overviewOpen) h.setOverviewOpen(false)
+      const active = cur.stack[0]
+      if (cur.open && !cur.picker && active === targetTab) return { ...cur, open: false }
+      return {
+        ...cur,
+        tabs: cur.tabs.includes(targetTab) ? cur.tabs : [...cur.tabs, targetTab],
+        stack: [targetTab],
+        sizes: [1],
+        focus: 0,
+        open: true,
+        picker: false
+      }
+    })
+  }, [toggleSeq])
+
   return [state, set]
 }
 
-const TABS: { id: PanelTab; label: string; icon: typeof TerminalWindow }[] = [
-  { id: 'setup', label: 'Setup', icon: SlidersHorizontal },
-  { id: 'files', label: 'Files', icon: FolderSimple },
-  { id: 'terminal', label: 'Terminal', icon: TerminalWindow },
-  { id: 'git', label: 'Git', icon: GitBranch },
-  { id: 'agents', label: 'Agents', icon: Robot },
-  { id: 'spec', label: 'Documents', icon: ListChecks },
-  { id: 'swatches', label: 'Swatches', icon: Swatches }
+/** Tracks uncommitted git change count + branch for the active session and syncs to the sidebar & ReviewStrip. */
+export function useSessionGitInfo(session: ChatSession): { changes: number; branch: string | null } {
+  const cached = gitInfoCache.get(session.id)
+  const [info, setInfo] = useState<{ changes: number; branch: string | null }>(() => cached ?? { changes: 0, branch: session.worktree?.branch ?? null })
+  const hasFolder = !!session.workspace || !!session.container
+  const loadGit = useRef<() => void>(() => undefined)
+
+  useEffect(() => {
+    const initial = hasFolder ? (gitInfoCache.get(session.id) ?? { changes: 0, branch: session.worktree?.branch ?? null }) : { changes: 0, branch: null }
+    setInfo(initial)
+    if (!hasFolder) {
+      useHarness.getState().setGitChanges(session.id, 0)
+      return
+    }
+    let live = true
+    loadGit.current = () => {
+      if (document.hidden) return
+      void api.panel.gitStatus(session.id).then(
+        (s) => {
+          const next = { changes: s?.repo ? s.files.length : 0, branch: s?.repo ? (s.branch ?? session.worktree?.branch ?? null) : (session.worktree?.branch ?? null) }
+          lruSet(gitInfoCache, session.id, next, 30)
+          useHarness.getState().setGitChanges(session.id, next.changes)
+          if (live) setInfo(next)
+        },
+        () => {
+          if (live) setInfo({ changes: 0, branch: session.worktree?.branch ?? null })
+        }
+      )
+    }
+    loadGit.current()
+    const onFocus = () => loadGit.current()
+    window.addEventListener('focus', onFocus)
+    const t = setInterval(() => loadGit.current(), 30_000)
+    return () => {
+      live = false
+      window.removeEventListener('focus', onFocus)
+      clearInterval(t)
+      loadGit.current = () => undefined
+    }
+  }, [session.id, session.workspace, session.container, session.worktree?.branch, hasFolder])
+
+  useEvent('chat', (e) => {
+    if (e.sessionId === session.id && e.type === 'end') loadGit.current()
+  })
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+  useEvent('panel', (e) => {
+    if (e.sessionId !== session.id || e.type !== 'files-changed') return
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => loadGit.current(), 450)
+  })
+
+  return info
+}
+
+const TAB_META: Record<PanelTab, { id: PanelTab; label: string; icon: typeof TerminalWindow }> = {
+  overview: { id: 'overview', label: 'Overview', icon: ListBullets },
+  setup: { id: 'setup', label: 'Setup', icon: SlidersHorizontal },
+  git: { id: 'git', label: 'Changes', icon: GitBranch },
+  files: { id: 'files', label: 'Files', icon: FolderSimple },
+  terminal: { id: 'terminal', label: 'Terminal', icon: TerminalWindow },
+  swatches: { id: 'swatches', label: 'Preview', icon: Swatches },
+  spec: { id: 'spec', label: 'Plan', icon: ListChecks },
+  agents: { id: 'agents', label: 'Agents', icon: Robot }
+}
+
+const LAUNCHER_VIEWS: { id: PanelTab | 'side-chat'; label: string; keywords: string; icon: typeof TerminalWindow }[] = [
+  { id: 'overview', label: 'Overview', keywords: 'overview summary subagents artifacts tasks review', icon: ListBullets },
+  { id: 'git', label: 'Changes', keywords: 'review diff git changes', icon: GitBranch },
+  { id: 'files', label: 'Open File', keywords: 'files browse tree code', icon: FolderSimple },
+  { id: 'terminal', label: 'Terminal', keywords: 'zsh shell bash command', icon: TerminalWindow },
+  { id: 'swatches', label: 'Preview', keywords: 'swatches render browser ui', icon: Swatches },
+  { id: 'spec', label: 'Plan', keywords: 'spec docs roadmap tasks', icon: ListChecks },
+  { id: 'agents', label: 'Agents', keywords: 'subagents runs background tasks', icon: Robot },
+  { id: 'side-chat', label: 'Side Question', keywords: 'side chat quick ask', icon: ChatCircleDots },
+  { id: 'setup', label: 'Setup', keywords: 'tools mcp skills knowledge instructions', icon: SlidersHorizontal }
 ]
 
-const HEADER = 28
-const HANDLE = 4
-const FULL = 'Up to three can be stacked'
+/** In-panel Antigravity-style '+' launcher: quick views, workspace file search, and thread artifacts/runs. */
+function PanelLauncher({
+  session,
+  messages,
+  gitChanges,
+  runningAgents,
+  onPickTab,
+  onClosePicker
+}: {
+  session: ChatSession
+  messages: UiMessage[]
+  gitChanges: number
+  runningAgents: number
+  onPickTab(tab: PanelTab): void
+  onClosePicker(): void
+}) {
+  const [query, setQuery] = useState('')
+  const [files, setFiles] = useState<string[]>([])
+  const [showAllArtifacts, setShowAllArtifacts] = useState(false)
+  const [showAllTasks, setShowAllTasks] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
 
-/** The chat's side panel: what the chat can use, the folder's files, terminals, git changes and agent runs — up to three stacked. */
+  useEffect(() => {
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }, [])
+
+  useEffect(() => {
+    const q = query.trim()
+    if (!q || !session.workspace) {
+      setFiles([])
+      return
+    }
+    let cancelled = false
+    void api.panel
+      .searchFiles(session.id, q, false)
+      .then((res) => !cancelled && setFiles(res.slice(0, 6)))
+      .catch(() => !cancelled && setFiles([]))
+    return () => {
+      cancelled = true
+    }
+  }, [query, session.id, session.workspace])
+
+  const q = query.trim().toLowerCase()
+  const filteredViews = useMemo(
+    () => LAUNCHER_VIEWS.filter((v) => !q || v.label.toLowerCase().includes(q) || v.keywords.includes(q)),
+    [q]
+  )
+
+  const artifacts = useMemo(() => {
+    const out: { id: string; title: string; kind: 'swatch' | 'plan'; swatchId?: string; doc?: string }[] = []
+    for (const m of messages) {
+      if (m.role !== 'assistant') continue
+      for (const b of m.blocks) {
+        if (b.type !== 'tool') continue
+        if (b.trace.swatch) out.push({ id: b.trace.id, title: b.trace.swatch.title || 'Preview swatch', kind: 'swatch', swatchId: b.trace.swatch.id })
+        if (b.trace.plan) out.push({ id: `${b.trace.id}-plan`, title: b.trace.plan.title || 'Plan', kind: 'plan', doc: b.trace.plan.file })
+      }
+    }
+    return out.reverse().filter((a) => !q || a.title.toLowerCase().includes(q))
+  }, [messages, q])
+
+  const runs = useMemo(
+    () => chatAgents(messages).runs.filter((r) => !q || r.name.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)),
+    [messages, q]
+  )
+
+  const tasks = useMemo(() => {
+    const out: { id: string; label: string; status: 'ok' | 'running' | 'error'; hasRun: boolean }[] = []
+    for (const m of messages) {
+      if (m.role !== 'assistant') continue
+      for (const b of m.blocks) {
+        if (b.type !== 'tool' || b.trace.name === 'todo_write') continue
+        const label = b.trace.subagent?.description || b.trace.name
+        if (!q || label.toLowerCase().includes(q)) {
+          out.push({ id: b.trace.id, label, status: b.trace.status, hasRun: !!b.trace.subagent })
+        }
+      }
+    }
+    return out.reverse()
+  }, [messages, q])
+
+  const triggerView = (id: PanelTab | 'side-chat') => {
+    if (id === 'side-chat') {
+      useHarness.getState().setSideChatOpen(true)
+      onClosePicker()
+      return
+    }
+    onPickTab(id)
+  }
+
+  const shownArtifacts = showAllArtifacts ? artifacts : artifacts.slice(0, 4)
+  const shownTasks = showAllTasks ? tasks : tasks.slice(0, 4)
+
+  return (
+    <div className="flex h-full flex-col overflow-y-auto px-4 py-4">
+      <div className="flex h-10 shrink-0 items-center gap-2.5 rounded-full border border-line-strong bg-bg px-3.5 transition-colors focus-within:border-crimson-line">
+        <MagnifyingGlass size={15} className="shrink-0 text-dim" />
+        <input
+          ref={inputRef}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              onClosePicker()
+            } else if (e.key === 'Enter') {
+              e.preventDefault()
+              if (filteredViews[0]) triggerView(filteredViews[0].id)
+              else if (files[0]) openWorkspaceFile(files[0])
+            }
+          }}
+          placeholder="Search views or files..."
+          aria-label="Search views or files"
+          className="min-w-0 flex-1 bg-transparent text-ui text-fg outline-none placeholder:text-dim"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            aria-label="Clear search"
+            className="flex h-5 w-5 items-center justify-center rounded-full text-dim hover:bg-white/[0.08] hover:text-fg"
+          >
+            <X size={12} />
+          </button>
+        )}
+      </div>
+
+      {/* Quick-open views */}
+      <div className="mt-3 space-y-0.5">
+        {filteredViews.map((v) => {
+          const Icon = v.icon
+          return (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => triggerView(v.id)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+            >
+              <Icon size={15} className="shrink-0 text-dim" />
+              <span className="min-w-0 flex-1 truncate">{v.label}</span>
+              {v.id === 'git' && gitChanges > 0 && (
+                <span className="rounded bg-bg/90 px-1.5 py-px font-mono text-micro tabular-nums text-ok">±{gitChanges}</span>
+              )}
+              {v.id === 'agents' && runningAgents > 0 && (
+                <span className="rounded bg-bg/90 px-1.5 py-px font-mono text-micro tabular-nums text-info">{runningAgents} running</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Matching workspace files */}
+      {files.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
+            <span>Files</span>
+            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{files.length}</span>
+          </div>
+          <div className="space-y-0.5">
+            {files.map((path) => (
+              <button
+                key={path}
+                type="button"
+                onClick={() => openWorkspaceFile(path)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+              >
+                <FileText size={14} className="shrink-0 text-dim" />
+                <span className="min-w-0 flex-1 truncate font-mono text-caption">{path}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Artifacts (Swatches & Plans) */}
+      {artifacts.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
+            <span>Artifacts</span>
+            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{artifacts.length}</span>
+          </div>
+          <div className="space-y-0.5">
+            {shownArtifacts.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => {
+                  if (a.kind === 'swatch') openSwatchesTab()
+                  else if (a.doc) openPlan(a.doc)
+                  else onPickTab('spec')
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+              >
+                {a.kind === 'swatch' ? <Swatches size={14} className="shrink-0 text-dim" /> : <FileText size={14} className="shrink-0 text-dim" />}
+                <span className="min-w-0 flex-1 truncate">{a.title}</span>
+              </button>
+            ))}
+            {artifacts.length > 4 && (
+              <button type="button" onClick={() => setShowAllArtifacts((s) => !s)} className="px-2 py-1 text-caption text-dim hover:text-fg">
+                {showAllArtifacts ? 'Show less' : 'See all'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Subagents */}
+      {runs.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
+            <span>Subagents</span>
+            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{runs.length}</span>
+          </div>
+          <div className="space-y-0.5">
+            {runs.slice(0, 4).map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => openAgentRun(r.cardId)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+              >
+                {r.status === 'failed' ? (
+                  <WarningCircle size={14} className="shrink-0 text-danger-hi" />
+                ) : r.status === 'running' ? (
+                  <span className="mx-[3px] h-2 w-2 shrink-0 animate-pulse rounded-full bg-info" />
+                ) : (
+                  <CheckCircle size={14} className="shrink-0 text-dim" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{r.description || r.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recent tasks / tool runs */}
+      {tasks.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
+            <span>Background Tasks</span>
+            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{tasks.length}</span>
+          </div>
+          <div className="space-y-0.5">
+            {shownTasks.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => (t.hasRun ? openAgentRun(t.id) : onPickTab('agents'))}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+              >
+                <TerminalWindow size={14} className={clsx('shrink-0', t.status === 'running' ? 'text-info' : t.status === 'error' ? 'text-danger-hi' : 'text-dim')} />
+                <span className="min-w-0 flex-1 truncate">{t.label}</span>
+              </button>
+            ))}
+            {tasks.length > 4 && (
+              <button type="button" onClick={() => setShowAllTasks((s) => !s)} className="px-2 py-1 text-caption text-dim hover:text-fg">
+                {showAllTasks ? 'Show less' : 'See all'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * On-Demand Right Contextual Inspector Drawer.
+ * Starts minimal with only Setup open in the header strip; users click '+' to launch Changes, Files, Terminal, Preview, Plan, or Agents.
+ */
 export const SidePanel = memo(function SidePanel({
   session,
   messages,
@@ -105,10 +574,12 @@ export const SidePanel = memo(function SidePanel({
   set,
   onAttach,
   onInsert,
-  onPickFolder
+  onPickFolder,
+  gitChanges = 0,
+  running = false,
+  onUnpinOverview
 }: {
   session: ChatSession
-  /** The chat's messages (the Agents tab lists their agent runs). */
   messages: UiMessage[]
   update(p: Partial<ChatSession>): Promise<void>
   state: PanelState
@@ -116,63 +587,46 @@ export const SidePanel = memo(function SidePanel({
   onAttach(f: WorkspaceFile): void
   onInsert(path: string): void
   onPickFolder(): void
+  gitChanges?: number
+  running?: boolean
+  onUnpinOverview?(): void
 }) {
-  const shown = shownTabs(state, isMobile)
-  const multi = shown.length > 1
-  const focus = isMobile ? 0 : Math.min(state.focus, shown.length - 1)
-  const stack: PanelStack = { stack: state.stack, sizes: state.sizes, focus: state.focus }
-  const apply = (s: PanelStack) => set({ stack: s.stack, sizes: s.sizes, focus: s.focus })
+  const openTabs = useMemo(() => normalizeTabs(state.tabs), [state.tabs])
+  const shown = shownTabs(state, true)
+  const activeTab: PanelTab = openTabs.includes(shown[0]) ? shown[0] : openTabs[0]
+  const picker = !!state.picker
+  const runningAgents = useMemo(() => chatAgents(messages).runs.filter((r) => r.status === 'running').length, [messages])
 
-  // Tabs mount on first show and then stay mounted (terminals keep running, trees stay expanded).
-  const [seen, setSeen] = useState<Set<PanelTab>>(() => new Set(shown))
-  const shownKey = shown.join(',')
+  const [seen, setSeen] = useState<Set<PanelTab>>(() => new Set([activeTab]))
   useEffect(() => {
-    const tabs = shownKey.split(',') as PanelTab[]
-    setSeen((s) => (tabs.every((t) => s.has(t)) ? s : new Set([...s, ...tabs])))
-  }, [shownKey])
-  // Clicking Setup again goes back to its overview from a section.
+    if (!picker) setSeen((s) => (s.has(activeTab) ? s : new Set([...s, activeTab])))
+  }, [activeTab, picker])
+
   const [setupKey, setSetupKey] = useState(0)
-  // Files and git start afresh on another folder (files also when the chat moves in or out of a container).
   const folder = session.workspace ?? ''
   const filesKey = `${folder}|${!!session.container}`
 
   const pick = (tab: PanelTab) => {
     preloadPanelTab(tab)
     startTransition(() => {
-      if (isMobile) {
-        if (tab === 'setup' && shown[0] === 'setup') setSetupKey((n) => n + 1)
-        else set({ stack: [tab], sizes: [1], focus: 0 })
-        return
-      }
-      if (tab === 'setup' && shown[focus] === 'setup') setSetupKey((n) => n + 1)
-      else apply(focusOrReplace(stack, tab))
+      const nextTabs = openTabs.includes(tab) ? openTabs : [...openTabs, tab]
+      if (tab === 'setup' && !picker && activeTab === 'setup') setSetupKey((n) => n + 1)
+      else set({ tabs: nextTabs, stack: [tab], sizes: [1], focus: 0, picker: false })
     })
   }
-  const focusAt = (i: number) => {
-    if (!isMobile && i !== state.focus) apply(focusSection(stack, i))
+
+  const closeTab = (tab: PanelTab) => {
+    if (tab === 'setup') return
+    const nextTabs = normalizeTabs(openTabs.filter((t) => t !== tab))
+    const nextActive = activeTab === tab ? nextTabs[nextTabs.length - 1] : activeTab
+    set({ tabs: nextTabs, stack: [nextActive], sizes: [1], focus: 0, picker: false })
   }
 
-  // Drag the left edge to resize.
   const drag = useRef<{ x: number; w: number } | null>(null)
-  const max = () => Math.max(360, Math.floor(window.innerWidth * 0.6))
-
-  // Drag the handle between two sections to share their height.
-  const body = useRef<HTMLDivElement>(null)
-  const split = useRef<{ i: number; y: number; sizes: number[]; total: number } | null>(null)
-
-  // Every tab's content is one element in a fixed place in the tree; showing it in a section only sets its grid row,
-  // so moving a tab between sections never remounts it (terminals keep running).
-  const rows = multi ? shown.map((_, i) => `${HEADER}px minmax(0, ${state.sizes[i] ?? 1}fr)`).join(` ${HANDLE}px `) : 'minmax(0, 1fr)'
-  const row = (i: number) => (multi ? 3 * i + 2 : 1)
-  const place = (tab: PanelTab): CSSProperties | undefined => {
-    const i = shown.indexOf(tab)
-    return i < 0 ? undefined : { gridRow: row(i), gridColumn: 1 }
-  }
-  const sectionEvents = (tab: PanelTab) => {
-    const i = shown.indexOf(tab)
-    return i < 0 ? {} : { onPointerDownCapture: () => focusAt(i), onFocusCapture: () => focusAt(i) }
-  }
-  const visible = (tab: PanelTab) => shown.includes(tab)
+  const max = () => Math.max(380, Math.floor(window.innerWidth * 0.58))
+  const wide = !isMobile && state.width >= 660
+  const visible = (tab: PanelTab) => !picker && activeTab === tab
+  const hiddenStyle = (tab: PanelTab): CSSProperties | undefined => (visible(tab) ? undefined : { display: 'none' })
 
   return (
     <aside
@@ -181,364 +635,204 @@ export const SidePanel = memo(function SidePanel({
         'relative flex h-full shrink-0 flex-col',
         isMobile
           ? 'fixed inset-0 z-50 w-full bg-bg pt-[env(safe-area-inset-top)]'
-          : // Below 1180px it floats over the conversation (beside the dock) so the message column keeps its width.
-            'overflow-hidden rounded-xl border border-line bg-card max-[1180px]:absolute max-[1180px]:top-0 max-[1180px]:right-14 max-[1180px]:bottom-2 max-[1180px]:z-40 max-[1180px]:h-auto max-[1180px]:shadow-[-30px_0_60px_-20px_rgb(0_0_0/0.8)]'
+          : 'atelier-pane overflow-hidden bg-panel max-[1140px]:absolute max-[1140px]:inset-y-0 max-[1140px]:right-0 max-[1140px]:z-40 max-[1140px]:shadow-[-30px_0_60px_-20px_rgb(0_0_0/0.8)]'
       )}
       style={isMobile ? undefined : { width: Math.min(state.width, max()) }}
     >
+      {/* Left drag-resize handle */}
       {!isMobile && (
         <div
-          className="absolute -left-1 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-crimson-line/40"
+          role="separator"
+          aria-orientation="vertical"
+          className="absolute -left-1 top-0 z-20 h-full w-2 cursor-col-resize hover:bg-crimson-line/40"
           onPointerDown={(e) => {
             drag.current = { x: e.clientX, w: Math.min(state.width, max()) }
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
             if (!drag.current) return
-            set({ width: Math.max(320, Math.min(max(), drag.current.w - (e.clientX - drag.current.x))) })
+            set({ width: Math.max(340, Math.min(max(), drag.current.w - (e.clientX - drag.current.x))) })
           }}
           onPointerUp={() => (drag.current = null)}
-          onDoubleClick={() => set({ width: 400 })}
+          onDoubleClick={() => set({ width: 480 })}
           title="Drag to resize · double-click to reset"
         />
       )}
-      {isMobile ? (
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        {TABS.map((t) => {
-          const on = shown.includes(t.id)
-          return (
-            <button
-              key={t.id}
-              onClick={() => pick(t.id)}
-              onPointerEnter={() => preloadPanelTab(t.id)}
-              onFocus={() => preloadPanelTab(t.id)}
-              className={clsx('flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-ui transition-colors', on ? 'bg-elev-2 text-fg' : 'text-muted hover:bg-elev hover:text-fg')}
-              aria-pressed={on}
-              aria-label={t.label}
-              title={t.label}
-            >
-              <t.icon size={14} weight={on ? 'fill' : 'regular'} className="shrink-0" />
-              {on && <span className="whitespace-nowrap">{t.label}</span>}
-            </button>
-          )
-        })}
-        </div>
-        <button onClick={() => set({ open: false })} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-dim hover:bg-elev-2 hover:text-fg" aria-label="Close panel" title="Close">
-          <X size={15} />
-        </button>
-      </div>
-      ) : null}
-      {/* One panel on a wide screen has no title bar: the dock beside it shows which it is and hides it (as does Ctrl+.). */}
-      <div ref={body} className="relative grid min-h-0 flex-1" style={{ gridTemplateRows: rows, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-        {multi &&
-          shown.map((tab, i) => {
-            const t = TABS.find((x) => x.id === tab)!
-            return [
+
+      {/* Minimal dynamic tab header + '+' launcher (48px — aligns flush with ThreadHeader) */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-line px-2">
+        <div role="tablist" aria-label="Inspector views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+          {openTabs.map((tabId) => {
+            const t = TAB_META[tabId]
+            const on = !picker && activeTab === t.id
+            const Icon = t.icon
+            const closable = t.id !== 'setup'
+            return (
               <div
-                key={`header-${tab}`}
-                style={{ gridRow: row(i) - 1, gridColumn: 1 }}
-                onPointerDown={() => focusAt(i)}
-                className="flex h-7 items-center gap-1.5 border-b border-line pl-2.5 pr-0.5 text-caption text-muted"
+                key={t.id}
+                className={clsx(
+                  'group/tab relative flex h-7 shrink-0 items-center rounded-md transition-colors',
+                  on ? 'bg-white/[0.1] text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
+                )}
               >
-                <t.icon size={13} weight={i === focus ? 'fill' : 'regular'} />
-                <span className={clsx('min-w-0 flex-1 truncate', i === focus && 'text-fg')}>{t.label}</span>
-                <IconButton className="h-6 w-6" onClick={() => apply(unstack(stack, i))} aria-label={`Unstack ${t.label}`} title="Unstack">
-                  <X size={12} />
-                </IconButton>
-              </div>,
-              i < shown.length - 1 && (
-                <div
-                  key={`handle-${i}`}
-                  role="separator"
-                  aria-orientation="horizontal"
-                  style={{ gridRow: row(i) + 1, gridColumn: 1 }}
-                  className="cursor-row-resize border-t border-line hover:bg-line-strong"
-                  onPointerDown={(e) => {
-                    const total = (body.current?.clientHeight ?? 0) - shown.length * HEADER - (shown.length - 1) * HANDLE
-                    split.current = { i, y: e.clientY, sizes: [...state.sizes], total }
-                    e.currentTarget.setPointerCapture(e.pointerId)
-                  }}
-                  onPointerMove={(e) => {
-                    const s = split.current
-                    if (s) set({ sizes: resize(s.sizes, s.i, e.clientY - s.y, s.total) })
-                  }}
-                  onPointerUp={() => (split.current = null)}
-                />
-              )
-            ]
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => pick(t.id)}
+                  onPointerEnter={() => preloadPanelTab(t.id)}
+                  onFocus={() => preloadPanelTab(t.id)}
+                  className={clsx(
+                    'flex h-full items-center gap-1.5 whitespace-nowrap pl-2 text-caption focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                    closable ? 'pr-1' : 'pr-2',
+                    on && 'font-medium'
+                  )}
+                >
+                  <Icon size={13} weight={on ? 'fill' : 'regular'} className="shrink-0" />
+                  <span>{t.label}</span>
+                  {t.id === 'git' && gitChanges > 0 && (
+                    <span className="rounded bg-bg/90 px-1 font-mono text-micro tabular-nums text-ok">{gitChanges}</span>
+                  )}
+                  {t.id === 'agents' && runningAgents > 0 && (
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-info" title={`${runningAgents} running`} />
+                  )}
+                </button>
+                {closable && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      closeTab(t.id)
+                    }}
+                    aria-label={`Close ${t.label} tab`}
+                    className={clsx(
+                      'mr-0.5 flex h-4 w-4 items-center justify-center rounded text-dim transition-opacity hover:bg-white/[0.1] hover:text-fg focus-visible:opacity-100',
+                      on ? 'opacity-70 hover:opacity-100' : 'opacity-0 group-hover/tab:opacity-100 mobile:opacity-100'
+                    )}
+                  >
+                    <X size={10} weight="bold" />
+                  </button>
+                )}
+              </div>
+            )
           })}
-        {seen.has('setup') && (
-          <div className={clsx('relative min-h-0', !visible('setup') && 'hidden')} style={place('setup')} {...sectionEvents('setup')}>
-            <div className="absolute inset-0">
-              <Suspense fallback={null}>
-                <SetupPanel key={setupKey} session={session} update={update} />
-              </Suspense>
-            </div>
+          <button
+            type="button"
+            onClick={() => set({ picker: !picker })}
+            aria-label="Open new tab"
+            aria-pressed={picker}
+            title="Open view or file"
+            className={clsx(
+              'ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+              picker ? 'bg-white/[0.12] text-fg' : 'text-dim hover:bg-white/[0.06] hover:text-fg'
+            )}
+          >
+            <Plus size={13} weight="bold" />
+          </button>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          {!isMobile && (
+            <button
+              type="button"
+              onClick={() => set({ width: wide ? 480 : Math.min(760, max()) })}
+              aria-label={wide ? 'Restore panel width' : 'Widen side panel'}
+              title={wide ? 'Restore panel width' : 'Widen side panel'}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-white/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+            >
+              {wide ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => set({ open: false })}
+            aria-label="Close side panel"
+            title="Close inspector (⌘⇧D)"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-white/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+          >
+            <SidebarSimple size={15} weight="fill" className="-scale-x-100" />
+          </button>
+        </div>
+      </div>
+
+      {/* Persistent tab bodies + '+' launcher */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {picker && (
+          <div className="absolute inset-0 z-10 bg-elev">
+            <PanelLauncher
+              session={session}
+              messages={messages}
+              gitChanges={gitChanges}
+              runningAgents={runningAgents}
+              onPickTab={pick}
+              onClosePicker={() => set({ picker: false })}
+            />
           </div>
         )}
-        {seen.has('terminal') && (
-          <div className={clsx(visible('terminal') ? 'relative min-h-0' : 'invisible absolute inset-0')} style={place('terminal')} {...sectionEvents('terminal')}>
-            <div className="absolute inset-0">
-              <Suspense fallback={null}>
-                <Terminals sessionId={session.id} visible={visible('terminal')} hasFolder={!!session.workspace} container={!!session.container} onPickFolder={onPickFolder} />
-              </Suspense>
-            </div>
-          </div>
-        )}
-        {seen.has('files') && (
-          <div className={clsx('relative min-h-0', !visible('files') && 'hidden')} style={place('files')} {...sectionEvents('files')}>
-            <div className="absolute inset-0">
-              <Suspense fallback={null}>
-                <Files key={filesKey} sessionId={session.id} visible={visible('files')} onAttach={onAttach} onInsert={onInsert} onPickFolder={onPickFolder} />
-              </Suspense>
-            </div>
+        {seen.has('overview') && (
+          <div className="absolute inset-0" style={hiddenStyle('overview')}>
+            <Suspense fallback={null}>
+              <ThreadOverview
+                session={session}
+                messages={messages}
+                gitChanges={gitChanges}
+                running={running}
+                pinned
+                onPinToggle={() => onUnpinOverview?.()}
+                onOpenTab={pick}
+              />
+            </Suspense>
           </div>
         )}
         {seen.has('git') && (
-          <div className={clsx('relative min-h-0', !visible('git') && 'hidden')} style={place('git')} {...sectionEvents('git')}>
-            <div className="absolute inset-0">
-              <Suspense fallback={null}>
-                <GitPanel key={folder} sessionId={session.id} session={session} visible={visible('git')} />
-              </Suspense>
-            </div>
-          </div>
-        )}
-        {seen.has('agents') && (
-          <div className={clsx('relative min-h-0', !visible('agents') && 'hidden')} style={place('agents')} {...sectionEvents('agents')}>
-            <div className="absolute inset-0">
-              <Suspense fallback={null}>
-                <AgentsPanel session={session} messages={messages} update={update} />
-              </Suspense>
-            </div>
-          </div>
-        )}
-        {seen.has('spec') && (
-          <div className={clsx('relative min-h-0', !visible('spec') && 'hidden')} style={place('spec')} {...sectionEvents('spec')}>
-            <div className="absolute inset-0">
-              <Suspense fallback={null}>
-                <SpecTab session={session} messages={messages} visible={visible('spec')} />
-              </Suspense>
-            </div>
+          <div className="absolute inset-0" style={hiddenStyle('git')}>
+            <Suspense fallback={null}>
+              <GitPanel key={folder} sessionId={session.id} session={session} visible={visible('git')} />
+            </Suspense>
           </div>
         )}
         {seen.has('swatches') && (
-          <div className={clsx('relative min-h-0', !visible('swatches') && 'hidden')} style={place('swatches')} {...sectionEvents('swatches')}>
-            <div className="absolute inset-0">
-              <Suspense fallback={null}>
-                <SwatchesPanel key={session.id} sessionId={session.id} visible={visible('swatches')} />
-              </Suspense>
-            </div>
+          <div className="absolute inset-0" style={hiddenStyle('swatches')}>
+            <Suspense fallback={null}>
+              <SwatchesPanel key={session.id} sessionId={session.id} visible={visible('swatches')} />
+            </Suspense>
+          </div>
+        )}
+        {seen.has('spec') && (
+          <div className="absolute inset-0" style={hiddenStyle('spec')}>
+            <Suspense fallback={null}>
+              <SpecTab session={session} messages={messages} visible={visible('spec')} />
+            </Suspense>
+          </div>
+        )}
+        {seen.has('files') && (
+          <div className="absolute inset-0" style={hiddenStyle('files')}>
+            <Suspense fallback={null}>
+              <Files key={filesKey} sessionId={session.id} visible={visible('files')} onAttach={onAttach} onInsert={onInsert} onPickFolder={onPickFolder} />
+            </Suspense>
+          </div>
+        )}
+        {seen.has('agents') && (
+          <div className="absolute inset-0" style={hiddenStyle('agents')}>
+            <Suspense fallback={null}>
+              <AgentsPanel session={session} messages={messages} update={update} />
+            </Suspense>
+          </div>
+        )}
+        {seen.has('setup') && (
+          <div className="absolute inset-0" style={hiddenStyle('setup')}>
+            <Suspense fallback={null}>
+              <SetupPanel key={setupKey} session={session} update={update} />
+            </Suspense>
+          </div>
+        )}
+        {seen.has('terminal') && (
+          <div className={clsx('absolute inset-0', !visible('terminal') && 'invisible pointer-events-none')}>
+            <Suspense fallback={null}>
+              <Terminals sessionId={session.id} visible={visible('terminal')} hasFolder={!!session.workspace} container={!!session.container} onPickFolder={onPickFolder} />
+            </Suspense>
           </div>
         )}
       </div>
     </aside>
   )
 })
-
-/** What the dock shows on each tab while the panel is closed or showing something else: running shells, git changes, running agents. */
-function useDockBadges(session: ChatSession, messages: UiMessage[]) {
-  const agents = useMemo(() => chatAgents(messages).runs.filter((r) => r.status === 'running').length, [messages])
-  const [terminals, setTerminals] = useState<TerminalInfo[] | null>(() => dockTerminalsCache.get(session.id) ?? null)
-  useEffect(() => {
-    let live = true
-    setTerminals(dockTerminalsCache.get(session.id) ?? null)
-    void api.panel.terminals(session.id).then(
-      (ts) => {
-        lruSet(dockTerminalsCache, session.id, ts, 30)
-        if (live) setTerminals(ts)
-      },
-      () => undefined
-    )
-    return () => {
-      live = false
-    }
-  }, [session.id])
-  useEvent('terminal', (e) => {
-    if (e.type !== 'data') {
-      setTerminals((cur) => {
-        const next = terminalsAfter(cur, session.id, e)
-        if (next) lruSet(dockTerminalsCache, session.id, next, 30)
-        return next
-      })
-    }
-  })
-  const [changes, setChanges] = useState<number | null>(() => dockGitCache.get(session.id) ?? null)
-  const hasFolder = !!session.workspace || !!session.container
-  const loadGit = useRef<() => void>(() => undefined)
-  useEffect(() => {
-    setChanges(hasFolder ? (dockGitCache.get(session.id) ?? null) : null)
-    if (!hasFolder) return
-    let live = true
-    loadGit.current = () => {
-      if (document.hidden) return
-      void api.panel.gitStatus(session.id).then(
-        (s) => {
-          const n = s?.repo ? s.files.length : null
-          lruSet(dockGitCache, session.id, n, 30)
-          if (live) setChanges(n)
-        },
-        () => live && setChanges(null)
-      )
-    }
-    loadGit.current()
-    const onFocus = () => loadGit.current()
-    window.addEventListener('focus', onFocus)
-    const t = setInterval(() => loadGit.current(), 60_000)
-    return () => {
-      live = false
-      window.removeEventListener('focus', onFocus)
-      clearInterval(t)
-      loadGit.current = () => undefined
-    }
-  }, [session.id, session.workspace, hasFolder, session.container])
-  useEvent('chat', (e) => {
-    if (e.sessionId === session.id && e.type === 'end') loadGit.current()
-  })
-  const gitRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => { if (gitRefreshTimer.current) clearTimeout(gitRefreshTimer.current) }, [])
-  useEvent('panel', (e) => {
-    if (e.sessionId !== session.id || e.type !== 'files-changed') return
-    if (gitRefreshTimer.current) clearTimeout(gitRefreshTimer.current)
-    gitRefreshTimer.current = setTimeout(() => loadGit.current(), 450)
-  })
-  return { agents, terminals: terminals?.filter((t) => t.running).length ?? 0, changes }
-}
-
-/**
- * The side panel's tabs on the window frame, to the right of the panel: always visible, with what each tab has going on.
- * Clicking a tab shows it (in the focused section); clicking the tab already in front closes the panel.
- * Right-click or Shift+Enter stacks a tab below the others (up to three).
- */
-export function PanelDock({ session, messages, state, set }: { session: ChatSession; messages: UiMessage[]; state: PanelState; set(p: Partial<PanelState>): void }) {
-  const shown = state.open ? shownTabs(state, false) : []
-  const focus = Math.min(state.focus, Math.max(0, shown.length - 1))
-  const stack: PanelStack = { stack: state.stack, sizes: state.sizes, focus: state.focus }
-  const badges = useDockBadges(session, messages)
-
-  const pick = (tab: PanelTab) => {
-    preloadPanelTab(tab)
-    startTransition(() => {
-      if (state.open && shown[focus] === tab) return set({ open: false })
-      set({ ...focusOrReplace(stack, tab), open: true })
-    })
-  }
-  const stackable = (tab: PanelTab) => stack.stack.includes(tab) || canStack(stack)
-  const stackTab = (tab: PanelTab) => {
-    preloadPanelTab(tab)
-    // Closed: the panel comes back as it was, with this tab added below.
-    if (stackable(tab)) startTransition(() => set({ ...stackBelow(stack, tab), open: true }))
-  }
-
-  const [menu, setMenu] = useState<{ tab: PanelTab; x: number; y: number; from: HTMLElement } | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!menu) return
-    menuRef.current?.querySelector('button')?.focus()
-    const away = (e: PointerEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(null)
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setMenu(null)
-      menu.from.focus()
-    }
-    const close = () => setMenu(null)
-    window.addEventListener('pointerdown', away, true)
-    window.addEventListener('keydown', esc)
-    window.addEventListener('blur', close)
-    window.addEventListener('resize', close)
-    return () => {
-      window.removeEventListener('pointerdown', away, true)
-      window.removeEventListener('keydown', esc)
-      window.removeEventListener('blur', close)
-      window.removeEventListener('resize', close)
-    }
-  }, [menu])
-
-  const status = (tab: PanelTab): string | null => {
-    if (tab === 'terminal' && badges.terminals) return `${badges.terminals} running`
-    if (tab === 'git' && badges.changes) return `${badges.changes} change${badges.changes === 1 ? '' : 's'}`
-    if (tab === 'agents' && badges.agents) return `${badges.agents} running`
-    if (tab === 'spec' && session.openspec && session.openspec.step !== 'done') return session.openspec.awaitingReview ? 'OpenSpec waiting for you' : 'OpenSpec in progress'
-    if (tab === 'spec' && session.workflow && session.workflow.stage !== 'done') return 'Spec → Ship in progress'
-    return null
-  }
-
-  return (
-    <nav aria-label="Side panel tabs" className="flex w-12 shrink-0 flex-col items-center gap-0.5">
-      {TABS.map((t) => {
-        const on = shown.includes(t.id)
-        const front = on && shown[focus] === t.id
-        const note = status(t.id)
-        const shortcut = t.id === 'terminal' ? ' (Ctrl+`)' : ''
-        return (
-          <Tooltip
-            key={t.id}
-            side="left"
-            content={
-              <>
-                {front ? `Hide ${t.label}` : t.label}
-                {note ? ` · ${note}` : ''}
-                {shortcut}
-                <span className="block text-dim">Right-click to stack below</span>
-              </>
-            }
-          >
-            <button
-              onClick={() => pick(t.id)}
-              onPointerEnter={() => preloadPanelTab(t.id)}
-              onFocus={() => preloadPanelTab(t.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && e.shiftKey) {
-                  e.preventDefault()
-                  stackTab(t.id)
-                }
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                const r = e.currentTarget.getBoundingClientRect()
-                const keyboard = e.clientX === 0 && e.clientY === 0
-                setMenu({ tab: t.id, x: Math.min(keyboard ? r.left - 168 : e.clientX, window.innerWidth - 168), y: keyboard ? r.top : e.clientY, from: e.currentTarget })
-              }}
-              aria-pressed={on}
-              aria-label={note ? `${t.label}, ${note}` : t.label}
-              aria-keyshortcuts="Shift+Enter"
-              className={clsx(
-                'relative flex h-9 w-9 items-center justify-center rounded-[9px] transition-colors',
-                front ? 'bg-crimson-soft text-crimson-hi' : on ? 'bg-elev-2 text-fg' : 'text-dim hover:bg-elev hover:text-fg'
-              )}
-            >
-              <t.icon size={18} weight={on ? 'fill' : 'regular'} />
-              {t.id === 'git' && !!badges.changes && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-panel bg-elev-2 px-1 text-[9.5px] font-semibold tabular-nums text-fg">
-                  {badges.changes > 99 ? '99+' : badges.changes}
-                </span>
-              )}
-              {t.id === 'terminal' && badges.terminals > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ok ring-2 ring-panel" />}
-              {t.id === 'agents' && badges.agents > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-info ring-2 ring-panel" />}
-              {t.id === 'spec' && note && <span className={clsx('absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ring-2 ring-panel', session.openspec && session.openspec.step !== 'done' ? 'bg-ospec' : 'bg-mode')} />}
-            </button>
-          </Tooltip>
-        )
-      })}
-      {menu && (
-        <div ref={menuRef} role="menu" className="fixed z-50 w-40 rounded-lg border border-line-strong bg-panel p-1 shadow-lg shadow-black/40" style={{ left: menu.x, top: menu.y }}>
-          <button
-            role="menuitem"
-            aria-disabled={!stackable(menu.tab)}
-            title={stackable(menu.tab) ? undefined : FULL}
-            onClick={() => {
-              if (!stackable(menu.tab)) return
-              stackTab(menu.tab)
-              setMenu(null)
-              menu.from.focus()
-            }}
-            className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg focus-visible:bg-elev-2 focus-visible:text-fg focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted"
-          >
-            <Rows size={14} />
-            Stack below
-          </button>
-        </div>
-      )}
-    </nav>
-  )
-}

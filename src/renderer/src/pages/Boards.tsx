@@ -31,6 +31,7 @@ import {
   DownloadSimple,
   FolderOpen,
   GitBranch,
+  MagnifyingGlass,
   PencilSimple,
   Trash
 } from '@phosphor-icons/react'
@@ -40,14 +41,13 @@ import { api, useAsync, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { leaveDraft } from '@/lib/drafts'
 import { Badge, Button, confirmAction, Empty, Field, IconButton, Input, Modal, PageHeader, PageTitle, Segmented, Select, Spinner, Switch, Textarea } from '@/components/ui'
-import { HoloCard, LIVE_LIMIT } from './boards/HoloCard'
+import { ConfidenceMark } from './boards/HoloCard'
 import { ConfidenceRow, LinkedPrBox, TicketDetailsBox } from './boards/Details'
 import { BoardSetup } from './boards/Setup'
+import { AgentFace } from '@/components/AgentFace'
 import { MergeLedger } from '@/components/MergeLedger'
 import { BOARD_KEY_RULE, boardKeyError, normaliseBoardKey, suggestBoardKey } from '@shared/board-key'
 
-type Layout = 'gather' | 'columns'
-const LAYOUT_KEY = 'cloth.boards.layout'
 /** Set while board setup is under way, so connecting a provider doesn't end it. */
 const SETUP_KEY = 'cloth.boards.setup'
 const stored = (k: string) => {
@@ -65,11 +65,10 @@ const store = (k: string, v: string | null) => {
     /* storage unavailable */
   }
 }
-const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 /*
- * Boards: one tracker's project as columns of agent stages. Each stage moves the ticket to its mapped tracker
- * state; the planner writes requirements back into the ticket, the reviewer comments, the implementer opens a PR.
+ * Boards: Linear-style flat issue list grouped around agent pipeline stages. Each stage moves the ticket to its mapped
+ * tracker state; the planner writes requirements back into the ticket, the reviewer comments, the implementer opens a PR.
  */
 
 const STAGE_LOOK: Record<Stage, { icon: ReactNode; color: string }> = {
@@ -110,14 +109,11 @@ export function BoardsPage() {
   const agents = useAsync(() => api.agents.list(), [], 'boards:agents')
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+  const [stageFilter, setStageFilter] = useState<Stage | 'all'>('all')
+  const [query, setQuery] = useState('')
   const [modal, setModal] = useState<'new' | 'settings' | 'connect' | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [switchTo, setSwitchTo] = useState<TrackerKind>('cloth')
-  const [layout, setLayoutState] = useState<Layout>(() => (stored(LAYOUT_KEY) === 'columns' ? 'columns' : 'gather'))
-  const setLayout = (l: Layout) => {
-    setLayoutState(l)
-    store(LAYOUT_KEY, l)
-  }
   const [setup, setSetup] = useState(() => stored(SETUP_KEY) === 'open')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEvent('boards', () => {
@@ -166,11 +162,16 @@ export function BoardsPage() {
   const project = o.projects.find((p) => p.id === o.projectId) ?? null
   const ticket = o.tickets.find((t) => t.id === selected) ?? null
   const working = o.tickets.filter((t) => t.pipeline?.status === 'running' && t.pipeline.stage !== 'pr').length
-  const shown = o.tickets.filter((t) => filter === 'all' || (filter === 'agents' && t.pipeline) || (filter === 'you' && waitingForYou(t)))
+  const q = query.trim().toLowerCase()
+  const shown = o.tickets.filter((t) => {
+    if (filter === 'agents' && !t.pipeline) return false
+    if (filter === 'you' && !waitingForYou(t)) return false
+    if (stageFilter !== 'all' && t.stage !== stageFilter) return false
+    if (q && !`${t.key} ${t.title} ${t.pipeline?.branch ?? ''}`.toLowerCase().includes(q)) return false
+    return true
+  })
   const local = conn.kind === 'cloth'
   const writes = !!o.settings && writesTo(conn.kind, o.settings)
-  // Past LIVE_LIMIT cards, or with reduced motion, cards stay flat and still.
-  const still = o.tickets.length > LIVE_LIMIT || reducedMotion()
   const addTicket = () => setModal('new')
 
   return (
@@ -190,16 +191,53 @@ export function BoardsPage() {
       />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-2.5 text-caption text-dim">
+          <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-2.5 text-caption text-dim">
+            <div className="relative w-56 max-w-full">
+              <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter tickets…"
+                aria-label="Filter tickets"
+                className="h-8 pl-7"
+              />
+            </div>
             <Segmented<Filter> value={filter} onChange={setFilter} items={[{ value: 'all', label: 'All' }, { value: 'agents', label: 'With agents' }, { value: 'you', label: `Waiting for you${o.tickets.some(waitingForYou) ? ` · ${o.tickets.filter(waitingForYou).length}` : ''}` }]} />
-            <Segmented<Layout> value={layout} onChange={setLayout} items={[{ value: 'gather', label: 'Gathered' }, { value: 'columns', label: 'Columns' }]} />
+            <div role="group" aria-label="Stage filter" className="hidden items-center gap-1 md:inline-flex">
+              <button
+                type="button"
+                aria-pressed={stageFilter === 'all'}
+                onClick={() => setStageFilter('all')}
+                className={clsx(
+                  'h-7 rounded-md border px-2 text-caption transition-colors',
+                  stageFilter === 'all' ? 'border-line-strong bg-elev-2 font-medium text-fg' : 'border-line text-muted hover:text-fg'
+                )}
+              >
+                All stages
+              </button>
+              {STAGES.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  aria-pressed={stageFilter === st}
+                  onClick={() => setStageFilter(stageFilter === st ? 'all' : st)}
+                  className={clsx(
+                    'h-7 rounded-md border px-2 text-caption transition-colors',
+                    stageFilter === st ? 'border-line-strong bg-elev-2 font-medium text-fg' : 'border-line text-muted hover:text-fg'
+                  )}
+                >
+                  {stageLabel(st, o.settings)}
+                </button>
+              ))}
+            </div>
             <span className="ml-auto flex items-center gap-3">
               {local && <Badge tone="dim"><Desktop size={11} />On this PC</Badge>}
               {!local && o.settings && !o.settings.trackerUpdates && <Badge tone="dim" title={`Cloth reads ${tracker} but changes nothing there. Turn on ticket updates in Project settings.`}>Read-only in {tracker}</Badge>}
               {o.settings && o.repoGit === false && <Badge tone="dim" title="The code folder isn't a git repository: agents build in a copy of it, and you apply the changes">No git: builds in a copy</Badge>}
               {o.settings && o.repoGit !== false && o.settings.git !== 'pr' && <Badge tone="dim" title="Project settings → Commits and pull requests">{o.settings.git === 'none' ? 'No commits' : 'Local commits only'}</Badge>}
               {o.settings?.autoMerge && <Badge tone="warn"><Flask size={11} />Auto-merge on</Badge>}
-              {working > 0 && <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-agent" />{working} agent{working === 1 ? '' : 's'} working</span>}
+              {working > 0 && <span className="flex items-center gap-1.5 tabular-nums"><span className="h-1.5 w-1.5 rounded-full bg-agent" />{working} agent{working === 1 ? '' : 's'} working</span>}
               {!local && (
                 <>
                   {o.error ? <span className="text-danger-hi" title={o.error}>Sync failed</span> : <span>{o.syncedAt ? `Synced ${ago(o.syncedAt)}` : 'Syncing…'}</span>}
@@ -221,25 +259,33 @@ export function BoardsPage() {
                 <p className="text-caption text-dim">{writes ? 'Describe what you want built. Agents write the requirements, build it and bring it back to you.' : `Ticket updates are off for this project, so Cloth won't create tickets in ${tracker}. Turn them on in Project settings, or add tickets in ${tracker} and sync.`}</p>
               </div>
             </div>
-          ) : project && o.settings && layout === 'gather' ? (
-            <div className="min-h-0 flex-1 overflow-auto">
+          ) : project && o.settings ? (
+            <div className="min-h-0 flex-1 overflow-auto p-5 mobile:p-3">
               {shown.length ? (
-                <ul aria-label="Tickets" className="flex min-h-full list-none flex-wrap content-center items-stretch justify-center gap-4 p-8 mobile:p-4">
-                  {shown.map((t) => (
-                    <li key={t.id} className="flex mobile:w-full">
-                      <HoloCard ticket={t} agents={agents.data ?? []} active={t.id === selected} still={still} onOpen={() => setSelected(t.id)} />
-                    </li>
-                  ))}
-                </ul>
+                <div className="mx-auto max-w-5xl overflow-hidden rounded-xl border border-line bg-panel">
+                  <div className="grid grid-cols-[100px_1fr_110px_150px_150px] items-center gap-3 border-b border-line px-4 py-2 text-caption font-medium text-dim mobile:grid-cols-[84px_1fr_90px]">
+                    <span>Key</span>
+                    <span>Title</span>
+                    <span>Stage</span>
+                    <span className="mobile:hidden">Branch / PR</span>
+                    <span className="text-right mobile:hidden">Status</span>
+                  </div>
+                  <ul aria-label="Tickets" className="divide-y divide-line">
+                    {shown.map((t) => (
+                      <TicketListRow
+                        key={t.id}
+                        ticket={t}
+                        stageText={stageLabel(t.stage, o.settings!)}
+                        agents={agents.data ?? []}
+                        active={t.id === selected}
+                        onOpen={() => setSelected(t.id)}
+                      />
+                    ))}
+                  </ul>
+                </div>
               ) : (
                 <p className="flex min-h-full items-center justify-center p-8 text-ui text-dim">No tickets match this filter.</p>
               )}
-            </div>
-          ) : project && o.settings ? (
-            <div className="grid min-h-0 flex-1 auto-cols-[minmax(220px,1fr)] grid-flow-col gap-3 overflow-auto px-5 pt-3.5 pb-5">
-              {STAGES.map((st) => (
-                <Column key={st} stage={st} label={stageLabel(st, o.settings)} tracker={local || !writes ? null : tracker} stateName={o.states.find((s) => s.id === o.settings!.stateMap[st])?.name ?? 'not mapped'} tickets={shown.filter((t) => t.stage === st)} selected={selected} onSelect={setSelected} agents={agents.data ?? []} still={still} />
-              ))}
             </div>
           ) : (
             <Empty icon={<Kanban size={20} />} title="No project yet">{local ? 'Make a project from the project menu.' : `Create a project in ${tracker}, then sync.`}</Empty>
@@ -505,26 +551,77 @@ function ConnectForm({ onConnected, compact, initialKind = 'cloth', current }: {
   )
 }
 
-// ---- Board ----
+// ---- Linear-style Ticket Row ----
 
-/** `tracker` is null when Cloth doesn't move tickets in one (a Cloth board, or ticket updates off). */
-function Column({ stage, label, tracker, stateName, tickets, selected, onSelect, agents, still }: { stage: Stage; label: string; tracker: string | null; stateName: string; tickets: BoardTicket[]; selected: string | null; onSelect(id: string): void; agents: Agent[]; still: boolean }) {
-  const look = STAGE_LOOK[stage]
+function TicketListRow({ ticket: t, stageText, agents, active, onOpen }: { ticket: BoardTicket; stageText: string; agents: Agent[]; active: boolean; onOpen(): void }) {
+  const look = STAGE_LOOK[t.stage]
+  const p = t.pipeline
+  const pr = p?.pr ?? t.linkedPr ?? null
+  const agentId = p ? (p.stage === 'req' ? p.agents.planner : p.stage === 'rev' ? p.agents.reviewer : p.agents.implementer) : null
+  const agent = (agentId && agents.find((a) => a.id === agentId)) || null
+  const running = p?.status === 'running' || p?.status === 'queued'
+
   return (
-    <section aria-label={label} className="flex min-h-0 min-w-0 flex-col rounded-xl border border-line bg-card">
-      <div className="border-b border-line px-3 pt-2.5 pb-2">
-        <div className="flex items-center gap-1.5 font-semibold">
-          <span className={look.color}>{stage === 'pr' && label === 'Ready' ? <CheckCircle size={15} /> : look.icon}</span>
-          {label}
-          <span className="font-medium text-dim tabular-nums">{tickets.length}</span>
-        </div>
-        {tracker && <div className="mt-0.5 flex items-center gap-1 text-micro text-dim"><ArrowRight size={11} />{tracker}: {stateName}</div>}
-      </div>
-      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-2">
-        {tickets.map((t) => <HoloCard key={t.id} ticket={t} agents={agents} active={t.id === selected} still={still} compact onOpen={() => onSelect(t.id)} />)}
-        {!tickets.length && <div className="px-1 py-2.5 text-center text-caption text-dim">Nothing here</div>}
-      </div>
-    </section>
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-current={active ? 'true' : undefined}
+        className={clsx(
+          'grid w-full grid-cols-[100px_1fr_110px_150px_150px] items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:grid-cols-[84px_1fr_90px]',
+          active ? 'bg-elev-2' : 'hover:bg-elev/60'
+        )}
+      >
+        <span className="flex items-center gap-2 font-mono text-caption tabular-nums text-dim">
+          <span className={look.color} aria-hidden="true">{t.stage === 'pr' && stageText === 'Ready' ? <CheckCircle size={14} /> : look.icon}</span>
+          <span className="truncate">{t.key}</span>
+        </span>
+
+        <span className="min-w-0 pr-2">
+          <span className="block truncate text-ui font-medium text-fg">{t.title}</span>
+          {p?.activity && running && (
+            <span className="block truncate text-caption text-dim">{p.activity}</span>
+          )}
+        </span>
+
+        <span className="truncate text-caption text-muted">{stageText}</span>
+
+        <span className="flex min-w-0 items-center gap-1.5 font-mono text-caption text-dim mobile:hidden">
+          {pr ? (
+            <span className={clsx('truncate', pr.checks === 'fail' ? 'text-danger-hi' : pr.checks === 'pass' ? 'text-ok' : 'text-muted')}>
+              PR #{pr.number}
+            </span>
+          ) : p?.branch ? (
+            <span className="truncate">{p.branch}</span>
+          ) : (
+            <span>—</span>
+          )}
+        </span>
+
+        <span className="flex items-center justify-end gap-2 text-caption mobile:hidden">
+          {p?.pr?.confidence && <ConfidenceMark c={p.pr.confidence} />}
+          {running ? (
+            <span className="inline-flex items-center gap-1 text-agent">
+              <CircleNotch size={12} className="animate-spin motion-reduce:animate-none" />
+              <span>Working</span>
+            </span>
+          ) : p?.status === 'needsYou' ? (
+            <Badge tone="warn">Needs you</Badge>
+          ) : p?.status === 'error' ? (
+            <Badge tone="danger">Error</Badge>
+          ) : p?.status === 'paused' ? (
+            <Badge tone="dim">Paused</Badge>
+          ) : agent ? (
+            <span className="flex items-center gap-1.5 text-muted">
+              <AgentFace agent={agent} size={18} />
+              <span className="max-w-[84px] truncate">{agent.name}</span>
+            </span>
+          ) : (
+            <span className="text-dim">{t.stateName}</span>
+          )}
+        </span>
+      </button>
+    </li>
   )
 }
 

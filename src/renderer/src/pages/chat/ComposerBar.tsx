@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Books, CaretDown, ChatCircle, Check, FileText, FolderSimple, Hand, Lightning, ListBullets, ListChecks, Paperclip, Plus, Sparkle, Wrench, type Icon } from '@phosphor-icons/react'
+import { Books, CaretDown, ChatCircle, Check, FileText, Hand, Lightning, ListBullets, ListChecks, Paperclip, Plus, Sparkle, Wrench, type Icon } from '@phosphor-icons/react'
 import type { ChatSession, ContextUsage, WorkflowStage } from '@shared/types'
 import { useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
@@ -10,7 +10,7 @@ import { ACCESS_LEVELS, accessLevel, accessOf, CHAT_MODES, chatMode, chatModeInf
 import { Tooltip } from '@/components/Tooltip'
 import { ContextMeter } from '@/components/Planning'
 import { openSetupSection } from './setupNav'
-import { ComposerPopover, effortLabel, FolderMenu, ModelEffortMenu } from './StatusLine'
+import { ComposerPopover, effortLabel, ModelEffortMenu } from './StatusLine'
 import { effortFor } from '@shared/effort'
 import { STAGE_LABEL, stageIndex } from './Workflow'
 import { FLOW_STAGES } from '@shared/types'
@@ -18,19 +18,26 @@ import { FLOW_STAGES } from '@shared/types'
 type Update = (p: Partial<ChatSession>) => Promise<void>
 
 export const MODE_ICON: Record<ChatMode, Icon> = { chat: ChatCircle, plan: ListBullets, spec: ListChecks, openspec: FileText }
+const MODE_DOT: Record<ChatMode, string> = {
+  openspec: 'bg-ospec',
+  chat: 'bg-muted',
+  plan: 'bg-info',
+  spec: 'bg-crimson-hi'
+}
 const MODE_TONE: Record<ChatMode, string> = {
-  openspec: 'border-ospec-line bg-ospec-soft text-ospec hover:bg-ospec/15',
-  chat: 'border-line-strong text-muted hover:bg-elev-2 hover:text-fg',
-  plan: 'border-info/35 bg-info/[0.08] text-info hover:bg-info/15',
-  spec: 'border-mode-line bg-mode-soft text-mode hover:bg-mode/15'
+  openspec: 'text-ospec hover:bg-ospec/10',
+  chat: 'text-muted hover:bg-white/[0.06] hover:text-fg',
+  plan: 'text-info hover:bg-info/10',
+  spec: 'text-crimson-hi hover:bg-crimson/10'
 }
 const MODE_ICON_TONE: Record<ChatMode, string> = { chat: 'text-muted', plan: 'text-info', spec: 'text-mode', openspec: 'text-ospec' }
 export const ACCESS_ICON: Record<Access, Icon> = { auto: Lightning, manual: Hand }
-const ACCESS_ICON_TONE: Record<Access, string> = { auto: 'text-crimson-hi', manual: 'text-warn' }
-/** The access chip: outlined and tinted in its own colour (Cloth's crimson for Auto, amber for Manual). */
+const ACCESS_ICON_TONE: Record<Access, string> = { auto: 'text-crimson-hi', manual: 'text-dim' }
+const ACCESS_DOT: Record<Access, string> = { auto: 'bg-ok', manual: 'bg-dim' }
+/** Borderless typographic Loom Ribbon access control. */
 const ACCESS_TONE: Record<Access, string> = {
-  auto: 'border-crimson-line bg-crimson-soft text-crimson-text hover:bg-crimson/20',
-  manual: 'border-warn/35 bg-warn/[0.08] text-warn hover:bg-warn/15'
+  auto: 'text-fg hover:bg-white/[0.06]',
+  manual: 'text-dim hover:bg-white/[0.06] hover:text-muted'
 }
 
 /**
@@ -66,7 +73,6 @@ export function ComposerBar({
   /** Spec → Ship is picked and waits for the first message. */
   specArmed?: boolean
 }) {
-  const flow = session.workflow && session.workflow.stage !== 'done' ? session.workflow : null
   const mode: ChatMode = specArmed ? 'spec' : chatMode(session)
   const access = accessOf(session)
   const collections = useApp((s) => s.collections)
@@ -75,8 +81,6 @@ export function ComposerBar({
   const knowledge = knowledgeCount(session, collections.map((c) => c.id))
   const skillsOn = session.skillsEnabled || session.skillsAlways.length > 0
   const toolsOn = session.subagents || session.imagesEnabled || session.customTools
-  // A chat on a branch of its own still shows the folder it came from: its worktree shows only in the Git panel.
-  const folder = (session.worktree?.origin ?? session.workspace)?.split(/[\\/]/).pop()
 
   const pickMode = async (next: ChatMode) => {
     if (next === mode) return
@@ -98,13 +102,11 @@ export function ComposerBar({
     // In Plan mode it is what the chat goes back to once the plan is approved.
     void update(session.permissions === 'plan' ? { access: next } : { permissions: next })
   }
-  const ModeIcon = MODE_ICON[mode]
-  const AccessIcon = ACCESS_ICON[access]
+  const flow = session.workflow && session.workflow.stage !== 'done' ? session.workflow : null
   const addState = [attach.count ? `${attach.count} file${attach.count === 1 ? '' : 's'} attached` : 'Files', knowledge ? `${knowledge} collection${knowledge === 1 ? '' : 's'}` : null, skillsOn ? 'skills on' : null]
   return (
-    <div className="@container flex items-center gap-1 pb-2 pl-2.5 pr-2 pt-1.5">
-      {/* Phones: the chips scroll sideways; the meter and send button stay put. */}
-      <div className="flex min-w-0 flex-1 items-center gap-0.5 mobile:overflow-x-auto mobile:[scrollbar-width:none]">
+    <div className="@container flex items-center justify-between gap-2 px-3.5 pb-2.5 pt-1">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
         <ComposerPopover
           width={300}
           sheetTitle="Add"
@@ -123,48 +125,22 @@ export function ComposerBar({
             </MenuList>
           )}
         </ComposerPopover>
-        <ComposerPopover
-          width={360}
-          sheetTitle="Folder"
-          trigger={(open, toggle) => (
-            <Tooltip
-              content={
-                <>
-                  <b className="font-semibold">Folder</b>
-                  <span className="ml-1.5 text-dim">{session.container ? `${folder ?? 'No folder'}, Linux container` : (folder ?? 'None chosen')}</span>
-                </>
-              }
-            >
-              <button
-                onClick={toggle}
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                aria-label={`Folder: ${folder ?? 'none chosen'}`}
-                className={clsx('flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-ui transition-colors', open ? 'bg-elev-2 text-fg' : 'text-muted hover:bg-elev-2 hover:text-fg')}
-              >
-                <FolderSimple size={17} weight={session.workspace ? 'fill' : 'regular'} className="shrink-0 text-muted" />
-                <span className="hidden max-w-[140px] truncate @[800px]:inline">{folder ?? 'Folder'}</span>
-              </button>
-            </Tooltip>
-          )}
-        >
-          {() => <FolderMenu session={session} update={update} />}
-        </ComposerPopover>
-        <span aria-hidden="true" className="mx-1.5 h-[22px] w-px shrink-0 bg-line-strong mobile:mx-1" />
+        <span className="select-none text-dim/35" aria-hidden="true">·</span>
         <ComposerPopover
           width={330}
           sheetTitle="Mode"
           role="menu"
           trigger={(open, toggle) => (
             <button
+              type="button"
               onClick={toggle}
               aria-haspopup="menu"
               aria-expanded={open}
               aria-label={`Mode: ${chatModeInfo(mode).name}${flow ? `, stage: ${STAGE_LABEL[flow.stage]}` : ''}`}
               title={flow ? `Spec → Ship · ${STAGE_LABEL[flow.stage]}` : specArmed ? 'Spec → Ship · starts with your next message' : `Mode: ${chatModeInfo(mode).name} (Shift+Tab switches Chat and Plan)`}
-              className={clsx('flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border pl-2 pr-2.5 text-ui font-semibold transition-colors', MODE_TONE[mode])}
+              className={clsx('flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-caption font-medium transition-colors', open && 'bg-white/[0.08]', MODE_TONE[mode])}
             >
-              <ModeIcon size={15} weight={mode === 'chat' ? 'regular' : 'bold'} className="shrink-0" />
+              <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', MODE_DOT[mode])} aria-hidden="true" />
               {mode === 'spec' ? (
                 <>
                   <span className="hidden @[640px]:inline">Spec → Ship</span>
@@ -173,7 +149,7 @@ export function ComposerBar({
               ) : (
                 <span className="hidden @[380px]:inline mobile:inline">{chatModeInfo(mode).name}</span>
               )}
-              <CaretDown size={10} weight="bold" className={clsx('shrink-0 opacity-70 transition-transform', open && 'rotate-180')} />
+              <CaretDown size={10} className={clsx('shrink-0 opacity-50 transition-transform', open && 'rotate-180')} />
             </button>
           )}
         >
@@ -188,59 +164,69 @@ export function ComposerBar({
             />
           )}
         </ComposerPopover>
-        <ComposerPopover
-          width={340}
-          sheetTitle="Access"
-          role="menu"
-          trigger={(open, toggle) => (
-            <button
-              onClick={toggle}
-              aria-haspopup="menu"
-              aria-expanded={open}
-              aria-label={`Access: ${accessLevel(access).name}`}
-              title={`Access: ${accessLevel(access).name}${mode === 'plan' ? ' (once the plan is approved)' : ''}`}
-              className={clsx('ml-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border pl-2 pr-2.5 text-ui font-semibold transition-colors', ACCESS_TONE[access])}
-            >
-              <AccessIcon size={15} weight="fill" className="shrink-0" />
-              <span className="hidden @[600px]:inline">{accessLevel(access).name}</span>
-              <CaretDown size={10} weight="bold" className={clsx('shrink-0 opacity-70 transition-transform', open && 'rotate-180')} />
-            </button>
-          )}
-        >
-          {(close) => <AccessMenu value={access} planning={mode === 'plan'} onPick={(a) => (close(), pickAccess(a))} />}
-        </ComposerPopover>
+        <span className="hidden select-none text-dim/35 @[380px]:inline" aria-hidden="true">·</span>
         <ComposerPopover
           width={440}
           sheetTitle="Model"
           shrink
           trigger={(open, toggle) => (
             <button
+              type="button"
               onClick={toggle}
               aria-haspopup="dialog"
               aria-expanded={open}
               title="Model and reasoning effort"
-              className={clsx('ml-0.5 flex h-8 w-full min-w-[64px] max-w-max items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-[10px] px-2 text-ui transition-colors', open ? 'bg-elev-2 text-fg' : 'text-muted hover:bg-elev-2 hover:text-fg')}
+              className={clsx(
+                'flex h-7 w-full min-w-[64px] max-w-max items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-md px-2 font-mono text-caption transition-colors',
+                open ? 'bg-white/[0.08] text-fg' : session.model ? 'text-muted hover:bg-white/[0.06] hover:text-fg' : 'text-dim hover:bg-white/[0.06] hover:text-fg'
+              )}
             >
-              <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', session.model ? 'bg-fg/80' : 'bg-line-strong')} />
-              <span className="min-w-[3ch] max-w-[200px] truncate mobile:max-w-[140px]">{session.model ? (model?.name ?? session.model.modelId) : 'Pick a model'}</span>
-              {/* As the row narrows: the folder name gives way first, then the effort (sooner beside the wider Spec → Ship chip), then the access label. */}
-              {model?.reasoning && <span className={clsx('hidden shrink-0 text-dim mobile:hidden', mode === 'spec' ? '@[860px]:inline' : '@[680px]:inline')}>– {effortLabel(effortFor(session.thinking, model?.efforts))}</span>}
-              <CaretDown size={10} weight="bold" className={clsx('shrink-0 opacity-70 transition-transform', open && 'rotate-180')} />
+              <span className="min-w-[3ch] max-w-[190px] truncate mobile:max-w-[140px]">{session.model ? (model?.name ?? session.model.modelId) : 'Pick a model'}</span>
+              {model?.reasoning && <span className={clsx('hidden shrink-0 text-dim mobile:hidden', mode === 'spec' ? '@[860px]:inline' : '@[680px]:inline')}>· {effortLabel(effortFor(session.thinking, model?.efforts))}</span>}
+              <CaretDown size={10} className={clsx('shrink-0 opacity-50 transition-transform', open && 'rotate-180')} />
             </button>
           )}
         >
           {(close) => <ModelEffortMenu session={session} update={update} reasoning={!!model?.reasoning} efforts={model?.efforts} onPicked={close} />}
         </ComposerPopover>
+        <span className="hidden select-none text-dim/35 @[560px]:inline" aria-hidden="true">·</span>
+        <ComposerPopover
+          width={340}
+          sheetTitle="Access"
+          role="menu"
+          trigger={(open, toggle) => (
+            <button
+              type="button"
+              onClick={toggle}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              aria-label={`Access: ${accessLevel(access).name}`}
+              title={`Access: ${accessLevel(access).name}${mode === 'plan' ? ' (once the plan is approved)' : ''}`}
+              className={clsx('flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-caption transition-colors', open && 'bg-white/[0.08]', ACCESS_TONE[access])}
+            >
+              <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', ACCESS_DOT[access])} aria-hidden="true" />
+              <span className="hidden @[560px]:inline">{accessLevel(access).name}</span>
+              <CaretDown size={10} className={clsx('shrink-0 opacity-50 transition-transform', open && 'rotate-180')} />
+            </button>
+          )}
+        >
+          {(close) => <AccessMenu value={access} planning={mode === 'plan'} onPick={(a) => (close(), pickAccess(a))} />}
+        </ComposerPopover>
       </div>
-      {usage && usage.cost > 0 && (
-        <span className="hidden shrink-0 whitespace-nowrap px-1 text-caption tabular-nums text-dim @[620px]:inline" title="Spent in this chat so far, including agents it handed work to">
-          {formatCost(usage.cost)}
-        </span>
-      )}
-      <div className="hidden shrink-0 @[400px]:block">
-        <ContextMeter usage={usage} busy={compacting} onCompact={onCompact} onStrip={onStrip} />
+      <div className="flex shrink-0 items-center gap-1.5">
+        <div className="hidden @[400px]:block">
+          <ContextMeter usage={usage} busy={compacting} onCompact={onCompact} onStrip={onStrip} />
+        </div>
+        {usage && usage.cost > 0 && (
+          <>
+            <span className="hidden select-none text-dim/35 @[620px]:inline" aria-hidden="true">·</span>
+            <span className="hidden whitespace-nowrap font-mono text-caption tabular-nums text-dim @[620px]:inline" title="Spent in this chat so far, including agents it handed work to">
+              {formatCost(usage.cost)}
+            </span>
+          </>
+        )}
+        <div className="pl-0.5">{send}</div>
       </div>
-      <div className="ml-1 shrink-0">{send}</div>
     </div>
   )
 }
@@ -263,9 +249,9 @@ function RowIcon({ icon: I, bold, label, state, on, count, open, haspopup, onCli
         aria-label={label}
         aria-haspopup={haspopup}
         aria-expanded={haspopup ? !!open : undefined}
-        className={clsx('relative flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] text-muted transition-colors duration-200 hover:bg-elev-2 hover:text-fg', open && 'bg-elev-2 text-fg')}
+        className={clsx('relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-white/[0.06] hover:text-fg', open && 'bg-white/[0.08] text-fg')}
       >
-        <I size={18} weight={bold ? 'bold' : on ? 'fill' : 'regular'} />
+        <I size={15} weight={bold ? 'bold' : on ? 'fill' : 'regular'} />
         <motion.span
           initial={false}
           animate={{ scale: on && count === undefined ? 1 : 0 }}

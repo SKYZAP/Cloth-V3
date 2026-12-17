@@ -282,7 +282,7 @@ export function ProjectHeader({
       {...rest}
       name={project.name}
       title={project.folder ?? undefined}
-      icon={<Icon size={16} weight="fill" className="shrink-0" style={{ color: project.color }} />}
+      icon={<Icon size={14} weight="regular" className="shrink-0 text-dim" />}
       newChatLabel="New chat in this project"
       onDesign={() => useApp.getState().openDesign({ designId: project.designId ?? undefined, projectId: project.id })}
     />
@@ -291,7 +291,7 @@ export function ProjectHeader({
 
 /** The row above the chats that belong to no project, collapsible like a project's. */
 export function ChatsHeader(props: { count: number; collapsed: boolean; running: boolean; onToggle(): void; onNewChat(): void }) {
-  return <GroupHeader {...props} name="Chats" icon={<ChatsCircle size={16} weight="fill" className="shrink-0 text-dim" />} newChatLabel="New chat" />
+  return <GroupHeader {...props} name="Chats" icon={<ChatsCircle size={14} weight="regular" className="shrink-0 text-dim" />} newChatLabel="New chat" />
 }
 
 function GroupHeader({
@@ -328,18 +328,18 @@ function GroupHeader({
         role: 'button',
         'aria-expanded': !collapsed
       })}
-      className="group mx-0.5 mt-2 flex h-9 cursor-default items-center gap-1.5 rounded-[10px] pl-1.5 pr-1 outline-none hover:bg-elev focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-11"
+      className="group mx-0.5 mt-1.5 flex h-7 cursor-default items-center gap-1.5 rounded-md pl-1.5 pr-1 text-dim outline-none transition-colors hover:bg-white/[0.04] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-10"
     >
       {/* Without a toggle the caret's space stays, so names line up with the folders that have one. */}
       <span className={clsx('flex text-dim transition-transform duration-200', !collapsed && 'rotate-90', !onToggle && 'invisible')} aria-hidden="true">
-        <CaretRight size={11} weight="bold" />
+        <CaretRight size={10} weight="bold" />
       </span>
       {icon}
-      <span className="min-w-0 flex-1 truncate text-ui font-semibold mobile:text-body" title={title}>
+      <span className="min-w-0 flex-1 truncate text-caption font-medium mobile:text-body" title={title}>
         {name}
       </span>
-      {running && <span className="animate-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-info" />}
-      <span className="font-mono text-micro text-dim group-focus-within:hidden group-hover:hidden mobile:hidden">{count}</span>
+      {running && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-fg" />}
+      <span className="font-mono text-micro tabular-nums text-dim group-focus-within:hidden group-hover:hidden mobile:hidden">{count}</span>
       <div className="hidden items-center group-focus-within:flex group-hover:flex mobile:flex" onClick={(e) => e.stopPropagation()}>
         {onEdit && (
           <button onClick={onEdit} title="Edit project" aria-label="Edit project" className="flex h-7 w-7 items-center justify-center rounded-lg text-dim hover:bg-hover hover:text-fg mobile:h-9 mobile:w-9">

@@ -5,7 +5,7 @@ import { api, onEvent } from './api'
 import { preloadPage } from './preload'
 import type { OnboardingStep } from '@shared/onboarding'
 
-export type Page = 'dashboard' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'tools' | 'workflows' | 'providers' | 'run' | 'arena' | 'evals' | 'mcp' | 'design' | 'settings' | 'swatches'
+export type Page = 'dashboard' | 'inbox' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'tools' | 'workflows' | 'providers' | 'run' | 'arena' | 'evals' | 'mcp' | 'design' | 'settings' | 'swatches'
 
 export interface Toast {
   id: number

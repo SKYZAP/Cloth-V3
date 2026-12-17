@@ -1,11 +1,12 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowCounterClockwise, Brain, CaretRight, CircleNotch, Wrench } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Brain, CaretRight, Check, CircleNotch, FileText, Wrench } from '@phosphor-icons/react'
 import type { ToolTrace, UiBlock } from '@shared/types'
 import { duration, formatCost, formatTokens } from '@/lib/format'
 import { activityStats, changedFiles } from '@/lib/activity'
 import { blocksKey, startOf, useSince } from '@/lib/since'
+import { useHarness } from '@/lib/harness'
 import { describeTools, ICONS, liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
@@ -51,13 +52,16 @@ export const ActivityGroup = memo(function ActivityGroup({
   awaiting: Set<string>
   onUndo?(toolCallId: string): Promise<void>
 }) {
-  const [open, setOpen] = useState(false)
+  const density = useHarness((s) => s.density)
+  const [openOverride, setOpenOverride] = useState<boolean | null>(null)
   const [rows, setRows] = useState<Set<string>>(new Set())
   const traces = useMemo(() => blocks.flatMap((b) => (b.type === 'tool' ? [b.trace] : [])), [blocks])
   const stats = useMemo(() => activityStats(traces), [traces])
-  // Nothing that needs the person stays hidden.
+  // Nothing that needs the person stays hidden. Verbose opens groups by default; compact folds them unless clicked.
   const waiting = traces.some((t) => awaiting.has(t.id))
-  const shown = open || waiting
+  const defaultOpen = density === 'verbose'
+  const shown = waiting || (openOverride !== null ? openOverride : defaultOpen)
+  const setOpen = (next: boolean) => setOpenOverride(next)
   const toggleRow = (id: string) =>
     setRows((cur) => {
       const next = new Set(cur)
@@ -79,9 +83,9 @@ export const ActivityGroup = memo(function ActivityGroup({
         <button
           onClick={() => setOpen(!open)}
           aria-expanded={shown}
-          className="-ml-1 inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-[3px] text-left text-ui text-dim transition-colors hover:bg-panel hover:text-muted"
+          className="inline-flex max-w-full items-center gap-2 rounded-md py-0.5 text-left text-caption text-dim transition-colors hover:text-fg"
         >
-          {caret}
+          {traces.some((t) => t.status === 'error') ? caret : <Check size={12} weight="bold" className="shrink-0 text-ok" />}
           <span className="min-w-0 truncate">
             {!traces.length ? (
               'Thought it through'
@@ -96,8 +100,8 @@ export const ActivityGroup = memo(function ActivityGroup({
             )}
           </span>
           {stats.changed && (
-            <span className="shrink-0 font-mono text-caption">
-              <span className="text-ok">+{stats.added}</span> <span className="text-danger-hi">-{stats.removed}</span>
+            <span className="shrink-0 font-mono text-caption tabular-nums">
+              <span className="text-ok">+{stats.added}</span> <span className="text-danger">-{stats.removed}</span>
             </span>
           )}
         </button>
@@ -111,8 +115,8 @@ export const ActivityGroup = memo(function ActivityGroup({
                   <ThinkingRow key={`think:${i}`} text={b.text} />
                 ) : b.type === 'tool' ? (
                   <div key={b.trace.id}>
-                    <ToolRow trace={b.trace} open={rows.has(b.trace.id)} awaiting={awaiting.has(b.trace.id)} onToggle={() => toggleRow(b.trace.id)} />
-                    {rows.has(b.trace.id) && (
+                    <ToolRow trace={b.trace} open={density === 'verbose' || rows.has(b.trace.id)} awaiting={awaiting.has(b.trace.id)} onToggle={() => toggleRow(b.trace.id)} />
+                    {(density === 'verbose' || rows.has(b.trace.id)) && (
                       <div className="mb-2 ml-[26px] [&>div]:mb-0">
                         <ToolTraceCard trace={b.trace} awaiting={awaiting.has(b.trace.id)} onUndo={onUndo} compact defaultOpen />
                       </div>
@@ -222,12 +226,11 @@ export const ToolRow = memo(function ToolRow({ trace, open, awaiting, onToggle }
   )
 })
 
-/** Every file a finished turn changed, with line counts and one Undo for the lot. */
+/** Cursor stacked full-width file-diff pills: clicking any file opens the diff review drawer. */
 export const ChangedFiles = memo(function ChangedFiles({ traces, onUndo }: { traces: ToolTrace[]; onUndo?(toolCallId: string): Promise<void> }) {
   const { files, added, removed, undoable } = useMemo(() => changedFiles(traces), [traces])
   const [busy, setBusy] = useState(false)
   if (!files.length) return null
-  // Newest first: a checkpoint only restores a file nothing changed since.
   const undoAll = async () => {
     if (!onUndo) return
     setBusy(true)
@@ -238,13 +241,13 @@ export const ChangedFiles = memo(function ChangedFiles({ traces, onUndo }: { tra
     }
   }
   return (
-    <div className="mb-2.5 mt-1.5 overflow-hidden rounded-[12px] border border-line">
-      <div className="flex items-center gap-2.5 border-b border-line px-3 py-2 text-ui text-dim">
-        <b className="font-semibold text-fg">
+    <div className="my-2.5 space-y-1.5">
+      <div className="flex items-center gap-2 px-0.5 text-caption text-dim">
+        <span className="tabular-nums font-medium text-muted">
           {files.length} {files.length === 1 ? 'file' : 'files'} changed
-        </b>
-        <span className="font-mono text-ok">+{added}</span>
-        <span className="font-mono text-danger-hi">-{removed}</span>
+        </span>
+        <span className="font-mono tabular-nums text-ok">+{added}</span>
+        <span className="font-mono tabular-nums text-danger">-{removed}</span>
         {onUndo && undoable.length > 0 ? (
           <button
             disabled={busy}
@@ -259,16 +262,27 @@ export const ChangedFiles = memo(function ChangedFiles({ traces, onUndo }: { tra
           !undoable.length && <span className="ml-auto text-caption text-dim">undone</span>
         )}
       </div>
-      {files.map((f, i) => (
-        <div key={f.path} className={clsx('flex items-center gap-2.5 px-3 py-[7px] text-ui', i > 0 && 'border-t border-line', f.undone && 'line-through opacity-50')}>
-          <span className="min-w-0 truncate font-mono text-caption" title={f.path}>
-            {f.path}
-          </span>
-          <span className="ml-auto shrink-0 font-mono text-caption">
-            <span className="text-ok">+{f.added}</span> <span className="text-danger-hi">-{f.removed}</span>
-          </span>
-        </div>
-      ))}
+      <div className="space-y-1">
+        {files.map((f) => (
+          <button
+            key={f.path}
+            type="button"
+            onClick={() => useHarness.getState().requestToggleInspector('git')}
+            className={clsx(
+              'flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-elev px-3 py-2 text-left transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+              f.undone && 'line-through opacity-50'
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2 font-mono text-caption text-fg">
+              <FileText size={13} className="shrink-0 text-dim" aria-hidden="true" />
+              <span className="truncate" title={f.path}>{f.path}</span>
+            </span>
+            <span className="shrink-0 font-mono text-caption tabular-nums">
+              <span className="text-ok">+{f.added}</span> <span className="text-danger">-{f.removed}</span>
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   )
 })

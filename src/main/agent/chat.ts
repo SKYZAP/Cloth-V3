@@ -3403,6 +3403,44 @@ export class ChatService {
     }
   }
 
+  /** Answer a quick tangential question using the session's model & recent messages without modifying history. */
+  async sideAsk(id: string, question: string, history: { role: 'user' | 'assistant'; text: string }[] = []): Promise<string> {
+    const q = question.trim()
+    if (!q) throw new Error('Enter a question first')
+    const session = this.get(id)
+    const cfg = this.settings.get()
+    const model = session.model ?? cfg.defaultModel
+    if (!model) throw new Error('Pick a model in the composer or Settings first')
+    const raw = this.rawMessages(id)
+    const said = (m: AgentMessage) => {
+      const c = (m as { content?: unknown }).content
+      const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b?.type === 'text' && !hidden(String(b.text))).map((b) => String(b.text)) : []
+      return parts.join('\n').trim()
+    }
+    const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
+    const recent = raw
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .slice(-8)
+      .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${clip(said(m), 900)}`)
+      .filter((line) => !line.endsWith(': '))
+    const prior = history.slice(-6).map((h) => `${h.role === 'user' ? 'Side question' : 'Side answer'}: ${clip(h.text, 600)}`)
+    const context = [
+      session.workspace ? `Workspace: ${session.workspace}` : '',
+      recent.length ? `Recent thread excerpt:\n${recent.join('\n\n')}` : '',
+      prior.length ? `Earlier side chat:\n${prior.join('\n')}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    const { text } = await this.runtime.providers.complete(model, {
+      system: 'You are answering a quick tangential side question alongside an active coding thread. Be concise, direct, and accurate. Do not claim to have edited files.',
+      prompt: context ? `${context}\n\nQuestion: ${q}` : q,
+      maxTokens: 900,
+      temperature: 0.2,
+      thinking: 'off'
+    })
+    return text.trim() || '(No response)'
+  }
+
   private rawMessages(id: string): AgentMessage[] {
     const row = this.ctx.db.prepare('SELECT messages FROM sessions WHERE id = ?').get(id) as { messages: string } | undefined
     return json<AgentMessage[]>(row?.messages, [])

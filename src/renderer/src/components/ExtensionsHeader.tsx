@@ -37,5 +37,9 @@ export function ExtensionsHeader({ view, action }: { view: ExtensionsView; actio
     { id: 'activity', label: 'Activity', open: () => (setSection('activity'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') }
   ]
 
-  return <SectionHeader title="Extensions" tabs={tabs} current={view} actions={action} />
+  return (
+    <header className="shrink-0 border-b border-line bg-bg px-5 py-2 mobile:px-3">
+      <SectionHeader title="Extensions" tabs={tabs} current={view} actions={action} />
+    </header>
+  )
 }
