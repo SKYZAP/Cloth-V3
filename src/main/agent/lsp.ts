@@ -9,6 +9,7 @@ import type { LanguageId } from '@shared/onboarding'
 import { installedJdtls, installedProgram, jdtlsJavaArgs } from './lsp-install'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { StreamMessageReader, StreamMessageWriter, createMessageConnection, type MessageConnection } from 'vscode-jsonrpc/node'
+import { absent, warn, warned } from '../core/failures'
 
 const require = createRequire(import.meta.url)
 const IDLE_MS = 10 * 60_000
@@ -333,9 +334,10 @@ class LspServer {
 
   dispose(): void {
     try {
-      void this.conn.sendRequest('shutdown').catch(() => undefined)
+      void this.conn.sendRequest('shutdown').catch(warned('stopping a language server'))
       this.conn.sendNotification('exit')
-    } catch {
+    } catch (err) {
+      warn('stopping a language server', err)
     }
     setTimeout(() => this.proc.kill(), 500).unref()
   }
@@ -375,6 +377,7 @@ export class LspManager {
     const norm = process.platform === 'win32' ? root.toLowerCase() : root
     const running: Promise<LspServer | null>[] = []
     for (const [key, p] of this.servers) {
+      // lint-allow errors/no-swallow: a server that fails to start is reported by its caller and leaves the map
       if (key.endsWith(`|${norm}`)) running.push(p.catch(() => null))
     }
     if (running.length) {
@@ -388,7 +391,7 @@ export class LspManager {
     if (existsSync(join(root, 'Cargo.toml'))) probes.push('src/lib.rs')
     if (existsSync(join(root, 'pom.xml')) || existsSync(join(root, 'build.gradle'))) probes.push('Main.java')
     if (!probes.length) probes.push('index.ts')
-    const started = await Promise.all(probes.map((f) => this.server(root, join(root, f)).catch(() => null)))
+    const started = await Promise.all(probes.map((f) => this.server(root, join(root, f)).catch(warned('starting a language server', null))))
     return started.filter((s): s is LspServer => !!s && s.ready)
   }
 
@@ -399,7 +402,7 @@ export class LspManager {
           this.servers.delete(key)
           s.dispose()
         }
-      }).catch(() => undefined)
+      }).catch(warned('stopping an idle language server'))
     }
   }
 
@@ -412,14 +415,14 @@ export class LspManager {
     for (const [key, p] of [...this.servers]) {
       if (!key.startsWith(`${id}|`)) continue
       this.servers.delete(key)
-      stopping.push(p.then((s) => s.dispose()).catch(() => undefined))
+      stopping.push(p.then((s) => s.dispose()).catch(warned('stopping a language server')))
     }
     await Promise.all(stopping)
     if (stopping.length) await new Promise((r) => setTimeout(r, 1500))
   }
 
   disposeAll(): void {
-    for (const p of this.servers.values()) void p.then((s) => s.dispose()).catch(() => undefined)
+    for (const p of this.servers.values()) void p.then((s) => s.dispose()).catch(warned('stopping a language server'))
     this.servers.clear()
     if (this.timer) clearInterval(this.timer)
     this.timer = null
@@ -469,7 +472,7 @@ export async function describeLocations(root: string, locs: Location[], max = 50
   const out: string[] = []
   for (const l of locs.slice(0, max)) {
     const abs = fileURLToPath(l.uri)
-    if (!cache.has(abs)) cache.set(abs, (await readFile(abs, 'utf8').catch(() => '')).split(/\r?\n/))
+    if (!cache.has(abs)) cache.set(abs, (await readFile(abs, 'utf8').catch(absent(''))).split(/\r?\n/))
     const lineText = cache.get(abs)![l.range.start.line]?.trim() ?? ''
     const rel = relative(root, abs)
     const shown = rel.startsWith('..') ? abs : rel.split(sep).join('/')

@@ -2,6 +2,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { newId, type Ctx } from '../core/context'
 import { json } from '../core/db'
 import type { MemoryRecord, MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
+import { warn } from '../core/failures'
 
 export interface SessionSearchHit {
   sessionId: string
@@ -161,6 +162,7 @@ export class MemoryStore {
           .all(q, ...scopeParams, limit) as Record<string, unknown>[]
         if (rows.length || !hasScopes) return rows.map(toMemoryRecord)
       } catch {
+        // lint-allow errors/no-swallow: a query full-text search cannot parse falls back to the plain search below
       }
     }
 
@@ -252,14 +254,16 @@ export class SessionSearchIndex {
       if (title.trim() || body.trim()) {
         this.ctx.db.prepare('INSERT INTO session_search_fts (session_id, title, body) VALUES (?, ?, ?)').run(sessionId, title, body)
       }
-    } catch {
+    } catch (err) {
+      warn('indexing the chat for search', err)
     }
   }
 
   removeSession(sessionId: string): void {
     try {
       this.ctx.db.prepare('DELETE FROM session_search_fts WHERE session_id = ?').run(sessionId)
-    } catch {
+    } catch (err) {
+      warn('removing the chat from search', err)
     }
   }
 
@@ -273,7 +277,8 @@ export class SessionSearchIndex {
       for (const r of rows) {
         this.indexSession(r.id, r.title, json<AgentMessage[]>(r.messages, []))
       }
-    } catch {
+    } catch (err) {
+      warn('indexing chats for search', err)
     }
   }
 

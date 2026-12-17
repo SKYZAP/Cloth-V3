@@ -46,6 +46,7 @@ import {
 import { ruleNotes } from './rules'
 import { git, repoRoot } from '../panel/git'
 import { formatMergeConfidence, mergeConfidence } from './merge-confidence'
+import { absent, warned } from '../core/failures'
 
 const IGNORED_DIRS = ['node_modules', '.git', 'dist', 'out', 'build', '.next', 'target', '.venv', '__pycache__']
 const MAX_DIFF_LINES = 600
@@ -93,7 +94,7 @@ async function throughDependencyLink(rootReal: string, abs: string): Promise<boo
   let dir = rootReal
   for (const part of relative(rootReal, abs).split(sep).filter(Boolean)) {
     dir = join(dir, part)
-    const st = await lstat(dir).catch(() => null)
+    const st = await lstat(dir).catch(absent(null))
     if (!st) return false
     if (st.isSymbolicLink()) return DEPENDENCY_DIRS.includes(part)
   }
@@ -499,7 +500,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     const cc = o.codeChecks?.()
     let formatNotes: string[] = []
     if (state && cc && cc.checks.when === 'cloth') {
-      formatNotes = await checkChanged(rootReal, planned.map((p) => p.abs), cc.checks, { toolsDir: cc.toolsDir }).catch(() => [])
+      formatNotes = await checkChanged(rootReal, planned.map((p) => p.abs), cc.checks, { toolsDir: cc.toolsDir }).catch(warned('running the format checks', []))
     }
     for (const p of planned) {
       const finalAfter = cc && cc.checks.when === 'cloth' ? await readFile(p.abs, 'utf8').catch(() => p.after) : p.after
@@ -603,7 +604,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
         const servers = await o.lsp.workspaceServers(rootReal)
         if (!servers.length) return text('(no language server active for this workspace)')
         const batches = await Promise.all(
-          servers.map((srv) => srv.request<DocumentSymbol[] | null>('workspace/symbol', { query: p.query }).catch(() => []))
+          servers.map((srv) => srv.request<DocumentSymbol[] | null>('workspace/symbol', { query: p.query }).catch(warned('searching symbols', [])))
         )
         const locs = batches.flat().filter((s): s is DocumentSymbol & { location: NonNullable<DocumentSymbol['location']> } => !!s?.location).map((s) => s.location)
         return text(await describeLocations(rootReal, locs, 40))
@@ -788,6 +789,7 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
         const dir = await inside(rel)
         if ((await stat(dir)).isDirectory()) return { dir, rel: relative(rootReal, dir).split(sep).join('/') }
       } catch {
+        // lint-allow errors/no-swallow: a folder that is gone or outside the workspace resets to the root below
       }
       setRel('')
     }

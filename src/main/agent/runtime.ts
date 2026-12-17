@@ -44,6 +44,7 @@ import { UNSLOP } from './unslop'
 import { toUiMessages } from './chat-messages'
 import { OUT_OF_STEPS } from './chat-text'
 import { taskTool } from './task-tool'
+import { warned } from '../core/failures'
 
 export interface JobStart {
   parentId: string
@@ -153,34 +154,6 @@ export function resolveModelArg(arg: string | undefined, providers: { id: string
   const byId = chatModels.filter((m) => m.modelId === want)
   if (byId.length === 1) return { model: byId[0] }
   return { note: `Note: ${byId.length ? `"${want}" is offered by more than one provider (${byId.map((m) => m.providerId).join(', ')}); give it as provider/model` : `there is no switched-on model "${want}"`}, so the job ran on its usual model.` }
-}
-
-export function throttle<T>(fn: (v: T) => void, ms: number): ((v: T) => void) & { cancel(): void } {
-  let last = 0
-  let timer: NodeJS.Timeout | null = null
-  let pending: { v: T } | null = null
-  const flush = () => {
-    timer = null
-    if (!pending) return
-    const { v } = pending
-    pending = null
-    last = Date.now()
-    fn(v)
-  }
-  const call = (v: T) => {
-    pending = { v }
-    if (timer) return
-    const wait = last + ms - Date.now()
-    if (wait <= 0) flush()
-    else timer = setTimeout(flush, wait)
-  }
-  return Object.assign(call, {
-    cancel: () => {
-      if (timer) clearTimeout(timer)
-      timer = null
-      pending = null
-    }
-  })
 }
 
 export function latestTodos(messages: AgentMessage[]): TodoItem[] {
@@ -326,7 +299,7 @@ export class AgentRuntime {
       )
       volatile.push('Available knowledge collections:', ...collections.map((c) => `- ${c.name}${c.description ? ` — ${c.description}` : ''} (${c.docCount} docs)`))
     }
-    const installed = scope.skillsEnabled || scope.skillsAlways?.length ? await this.skills.list().catch(() => []) : []
+    const installed = scope.skillsEnabled || scope.skillsAlways?.length ? await this.skills.list().catch(warned('listing skills', [])) : []
     if (scope.skillsEnabled) {
       const skills = installed.filter((s) => allowedSkill(scope, s.name) && !scope.skillsAlways?.includes(s.name))
       if (skills.length) {
@@ -434,7 +407,7 @@ export class AgentRuntime {
           : [])
       )
       lines.push(...(await this.codingRulesSection(scope.workspace, writable)))
-      const repoMap = await buildRepoMap(scope.workspace, 2400).catch(() => '')
+      const repoMap = await buildRepoMap(scope.workspace, 2400).catch(warned('building the repo map', ''))
       if (repoMap) volatile.push('', '### Workspace map (key files & symbols)', repoMap)
     }
     if (scope.mcpServers?.length && this.ws.mcp) {
@@ -479,7 +452,7 @@ export class AgentRuntime {
 
   private async codingRulesSection(folder: string, writable: boolean): Promise<string[]> {
     const notes = await folderNotes(folder)
-    const checked = writable && (await loadRules(folder, this.ws.rulesDir ?? null).catch(() => [])).length > 0
+    const checked = writable && (await loadRules(folder, this.ws.rulesDir ?? null).catch(warned('loading coding rules', []))).length > 0
     if (!writable && !notes) return []
     return [
       '',
@@ -544,7 +517,7 @@ export class AgentRuntime {
       tokens: est(JSON.stringify({ name: t.name, description: t.description, parameters: t.parameters })),
       on: live.has(t.name)
     }))
-    const skills = (await this.skills.list().catch(() => []))
+    const skills = (await this.skills.list().catch(warned('listing skills', [])))
       .filter((s) => !scope.skillNames || scope.skillNames.includes(s.name))
       .map((s) => ({
         name: s.name,

@@ -197,6 +197,7 @@ export function isPrismTernaryGguf(path: string): boolean {
     if (isPrismTernaryRef(`${name} ${baseName} ${quant} ${tags}`)) return true
     if (Object.keys(meta).some((k) => /prism|ptq1|ternary/i.test(k))) return true
   } catch {
+    // lint-allow errors/no-swallow: a file that is not a readable GGUF is not a ternary model
   }
   return false
 }

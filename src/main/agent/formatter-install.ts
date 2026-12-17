@@ -7,6 +7,7 @@ import { downloadFile, USER_AGENT, type Fetch } from '../run/download'
 import { unzip } from '../run/zip'
 import { untarGz } from '../run/untar'
 import { findJava, findOnPath } from './lsp'
+import { warned } from '../core/failures'
 
 export type InstallableFormatter = 'ruff' | 'biome' | 'golangci-lint' | 'google-java-format'
 export const INSTALLABLE: InstallableFormatter[] = ['ruff', 'biome', 'golangci-lint', 'google-java-format']
@@ -139,7 +140,7 @@ export async function installFormatter(toolsDir: string, id: InstallableFormatte
     progress('Installed', 1)
     return manifest
   } catch (err) {
-    await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    await rm(staging, { recursive: true, force: true }).catch(warned('removing files'))
     throw err
   }
 }

@@ -3,13 +3,14 @@ import { appendFile, copyFile, lstat, mkdir, rm, rmdir, symlink, unlink } from '
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { git, repoRoot } from '../panel/git'
+import { absent, isMissing, warn, warned } from '../core/failures'
 
 export const WORKTREES_DIR = join(tmpdir(), 'cloth-worktrees')
 
 const leftovers = new Map<string, string>()
 
 async function removeDir(dir: string, root: string): Promise<boolean> {
-  await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }).catch(() => undefined)
+  await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }).catch(warned('removing files'))
   if (existsSync(dir)) {
     leftovers.set(dir, root)
     return false
@@ -51,10 +52,8 @@ const queues = new Map<string, Promise<unknown>>()
 function serial<T>(root: string, job: () => Promise<T>): Promise<T> {
   const prev = queues.get(root) ?? Promise.resolve()
   const next = prev.then(job, job)
-  queues.set(
-    root,
-    next.catch(() => undefined)
-  )
+  // lint-allow errors/no-swallow: the caller of next gets the error; this copy only keeps the queue going
+  queues.set(root, next.catch(() => undefined))
   return next
 }
 
@@ -169,7 +168,7 @@ export async function copyWorkingChanges(t: WorkerTree): Promise<number> {
     if (!rel || rel.endsWith('/')) continue
     const from = join(t.root, rel)
     const to = join(t.dir, rel)
-    if (line[0] === 'D' || line[1] === 'D' || !existsSync(from)) await rm(to, { force: true }).catch(() => undefined)
+    if (line[0] === 'D' || line[1] === 'D' || !existsSync(from)) await rm(to, { force: true }).catch(warned('removing files'))
     else {
       await mkdir(dirname(to), { recursive: true })
       await copyFile(from, to)
@@ -226,7 +225,7 @@ async function linkDeps(t: WorkerTree): Promise<void> {
     for (const d of DEPS) {
       const from = join(t.root, base, d)
       const to = join(t.dir, base, d)
-      if (existsSync(from) && !existsSync(to)) await symlink(from, to, process.platform === 'win32' ? 'junction' : 'dir').catch(() => undefined)
+      if (existsSync(from) && !existsSync(to)) await symlink(from, to, process.platform === 'win32' ? 'junction' : 'dir').catch(warned('linking a folder'))
     }
   }
 }
@@ -236,9 +235,9 @@ async function unlinkDeps(t: WorkerTree): Promise<void> {
   for (const base of new Set(['', sub])) {
     for (const d of DEPS) {
       const to = join(t.dir, base, d)
-      const st = await lstat(to).catch(() => null)
+      const st = await lstat(to).catch(absent(null))
       if (!st?.isSymbolicLink()) continue
-      await unlink(to).catch(() => rmdir(to).catch(() => undefined))
+      await unlink(to).catch(() => rmdir(to)).catch(warned('removing a folder link'))
     }
   }
 }
@@ -284,7 +283,8 @@ export async function cleanupWorkflow(workspace: string, slug: string | null, di
       let points: string | null = null
       try {
         points = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(folder, '.git'), 'utf8'))?.[1]?.trim() ?? null
-      } catch {
+      } catch (err) {
+        if (!isMissing(err)) warn('reading the .git file of a worktree', err)
       }
       if (live.has(samePathKey(folder))) continue
       const ours = points ? samePathKey(resolve(folder, points)).startsWith(gitDir) : leftovers.get(folder) === root

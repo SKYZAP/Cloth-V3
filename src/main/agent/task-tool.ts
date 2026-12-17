@@ -9,7 +9,9 @@ import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { accessLabel, accessOf, capAccess, maxDelegatedAccess, type AgentAccess } from '@shared/access'
 import { parseOutcome } from './chat-text'
 import { agentScope } from './session-config'
-import { JOB_INSTRUCTIONS, SUBAGENT_INSTRUCTIONS, type AgentRunOptions, resolveDelegation, resolveModelArg, throttle, AgentRuntime } from './runtime'
+import { JOB_INSTRUCTIONS, SUBAGENT_INSTRUCTIONS, type AgentRunOptions, resolveDelegation, resolveModelArg, AgentRuntime } from './runtime'
+import { throttle } from '@shared/time'
+import { warned } from '../core/failures'
 
 export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt'>): AgentTool<any, ToolDetails> {
   const tiers = parent.scope.autoTiers ? rt.tiers() : []
@@ -227,9 +229,9 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
           rt.providers.usage.tool('task', 'builtin', Date.now() - started, false)
           if (named) rt.providers.usage.agentRun(named.id, role, Date.now() - started, false)
           if (named) rt.ws.agents?.jobEnded(named.id, job, false)
-          if (tree && role === 'verifier') await removeWorkerTree(tree, true).catch(() => undefined)
+          if (tree && role === 'verifier') await removeWorkerTree(tree, true).catch(warned('removing a worktree'))
           else if (tree) {
-            const kept = await parkWorkerTree(tree, p.description || 'ticket').catch(() => null)
+            const kept = await parkWorkerTree(tree, p.description || 'ticket').catch(warned('keeping the worker worktree', null))
             if (kept) throw new Error(`${errorMessage(err)}. Its unfinished work is kept on branch ${kept}: start the next worker with continueFrom "${kept}" to carry on from it.`)
           }
           throw err
@@ -261,7 +263,7 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
             )
           }
           if (cfg.autoResolveConflicts !== false && !signal?.aborted && parent.scope.workspace) {
-            const resolverTree = await createWorkerTree(parent.scope.workspace, WORKTREES_DIR, { slug: 'merge-fix', label: `resolve ${t.branch}`, id: `${id}_fix`, from: t.branch }).catch(() => null)
+            const resolverTree = await createWorkerTree(parent.scope.workspace, WORKTREES_DIR, { slug: 'merge-fix', label: `resolve ${t.branch}`, id: `${id}_fix`, from: t.branch }).catch(warned('creating a worktree for the conflict resolver', null))
             if (resolverTree) {
               try {
                 await rt.run({
@@ -287,7 +289,7 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
                   }
                 }
               } catch {
-                await removeWorkerTree(resolverTree, false).catch(() => undefined)
+                await removeWorkerTree(resolverTree, false).catch(warned('removing a worktree'))
               }
             }
           }

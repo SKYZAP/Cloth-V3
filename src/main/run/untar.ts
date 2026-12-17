@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip } from 'node:zlib'
+import { warned } from '../core/failures'
 
 const gunzipAsync = promisify(gunzip)
 
@@ -50,12 +51,12 @@ export async function untarGz(file: string, dest: string, opts: { signal?: Abort
       if (isAbsolute(link) || !resolve(dirname(target), link).startsWith(root + sep)) continue
       await mkdir(dirname(target), { recursive: true })
       await rm(target, { force: true })
-      await symlink(link, target).catch(() => undefined)
+      await symlink(link, target).catch(warned('linking a folder'))
       out.push(name)
     } else if (type === '0' || type === '\0' || type === '7') {
       await mkdir(dirname(target), { recursive: true })
       await writeFile(target, body)
-      if (mode) await chmod(target, mode).catch(() => undefined)
+      if (mode) await chmod(target, mode).catch(warned('setting a file mode'))
       out.push(name)
     }
   }

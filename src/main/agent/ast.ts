@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { Lang, parse, registerDynamicLanguage, type SgNode } from '@ast-grep/napi'
+import { warn } from '../core/failures'
 
 const require = createRequire(import.meta.url)
 
@@ -53,7 +54,8 @@ function loadDynamic(): Set<string> {
       const mod = require(pkg) as { libraryPath: string; extensions: string[]; languageSymbol?: string; expandoChar?: string }
       const libraryPath = mod.libraryPath.replace(`app.asar${sep}`, `app.asar.unpacked${sep}`)
       regs[name] = { libraryPath, extensions: mod.extensions, languageSymbol: mod.languageSymbol, expandoChar: mod.expandoChar }
-    } catch {
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'MODULE_NOT_FOUND') warn(`loading the ${name} grammar`, err)
     }
   }
   try {

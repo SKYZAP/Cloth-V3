@@ -18,6 +18,7 @@ import type { SwarmBlackboard } from './blackboard'
 import type { MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
 import type { MemoryStore, SessionSearchIndex } from './memory-store'
 import { SCULTA_TOPICS, SCULTA_TX_ACTIONS, SCULTA_UNITS, SCULTA_VIEWS, scultaManager, type ScultaIoOpts } from './sculta'
+import { absent, isMissing, warn, warned } from '../core/failures'
 
 const execFileAsync = promisify(execFile)
 let rgBin: string | null | undefined
@@ -41,8 +42,7 @@ import type { SkillService } from '../skills/skills'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { createSkill, createTool, indexKnowledge, RAG_INDEX_DESCRIPTION, SKILL_CREATE_DESCRIPTION, TOOL_CREATE_DESCRIPTION } from './hub'
-import { docsOnly, openTickets } from './workflow'
-import { git, repoRoot } from '../panel/git'
+import { docsOnly, earlierSpec, openTickets } from './workflow'
 import type { HubAdmin } from './admin'
 import { pausesBeforeApply, runOpenSpec } from './openspec'
 import { memoryForPrompt, memoryLine } from '@shared/memory'
@@ -276,7 +276,8 @@ export const BUILTINS: BuiltinSpec[] = [
       if (ctx.deps.plansDir) {
         try {
           plan.file = savePlan(ctx.deps.plansDir, plan, { chatId: ctx.scope.sessionId ?? null })
-        } catch {
+        } catch (err) {
+          warn('saving the plan', err)
         }
       }
       return {
@@ -544,7 +545,7 @@ export const BUILTINS: BuiltinSpec[] = [
       } catch (err) {
         const code = (err as NodeJS.ErrnoException)?.code
         if (code === 'ENOENT') {
-          const available = (await ctx.deps.skills.list().catch(() => []))
+          const available = (await ctx.deps.skills.list().catch(warned('listing skills', [])))
             .filter((s) => allowedSkill(ctx.scope, s.name))
             .map((s) => s.name)
           const q = p.name.toLowerCase()
@@ -859,7 +860,8 @@ export const BUILTINS: BuiltinSpec[] = [
               return `${m[1].replace(/\\/g, '/')}:${m[2]}: ${m[3].trim().slice(0, 200)}`
             })
           return { text: lines.join('\n') || 'No matches.' }
-        } catch {
+        } catch (err) {
+          if (!isMissing(err)) warn('searching with ripgrep', err)
         }
       }
 
@@ -878,9 +880,9 @@ export const BUILTINS: BuiltinSpec[] = [
       }
       const searchFile = async (full: string) => {
         if (hits.length >= max || signal?.aborted) return
-        const st = await stat(full).catch(() => null)
+        const st = await stat(full).catch(absent(null))
         if (!st || st.size > 1_000_000) return
-        const text = await readFile(full, 'utf8').catch(() => '')
+        const text = await readFile(full, 'utf8').catch(absent(''))
         if (!text || text.includes('\u0000')) return
         const lines = text.split('\n')
         for (let i = 0; i < lines.length && hits.length < max; i++) {
@@ -1529,13 +1531,4 @@ function withUsage<T extends AgentTool<any, ToolDetails>>(tool: T, kind: string,
       }
     }
   }
-}
-
-export async function earlierSpec(workspace: string, slug: string): Promise<boolean> {
-  const index = await readFile(join(workspace, 'docs', 'specs', 'README.md'), 'utf8').catch(() => '')
-  if (!index.includes(`(${slug}/`) && !index.includes(`${slug}/spec.md`)) return false
-  const root = await repoRoot(workspace).catch(() => null)
-  if (!root) return true
-  const r = await git(workspace, ['ls-files', '--', `docs/specs/${slug}/spec.md`]).catch(() => null)
-  return !!r && r.code === 0 && !!r.stdout.trim()
 }

@@ -1,7 +1,9 @@
 import type { ReviewFinding, SpecWorkflow, StageGate, WorkflowStage } from '@shared/types'
 import { FLOW_STAGES } from '@shared/types'
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { absent, warned } from '../core/failures'
+import { git, repoRoot } from '../panel/git'
 
 export { FLOW_STAGES }
 
@@ -82,7 +84,7 @@ export async function openTickets(dir: string): Promise<string[]> {
   const names = await readdir(dir).catch(() => [] as string[])
   const out: string[] = []
   for (const name of names.filter((n) => n.endsWith('.md')).sort()) {
-    const text = await readFile(join(dir, name), 'utf8').catch(() => '')
+    const text = await readFile(join(dir, name), 'utf8').catch(absent(''))
     if (/^\s*[-*]\s*\[ \]/m.test(text)) out.push((/^(\d+)/.exec(name)?.[1] ?? name.replace(/\.md$/, '')).padStart(2, '0'))
   }
   return out
@@ -198,4 +200,32 @@ export function nextFeatureNote(slug: string | null, said: string[]): string {
   ]
   if (said.length) lines.push('', 'What the person said since then:', ...said.slice(-10).map((t) => `- ${clip(t.replace(/\s+/g, ' ').trim(), 600)}`))
   return lines.join('\n')
+}
+
+export async function indexSpec(workspace: string, slug: string): Promise<void> {
+  const dir = join(workspace, 'docs', 'specs')
+  const readme = await readFile(join(dir, 'README.md'), 'utf8').catch(absent(null))
+  const line = specIndexLine(readme ?? '', slug, await readFile(join(dir, slug, 'spec.md'), 'utf8').catch(absent('')))
+  if (!line) return
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'README.md'), readme === null ? `# Specs\n\n${line}\n` : `${readme.replace(/\s*$/, '')}\n${line}\n`)
+}
+
+export async function logFindings(workspace: string, slug: string, findings: ReviewFinding[]): Promise<void> {
+  const lines = findingsLogLines(slug, new Date().toISOString().slice(0, 10), findings)
+  if (!lines.length) return
+  const dir = join(workspace, 'docs', 'specs')
+  const file = join(dir, 'FINDINGS.md')
+  const cur = await readFile(file, 'utf8').catch(absent(null))
+  await mkdir(dir, { recursive: true })
+  await writeFile(file, `${(cur ?? FINDINGS_HEAD).replace(/\s*$/, '')}\n${lines.join('\n')}\n`)
+}
+
+export async function earlierSpec(workspace: string, slug: string): Promise<boolean> {
+  const index = await readFile(join(workspace, 'docs', 'specs', 'README.md'), 'utf8').catch(absent(''))
+  if (!index.includes(`(${slug}/`) && !index.includes(`${slug}/spec.md`)) return false
+  const root = await repoRoot(workspace)
+  if (!root) return true
+  const r = await git(workspace, ['ls-files', '--', `docs/specs/${slug}/spec.md`]).catch(warned('listing the spec files', null))
+  return !!r && r.code === 0 && !!r.stdout.trim()
 }

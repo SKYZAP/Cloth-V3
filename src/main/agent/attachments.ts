@@ -5,6 +5,7 @@ import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
 import { resizeImage } from '@earendil-works/pi-coding-agent'
 import type { ChatAttachment, UiAttachment } from '@shared/types'
 import { extractFile } from '../rag/extract'
+import { warn, warned } from '../core/failures'
 
 export const FILE_OPEN = '<attached-file name="'
 export const FILE_CLOSE = '</attached-file>'
@@ -34,7 +35,8 @@ export async function attachmentContent(attachments: ChatAttachment[]): Promise<
               continue
             }
           }
-        } catch {
+        } catch (err) {
+          warn('shrinking the image', err)
         }
         throw new Error(`${name} is too large (images up to 5 MB)`)
       }
@@ -64,7 +66,7 @@ async function readText(name: string, bytes: Buffer): Promise<string> {
     if (!text.trim()) throw new Error(`No text found in ${name}${ext === '.pdf' ? ' (a scanned PDF? attach the pages as images instead)' : ''}`)
     return text
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    await rm(dir, { recursive: true, force: true }).catch(warned('removing files'))
   }
 }
 

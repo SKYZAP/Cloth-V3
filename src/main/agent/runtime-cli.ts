@@ -54,6 +54,7 @@ export async function resolveRuntime(
   let installed: ResolvedRuntime | null = null
   for (const c of candidates) {
     if (!c.onPath && !exists(c.bin)) continue
+    // lint-allow errors/no-swallow: a runtime that is not installed fails this check, and the next candidate is tried
     const r = await exec(c.bin, serverCheck(c.kind)).catch(() => null)
     if (!r) continue
     const found = { kind: c.kind, bin: c.bin, name: c.name }

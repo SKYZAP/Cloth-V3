@@ -50,6 +50,7 @@ import { groupFiles, listRepoFiles, searchHub, HF_BASE } from './hub'
 import { fromDevices, hardwareFrom, parseMacSysctl, parseNvidiaSmi, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
 import { assetPatterns, ENGINE_BACKENDS, ENGINE_REPOS, isNewer, newestRelease, type EngineAssets, type EngineTarget, type ReleaseJson as EngineReleaseJson } from './engines'
 import { BUILTIN_SPECS, builtinRequiresPrism, featuredLocalModels, loadBuiltinPreset, PINNED_BUILTINS, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
+import { absent, isMissing, warn, warned } from '../core/failures'
 
 export const PRISM_RELEASES_LATEST = 'https://api.github.com/repos/PrismML-Eng/llama.cpp/releases/latest'
 export const BONSAI_REPO = BUILTIN_SPECS['bonsai-2-27b'].repo
@@ -125,7 +126,8 @@ export function resolveServer(serverPath: string | null, platform: NodeJS.Platfo
         if (existsSync(f) && statSync(f).isFile()) return f
       }
     }
-  } catch {
+  } catch (err) {
+    if (!isMissing(err)) warn('checking the llama-server path', err)
   }
   return null
 }
@@ -412,7 +414,8 @@ export class RunService {
       const meta = modelMeta(runner.modelPath)
       if (isImageArch(meta.architecture)) return this.fail(id, `${IMAGE_MODEL_HINT} Open ${runner.name} and choose Set up as an image model.`)
       info = meta
-    } catch {
+    } catch (err) {
+      warn(`reading the metadata of ${runner.name}`, err)
     }
     const { file, args, cwd } = buildCommand(runner, server, info)
     this.logs.set(id, [])
@@ -473,7 +476,7 @@ export class RunService {
 
   private ensureReaper(): void {
     if (this.reaper) return
-    this.reaper = setInterval(() => void this.reapIdle().catch(() => undefined), 60_000)
+    this.reaper = setInterval(() => void this.reapIdle().catch(warned('stopping idle runners')), 60_000)
     this.reaper.unref()
   }
 
@@ -509,7 +512,8 @@ export class RunService {
         if (otherId === id) continue
         try {
           if ((this.get(otherId).mode ?? 'chat') === 'chat') await this.stop(otherId)
-        } catch {
+        } catch (err) {
+          warn(`stopping ${otherId}`, err)
         }
       }
     }
@@ -561,6 +565,7 @@ export class RunService {
       try {
         port = this.get(id).port
       } catch {
+        // lint-allow errors/no-swallow: a runner removed while starting has no port to report
       }
       this.last.set(id, { ...base, state: 'error', error: spawnError ?? explainFailure((this.logs.get(id) ?? []).slice(-40), code, port) })
     }
@@ -582,13 +587,15 @@ export class RunService {
             this.ctx.log('run', `${id} ready on ${url}`)
             try {
               this.expose(this.get(id))
-            } catch {
+            } catch (err) {
+              warn(`adding ${id} to the providers`, err)
             }
             this.emitStatus(id)
             return
           }
         } else await res.body?.cancel()
       } catch {
+        // lint-allow errors/no-swallow: the server is not up yet, and the loop asks again
       }
       await new Promise((r) => setTimeout(r, this.deps.healthIntervalMs))
     }
@@ -659,6 +666,7 @@ export class RunService {
         const r = this.get(id)
         if (r.mode === 'reranking') return { url: `http://127.0.0.1:${r.port}/v1/rerank`, model: r.alias }
       } catch {
+        // lint-allow errors/no-swallow: a runner removed since it started is skipped
       }
     }
     return null
@@ -899,7 +907,7 @@ export class RunService {
       if (existing) {
         this.update(r.id, { serverPath: existing })
       } else if (Object.keys(assetPatterns(this.target())).length > 0) {
-        const hw = await this.hardware().catch(() => null)
+        const hw = await this.hardware().catch(warned('detecting the GPU', null))
         const backend = hw?.recommendedBackend ?? (this.deps.platform === 'darwin' ? 'metal' : 'vulkan')
         await this.installEngine('prism', backend).catch((err) => this.ctx.log('run', `auto-install PrismML runtime skipped: ${errorMessage(err)}`))
       }
@@ -965,38 +973,23 @@ export class RunService {
 
   async hardware(refresh = false): Promise<Hardware> {
     if (this.hw && !refresh) return this.hw
+    const { platform, home } = this.deps
+    const probe = (what: string, bin: string, args: string[], cwd = home) => this.deps.exec(bin, args, cwd).catch(absent(null, what))
     const build = this.currentBuild()
-    if (build) {
-      try {
-        const { stdout, stderr } = await this.deps.exec(build.path, ['--list-devices'], dirname(build.path))
-        const gpus = fromDevices(parseDevices(`${stdout}\n${stderr}`))
-        if (gpus.length) return (this.hw = hardwareFrom(gpus, 'llama', undefined, this.deps.platform))
-      } catch {
-      }
+    const devices = build ? await probe('listing GPUs with llama-server', build.path, ['--list-devices'], dirname(build.path)) : null
+    const listed = devices ? fromDevices(parseDevices(`${devices.stdout}\n${devices.stderr}`)) : []
+    if (listed.length) return (this.hw = hardwareFrom(listed, 'llama', undefined, platform))
+    if (platform === 'win32') {
+      const r = await probe('reading the GPUs with PowerShell', 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_GPU_SCRIPT])
+      if (r) return (this.hw = hardwareFrom(parseWindowsGpus(r.stdout), 'system'))
     }
-    if (this.deps.platform === 'win32') {
-      try {
-        const { stdout } = await this.deps.exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_GPU_SCRIPT], this.deps.home)
-        return (this.hw = hardwareFrom(parseWindowsGpus(stdout), 'system'))
-      } catch {
-      }
+    if (platform === 'darwin') {
+      const r = await probe('reading the Mac hardware', 'sysctl', ['-n', 'hw.memsize', 'machdep.cpu.brand_string'])
+      if (r) return (this.hw = hardwareFrom(parseMacSysctl(r.stdout), 'system', undefined, 'darwin'))
     }
-    if (this.deps.platform === 'darwin') {
-      try {
-        const { stdout } = await this.deps.exec('sysctl', ['-n', 'hw.memsize', 'machdep.cpu.brand_string'], this.deps.home)
-        return (this.hw = hardwareFrom(parseMacSysctl(stdout), 'system', undefined, 'darwin'))
-      } catch {
-      }
-    }
-    if (this.deps.platform === 'linux') {
-      try {
-        const { stdout } = await this.deps.exec('nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'], this.deps.home)
-        const gpus = parseNvidiaSmi(stdout)
-        if (gpus.length) return (this.hw = hardwareFrom(gpus, 'system', undefined, 'linux'))
-      } catch {
-      }
-    }
-    return (this.hw = hardwareFrom([], 'none', undefined, this.deps.platform))
+    const smi = platform === 'linux' ? await probe('running nvidia-smi', 'nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits']) : null
+    const gpus = smi ? parseNvidiaSmi(smi.stdout) : []
+    return (this.hw = hardwareFrom(gpus, gpus.length ? 'system' : 'none', undefined, platform))
   }
 
   private enginesDir(flavour: EngineFlavour): string {
@@ -1366,7 +1359,7 @@ export class RunService {
         const name = await this.setUpImageModel(runner.id)
         return { backend: 'lemonade', name }
       } catch (err) {
-        await this.remove(runner.id).catch(() => undefined)
+        await this.remove(runner.id).catch(warned('removing a runner that failed to start'))
         throw err
       }
     }
