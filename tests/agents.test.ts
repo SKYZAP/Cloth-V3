@@ -7,8 +7,8 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ToolTrace } from '../src/shared/types'
 import { makeServices } from './helpers'
 import { weekDayStarts } from '../src/main/agent/agents'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
   faux?.unregister()

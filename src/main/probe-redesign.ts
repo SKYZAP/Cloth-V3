@@ -4,8 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Services } from './services'
 import { memoryLine } from '@shared/memory'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 async function shot(win: BrowserWindow): Promise<Buffer> {
   const dbg = win.webContents.debugger

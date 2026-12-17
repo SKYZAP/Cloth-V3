@@ -58,6 +58,8 @@ jobs:
     name: Feature map
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    outputs:
+      features: ${{ steps.map.outputs.features }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,4 +68,27 @@ jobs:
         with:
           node-version: 22
       - name: Warn when a page changed but its journey did not
+        id: map
         run: node scripts/check-feature-map.mjs origin/${{ github.base_ref }}
+
+  fix-tests:
+    name: Fixes come with tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fail a fix commit that changes no test
+        run: node scripts/check-fix-tests.mjs origin/${{ github.base_ref }}
+
+  journeys:
+    name: Journeys of the features this changes
+    needs: feature-map
+    if: needs.feature-map.outputs.features != ''
+    uses: ./.github/workflows/journeys.yml
+    with:
+      only: ${{ needs.feature-map.outputs.features }}

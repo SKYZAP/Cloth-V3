@@ -7,6 +7,7 @@ import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { confirmAction } from '@/components/ui'
 import { runAbout, runCardId, runName } from '@/lib/workbar'
+import { plural } from '@shared/text'
 
 function useChatRunning(id: string): boolean {
   const [running, setRunning] = useState(false)
@@ -137,8 +138,6 @@ const MARK: Record<PlanFileChange['change'], { sign: string; cls: string; word: 
 }
 
 const FILES_SHOWN = 8
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 export function JobBranchPanel({ chatId, fresh }: { chatId: string; fresh?: boolean }) {
   const running = useChatRunning(chatId)

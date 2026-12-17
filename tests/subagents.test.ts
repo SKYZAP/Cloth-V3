@@ -6,8 +6,7 @@ import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from '@ear
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, ToolTrace } from '../src/shared/types'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {

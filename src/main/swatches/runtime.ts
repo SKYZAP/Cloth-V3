@@ -1,7 +1,7 @@
 import { transform } from 'sucrase'
 import type { SwatchPatch } from '@shared/swatches'
+import { escapeHtml } from '@shared/text'
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const safeScriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
 
 export function swatchBridgeScript(swatchId: string, storageUrl: string | null): string {

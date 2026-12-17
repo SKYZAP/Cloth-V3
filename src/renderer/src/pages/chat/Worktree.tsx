@@ -5,8 +5,7 @@ import type { ChatSession, WorktreeFinish, WorktreeStatus } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { confirmAction } from '@/components/ui'
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+import { plural } from '@shared/text'
 
 export function WorktreeOptions({ session, refreshKey }: { session: ChatSession; refreshKey?: string }) {
   const w = session.worktree

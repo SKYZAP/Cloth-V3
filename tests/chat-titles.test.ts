@@ -5,8 +5,8 @@ import type { ChatEvent } from '../src/shared/types'
 import { cleanTitle } from '../src/main/agent/chat-text'
 import { fuzzyBest, fuzzyMatch } from '../src/renderer/src/lib/fuzzy'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
   faux?.unregister()

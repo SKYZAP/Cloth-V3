@@ -8,6 +8,7 @@ import { AgentFace } from '@/components/AgentFace'
 import { Button } from '@/components/ui'
 import { FOCUS } from './AutomationDetail'
 import { relativeIn, runWhen, scheduleSentence, shortWhen } from './schedule'
+import { plural } from '@shared/text'
 
 type Tone = 'when' | 'step' | 'out' | 'bad'
 const TONE: Record<Tone, { box: string; label: string }> = {
@@ -25,8 +26,6 @@ function Node({ label, tone = 'step', children }: { label: string; tone?: Tone; 
     </li>
   )
 }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 function usesLine(flow: Workflow): string | null {
   const a = flow.automation

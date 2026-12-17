@@ -11,11 +11,10 @@ import { ModelPicker } from '@/components/ModelPicker'
 import { Markdown } from '@/components/Markdown'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
 import { KnowledgeHeader } from '@/components/KnowledgeHeader'
+import { plural } from '@shared/text'
 
 type Open = { kind: 'add' } | { kind: 'doc'; id: string } | { kind: 'settings' } | null
 type Source = { key: string; label: string; kind: 'folder' | 'site' | 'text'; docs: RagDocument[] }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 function attention(docs: RagDocument[] | undefined, c: Collection): string | null {
   if (!docs) return null

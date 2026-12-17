@@ -7,8 +7,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, PendingApproval, ToolTrace } from '../src/shared/types'
 import { astRewrite, astSearch, resolveLanguage, supportedLanguages } from '../src/main/agent/ast'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 function project() {
   const root = mkdtempSync(join(tmpdir(), 'cloth-ast-'))

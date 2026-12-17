@@ -1,6 +1,7 @@
 import type { StageGate, TodoItem, UiBlock, UiMessage, WorkflowStage } from '@shared/types'
 import { agentCost } from './agentCost'
 import { collectRuns, shortfall, type RunInfo } from './workbar'
+import { plural } from '@shared/text'
 
 type Stage = Exclude<WorkflowStage, 'done'>
 
@@ -20,8 +21,6 @@ export interface StageRecord {
   items: StageItem[]
   files: string[]
 }
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 function* tools(blocks: UiBlock[]) {
   for (const b of blocks) if (b.type === 'tool') yield b.trace

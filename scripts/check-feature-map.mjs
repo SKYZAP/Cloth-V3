@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -8,6 +8,10 @@ export const SKILL = '.claude/skills/verify-cloth'
 export const MAP = JSON.parse(readFileSync(join(ROOT, SKILL, 'features', 'map.json'), 'utf8'))
 
 export const featuresOf = (file) => Object.keys(MAP).filter((id) => MAP[id].some((p) => (p.endsWith('/') ? file.startsWith(p) : file === p)))
+
+export const NOT_ON_PULL_REQUESTS = ['local', 'phone']
+
+export const touchedFeatures = (changed) => [...new Set(changed.flatMap(featuresOf))].sort()
 
 export function staleFeatures(changed) {
   const touched = new Set(changed)
@@ -29,7 +33,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`feature map: could not diff against ${base}: ${diff.stderr.trim()}`)
     process.exit(0)
   }
-  const stale = staleFeatures(diff.stdout.split(/\r?\n/).filter(Boolean))
+  const changed = diff.stdout.split(/\r?\n/).filter(Boolean)
+  const touched = touchedFeatures(changed).filter((id) => !NOT_ON_PULL_REQUESTS.includes(id)).join(',')
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `features=${touched}\n`)
+  console.log(`feature map: this change touches ${touched || 'no feature'}`)
+  const stale = staleFeatures(changed)
   for (const { id, files } of stale) {
     console.log(`::warning file=${files[0]},title=Feature map may be out of date::${files.join(', ')} changed, but neither ${SKILL}/features/${id}.md nor journeys.mjs did. If what users see changed, update the ${id} journey; otherwise ignore this.`)
   }

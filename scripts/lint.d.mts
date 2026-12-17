@@ -1,14 +1,33 @@
+export type LintRule =
+  | 'layers/no-main-import'
+  | 'layers/no-node-in-ui'
+  | 'types/no-any'
+  | 'types/no-ts-ignore'
+  | 'style/no-comments'
+  | 'helpers/no-copies'
+  | 'size/max-lines'
+  | 'errors/no-swallow'
+  | 'types/no-double-cast'
+  | 'react/no-use-effect'
+  | 'tests/no-fixed-sleep'
+
 export interface LintProblem {
-  rule: 'layers/no-main-import' | 'layers/no-node-in-ui' | 'types/no-any' | 'types/no-ts-ignore' | 'style/no-comments' | 'size/max-lines'
-  /** Counted from 1. */
+  rule: LintRule
   line: number
-  /** Counted from 1. */
   column: number
   message: string
 }
 
+export type Limits = Partial<Record<LintRule, Record<string, number>>>
+
 export const MAX_LINES: number
 
-export function lintSource(file: string, text: string, sizes?: Record<string, number>): LintProblem[]
+export const SHARED_HELPERS: Record<string, { home: string; from: string }>
 
-export function staleCeilings(sizes: Record<string, number>, counts: Record<string, number | undefined>): Record<string, number | null>
+export function loadLimits(): Limits
+
+export function counts(file: string, text: string): Partial<Record<LintRule, number>>
+
+export function lintSource(file: string, text: string, limits?: Limits): LintProblem[]
+
+export function staleLimits(limits: Limits, measured: Limits): Partial<Record<LintRule, Record<string, number | null>>>

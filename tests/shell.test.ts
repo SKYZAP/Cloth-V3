@@ -8,10 +8,10 @@ import { buildWorkspaceTools, runAsCall, type ApprovalService } from '../src/mai
 import type { PendingApproval, TerminalEvent } from '../src/shared/types'
 import { TerminalService } from '../src/main/panel/terminals'
 import type { Ctx } from '../src/main/core/context'
+import { wait } from '@shared/time'
 
 const win = process.platform === 'win32'
 const SHELL = win ? 'powershell' : 'bash'
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 describe('Git Bash on Windows', () => {
   const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local', SystemRoot: 'C:\\Windows' }

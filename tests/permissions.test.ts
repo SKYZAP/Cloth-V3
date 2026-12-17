@@ -11,8 +11,8 @@ import { buildWorkspaceTools, NEEDS_PERSON, PLAN_REFUSAL } from '../src/main/age
 import { mcpReadOnly } from '../src/main/mcp/client'
 import { RISK } from '../src/main/agent/risk'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const system = (ctx: Context) => JSON.stringify(ctx.messages.filter((m) => (m.role as string) === 'system'))
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
 

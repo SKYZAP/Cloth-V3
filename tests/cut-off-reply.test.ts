@@ -8,8 +8,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import { estimateTokens } from '@earendil-works/pi-coding-agent'
 import { cutOffEmpty, fitToolResults } from '../src/main/agent/compaction'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {

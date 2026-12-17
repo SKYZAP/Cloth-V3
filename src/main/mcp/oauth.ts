@@ -3,6 +3,7 @@ import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { McpClientConfig } from '@shared/types'
 import type { Ctx } from '../core/context'
+import { escapeHtml } from '@shared/text'
 
 interface Stored {
   port?: number
@@ -173,5 +174,3 @@ function read(ctx: Ctx, id: string): Stored {
     return {}
   }
 }
-
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)

@@ -9,10 +9,9 @@ import { parseOutcome } from '../src/main/agent/chat-text'
 import { resolveDelegation, resolveModelArg, throttle } from '../src/main/agent/runtime'
 import { DEFAULT_TIER_INSTRUCTIONS } from '../src/main/core/settings'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {

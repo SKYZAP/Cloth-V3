@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { git, repoRoot } from '../panel/git'
 
 import type { MergeConfidence, MergeSignal } from '@shared/merge'
+import { plural } from '@shared/text'
 export type { MergeConfidence, MergeSignal }
 
 interface FileChange {
@@ -66,8 +67,6 @@ async function defaultBase(root: string): Promise<string | null> {
   for (const b of ['main', 'master', 'origin/main', 'origin/master']) if ((await git(root, ['rev-parse', '--verify', '--quiet', b])).code === 0) return b
   return null
 }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export async function mergeConfidence(folder: string, opts: { base?: string; pr?: number; now?: number } = {}): Promise<MergeConfidence> {
   const root = await repoRoot(folder)

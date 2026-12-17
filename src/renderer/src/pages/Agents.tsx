@@ -22,12 +22,12 @@ import { useTeamLive, type Live } from './agents/Orbit'
 import { CompareTable, WeekStrip, alwaysSkills } from './agents/Compare'
 import { SquadsModal } from './agents/Squads'
 import { AgentHistory } from './agents/History'
+import { plural } from '@shared/text'
 
 export { initials } from './agents/Tile'
 
 type Activity = Record<string, AgentActivity>
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const NO_WEEK = [0, 0, 0, 0, 0, 0, 0]
 
 export function AgentsPage() {

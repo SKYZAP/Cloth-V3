@@ -8,8 +8,8 @@ import type { ChatEvent, Permissions, ToolTrace } from '../src/shared/types'
 import { DOCS_ONLY_REFUSAL, docsOnly, FLOW_STAGES, isDocPath, nextStage, stageNote, stageText, workflowSection, handoverText } from '../src/main/agent/workflow'
 import { makeServices } from './helpers'
 import { git } from '../src/main/panel/git'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const system = (ctx: Context) => JSON.stringify(ctx.messages.filter((m) => (m.role as string) === 'system'))
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null

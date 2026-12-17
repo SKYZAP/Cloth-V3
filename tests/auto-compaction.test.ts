@@ -11,8 +11,7 @@ import { clampMaxTokensToContext } from '@earendil-works/pi-ai/api/simple-option
 import { makeServices } from './helpers'
 import { latestTodos } from '../src/main/agent/runtime'
 import { estimateTokens } from '@earendil-works/pi-coding-agent'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {

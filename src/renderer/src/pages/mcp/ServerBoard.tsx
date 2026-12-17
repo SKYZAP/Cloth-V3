@@ -4,9 +4,9 @@ import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import type { McpClientConfig } from '@shared/types'
 import { STATE, aboutOf, type ExternalServers } from './ExternalServers'
 import { ServerDrawer } from './ServerDrawer'
+import { plural } from '@shared/text'
 
 type Group = 'needs' | 'ready' | 'off'
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export function stateOf(c: McpClientConfig, servers: ExternalServers): { short: string; tone: 'ok' | 'warn' | 'bad' | 'dim'; group: Group; dot: string } {
   if (!c.enabled) return { short: 'Off', tone: 'dim', group: 'off', dot: 'bg-line-strong' }

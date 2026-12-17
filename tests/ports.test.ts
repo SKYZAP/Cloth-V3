@@ -8,8 +8,8 @@ import { PassThrough } from 'node:stream'
 import type { Ctx } from '../src/main/core/context'
 import { ContainerService, type DockerRun } from '../src/main/agent/containers'
 import { NO_FORWARDER_INSTALL, NO_FORWARDER_OFFLINE, PortService, parseProcNet, type DockerSpawn } from '../src/main/agent/ports'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const hex = (port: number) => port.toString(16).toUpperCase().padStart(4, '0')
 const row = (addr: string, port: number, state = '0A') => `   0: ${addr}:${hex(port)} 00000000:0000 ${state} 00000000:00000000 00:00000000 00000000     0        0 12345 1 0000000000000000 100 0 0 10 0`
 const HEADER = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'

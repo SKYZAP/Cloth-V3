@@ -4,8 +4,8 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ToolTrace } from '../src/shared/types'
 import { makeServices } from './helpers'
 import { agentSlug, mentionAt, mentionedAgents } from '../src/shared/mention'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const toolsOf = (ctx: Context) =>
   ((ctx as unknown as TranscriptContext).messages as unknown as { role: string; toolsAdded?: { name: string; description?: string }[] }[]).filter((m) => m.role === 'system').flatMap((m) => m.toolsAdded ?? [])
 

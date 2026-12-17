@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { featuresOf, MAP, SKILL, staleFeatures } from '../scripts/check-feature-map.mjs'
+import { featuresOf, MAP, SKILL, staleFeatures, touchedFeatures } from '../scripts/check-feature-map.mjs'
 
 const files = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [relative('.', join(dir, e.name)).split(sep).join('/')]))
@@ -32,5 +32,9 @@ describe('verify-cloth feature map', () => {
     expect(staleFeatures(['src/renderer/src/pages/Dashboard.tsx', `${SKILL}/features/dashboard.md`])).toEqual([])
     expect(staleFeatures(['src/renderer/src/pages/Dashboard.tsx', `${SKILL}/scripts/journeys.mjs`])).toEqual([])
     expect(staleFeatures(['src/main/agent/chat.ts', 'README.md'])).toEqual([])
+  })
+
+  it('names each feature a change touches once', () => {
+    expect(touchedFeatures(['src/renderer/src/pages/Chat.tsx', 'src/renderer/src/pages/chat/ChatView.tsx', 'src/renderer/src/pages/Dashboard.tsx', 'src/main/api.ts'])).toEqual(['chat', 'dashboard'])
   })
 })

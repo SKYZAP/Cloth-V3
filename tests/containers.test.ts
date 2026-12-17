@@ -7,8 +7,8 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { DockerRun } from '../src/main/agent/containers'
 import { createApi } from '../src/main/api'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
   faux?.unregister()

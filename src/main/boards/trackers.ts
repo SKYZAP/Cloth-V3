@@ -1,5 +1,6 @@
 import type { BoardProject, TicketPriority, TrackerKind, TrackerState } from '@shared/boards'
 import { projectIdentifiers } from '@shared/board-key'
+import { escapeHtml } from '@shared/text'
 
 export interface RawTicket {
   id: string
@@ -51,8 +52,6 @@ async function request(url: string, init: RequestInit & { headers: Record<string
   const text = await res.text()
   return text ? JSON.parse(text) : null
 }
-
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export function textToHtml(text: string): string {
   const out: string[] = []

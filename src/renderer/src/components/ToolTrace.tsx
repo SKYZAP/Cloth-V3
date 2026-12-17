@@ -47,6 +47,7 @@ import { openWorkspaceFile } from '@/pages/chat/setupNav'
 import { openSwatch, openSwatchInPanel, useSwatchNav } from '@/lib/swatchNav'
 import type { SwatchTrace } from '@shared/swatches'
 import { Tooltip } from './Tooltip'
+import { plural } from '@shared/text'
 
 export const ICONS: Record<string, Icon> = {
   rag_search: Books,
@@ -419,8 +420,6 @@ export function ReferenceCard({ hit, n }: { hit: RagHit; n?: number }) {
     </div>
   )
 }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 export function describeTools(traces: Trace[]): string {
   const count = (pred: (t: Trace) => boolean) => traces.filter(pred).length

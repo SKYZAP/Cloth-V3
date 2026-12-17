@@ -4,8 +4,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, PendingQuestion, ToolTrace } from '../src/shared/types'
 import { parseGeneratedSkill } from '../src/main/skills/skills'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {

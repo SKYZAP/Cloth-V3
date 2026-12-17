@@ -9,6 +9,7 @@ import { commandAllowed, type Automation } from '../src/shared/types'
 import { planExport } from '../src/main/export/plan'
 import { automationGraph } from '../src/main/workflows/workflows'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 let server: Server | null = null
@@ -19,7 +20,6 @@ afterEach(() => {
   server = null
 })
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const base: Automation = { prompt: 'Report what changed.', agentId: null, tools: [], servers: [], collectionIds: [], skills: [], deliver: 'notify', collectionId: null, watch: null, commands: null }
 const lastUser = (ctx: TranscriptContext) => JSON.stringify(ctx.messages.filter((m) => m.role === 'user').at(-1))
 const toolResults = (ctx: TranscriptContext) => ctx.messages.filter((m) => (m.role as string) === 'toolResult').map((m) => JSON.stringify(m))

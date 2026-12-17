@@ -4,8 +4,7 @@ import { join } from 'node:path'
 import type { Services } from './services'
 import type { QuestionRound, SubagentRun, UiBlock, UiMessage } from '@shared/types'
 import { openFix } from '@shared/types'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 export const PROBE_IDEA = [
   'Add due dates to todos.',

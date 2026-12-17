@@ -7,8 +7,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ToolTrace } from '../src/shared/types'
 import { LspManager, findOnPath, findPosition, locations, describeLocations, hoverText, javaMajor, jdtlsDataDir, lspLanguage } from '../src/main/agent/lsp'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 function tsProject() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cloth-lsp-')))

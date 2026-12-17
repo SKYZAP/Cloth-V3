@@ -9,10 +9,16 @@ on:
         description: Feature ids to run, comma-separated (empty runs every default journey)
         required: false
         default: ''
+  workflow_call:
+    inputs:
+      only:
+        description: Feature ids to run, comma-separated
+        type: string
+        required: true
 
 concurrency:
-  group: journeys
-  cancel-in-progress: false
+  group: journeys-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

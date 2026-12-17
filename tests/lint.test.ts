@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lintSource, MAX_LINES, staleCeilings } from '../scripts/lint.mjs'
+import { lintSource, MAX_LINES, staleLimits } from '../scripts/lint.mjs'
 
 const rules = (file: string, text: string) => lintSource(file, text).map((p) => p.rule)
 
@@ -55,17 +55,53 @@ describe('npm run lint', () => {
     expect(rules('src/main/x.ts', 'const s = `// not a comment`')).toEqual([])
   })
 
-  it('caps source files at MAX_LINES unless file-sizes.json lists a higher limit', () => {
+  it('caps source files at MAX_LINES unless lint-limits.json lists a higher limit', () => {
     const long = (n: number) => 'const a = 1\n'.repeat(n)
+    const size = (limits: Record<string, number>) => ({ 'size/max-lines': limits })
     expect(rules('src/main/x.ts', long(MAX_LINES))).toEqual([])
     expect(lintSource('src/main/x.ts', long(MAX_LINES + 1), {})).toMatchObject([{ rule: 'size/max-lines', line: MAX_LINES + 1 }])
-    expect(lintSource('src/main/big.ts', long(1500), { 'src/main/big.ts': 1500 })).toEqual([])
-    expect(lintSource('src/main/big.ts', long(1501), { 'src/main/big.ts': 1500 }).map((p) => p.rule)).toEqual(['size/max-lines'])
+    expect(lintSource('src/main/big.ts', long(1500), size({ 'src/main/big.ts': 1500 }))).toEqual([])
+    expect(lintSource('src/main/big.ts', long(1501), size({ 'src/main/big.ts': 1500 })).map((p) => p.rule)).toEqual(['size/max-lines'])
     expect(lintSource('tests/x.test.ts', long(MAX_LINES + 1), {})).toEqual([])
   })
 
-  it('asks to lower a limit once its file shrinks, and to drop it once the file fits or is gone', () => {
-    const sizes = { 'src/a.ts': 1500, 'src/b.ts': 1400, 'src/c.ts': 1300, 'src/d.ts': 1200 }
-    expect(staleCeilings(sizes, { 'src/a.ts': 1500, 'src/b.ts': 1350, 'src/c.ts': MAX_LINES })).toEqual({ 'src/b.ts': 1350, 'src/c.ts': null, 'src/d.ts': null })
+  it('asks to lower a limit once its file improves, and to drop it once the file fits or is gone', () => {
+    const limits = { 'size/max-lines': { 'src/a.ts': 1500, 'src/b.ts': 1400, 'src/c.ts': 1300, 'src/d.ts': 1200 }, 'errors/no-swallow': { 'src/a.ts': 3, 'src/b.ts': 2 } }
+    const measured = { 'size/max-lines': { 'src/a.ts': 1500, 'src/b.ts': 1350, 'src/c.ts': MAX_LINES }, 'errors/no-swallow': { 'src/a.ts': 3, 'src/b.ts': 0 } }
+    expect(staleLimits(limits, measured)).toEqual({ 'size/max-lines': { 'src/b.ts': 1350, 'src/c.ts': null, 'src/d.ts': null }, 'errors/no-swallow': { 'src/b.ts': null } })
+  })
+
+  it('bans swallowed errors in src, up to each file\'s limit', () => {
+    expect(lintSource('src/main/x.ts', 'try { a() } catch {}', {}).map((p) => p.rule)).toEqual(['errors/no-swallow'])
+    expect(lintSource('src/main/x.ts', 'p.catch(() => undefined)\nq.catch(() => {})\nr.catch((_e) => null)', {}).map((p) => p.rule)).toEqual(['errors/no-swallow', 'errors/no-swallow', 'errors/no-swallow'])
+    expect(lintSource('src/main/x.ts', 'p.catch((e) => log(e))\ntry { a() } catch (e) { report(e) }', {})).toEqual([])
+    expect(lintSource('src/main/x.ts', 'p.catch(() => undefined) // lint-allow errors/no-swallow: the file may not exist yet', {})).toEqual([])
+    expect(lintSource('src/main/x.ts', 'p.catch(() => undefined)\nq.catch(() => null)', { 'errors/no-swallow': { 'src/main/x.ts': 2 } })).toEqual([])
+    expect(lintSource('src/main/x.ts', 'p.catch(() => undefined)\nq.catch(() => null)', { 'errors/no-swallow': { 'src/main/x.ts': 1 } })).toHaveLength(2)
+  })
+
+  it('bans casts through unknown in src', () => {
+    expect(lintSource('src/main/x.ts', 'const a = b as unknown as C', {}).map((p) => p.rule)).toEqual(['types/no-double-cast'])
+    expect(lintSource('src/main/x.ts', 'const a = b as C\nconst d = e as unknown', {})).toEqual([])
+    expect(lintSource('tests/x.test.ts', 'const a = b as unknown as C', {})).toEqual([])
+  })
+
+  it('keeps useEffect in the hooks of lib, out of pages and components', () => {
+    expect(lintSource('src/renderer/src/pages/X.tsx', 'useEffect(() => load(), [id])', {}).map((p) => p.rule)).toEqual(['react/no-use-effect'])
+    expect(lintSource('src/renderer/src/components/X.tsx', 'React.useLayoutEffect(() => {}, [])', {}).map((p) => p.rule)).toEqual(['react/no-use-effect'])
+    expect(lintSource('src/renderer/src/lib/useAsync.ts', 'useEffect(() => load(), [id])', {})).toEqual([])
+  })
+
+  it('bans fixed sleeps in tests', () => {
+    expect(lintSource('tests/x.test.ts', 'await wait(600)\nawait new Promise((r) => setTimeout(r, 1_000))', {}).map((p) => p.rule)).toEqual(['tests/no-fixed-sleep', 'tests/no-fixed-sleep'])
+    expect(lintSource('tests/x.test.ts', 'await until(() => done)\nsetTimeout(() => emit(), 50)\nawait wait(ms)', {})).toEqual([])
+    expect(lintSource('src/main/x.ts', 'await wait(600)', {})).toEqual([])
+  })
+
+  it('points a new copy of a shared helper at the shared one', () => {
+    expect(lintSource('src/renderer/src/pages/X.tsx', 'const plural = (n: number, one: string) => one', {})).toMatchObject([{ rule: 'helpers/no-copies', message: expect.stringContaining("'@shared/text'") }])
+    expect(lintSource('tests/x.test.ts', 'export function wait(ms: number) {}', {}).map((p) => p.rule)).toEqual(['helpers/no-copies'])
+    expect(lintSource('src/shared/text.ts', 'export const plural = (n: number) => n', {})).toEqual([])
+    expect(lintSource('src/main/x.ts', 'function f() { const wait = 5; return wait }', {})).toEqual([])
   })
 })

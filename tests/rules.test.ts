@@ -7,8 +7,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ToolTrace } from '../src/shared/types'
 import { CODING_RULES, checkRules, folderNotes, globalRulesDir, loadRules, newViolations, ruleNotes } from '../src/main/agent/rules'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 const NO_DEFAULT_EXPORT = `id: no-default-export
 language: TypeScript

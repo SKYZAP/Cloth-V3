@@ -8,8 +8,7 @@ import type { ToolTrace } from '../src/shared/types'
 import { git } from '../src/main/panel/git'
 import { jobReportMessage } from '../src/main/agent/chat-text'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {

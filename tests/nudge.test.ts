@@ -6,8 +6,8 @@ import { fauxAssistantMessage } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent } from '../src/shared/types'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const nudge = (text: string) => ({ text, skills: [], agents: [], attachments: [] })
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null

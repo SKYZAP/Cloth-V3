@@ -8,6 +8,7 @@ import type { ToolTrace } from '../src/shared/types'
 import { imageSize } from '../src/main/images'
 import { isImageModelId } from '../src/main/providers/providers'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
 const PNG_3x2 = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEklEQVR4nGP4z8DAwMDAwMAAABAAAf/NSW5aAAAAAElFTkSuQmCC'
 
@@ -51,8 +52,6 @@ afterEach(() => {
   faux?.unregister()
   faux = null
 })
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 describe('image generation', () => {
   it('detects image models by id and reads PNG dimensions', () => {

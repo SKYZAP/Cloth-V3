@@ -2,8 +2,7 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Services } from '../../main/services'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 export async function runnerSmoke(win: BrowserWindow, s: Services, flowId: string, outDir: string): Promise<void> {
   mkdirSync(outDir, { recursive: true })

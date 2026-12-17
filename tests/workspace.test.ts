@@ -7,8 +7,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, PendingApproval, ToolTrace } from '../src/shared/types'
 import { buildWorkspaceTools, confine, makeDiff, type ApprovalService } from '../src/main/agent/workspace'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 function setup(access: 'read' | 'write', opts: { shell?: boolean; autoApprove?: 'none' | 'edits' | 'all' } = {}) {
   const env = makeServices()

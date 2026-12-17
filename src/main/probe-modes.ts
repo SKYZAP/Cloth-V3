@@ -4,8 +4,7 @@ import type { Services } from './services'
 import type { QuestionRound, ThinkingLevel, UiBlock, UiMessage } from '@shared/types'
 import { newOpenSpecRun } from './agent/openspec'
 import { reviewStats } from './probe-specship'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 interface Totals {
   replies: number
