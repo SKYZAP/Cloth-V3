@@ -9,6 +9,8 @@
 // Evidence: .cloth-dev/verify/<run>/evidence/<label>/<feature>-*.png|.aria.txt, results.json, results.md
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { connect } from './control-cloth.mjs'
 import { sleep } from './cdp.mjs'
 
@@ -772,6 +774,39 @@ const FEATURES = {
       expect(shownAfter.length > 0, 'clearing the filter did not bring chats back')
       return `${shownAfter.length} chats listed again after clearing`
     })
+    if (!phone) {
+      await check('done-gate', 'Spec → Ship: a Build that adds a rule problem is refused twice, then the card offers Finish anyway', async () => {
+        const root = join(tmpdir(), `cloth-done-gate-${Date.now()}`)
+        const files = { 'sgconfig.yml': 'ruleDirs: [rules]\n', 'rules/no-console.yml': 'id: no-console\nlanguage: TypeScript\nseverity: warning\nmessage: Use the logger.\nrule:\n  pattern: console.log($$$ARGS)\n', 'a.ts': 'export const a = 1\n', 'docs/specs/x/log.md': '| stage | decision | why | evidence |\n' }
+        for (const [rel, text] of Object.entries(files)) { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text) }
+        const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+        git('init', '-q'); git('config', 'user.email', 'journey@example.com'); git('config', 'user.name', 'Journey'); git('add', '-A'); git('commit', '-qm', 'base')
+        const base = git('rev-parse', '--short', 'HEAD')
+        writeFileSync(join(root, 'a.ts'), 'export const a = 1\nconsole.log(a)\n')
+        const title = `Done gate ${Date.now() % 10000}`
+        const id = await c.eval(`window.cloth.invoke('chat.create', [{ title: ${JSON.stringify(title)}, workspace: ${JSON.stringify(root)}, permissions: 'auto', knowledgeEnabled: false }]).then((r) => r.value.id)`)
+        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', base: '${base}', autoContinue: false } }])`)
+        if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
+        else await c.press('k', { meta: true })
+        await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
+        await c.send('Input.insertText', { text: title })
+        await sleep(500)
+        await c.press('Enter')
+        await c.waitFor(`(document.querySelector('main')?.innerText ?? '').includes(${JSON.stringify(title)})`, { what: 'the gate chat opens' })
+        await fill('textbox', 'Ask anything', 'Build it')
+        await click('button', 'Send message')
+        await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('Problems left')`, { timeout: 40000, what: 'the problems card' })
+        await shot('done-gate')
+        const t = await c.text('[role=log]')
+        expect(t.includes('no-console'), 'the card does not name the rule')
+        await click('button', 'Finish anyway', { exact: true })
+        const stage = await until(() => c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.find((s) => s.id === '${id}')?.workflow?.stage === 'review' || null)`), 15000)
+        expect(stage, 'Finish anyway did not start Review')
+        expect(readFileSync(join(root, 'docs/specs/x/log.md'), 'utf8').includes('Finished anyway'), 'log.md has no Finish anyway line')
+        await c.eval(`window.cloth.invoke('chat.stopWorkflow', ['${id}'])`)
+        return 'refused twice, Finish anyway reached Review and wrote log.md'
+      })
+    } else skip('done-gate', 'Spec → Ship Done gate', 'desktop layout only')
     await layoutCheck('chat')
   },
 

@@ -9,7 +9,7 @@ import { FINDING_AXES, FLOW_STAGES, flowIndex, openFix } from '@shared/types'
 import { Markdown } from '@/components/Markdown'
 import { api } from '@/lib/api'
 import { parseTicket, ticketStatus, type Ticket, type TicketStatus } from '@/lib/tickets'
-import { AXIS_NAME, fixMessage, isNothing, splitSummary } from '@/lib/stageGate'
+import { AXIS_NAME, fixMessage, isNothing, problemsMessage, splitSummary } from '@/lib/stageGate'
 import { Modal } from '@/components/ui'
 
 export const STAGE_LABEL: Record<WorkflowStage, string> = { grill: 'Grill', spec: 'Spec', tickets: 'Tickets', build: 'Build', review: 'Review', done: 'Done' }
@@ -143,6 +143,7 @@ export function StageGateCard({
   const fixed = findings.filter((f) => f.status === 'fixed').length
   const autoContinue = flow?.autoContinue !== false
   const showAuto = gate.stage === 'grill' || gate.stage === 'spec'
+  const problems = gate.problems ?? []
   const go = async (fn: () => Promise<void>) => {
     setBusy(true)
     try {
@@ -214,6 +215,22 @@ export function StageGateCard({
           ))}
         </div>
       )}
+      {problems.length > 0 && (
+        <div className="mb-3 rounded-[10px] border border-danger-line bg-danger-soft px-2.5 py-2 text-ui">
+          <h5 className="mb-1 font-semibold text-danger-hi">Problems left</h5>
+          <p className="mb-1.5 text-muted">The agent couldn’t clear these after two tries. Ask it to fix them, or finish anyway and they go in the decision log.</p>
+          {problems.map((p, i) => (
+            <pre key={i} className="selectable mt-1 whitespace-pre-wrap break-words font-mono text-caption text-fg">
+              {p}
+            </pre>
+          ))}
+        </div>
+      )}
+      {gate.ignores?.length ? (
+        <p className="mb-3 text-caption text-muted">
+          New ignore comments: <span className="font-mono text-dim">{gate.ignores.join(' · ')}</span>
+        </p>
+      ) : null}
       {gate.attention?.length ? (
         <div className="mb-3 rounded-[10px] border border-line bg-panel px-2.5 py-2 text-ui">
           <h5 className="mb-1 font-semibold text-muted">Second opinion</h5>
@@ -277,8 +294,13 @@ export function StageGateCard({
               </button>
             </>
           )}
-          <button type="button" disabled={busy} onClick={() => void go(onApprove)} className={findings.length > 0 && onFix ? SECONDARY : PRIMARY}>
-            {APPROVE[gate.stage]}
+          {problems.length > 0 && onFix && (
+            <button type="button" disabled={busy} onClick={() => void go(() => onFix(problemsMessage(problems)))} className={PRIMARY}>
+              Fix the problems
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => void go(onApprove)} className={(findings.length > 0 || problems.length > 0) && onFix ? SECONDARY : PRIMARY}>
+            {problems.length > 0 ? 'Finish anyway' : APPROVE[gate.stage]}
           </button>
           <button type="button" disabled={busy} onClick={onRevise} className={findings.length > 0 && onFix ? GHOST : SECONDARY}>
             Change something…

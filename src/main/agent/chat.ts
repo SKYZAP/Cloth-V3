@@ -5,7 +5,7 @@ import { git, repoRoot } from '../panel/git'
 import { getCurrentSystemMessage, isContextOverflow, isRecoverableLength, isRetryableAssistantError, retryDelayMs, type AssistantMessage, type ImageContent, type SystemMessage, type TextContent, type UserMessage } from '@earendil-works/pi-ai'
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ChatOrigin, ChatWorktree, ContainerSettings, Permissions, SharedSkills, SkillMode, SpecWorkflow, StageGate } from '@shared/types'
-import { handoverText, indexSpec, logFindings, nextFeatureNote, nextStage, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
+import { finishedAnyway, stageGates, workflowSaid, handoverText, indexSpec, logFindings, nextFeatureNote, nextStage, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
 import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowFinish, createWorkerTree } from './worktrees'
 import { maskStaleObservations, stripToolResults } from './strip'
 import type { MemoryScopeRef } from '@shared/memory'
@@ -908,6 +908,12 @@ export class ChatService {
         if (w && w.slug !== slug) this.update(id, { workflow: { ...w, slug } })
       },
       stageFinished: (gate) => void this.finished.set(id, gate),
+      refused: () => {
+        const w = this.get(id).workflow
+        const refusals = (w?.refusals ?? 0) + 1
+        if (w) this.update(id, { workflow: { ...w, refusals } })
+        return refusals
+      },
       openspec: () => this.get(id).openspec ?? null,
       setOpenSpec: (patch) => {
         const r = this.get(id).openspec
@@ -960,16 +966,19 @@ export class ChatService {
     const base = stage === 'build' && root ? (await git(root, ['rev-parse', '--short', 'HEAD'])).stdout.trim() || undefined : w.base
     const names = async (args: string[]) => (root ? (await git(root, args)).stdout.split('\n').map((f) => f.trim()).filter(Boolean) : [])
     const changed = stage === 'review' && base ? [...(await names(['diff', '--name-only', base])), ...(await names(['ls-files', '--others', '--exclude-standard'])).map((f) => `${f} (new, uncommitted)`)] : undefined
-    const gates = this.workflowGates(id)
+    const gates = stageGates(this.messages(id))
     const verifyGuide = workspace && (stage === 'build' || stage === 'review') ? existsSync(join(workspace, 'docs', 'verify', 'README.md')) : undefined
-    if (stage !== 'grill') this.handOver(id, handoverText({ slug: w.slug, gates, said: this.workflowSaid(id), ...(stage === 'review' && base ? { base, changed } : {}), ...(verifyGuide !== undefined ? { verifyGuide } : {}) }))
+    if (stage !== 'grill') this.handOver(id, handoverText({ slug: w.slug, gates, said: workflowSaid(this.messages(id)), ...(stage === 'review' && base ? { base, changed } : {}), ...(verifyGuide !== undefined ? { verifyGuide } : {}) }))
     if (stage === 'done' && workspace && w.slug) {
       await indexSpec(workspace, w.slug).catch((err) => this.ctx.log('chat', 'spec index failed', errorMessage(err)))
       const findings = gates.find((g) => g.stage === 'review')?.findings ?? []
       await logFindings(workspace, w.slug, findings).catch((err) => this.ctx.log('chat', 'findings log failed', errorMessage(err)))
     }
+    const anyway = gates.find((g) => g.stage === w.stage)?.problems ?? []
+    if (anyway.length && workspace) await appendFeatureLog(workspace, w.slug, finishedAnyway(w.stage, anyway)).catch(warned('writing the feature log'))
     const model = w.squadId && this.agents ? squadModel(this.ctx.kv, this.agents, w.squadId, stage) : null
-    const session = this.update(id, { workflow: { ...w, stage, ...(base ? { base } : {}) }, ...(model ? { model } : {}) })
+    const { refusals: _, ...kept } = w
+    const session = this.update(id, { workflow: { ...kept, stage, ...(base ? { base } : {}) }, ...(model ? { model } : {}) })
     if (stage === 'done') this.wrapping.add(id)
     await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug) }, { type: 'text', text: stageText(stage) }], timestamp: Date.now() }, '')
     return session
@@ -981,25 +990,6 @@ export class ChatService {
     this.ctx.db.prepare('UPDATE sessions SET messages = ?, archive = ?, updated_at = ? WHERE id = ?').run('[]', JSON.stringify([...this.archive(id), ...raw]), Date.now(), id)
     this.ctx.kv.set('compactedAt:' + id, Date.now())
     this.carry.set(id, handover)
-  }
-
-  private workflowGates(id: string): StageGate[] {
-    const ui = this.messages(id)
-    const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
-    const latest = new Map<string, StageGate>()
-    for (const m of ui.slice(start)) for (const b of m.blocks) if (b.type === 'tool' && b.trace.stageGate && b.trace.status !== 'error') latest.set(b.trace.stageGate.stage, b.trace.stageGate)
-    return [...latest.values()]
-  }
-
-  private workflowSaid(id: string): string[] {
-    const ui = this.messages(id)
-    const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
-    const text = (m: UiMessage) => m.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n').trim()
-    return ui
-      .slice(start)
-      .filter((m) => m.role === 'user' && !m.planApproval && (!m.workflowStage || (m.workflowStage === 'grill' && text(m) !== stageText('grill'))))
-      .map(text)
-      .filter(Boolean)
   }
 
   private saidSinceDone(id: string): string[] {

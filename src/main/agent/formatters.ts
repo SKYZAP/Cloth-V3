@@ -283,43 +283,74 @@ function brief(output: string, root: string, max = 12): string {
   return lines.length > max ? [...lines.slice(0, max), `… ${lines.length - max} more lines`].join('\n') : lines.join('\n')
 }
 
-export async function checkChanged(
-  root: string,
-  absFiles: string[],
-  checks: CodeChecks,
-  opts: { toolsDir: string | null; run?: Runner; signal?: AbortSignal } = { toolsDir: null }
-): Promise<string[]> {
-  const rel = absFiles.map((f) => relative(root, f).split(sep).join('/')).filter((f) => f && !f.startsWith('..'))
-  if (!rel.length || checks.when !== 'cloth') return []
+interface CheckOpts {
+  toolsDir: string | null
+  run?: Runner
+  signal?: AbortSignal
+}
+
+interface ToolOutcome {
+  name: string
+  files: string[]
+  failed: boolean
+  output: string
+  fixed: string[]
+  timedOut: boolean
+}
+
+async function runChecks(root: string, rel: string[], checks: CodeChecks, opts: CheckOpts): Promise<{ outcomes: ToolOutcome[]; missing: string[] }> {
   const { runs, missing } = plan(root, rel, checks, opts.toolsDir)
   const run = opts.run ?? runTool
-  const notes: string[] = missing.map((m) => `${m.name} is set up in this folder but isn't installed, so ${m.files.join(', ')} weren't checked with it. Install the folder's dependencies to use it.`)
+  const outcomes: ToolOutcome[] = []
   for (const r of runs) {
     const before = new Map<string, string>()
     if (checks.fix) for (const f of r.files) before.set(f, await readFile(join(root, f), 'utf8').catch(absent('')))
     const outputs: string[] = []
     let failed = false
-    let stopped = false
+    let timedOut = false
     for (const args of r.runs) {
       const res = await run(r.launch, args, root, r.tool.timeout ?? 30, opts.signal)
       if (res.timedOut) {
-        notes.push(`${r.tool.name} took too long and was stopped.`)
-        stopped = true
+        timedOut = true
         break
       }
       if (!res.ok || (r.tool.id === 'gofmt' && !checks.fix && res.output)) failed = true
       if (res.output) outputs.push(res.output)
     }
-    if (stopped) continue
-    let changed: string[] = []
-    if (checks.fix) {
-      for (const f of r.files) if ((await readFile(join(root, f), 'utf8').catch(absent(''))) !== before.get(f)) changed.push(f)
-      if (changed.length) notes.push(`${r.tool.name} fixed ${changed.join(', ')}. Read ${changed.length === 1 ? 'it' : 'them'} again before editing ${changed.length === 1 ? 'it' : 'them'} further.`)
+    const fixed: string[] = []
+    if (checks.fix && !timedOut) for (const f of r.files) if ((await readFile(join(root, f), 'utf8').catch(absent(''))) !== before.get(f)) fixed.push(f)
+    outcomes.push({ name: r.tool.name, files: r.files, failed, output: brief(outputs.join('\n'), root) || '(no details)', fixed, timedOut })
+  }
+  return { outcomes, missing: missing.map((m) => `${m.name} is set up in this folder but isn't installed, so ${m.files.join(', ')} weren't checked with it. Install the folder's dependencies to use it.`) }
+}
+
+const relFiles = (root: string, absFiles: string[]) => absFiles.map((f) => relative(root, f).split(sep).join('/')).filter((f) => f && !f.startsWith('..'))
+
+export async function checkChanged(root: string, absFiles: string[], checks: CodeChecks, opts: CheckOpts = { toolsDir: null }): Promise<string[]> {
+  const rel = relFiles(root, absFiles)
+  if (!rel.length || checks.when !== 'cloth') return []
+  const { outcomes, missing } = await runChecks(root, rel, checks, opts)
+  const notes = [...missing]
+  for (const o of outcomes) {
+    if (o.timedOut) {
+      notes.push(`${o.name} took too long and was stopped.`)
+      continue
     }
-    if (failed) notes.push(`${r.tool.name} found problems${checks.fix ? ' it couldn’t fix' : ''}:\n${brief(outputs.join('\n'), root) || '(no details)'}`)
-    else if (!changed.length) notes.push(`✓ ${r.tool.name}: ${r.files.join(', ')} ${r.files.length === 1 ? 'is' : 'are'} ${checks.fix ? 'already formatted' : 'clean'}`)
+    if (o.fixed.length) notes.push(`${o.name} fixed ${o.fixed.join(', ')}. Read ${o.fixed.length === 1 ? 'it' : 'them'} again before editing ${o.fixed.length === 1 ? 'it' : 'them'} further.`)
+    if (o.failed) notes.push(`${o.name} found problems${checks.fix ? ' it couldn’t fix' : ''}:\n${o.output}`)
+    else if (!o.fixed.length) notes.push(`✓ ${o.name}: ${o.files.join(', ')} ${o.files.length === 1 ? 'is' : 'are'} ${checks.fix ? 'already formatted' : 'clean'}`)
   }
   return notes
+}
+
+export async function checkProblems(root: string, absFiles: string[], checks: CodeChecks, opts: CheckOpts = { toolsDir: null }): Promise<{ problems: string[]; notes: string[] }> {
+  const rel = relFiles(root, absFiles)
+  if (!rel.length) return { problems: [], notes: [] }
+  const { outcomes, missing } = await runChecks(root, rel, { ...checks, fix: false }, opts)
+  return {
+    problems: outcomes.filter((o) => o.failed && !o.timedOut).map((o) => `${o.name} found problems:\n${o.output}`),
+    notes: [...missing, ...outcomes.filter((o) => o.timedOut).map((o) => `${o.name} took too long and was stopped, so it was not checked.`)]
+  }
 }
 
 export function agentInstruction(root: string, checks: CodeChecks, toolsDir: string | null): string | null {

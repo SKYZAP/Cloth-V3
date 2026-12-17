@@ -1,4 +1,4 @@
-import type { ReviewFinding, SpecWorkflow, StageGate, WorkflowStage } from '@shared/types'
+import type { ReviewFinding, SpecWorkflow, StageGate, UiMessage, WorkflowStage } from '@shared/types'
 import { FLOW_STAGES } from '@shared/types'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -88,6 +88,28 @@ export async function openTickets(dir: string): Promise<string[]> {
     if (/^\s*[-*]\s*\[ \]/m.test(text)) out.push((/^(\d+)/.exec(name)?.[1] ?? name.replace(/\.md$/, '')).padStart(2, '0'))
   }
   return out
+}
+
+export function finishedAnyway(stage: WorkflowStage, problems: string[]): string {
+  const what = problems.map((p) => p.split('\n')[0].replace(/\|/g, '\\|')).join('; ')
+  return `| ${stage === 'build' ? 'Build' : 'Review'} | Finished anyway with ${problems.length} ${problems.length === 1 ? 'problem' : 'problems'} the Done gate found | The person chose to | ${what} |`
+}
+
+export function stageGates(ui: UiMessage[]): StageGate[] {
+  const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
+  const latest = new Map<string, StageGate>()
+  for (const m of ui.slice(start)) for (const b of m.blocks) if (b.type === 'tool' && b.trace.stageGate && b.trace.status !== 'error') latest.set(b.trace.stageGate.stage, b.trace.stageGate)
+  return [...latest.values()]
+}
+
+export function workflowSaid(ui: UiMessage[]): string[] {
+  const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
+  const text = (m: UiMessage) => m.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n').trim()
+  return ui
+    .slice(start)
+    .filter((m) => m.role === 'user' && !m.planApproval && (!m.workflowStage || (m.workflowStage === 'grill' && text(m) !== stageText('grill'))))
+    .map(text)
+    .filter(Boolean)
 }
 
 export const STAGE_OPEN = '<workflow-stage name="'

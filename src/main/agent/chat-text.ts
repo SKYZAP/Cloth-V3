@@ -6,7 +6,7 @@ import type { ContextSliceKey, SubagentRun } from '@shared/types'
 import { FILE_OPEN } from './attachments'
 
 export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | null | undefined): boolean {
-  if (!gate || !flow || flow.autoContinue === false) return false
+  if (!gate || !flow || flow.autoContinue === false || gate.problems?.length) return false
   if (gate.stage === 'spec' || gate.stage === 'tickets') return true
   if (gate.stage === 'build') return true
   if (gate.stage === 'review') return !(gate.findings ?? []).some(openFix)

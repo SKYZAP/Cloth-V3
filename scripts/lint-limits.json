@@ -162,8 +162,8 @@
   },
   "size/max-lines": {
     "src/main/run/run.ts": 1559,
-    "src/main/agent/tools.ts": 1534,
-    "src/main/agent/chat.ts": 1493,
+    "src/main/agent/tools.ts": 1485,
+    "src/main/agent/chat.ts": 1483,
     "src/main/boards/boards.ts": 1477,
     "src/renderer/src/pages/Swatches.tsx": 1443,
     "src/renderer/src/pages/Settings.tsx": 1340,
@@ -222,7 +222,7 @@
   },
   "types/no-double-cast": {
     "src/main/agent/chat-messages.ts": 10,
-    "src/main/agent/tools.ts": 6,
+    "src/main/agent/tools.ts": 5,
     "src/main/agent/runtime.ts": 5,
     "src/main/agent/task-tool.ts": 5,
     "src/main/rag/rag.ts": 5,

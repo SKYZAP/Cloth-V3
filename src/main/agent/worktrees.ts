@@ -1,3 +1,4 @@
+import { LIMITS_PATH } from '@shared/limits'
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { appendFile, copyFile, lstat, mkdir, rm, rmdir, symlink, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -96,7 +97,7 @@ export async function commitWorkflowFinish(workspace: string, slug: string | nul
   if (!root) return null
   const sub = subfolder(root, workspace).split(sep).join('/')
   const at = (p: string) => (sub ? `${sub}/${p}` : p)
-  const paths = [...new Set(['GLOSSARY.md', 'GLOSSARY-MAP.md', 'docs/adr', 'docs/verify', 'docs/specs/README.md', 'docs/specs/FINDINGS.md', ...(slug ? [`docs/specs/${slug}`] : []), ...files].map((p) => at(p.replace(/\\/g, '/').replace(/^\.\//, ''))))]
+  const paths = [...new Set(['GLOSSARY.md', 'GLOSSARY-MAP.md', 'docs/adr', 'docs/verify', 'docs/specs/README.md', 'docs/specs/FINDINGS.md', LIMITS_PATH, ...(slug ? [`docs/specs/${slug}`] : []), ...files].map((p) => at(p.replace(/\\/g, '/').replace(/^\.\//, ''))))]
   return serial(root, async () => {
     const out = (await run(root, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', ...paths])).split('\0').filter(Boolean)
     const dirty = out.map((l) => l.slice(3))

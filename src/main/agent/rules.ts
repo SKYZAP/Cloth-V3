@@ -1,3 +1,4 @@
+import type { Counts } from '@shared/limits'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { parse, type NapiConfig } from '@ast-grep/napi'
@@ -151,7 +152,64 @@ function matchRules(rel: string, source: string, rules: CodeRule[]): { violation
       warn(`checking the rule ${r.id}`, err)
     }
   }
-  return found.sort((a, b) => a.violation.line - b.violation.line)
+  const lines = source.split(/\r?\n/)
+  return found.filter(({ violation: v }) => !ignored(lines[v.line - 2], v.rule) && !ignored(lines[v.line - 1], v.rule)).sort((a, b) => a.violation.line - b.violation.line)
+}
+
+const IGNORE = /ast-grep-ignore(?::\s*([\w\s,/-]+))?/
+
+function ignored(line: string | undefined, rule: string): boolean {
+  const m = line ? IGNORE.exec(line) : null
+  if (!m) return false
+  return !m[1] || m[1].split(',').map((r) => r.trim()).includes(rule)
+}
+
+export interface ChangedFile {
+  rel: string
+  before: string | null
+  after: string | null
+}
+
+export interface ChangeProblems {
+  added: { rel: string; violation: RuleViolation }[]
+  before: Counts
+  after: Counts
+  ignoresAdded: string[]
+}
+
+function tally(counts: Counts, rel: string, found: { violation: RuleViolation }[]): void {
+  for (const { violation } of found) {
+    counts[violation.rule] ??= {}
+    counts[violation.rule][rel] = (counts[violation.rule][rel] ?? 0) + 1
+  }
+}
+
+const ignoreLines = (text: string | null) => (text ?? '').split(/\r?\n/).map((l, i) => ({ line: i + 1, text: l.trim() })).filter((l) => IGNORE.test(l.text))
+
+export function changeProblems(files: ChangedFile[], rules: CodeRule[]): ChangeProblems {
+  const before: Counts = {}
+  const after: Counts = {}
+  const existing = new Map<string, number>()
+  const now: { rel: string; violation: RuleViolation; text: string }[] = []
+  const ignoresAdded: string[] = []
+  for (const f of files) {
+    const was = f.before === null ? [] : matchRules(f.rel, f.before, rules)
+    const is = f.after === null ? [] : matchRules(f.rel, f.after, rules)
+    tally(before, f.rel, was)
+    tally(after, f.rel, is)
+    for (const { violation, text } of was) existing.set(`${violation.rule}\0${text}`, (existing.get(`${violation.rule}\0${text}`) ?? 0) + 1)
+    now.push(...is.map((m) => ({ ...m, rel: f.rel })))
+    const old = new Set(ignoreLines(f.before).map((l) => l.text))
+    ignoresAdded.push(...ignoreLines(f.after).filter((l) => !old.has(l.text)).map((l) => `${f.rel}:${l.line}`))
+  }
+  const added: ChangeProblems['added'] = []
+  for (const { rel, violation, text } of now) {
+    const key = `${violation.rule}\0${text}`
+    const left = existing.get(key) ?? 0
+    if (left > 0) existing.set(key, left - 1)
+    else added.push({ rel, violation })
+  }
+  return { added, before, after, ignoresAdded }
 }
 
 export function newViolations(rel: string, before: string | null, after: string, rules: CodeRule[]): RuleViolation[] {
