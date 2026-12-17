@@ -26,9 +26,11 @@ with a case in `tests/lint.test.ts` instead of writing it here.
 ## Proving a change works
 
 - Logic: a test that calls the public function and checks what it returns or stores, not how it gets there.
-- Anything a user sees: drive the built app with the verify-cloth skill (`.claude/skills/verify-cloth`) and give
-  the evidence folder. When the UI changes, update that feature's file in `features/` and its journey in the same
-  change. The only mock is the LLM (`scripts/mock-llm.mjs`).
+- Anything a user sees: `npm run verify -- --only <feature>` builds the app, drives it through that feature's
+  journey and prints where the evidence is (feature ids in `.claude/skills/verify-cloth/features/map.json`; the
+  skill there explains the rest). When the UI changes, update that feature's file in `features/` and its journey
+  in the same change; CI warns on a pull request when you don't. The only mock is the LLM (`scripts/mock-llm.mjs`).
+  Every journey runs nightly on Linux (`.github/workflows/journeys.yml`).
 - Never touch the user's own Cloth: `~/.cloth`, its userData folder or port 7811.
 - When the code changes how a feature works, update its spec in `docs/cloth/`.
 

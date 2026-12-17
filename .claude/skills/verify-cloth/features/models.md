@@ -13,7 +13,7 @@ model, and the Local, Arena and Evals tabs.
 - `add-provider-dialog` the dialog lists provider kinds (OpenAI, Anthropic, LM Studio, Ollama, …) and cancels.
 - `tab-local`, `tab-arena`, `tab-evals`, `tab-library` each tab renders.
 - `local-table` Models › Local lists every local model in one table, whichever engine runs it (Cloth's llama.cpp
-  runners and Lemonade Server's models on this PC), grouped Running / On this PC, with All / Running / On disk
+  runners and Lemonade Server's models on this PC), grouped Loaded / On this PC, with All / Loaded / On disk
   filters. Lemonade's catalog is in Add local model (Hugging Face / Lemonade catalog switch while Lemonade runs).
 - `local-settings` choosing a model opens its settings panel beside the table (stacked under it on narrow windows
   and phones): llama.cpp models get Memory, Context, Hardware, Speed, Reasoning, Sampling, Server; Lemonade models
@@ -42,8 +42,8 @@ Preconditions:
 
 ## Gotchas
 
-- Models › Local may show a **Lemonade Server already running on this Mac** (state "Running (not started by
-  Cloth)", port 13305), even in the isolated instance: it is the user's own. Never press Load, Unload, Download,
+- Models › Local may show a **Lemonade Server already running on this computer** (state "Running (external)",
+  port 13305), even in the isolated instance: it is the user's own. Never press Load, Unload, Download,
   Delete, Disconnect or Save server settings there. Its log tab says Cloth can't read an external server's output.
 - The memory bar uses the live usage poll (every 5 s): a just-started model shows up a few seconds later.
 

@@ -672,10 +672,10 @@ const FEATURES = {
     await click('button', 'Local', { exact: true, within: 'main' })
     await sleep(800)
     let localRow = null
-    await check('local-table', 'Local: one table lists every local model, with All / Running / On disk filters', async () => {
+    await check('local-table', 'Local: one table lists every local model, with All / Loaded / On disk filters', async () => {
       localRow = await until(() => c.eval(`document.querySelector('section[aria-label="Local models"] tbody td button')?.innerText.split('\\n')[0].trim() || null`), 10000)
       expect(localRow, 'no model rows')
-      for (const f of ['All', 'Running', 'On disk']) expect(await c.eval(`[...document.querySelectorAll('[role=group][aria-label=Show] button')].some((b) => b.innerText.startsWith(${JSON.stringify(f)}))`), `no ${f} filter`)
+      for (const f of ['All', 'Loaded', 'On disk']) expect(await c.eval(`[...document.querySelectorAll('[role=group][aria-label=Show] button')].some((b) => b.innerText.startsWith(${JSON.stringify(f)}))`), `no ${f} filter`)
       const n = await c.eval(`document.querySelectorAll('section[aria-label="Local models"] tbody td button').length`)
       return `${n} models; first ${localRow}`
     })
@@ -1211,4 +1211,4 @@ writeFileSync(join(out, 'results.md'), md)
 const tally = results.reduce((a, r) => ((a[r.status] = (a[r.status] ?? 0) + 1), a), {})
 console.log(`[journeys] ${label}: ${JSON.stringify(tally)} → ${join(out, 'results.md')}`)
 c.close()
-process.exit(0)
+process.exit(tally.fail ? 1 : 0)
