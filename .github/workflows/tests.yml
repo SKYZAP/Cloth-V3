@@ -92,3 +92,14 @@ jobs:
     uses: ./.github/workflows/journeys.yml
     with:
       only: ${{ needs.feature-map.outputs.features }}
+
+  gate:
+    name: Pull request checks
+    if: always() && github.event_name == 'pull_request'
+    needs: [feature-map, fix-tests, journeys]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when a fix lacks its test or a touched journey failed
+        run: |
+          echo 'feature map: ${{ needs.feature-map.result }}, fix tests: ${{ needs.fix-tests.result }}, journeys: ${{ needs.journeys.result }}'
+          test '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}' = 'false'
