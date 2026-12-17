@@ -20,7 +20,7 @@ import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import { Button, Chip, Input, Select, Spinner, Switch, confirmAction } from './ui'
 import { Logo } from './Logo'
-import { armSpecShip } from '@/pages/Chat'
+import { armSpecShip } from '@/pages/chat/state'
 
 /*
  * First-run setup: a modal over the app that walks through a model, the main folder, languages, a tools

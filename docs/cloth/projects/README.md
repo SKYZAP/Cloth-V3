@@ -7,7 +7,7 @@ A project groups chats. It can give them a shared folder, instructions, a design
 | File | Role |
 |---|---|
 | `src/main/agent/projects.ts` | `ProjectService`: CRUD, `chatConfig`, `instructions`, the built-in Automation project, migrations |
-| `src/shared/types.ts` | `Project`, `ProjectDefaults`, `PROJECT_COLORS` |
+| `src/shared/types/projects.ts` | `Project`, `ProjectDefaults`, `PROJECT_COLORS` |
 | `src/renderer/src/pages/chat/Projects.tsx` | Project editor (name, colour, folder, instructions, design system, defaults) |
 | `src/renderer/src/pages/Chat.tsx` | Project groups in the chat list: headings, collapse, heading menu, drop target |
 | `src/renderer/src/pages/chat/Switcher.tsx` | Project picker in the chat header |

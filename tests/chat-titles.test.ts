@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { fauxAssistantMessage, type TranscriptContext } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent } from '../src/shared/types'
-import { cleanTitle } from '../src/main/agent/chat'
+import { cleanTitle } from '../src/main/agent/chat-text'
 import { fuzzyBest, fuzzyMatch } from '../src/renderer/src/lib/fuzzy'
 import { makeServices } from './helpers'
 

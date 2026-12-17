@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { toUiMessages } from '../src/main/agent/chat'
+import { toUiMessages } from '../src/main/agent/chat-messages'
 
 const user = { role: 'user', content: [{ type: 'text', text: 'Fix the bug' }], timestamp: 1 } as unknown as AgentMessage
 const call = (stopReason?: string) =>

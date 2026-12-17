@@ -1,0 +1,17 @@
+{
+  "src/main/agent/chat.ts": 1720,
+  "src/main/run/run.ts": 1704,
+  "src/main/agent/tools.ts": 1625,
+  "src/main/boards/boards.ts": 1608,
+  "src/renderer/src/pages/Swatches.tsx": 1454,
+  "src/renderer/src/pages/Settings.tsx": 1377,
+  "src/renderer/src/pages/chat/ChatView.tsx": 1366,
+  "src/renderer/src/pages/models/LocalModelInspector.tsx": 1315,
+  "src/renderer/src/pages/Boards.tsx": 1207,
+  "src/main/providers/providers.ts": 1196,
+  "src/main/agent/runtime.ts": 1143,
+  "src/renderer/src/components/Onboarding.tsx": 1097,
+  "src/main/workflows/workflows.ts": 1087,
+  "src/main/agent/workspace.ts": 1070,
+  "src/renderer/src/pages/Knowledge.tsx": 1024
+}

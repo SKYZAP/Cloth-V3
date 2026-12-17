@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lintSource } from '../scripts/lint.mjs'
+import { lintSource, MAX_LINES, staleCeilings } from '../scripts/lint.mjs'
 
 const rules = (file: string, text: string) => lintSource(file, text).map((p) => p.rule)
 
@@ -44,5 +44,19 @@ describe('npm run lint', () => {
     const [p] = lintSource('src/main/x.ts', 'const a = 1\nlet b: any')
     expect(p).toMatchObject({ rule: 'types/no-any', line: 2, column: 8 })
     expect(p.message).toMatch(/unknown/)
+  })
+
+  it('caps source files at MAX_LINES unless file-sizes.json lists a higher limit', () => {
+    const long = (n: number) => 'const a = 1\n'.repeat(n)
+    expect(rules('src/main/x.ts', long(MAX_LINES))).toEqual([])
+    expect(lintSource('src/main/x.ts', long(MAX_LINES + 1), {})).toMatchObject([{ rule: 'size/max-lines', line: MAX_LINES + 1 }])
+    expect(lintSource('src/main/big.ts', long(1500), { 'src/main/big.ts': 1500 })).toEqual([])
+    expect(lintSource('src/main/big.ts', long(1501), { 'src/main/big.ts': 1500 }).map((p) => p.rule)).toEqual(['size/max-lines'])
+    expect(lintSource('tests/x.test.ts', long(MAX_LINES + 1), {})).toEqual([])
+  })
+
+  it('asks to lower a limit once its file shrinks, and to drop it once the file fits or is gone', () => {
+    const sizes = { 'src/a.ts': 1500, 'src/b.ts': 1400, 'src/c.ts': 1300, 'src/d.ts': 1200 }
+    expect(staleCeilings(sizes, { 'src/a.ts': 1500, 'src/b.ts': 1350, 'src/c.ts': MAX_LINES })).toEqual({ 'src/b.ts': 1350, 'src/c.ts': null, 'src/d.ts': null })
   })
 })

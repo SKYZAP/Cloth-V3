@@ -301,7 +301,7 @@ After that the app quits. Docker containers are stopped by name, never pruned.
 
 ## Conventions worth knowing
 
-- **One feature, one service class** in `src/main/<area>`, with its types in `src/shared/types.ts` and its API
+- **One feature, one service class** in `src/main/<area>`, with its types in `src/shared/types/<area>.ts` (all re-exported by `src/shared/types.ts`) and its API
   in `shared/api.ts`.
 - **Pure logic goes in `src/shared/`** so both sides and the tests can import it without Electron. For example
   `chat-order.ts`, `permissions.ts`, `panel-stack.ts`.

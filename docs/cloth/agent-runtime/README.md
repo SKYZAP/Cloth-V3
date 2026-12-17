@@ -10,7 +10,7 @@ tool with the conditions it's offered under.
 
 | File | Role |
 |---|---|
-| `src/main/agent/chat.ts › AgentRuntime` | `systemPrompt()`, `toolset()`, `createAgent()`, `setup()` (token cost per tool and skill), `tryTool()`, the `task`/`generate_image`/swatch/mockup/theme/computer tools |
+| `src/main/agent/runtime.ts › AgentRuntime` | `systemPrompt()`, `toolset()`, `createAgent()`, `setup()` (token cost per tool and skill), `tryTool()`, the `generate_image`/swatch/mockup/theme/computer tools (`task` is in `task-tool.ts`) |
 | `src/main/agent/tools.ts` | `ToolScope`, the `BUILTINS` table (each entry has a `when(ctx)` condition), `buildTools()`, usage wrapping |
 | `src/main/agent/workspace.ts` | Folder tools: `read`, `ls`, `find`, `grep`, `write`, `edit`, `ast_grep`, `ast_edit`, `lsp`, `git_diff`, `bash`/`powershell`, `shell_output`, `shell_stop`. Path confinement, the change pipeline, `ApprovalService`, `CheckpointStore` |
 | `src/main/agent/shell.ts` | Git Bash discovery, a working folder that carries over between commands, `BackgroundShells`, `terminal_read` |

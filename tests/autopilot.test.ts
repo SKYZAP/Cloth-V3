@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReviewFinding, SpecWorkflow, StageGate } from '../src/shared/types'
-import { autoAdvances, workflowReport } from '../src/main/agent/chat'
+import { autoAdvances, workflowReport } from '../src/main/agent/chat-text'
 import { findingsLogLines, handoverText, stageNote, workflowSection } from '../src/main/agent/workflow'
 
 const flow = (extra: Partial<SpecWorkflow> = {}): SpecWorkflow => ({ kind: 'spec-ship', stage: 'review', slug: 'due-dates', ...extra })

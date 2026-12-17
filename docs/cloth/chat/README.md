@@ -16,12 +16,18 @@ What the agent can *do* inside a turn is covered elsewhere:
 
 | File | Role |
 |---|---|
-| `src/main/agent/chat.ts` (2,600 lines) | `ChatService` (sessions, runs, queue, titles, rewind) and `AgentRuntime` (system prompt, tool scope, building the pi `Agent`). Also `toUiMessages()`, which turns stored messages into UI messages |
+| `src/main/agent/chat.ts` | `ChatService`: sessions, runs, queue, titles, rewind |
+| `src/main/agent/runtime.ts` | `AgentRuntime`: system prompt, tool scope, building the pi `Agent` |
+| `src/main/agent/chat-messages.ts` | `toUiMessages()`, which turns stored messages into UI messages |
+| `src/main/agent/chat-text.ts` | Markers in user messages (skills, agents, plan approval, job reports) and titles |
+| `src/main/agent/session-config.ts` | What a chat stores and the defaults it starts from |
 | `src/main/agent/compaction.ts` | Summarising: budget, where to cut, the summary prompt, carrying the summary |
 | `src/main/agent/attachments.ts` | Attachments to model content (images, text, PDF/DOCX/HTML extraction) |
-| `src/shared/types.ts` | `ChatSession`, `UiMessage`, `UiBlock`, `ToolTrace`, `ChatEvent`, `ContextUsage`, `NudgeInput` |
+| `src/shared/types/chat.ts` | `ChatSession`, `UiMessage`, `UiBlock`, `ToolTrace`, `ChatEvent`, `ContextUsage`, `NudgeInput` |
 | `src/shared/chat-order.ts` | `ordered()`: the order chats show in within a group |
-| `src/renderer/src/pages/Chat.tsx` | Chat list (groups, drag, context menu) and `ChatView` (transcript, composer, header) |
+| `src/renderer/src/pages/Chat.tsx` | Chat list: groups, drag, context menu |
+| `src/renderer/src/pages/chat/ChatView.tsx` | One open chat: header, transcript, composer |
+| `src/renderer/src/pages/chat/Transcript.tsx` | User and assistant turns, token counts, the summary divider |
 | `src/renderer/src/pages/chat/*` | Header switcher (`Switcher.tsx`), side panel tabs, composer bar, plan and stage cards |
 | `src/renderer/src/lib/queue.ts` | Messages queued while a chat is busy, and nudges |
 | `src/renderer/src/lib/drafts.ts` | Unsent message box per chat; drafts handed over from Boards |

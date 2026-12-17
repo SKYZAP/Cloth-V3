@@ -11,7 +11,8 @@ Both are picked from the mode switch in the composer bar (Chat / Spec → Ship /
 | File | Role |
 |---|---|
 | `src/main/agent/workflow.ts` | Stage texts (`COMMON`, `STAGES`), `nextStage`, `docsOnly`/`isDocPath`, `workflowSection`, handover text, spec index line, findings log |
-| `src/main/agent/chat.ts` | `startWorkflow`, `advanceWorkflow`, `handOver`, `workflowGates`, `autoAdvances`, `workflowReport`, `indexSpec`, `logFindings`, the wrap-up commit in `run()`'s `finally` |
+| `src/main/agent/chat-text.ts` | `autoAdvances`, `workflowReport` |
+| `src/main/agent/chat.ts` | `startWorkflow`, `advanceWorkflow`, `handOver`, `workflowGates`, `indexSpec`, `logFindings`, the wrap-up commit in `run()`'s `finally` |
 | `src/main/agent/tools.ts` | `ask_questions`, `finish_stage`, `openspec`, `openspec_step` |
 | `src/main/agent/worktrees.ts` | Worker worktrees: create, finish (commit and merge), park, copy working changes for verifiers, clean-up, final commits |
 | `src/main/agent/checks.ts` | Verifier report format; see [agents-and-subagents](../agents-and-subagents/README.md) |

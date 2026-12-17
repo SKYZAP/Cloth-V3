@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { RESULT_STRIPPED, stripToolResults } from '../src/main/agent/strip'
-import { toUiMessages } from '../src/main/agent/chat'
+import { toUiMessages } from '../src/main/agent/chat-messages'
 
 const big = 'x'.repeat(2000)
 const call = (id: string, ts: number): AgentMessage =>

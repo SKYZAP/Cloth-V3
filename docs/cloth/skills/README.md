@@ -13,7 +13,8 @@ other tools, installs from the skills.sh registry, and checks them for quality a
 | `src/main/skills/insights.ts` | `SkillInsights`: usage stats, quality checks, safety scan, trigger checks |
 | `src/main/skills/builtin.ts` | Skills Cloth ships (`verify-guide`), seeded once |
 | `src/main/agent/tools.ts` | `skill_list`, `skill_use`, `skill_create` |
-| `src/main/agent/chat.ts` | `/skill` invocation blocks, Always skills in the system prompt |
+| `src/main/agent/chat-text.ts` | `/skill` invocation blocks |
+| `src/main/agent/runtime.ts` | Always skills in the system prompt |
 | `src/renderer/src/pages/Skills.tsx`, `pages/skills/*`, `pages/chat/slash.tsx` | Skills page; the `/` picker in the message box |
 
 ## Storage

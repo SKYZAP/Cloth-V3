@@ -8,7 +8,7 @@ import { registerFauxProvider, streamSimple } from '@earendil-works/pi-ai/compat
 import { chunkText, cleanHeading } from '../src/main/rag/chunker'
 import { executeGraph, renderTemplate, topoSort } from '../src/main/workflows/engine'
 import { parseSkillMd, serializeSkillMd } from '../src/main/skills/skills'
-import { toUiMessages } from '../src/main/agent/chat'
+import { toUiMessages } from '../src/main/agent/chat-messages'
 import { parseJsonLoose } from '../src/main/core/llm-json'
 import { extractHtml, loadUrl, needsRendering } from '../src/main/rag/extract'
 import type { WorkflowNode } from '../src/shared/types'

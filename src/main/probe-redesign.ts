@@ -389,7 +389,7 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
   if (pages.includes('Jobs')) {
     // A chat that started two background jobs: one reported back, one still has its own chat open.
     const { mkdirSync } = await import('node:fs')
-    const { jobReportMessage } = await import('./agent/chat')
+    const { jobReportMessage } = await import('./agent/chat-text')
     const jws = join(outDir, 'jobs-ws')
     mkdirSync(jws, { recursive: true })
     const t0 = Date.now() - 600_000
@@ -447,7 +447,7 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     // A background job that finished on a branch of its own: its report, with Merge…, and its chat, with the branch panel.
     const { mkdirSync, rmSync } = await import('node:fs')
     const { execFileSync } = await import('node:child_process')
-    const { jobReportMessage } = await import('./agent/chat')
+    const { jobReportMessage } = await import('./agent/chat-text')
     const ws = join(outDir, 'jobmerge-ws')
     rmSync(ws, { recursive: true, force: true })
     mkdirSync(join(ws, 'tests'), { recursive: true })

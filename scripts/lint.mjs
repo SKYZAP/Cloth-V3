@@ -4,13 +4,15 @@
 // A line that must break a rule says why on the line above (or at its end):
 //   // lint-allow types/no-any: linkedom's DOM has no types in the main process
 import { Lang, parse } from '@ast-grep/napi'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const MAIN = join(ROOT, 'src', 'main') + sep
+const SIZES = join(ROOT, 'scripts', 'file-sizes.json')
+export const MAX_LINES = 1000
 const NODE_BUILTINS = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]))
 
 const under = (file, ...dirs) => dirs.some((d) => file.startsWith(join(ROOT, d) + sep))
@@ -33,8 +35,16 @@ const RULES = {
   'types/no-ts-ignore': {
     applies: () => true,
     message: 'Fix the type error instead of silencing it; if a library is wrong, wrap it in one typed function.'
+  },
+  'size/max-lines': {
+    applies: (file) => under(file, 'src'),
+    message: `Split this file by what each part does. Files over ${MAX_LINES} lines are listed in scripts/file-sizes.json and may only shrink.`
   }
 }
+
+let ceilings
+const loadCeilings = () => (ceilings ??= existsSync(SIZES) ? JSON.parse(readFileSync(SIZES, 'utf8')) : {})
+const lineCount = (lines) => lines.length - (lines.at(-1) === '' ? 1 : 0)
 
 function specifiers(root) {
   const out = []
@@ -55,7 +65,7 @@ function allowed(lines, line, rule) {
 }
 
 /** Problems in one file's text: { rule, line, column, message }, lines and columns counted from 1. */
-export function lintSource(file, text) {
+export function lintSource(file, text, sizes = loadCeilings()) {
   const abs = resolve(ROOT, file)
   const root = parse(abs.endsWith('.tsx') ? Lang.Tsx : Lang.TypeScript, text).root()
   const lines = text.split(/\r?\n/)
@@ -73,6 +83,12 @@ export function lintSource(file, text) {
     if (n.parent()?.kind() !== 'type_arguments') report('types/no-any', n)
   }
   for (const n of root.findAll({ rule: { kind: 'comment', regex: '@ts-(ignore|expect-error|nocheck)' } })) report('types/no-ts-ignore', n)
+  const rel = relative(ROOT, abs).split(sep).join('/')
+  const limit = sizes[rel] ?? MAX_LINES
+  const n = lineCount(lines)
+  if (RULES['size/max-lines'].applies(abs) && n > limit) {
+    found.push({ rule: 'size/max-lines', line: limit + 1, column: 1, message: `${n} lines, over its limit of ${limit}. ${RULES['size/max-lines'].message}` })
+  }
   return found
 }
 
@@ -84,14 +100,41 @@ function* sourceFiles(dir) {
   }
 }
 
+/** Entries to lower or drop in file-sizes.json, given each listed file's current line count (undefined when it is gone). */
+export function staleCeilings(sizes, counts) {
+  const out = {}
+  for (const [file, limit] of Object.entries(sizes)) {
+    const n = counts[file]
+    if (n === undefined || n <= MAX_LINES) out[file] = null
+    else if (n < limit) out[file] = n
+  }
+  return out
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let count = 0
+  const sizes = loadCeilings()
+  const counts = {}
   for (const top of ['src', 'tests']) {
     for (const file of sourceFiles(join(ROOT, top))) {
-      for (const p of lintSource(file, readFileSync(file, 'utf8'))) {
+      const text = readFileSync(file, 'utf8')
+      const rel = relative(ROOT, file).split(sep).join('/')
+      if (rel in sizes) counts[rel] = lineCount(text.split(/\r?\n/))
+      for (const p of lintSource(file, text, sizes)) {
         count++
-        console.log(`${relative(ROOT, file).split(sep).join('/')}:${p.line}:${p.column}  ${p.rule}  ${p.message}`)
+        console.log(`${rel}:${p.line}:${p.column}  ${p.rule}  ${p.message}`)
       }
+    }
+  }
+  const stale = staleCeilings(sizes, counts)
+  if (process.argv.includes('--update-sizes')) {
+    const next = Object.fromEntries(Object.entries(sizes).filter(([f]) => stale[f] !== null).map(([f, n]) => [f, stale[f] ?? n]))
+    writeFileSync(SIZES, JSON.stringify(next, null, 2) + '\n')
+    console.log(`lint: lowered ${Object.keys(stale).length} entr${Object.keys(stale).length === 1 ? 'y' : 'ies'} in scripts/file-sizes.json`)
+  } else {
+    for (const [file, n] of Object.entries(stale)) {
+      count++
+      console.log(`scripts/file-sizes.json  size/max-lines  ${file} ${n === null ? 'no longer needs an entry' : `shrank to ${n} lines`}. Run npm run lint -- --update-sizes to lower its limit.`)
     }
   }
   console.log(count ? `\n${count} problem${count === 1 ? '' : 's'}` : 'lint: no problems')

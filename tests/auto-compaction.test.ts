@@ -9,7 +9,7 @@ import type { ChatEvent, ToolTrace, UiMessage } from '../src/shared/types'
 import { budget, compactedHistory, datedSummaries, findCut, planCompaction, splitSummary, withSummary } from '../src/main/agent/compaction'
 import { clampMaxTokensToContext } from '@earendil-works/pi-ai/api/simple-options'
 import { makeServices } from './helpers'
-import { latestTodos } from '../src/main/agent/chat'
+import { latestTodos } from '../src/main/agent/runtime'
 import { estimateTokens } from '@earendil-works/pi-coding-agent'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
