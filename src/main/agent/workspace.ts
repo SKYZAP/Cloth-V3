@@ -526,7 +526,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
             }
           })
         ),
-        ruleNotes(rootReal, o.rulesDir ?? null, planned).catch(() => [] as string[])
+        ruleNotes(rootReal, o.rulesDir ?? null, planned).catch(warned<string[]>('checking the coding rules', []))
       ])
       for (const n of lspNotes) if (n) state.notes.push(n)
       state.notes.push(...rNotes, ...formatNotes)

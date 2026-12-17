@@ -580,7 +580,7 @@ export class RunService {
       try {
         const res = await this.deps.fetch(`${url}/health`, { signal: AbortSignal.timeout(3000) })
         if (res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { status?: string }
+          const body = (await res.json().catch(() => ({}))) as { status?: string } // lint-allow errors/no-swallow: a reply that is not JSON yet means still loading, and the loop asks again
           if (body.status === 'ok') {
             if (this.live.get(id) !== live) return
             live.status.state = 'running'

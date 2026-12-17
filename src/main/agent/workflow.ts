@@ -81,7 +81,7 @@ export function workflowSection(w: SpecWorkflow | null | undefined): string | nu
 }
 
 export async function openTickets(dir: string): Promise<string[]> {
-  const names = await readdir(dir).catch(() => [] as string[])
+  const names = await readdir(dir).catch(absent<string[]>([]))
   const out: string[] = []
   for (const name of names.filter((n) => n.endsWith('.md')).sort()) {
     const text = await readFile(join(dir, name), 'utf8').catch(absent(''))

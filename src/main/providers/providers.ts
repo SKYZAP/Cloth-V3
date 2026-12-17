@@ -30,7 +30,8 @@ import type {
 } from '@shared/types'
 import { contextIsGuess } from '@shared/types'
 import { json } from '../core/db'
-import { errorMessage, newId, type Ctx, type Secrets } from '../core/context'
+import { newId, type Ctx, type Secrets } from '../core/context'
+import { errorMessage, warned } from '@shared/failures'
 import { mapSecrets, opener, restoreHeaders, sealer } from '../core/secret-fields'
 import { UsageService, type Pricing } from '../core/usage'
 import { isCertificateError } from '../web/trust'
@@ -592,7 +593,7 @@ export class ProviderService {
         try {
           const res = await fetch(probe.probeUrl, { signal: AbortSignal.timeout(1200) })
           if (!res.ok) return null
-          const body = (await res.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] }
+          const body = (await res.json().catch(warned('reading the model list', {}))) as { data?: unknown[]; models?: unknown[] }
           const count = Array.isArray(body.data) ? body.data.length : Array.isArray(body.models) ? body.models.length : undefined
           return {
             id: probe.id,
@@ -1085,10 +1086,6 @@ export function stripThinkTags(text: string): string {
 
 export function certificateHint(err: unknown, url: string): unknown {
   if (!isCertificateError(err)) return err
-  let host = url
-  try {
-    host = new URL(url).host
-  } catch {
-  }
+  const host = URL.canParse(url) ? new URL(url).host : url
   return new Error(`Couldn't connect to ${host}: its certificate isn't trusted. Your network may inspect HTTPS (a company proxy or antivirus). Add its certificate in Settings → Network.`, { cause: err })
 }

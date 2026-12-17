@@ -74,7 +74,8 @@ const RULES = {
 
 const KEPT_COMMENTS = [/^\/\/ lint-allow [\w/-]+:\s*\S/, /^\/\*\s*@vite-ignore\s*\*\/$/]
 const EMPTY_VALUE = String.raw`(undefined|null|\{\s*\}|\[\s*\]|false|void 0|''|"")`
-const SWALLOW_ARGS = new RegExp(String.raw`^\(\s*(\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*${EMPTY_VALUE}\s*\)$`)
+const CAST = String.raw`(\s+(as|satisfies)\s+[\w$<>\[\],.|'"\s]+)?`
+const SWALLOW_ARGS = new RegExp(String.raw`^\(\s*(\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*(${EMPTY_VALUE}|\(\s*${EMPTY_VALUE}\s*\))${CAST}\s*\)$`)
 const EFFECTS = new Set(['useEffect', 'useLayoutEffect', 'React.useEffect', 'React.useLayoutEffect'])
 
 let limits
