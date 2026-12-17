@@ -136,6 +136,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         try {
           prepare(dir, arm, agentsText)
           const a = dry ? { cost: 0, turns: 0, error: null } : agent(dir, TASKS[task].prompt, opts)
+          if (a.error && !a.cost) throw new Error(`claude -p did not start: ${a.error}`)
           const g = grade(dir, TASKS[task])
           writeFileSync(join(out, `${task}-${arm.replace(':', '')}-${i}.patch`), sh(`git log -p --format="commit %H%n%s%n%b" ${sh('git log --format=%H --grep="bench: arm setup" -n 1', dir).out.trim()}..HEAD`, dir).out + sh('git diff', dir).out)
           const row = { task, arm, run: i, ...a, ...g }
