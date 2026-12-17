@@ -25,6 +25,7 @@ mkdirSync(out, { recursive: true })
 
 const c = await connect(targetName)
 const phone = targetName !== 'desktop'
+const NAV = phone ? 'nav' : 'nav[aria-label=Pages]'
 // Viewport emulation lives only as long as a CDP session, so the phone web target sets it on every run.
 // --viewport WxH@dpr (default 412x915@2.625, a common Android phone). Android targets use the real screen.
 if (targetName === 'web-mobile') {
@@ -106,12 +107,12 @@ async function go(page) {
   await settle()
   // Phone: a full-screen chat or settings page hides the tab bar; step back out first.
   for (let i = 0; phone && i < 3; i++) {
-    if (await has('button', 'More', { exact: true }) || await has('button', page, { exact: true, within: 'nav' })) break
+    if (await has('button', 'More', { exact: true }) || await has('button', page, { exact: true, within: NAV })) break
     if (await has('button', 'Back', { exact: true })) { await click('button', 'Back', { exact: true }); await sleep(600) } else break
   }
   const alias = { Extensions: ['Extensions', 'MCP', 'Tools'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
   for (const name of alias) {
-    if (await has('button', name, { exact: true, within: 'nav' })) { await click('button', name, { exact: true, within: 'nav' }); await sleep(900); return 'nav' }
+    if (await has('button', name, { exact: true, within: NAV })) { await click('button', name, { exact: true, within: NAV }); await sleep(900); return 'nav' }
   }
   if (phone && (await has('button', 'More', { exact: true }))) {
     await click('button', 'More', { exact: true })
@@ -191,7 +192,7 @@ const FEATURES = {
         await go('Chat')
         if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
         else await c.press('k', { meta: true })
-        await c.waitFor(`!!document.querySelector('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input' })
+        await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
         await c.send('Input.insertText', { text: 'Skills' })
         await sleep(500)
         await shot('quick-jump')
