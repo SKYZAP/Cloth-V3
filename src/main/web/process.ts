@@ -10,8 +10,7 @@ export function killTree(pid: number): Promise<void> {
       } catch {
         try {
           process.kill(pid, 'SIGTERM')
-        } catch {
-        }
+        } catch {} // lint-allow errors/no-swallow: the process may already have exited
       }
       resolve()
     }
@@ -38,8 +37,7 @@ export async function stopTree(pid: number, graceMs: number): Promise<void> {
   } catch {
     try {
       process.kill(pid, 'SIGKILL')
-    } catch {
-    }
+    } catch {} // lint-allow errors/no-swallow: the process may already have exited
   }
 }
 

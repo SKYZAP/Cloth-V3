@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { ArenaComparison, EvalCase, EvalCaseReport, EvalModelResult, EvalSuiteReport } from '@shared/evals'
 import type { ModelRef } from '@shared/types'
 import { errorMessage, newId, type Ctx } from './core/context'
@@ -76,7 +77,7 @@ export class EvalService {
             let passed = det.passed
 
             if (c.rubric && input.judgeModel) {
-              const judged = await this.judge(input.judgeModel, c.prompt, text, c.rubric, input.signal).catch(() => null)
+              const judged = await this.judge(input.judgeModel, c.prompt, text, c.rubric, input.signal).catch(warned('judging the answer', null))
               if (judged) {
                 score = (det.score + judged.score / 10) / 2
                 judgeNotes = judged.notes

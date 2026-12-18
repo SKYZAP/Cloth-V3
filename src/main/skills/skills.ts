@@ -1,3 +1,4 @@
+import { absent, warn } from '@shared/failures'
 import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -128,7 +129,7 @@ export class SkillService {
   async get(name: string): Promise<Skill> {
     const dir = this.dir(name)
     const file = join(dir, 'SKILL.md')
-    const [s, ds, src] = await Promise.all([stat(file), stat(dir), stat(join(dir, '.cloth-source.json')).catch(() => null)])
+    const [s, ds, src] = await Promise.all([stat(file), stat(dir), stat(join(dir, '.cloth-source.json')).catch(absent(null))])
     const sourceKey = src ? `${src.mtimeMs}:${src.size}` : ''
     const hit = this.skillCache.get(name)
     if (hit && hit.mtimeMs === s.mtimeMs && hit.size === s.size && hit.dirMtimeMs === ds.mtimeMs && hit.sourceKey === sourceKey) return hit.skill
@@ -247,7 +248,8 @@ export class SkillService {
           const { frontmatter } = parseSkillMd(await readFile(join(dir, 'SKILL.md'), 'utf8'))
           const name = slugify(String(frontmatter.name ?? basename(dir)))
           out.push({ name, description: String(frontmatter.description ?? ''), dir, source: src, imported: local.has(name) })
-        } catch {
+        } catch (err) {
+          warn(`reading the skill in ${dir}`, err)
         }
       }
     }

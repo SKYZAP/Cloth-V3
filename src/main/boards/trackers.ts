@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { BoardProject, TicketPriority, TrackerKind, TrackerState } from '@shared/boards'
 import { projectIdentifiers } from '@shared/board-key'
 import { escapeHtml } from '@shared/text'
@@ -45,7 +46,7 @@ async function request(url: string, init: RequestInit & { headers: Record<string
   }
   if (res.status === 401 || res.status === 403) throw new Error('The tracker refused the token. Check it in Boards → Connect.')
   if (!res.ok) {
-    const body = (await res.text().catch(() => '')).slice(0, 300)
+    const body = (await res.text().catch(warned('reading the tracker reply', ''))).slice(0, 300)
     throw new Error(`The tracker answered ${res.status} to ${what}${body ? `: ${body}` : ''}`)
   }
   if (res.status === 204) return null
@@ -262,7 +263,7 @@ export function jiraTracker(c: TrackerConfig): Tracker {
         body: JSON.stringify({ fields: { project: { key: p.key }, summary: input.title, issuetype: { name: 'Task' }, description: textToAdf(input.description) } })
       })) as { id: string; key: string }
       const t: RawTicket = { id: made.id, key: made.key, title: input.title, description: input.description, stateId: '', priority: 'none', url: `${base}/browse/${made.key}` }
-      if (input.stateId) await this.setState(p, t, input.stateId).catch(() => undefined)
+      if (input.stateId) await this.setState(p, t, input.stateId).catch(warned('setting the new issue state'))
       return t
     },
     async setState(_p, t, stateId) {

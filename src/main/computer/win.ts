@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import koffi from 'koffi'
 import { EVENT_GAP_MS, parseCombo, sleep, type Button, type Input, type Modifier, type Point } from './input'
 
@@ -183,7 +184,7 @@ export function createWindowsInput(): Input {
       const { downs, ups } = comboEvents(combo)
       await send(downs)
       try {
-        await sleep(seconds * 1000, signal).catch(() => undefined)
+        await sleep(seconds * 1000, signal).catch(() => undefined) // lint-allow errors/no-swallow: stopping ends the hold early, and the keys are released below
       } finally {
         await send(ups)
       }
@@ -197,7 +198,7 @@ export function createWindowsInput(): Input {
       const ups: Raw[] = [...heldKeys].map((vk) => keyEvent(vk, true))
       for (const b of heldButtons) ups.push(mouse(BUTTON_FLAGS[b][1]))
       heldButtons.clear()
-      if (ups.length) await send(ups).catch(() => undefined)
+      if (ups.length) await send(ups).catch(warned('releasing the held keys'))
       heldKeys.clear()
     }
   }

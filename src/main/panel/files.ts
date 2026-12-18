@@ -1,3 +1,5 @@
+import { absent } from '@shared/failures'
+import type { Dirent } from 'node:fs'
 import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import ignore, { type Ignore } from 'ignore'
@@ -21,7 +23,7 @@ async function rootIgnore(root: string): Promise<Ignore> {
   const hit = ignoreCache.get(root)
   if (hit && Date.now() - hit.at < 5000) return hit.ig
   const ig = ignore()
-  const text = await readFile(join(root, '.gitignore'), 'utf8').catch(() => '')
+  const text = await readFile(join(root, '.gitignore'), 'utf8').catch(absent(''))
   if (text) ig.add(text)
   ignoreCache.set(root, { at: Date.now(), ig })
   return ig
@@ -37,7 +39,7 @@ export async function listDir(root: string, rel: string): Promise<WorkspaceEntry
     const path = rel ? `${rel}/${e.name}` : e.name
     const isDir = e.isDirectory()
     let size = 0
-    if (!isDir) size = (await stat(join(dir, e.name)).catch(() => null))?.size ?? 0
+    if (!isDir) size = (await stat(join(dir, e.name)).catch(absent(null)))?.size ?? 0
     let ignored = NOISE.has(e.name)
     if (!ignored) {
       try {
@@ -95,7 +97,7 @@ export async function searchWorkspaceFiles(root: string, query: string, limit = 
     const dirs: string[] = []
     const walk = async (dir: string, rel: string) => {
       if (files.length >= MAX_INDEX_FILES) return
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+      const entries = await readdir(dir, { withFileTypes: true }).catch(absent<Dirent[]>([], 'listing a folder'))
       for (const e of entries) {
         if (files.length >= MAX_INDEX_FILES) break
         if (NOISE.has(e.name)) continue
@@ -104,8 +106,7 @@ export async function searchWorkspaceFiles(root: string, query: string, limit = 
         if (!isDir && !e.isFile()) continue
         try {
           if (ig.ignores(isDir ? `${p}/` : p)) continue
-        } catch {
-        }
+        } catch {} // lint-allow errors/no-swallow: ignore throws for a path it cannot judge, and such a file is listed
         if (isDir) {
           dirs.push(`${p}/`)
           await walk(join(dir, e.name), p)

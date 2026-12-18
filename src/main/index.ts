@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { mark, summary as startupSummary } from './core/startup-trace'
 import { app, BrowserWindow, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, safeStorage, shell } from 'electron'
 import { createReadStream, existsSync } from 'node:fs'
@@ -154,7 +155,7 @@ else {
       setTimeout(resolve, 2000)
     })
     const modules = Promise.all([import('./services'), import('./api'), import('./web/trust'), import('./computer/host'), import('electron-updater')])
-    await loadLoginShellPath().catch(() => undefined)
+    await loadLoginShellPath().catch(warned('reading the login shell PATH'))
     const [{ createServices }, { createApi }, { applyNetworkCertificate }, { createComputer }, { default: electronUpdater }] = await modules
     mark('modules')
     splash?.step('Starting services…')
@@ -206,7 +207,7 @@ else {
     void services.mcpClients.startAll()
     mark('servers')
     if (process.env.CLOTH_STARTUP_TRACE && mainWindow) {
-      const paint = await mainWindow.webContents.executeJavaScript(`(() => { const p = performance.getEntriesByName('first-contentful-paint')[0]; return p ? performance.timeOrigin + p.startTime : null })()`).catch(() => null)
+      const paint = await mainWindow.webContents.executeJavaScript(`(() => { const p = performance.getEntriesByName('first-contentful-paint')[0]; return p ? performance.timeOrigin + p.startTime : null })()`).catch(warned('reading the first paint time', null))
       if (typeof paint === 'number') mark(`first paint ${Math.round(paint - performance.timeOrigin)}ms (logged)`)
     }
     const line = startupSummary()
@@ -220,8 +221,8 @@ else {
     if (!process.env.CLOTH_SMOKE) {
       void services.examples.seedIfNeeded()
       void services.lemonade.refreshStatus().then((st) => {
-        if (st.state === 'stopped' && st.installed && services?.lemonade.config().autoStart) void services.lemonade.start().catch(() => undefined)
-      }).catch(() => undefined)
+        if (st.state === 'stopped' && st.installed && services?.lemonade.config().autoStart) void services.lemonade.start().catch(warned('starting Lemonade'))
+      }).catch(warned('checking Lemonade'))
     }
     console.log(`[cloth] data dir ${app.getPath('userData')}; MCP ${services.mcp.status().url} running=${services.mcp.status().running}`)
     if (process.env.CLOTH_SMOKE && mainWindow) {

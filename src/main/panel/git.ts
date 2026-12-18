@@ -1,3 +1,4 @@
+import { absent, warned } from '@shared/failures'
 import { execFile } from 'node:child_process'
 import { readFile, rm, stat } from 'node:fs/promises'
 import type { GitBranch, GitCommit, GitFile, GitStatus } from '@shared/types'
@@ -33,20 +34,20 @@ async function must(cwd: string, args: string[], opts?: { timeoutMs?: number }):
 }
 
 export async function repoRoot(folder: string): Promise<string | null> {
-  const r = await git(folder, ['rev-parse', '--show-toplevel']).catch(() => null)
-  return r && r.code === 0 ? r.stdout.trim() : null
+  const r = await git(folder, ['rev-parse', '--show-toplevel'])
+  return r.code === 0 ? r.stdout.trim() : null
 }
 
 const NO_GIT = "Git isn't installed or isn't on PATH."
 
 export async function gitVersion(cwd: string): Promise<[number, number] | null> {
-  const r = await git(cwd, ['--version'], { timeoutMs: 10_000 }).catch(() => null)
-  const m = r && r.code === 0 ? /(\d+)\.(\d+)/.exec(r.stdout) : null
+  const r = await git(cwd, ['--version'], { timeoutMs: 10_000 })
+  const m = r.code === 0 ? /(\d+)\.(\d+)/.exec(r.stdout) : null
   return m ? [Number(m[1]), Number(m[2])] : null
 }
 
 export async function gitInit(folder: string): Promise<void> {
-  const info = await stat(folder).catch(() => null)
+  const info = await stat(folder).catch(absent(null))
   if (!info?.isDirectory()) throw new Error(`${folder} is not a folder`)
   const version = await gitVersion(folder)
   if (!version) throw new Error(NO_GIT)
@@ -95,7 +96,7 @@ export async function gitStatus(folder: string): Promise<GitStatus> {
 export async function gitDiff(root: string, file: GitFile, staged: boolean): Promise<string> {
   let out: string
   if (file.untracked) {
-    const text = await readFile(inside(root, file.path), 'utf8').catch(() => null)
+    const text = await readFile(inside(root, file.path), 'utf8').catch(absent(null))
     if (text === null) return ''
     if (text.includes('\0')) return `Binary file ${file.path}`
     const lines = text.replace(/\n$/, '').split('\n')
@@ -212,7 +213,7 @@ export async function gitCreateBranch(root: string, name: string): Promise<void>
 }
 
 export async function diffForMessage(root: string, all: boolean): Promise<string> {
-  const stat = await must(root, ['diff', '--stat', ...(all ? ['HEAD'] : ['--cached'])]).catch(() => '')
-  const body = await must(root, ['diff', '--no-color', ...(all ? ['HEAD'] : ['--cached'])]).catch(() => '')
+  const stat = await must(root, ['diff', '--stat', ...(all ? ['HEAD'] : ['--cached'])]).catch(warned('reading the diff stat', ''))
+  const body = await must(root, ['diff', '--no-color', ...(all ? ['HEAD'] : ['--cached'])]).catch(warned('reading the diff', ''))
   return `${stat}\n${body}`.slice(0, 14_000)
 }

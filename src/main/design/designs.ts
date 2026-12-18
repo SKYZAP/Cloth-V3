@@ -1,3 +1,4 @@
+import { absent } from '@shared/failures'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createTwoFilesPatch } from 'diff'
@@ -237,7 +238,7 @@ export class DesignService {
     const folder = this.projectFolder(projectId)
     const next = this.files(designId)[path]
     if (next === undefined) throw new Error(`${path} is not one of the system's files`)
-    const cur = await readFile(join(folder, 'design', ...path.split('/')), 'utf8').catch(() => '')
+    const cur = await readFile(join(folder, 'design', ...path.split('/')), 'utf8').catch(absent(''))
     return createTwoFilesPatch(`design/${path}`, `design/${path}`, cur, next, 'in the project', 'from the design system', { context: 3 })
   }
 
@@ -264,7 +265,7 @@ export class DesignService {
   }
 
   private async fileState(projectId: string, folder: string, path: string, content: string): Promise<DesignProjectSync['files'][number]['state']> {
-    const disk = await readFile(join(folder, 'design', ...path.split('/')), 'utf8').catch(() => null)
+    const disk = await readFile(join(folder, 'design', ...path.split('/')), 'utf8').catch(absent(null))
     if (disk === null) return 'missing'
     if (disk === content) return 'current'
     return this.ctx.kv.get<string | null>(`designWritten:${projectId}:${path}`, null) === sha(disk) ? 'outdated' : 'edited'

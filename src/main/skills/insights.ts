@@ -1,3 +1,4 @@
+import { isMissing, warn } from '@shared/failures'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
@@ -138,7 +139,8 @@ export class SkillInsights {
         const path = join(skill.dir, f)
         if ((await stat(path)).size > 400_000) continue
         out.set(f, await readFile(path, 'utf8'))
-      } catch {
+      } catch (err) {
+        if (!isMissing(err)) warn(`reading ${f}`, err)
       }
     }
     return out

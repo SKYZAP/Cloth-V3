@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { WebEngine, WebResult, WebSearchResult, WebStatus } from '@shared/types'
 import type { Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
@@ -45,7 +46,7 @@ export class WebService {
 
   warm(): void {
     const s = this.settings.get()
-    if (s.webEngine === 'searxng' && !s.searxngUrl.trim() && this.searxng.bundled()) void this.searxng.ensure(s.webCaCertPath).catch(() => undefined)
+    if (s.webEngine === 'searxng' && !s.searxngUrl.trim() && this.searxng.bundled()) void this.searxng.ensure(s.webCaCertPath).catch(warned('starting SearXNG'))
   }
 
   async search(query: string, opts: { k?: number; engine?: WebEngine; signal?: AbortSignal } = {}): Promise<WebSearchResult> {

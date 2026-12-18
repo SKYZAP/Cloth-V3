@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { BrowserWindow } from 'electron'
 
 export interface Splash {
@@ -49,7 +50,7 @@ export function openSplash(opts: { delayMs: number; version: string; icon?: stri
   let loaded = false
   let current = 'Opening…'
   const send = () => {
-    if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(`window.setStep && setStep(${JSON.stringify(current)})`).catch(() => undefined)
+    if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(`window.setStep && setStep(${JSON.stringify(current)})`).catch(warned('updating the splash screen'))
   }
   const show = () => {
     if (closed || !due || !loaded || !win || win.isDestroyed() || win.isVisible()) return
@@ -80,7 +81,7 @@ export function openSplash(opts: { delayMs: number; version: string; icon?: stri
       loaded = true
       show()
     })
-    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashPage(opts.version))}`).catch(() => undefined)
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashPage(opts.version))}`).catch(warned('showing the splash screen'))
   }, Math.min(opts.delayMs, 300))
   const timer = setTimeout(() => {
     due = true

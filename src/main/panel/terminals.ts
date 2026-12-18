@@ -208,8 +208,7 @@ export class TerminalService {
     if (!t?.info.running || !t.pty) return
     try {
       t.pty.resize(Math.max(20, Math.min(500, Math.floor(cols))), Math.max(5, Math.min(200, Math.floor(rows))))
-    } catch {
-    }
+    } catch {} // lint-allow errors/no-swallow: a terminal that just exited cannot be resized, and there is nothing left to resize
   }
 
   kill(id: string): void {
@@ -223,8 +222,7 @@ export class TerminalService {
       try {
         if (t.pty) t.pty.kill()
         else t.stop?.()
-      } catch {
-      }
+      } catch {} // lint-allow errors/no-swallow: the shell may already have exited
     }
     this.ctx.emit('terminal', { type: 'closed', id, sessionId: t.info.sessionId })
   }

@@ -1,3 +1,4 @@
+import { warn } from '@shared/failures'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fromOs, type ScreenDisplay } from './coords'
@@ -114,7 +115,8 @@ export async function inspectUiTree(display: ScreenDisplay, query?: string, plat
         .map(([name, role, x, y, w, h]) => ({ name, role, x: Number(x), y: Number(y), w: Number(w), h: Number(h) }))
       return mapElements(raw, display, query)
     }
-  } catch {
+  } catch (err) {
+    warn('reading the accessibility tree', err)
   }
   return []
 }

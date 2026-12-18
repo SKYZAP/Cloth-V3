@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -204,7 +205,7 @@ export class FlowExporter {
       emit({ type: 'failed', message, cancelled })
       throw err instanceof Cancelled ? new Error(message) : err
     } finally {
-      await rm(work, { recursive: true, force: true }).catch(() => undefined)
+      await rm(work, { recursive: true, force: true }).catch(warned('removing the export work folder'))
       proc.noAsar = noAsar
     }
   }

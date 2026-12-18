@@ -1,3 +1,4 @@
+import { absentSync, warnedSync } from '@shared/failures'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
@@ -95,10 +96,8 @@ export class SwatchService {
     if (existsSync(this.dir)) {
       for (const id of readdirSync(this.dir)) {
         if (!/^sw[a-f0-9]{16}$/.test(id)) continue
-        try {
-          map.set(id, JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as Stored)
-        } catch {
-        }
+        const meta = absentSync(() => JSON.parse(readFileSync(join(this.dir, id, 'meta.json'), 'utf8')) as Stored, null, `reading swatch ${id}`)
+        if (meta) map.set(id, meta)
       }
     }
     this.index = map
@@ -230,11 +229,8 @@ export class SwatchService {
     const vDir = this.contentVersionDir(s.id)
     mkdirSync(vDir, { recursive: true })
     if (prev && !this.findVersionFile(s.id, prev.version)) {
-      try {
-        const oldContent = readFileSync(join(this.dir, s.id, `content.${EXT[prev.format]}`), 'utf8')
-        writeFileSync(this.contentVersionFile(s.id, prev.version, prev.format), oldContent)
-      } catch {
-      }
+      const oldContent = absentSync(() => readFileSync(join(this.dir, s.id, `content.${EXT[prev.format]}`), 'utf8'), null, 'reading the earlier swatch')
+      if (oldContent !== null) writeFileSync(this.contentVersionFile(s.id, prev.version, prev.format), oldContent)
     }
 
     this.write(s, nextContent)
@@ -464,10 +460,8 @@ export class SwatchService {
   private async compile3dGlb(s: Stored, v: number, source: string): Promise<Uint8Array> {
     const cacheDir = join(this.dir, s.id, 'glb')
     const cacheFile = join(cacheDir, `v${v}.glb`)
-    try {
-      return new Uint8Array(readFileSync(cacheFile))
-    } catch {
-    }
+    const cached = absentSync(() => new Uint8Array(readFileSync(cacheFile)), null, 'reading the cached model')
+    if (cached) return cached
     const { loadSculta } = await import('sculta-3d')
     const engine = await loadSculta()
     const session = engine.createSession()
@@ -479,10 +473,7 @@ export class SwatchService {
       writeFileSync(cacheFile, bytes)
       return bytes
     } finally {
-      try {
-        session.free()
-      } catch {
-      }
+      warnedSync(() => session.free(), 'freeing the 3D session')
     }
   }
 
@@ -495,10 +486,8 @@ export class SwatchService {
     }
     const dir = join(this.dir, id, 'thumbs')
     const file = join(dir, `cover-v${s.version}.png`)
-    try {
-      return `data:image/png;base64,${readFileSync(file).toString('base64')}`
-    } catch {
-    }
+    const cover = absentSync(() => readFileSync(file).toString('base64'), null, 'reading the cover')
+    if (cover) return `data:image/png;base64,${cover}`
     const key = `${id}:cover:${s.version}`
     if (this.server && !this.thumbing.has(key) && !this.thumbsTried.has(key)) {
       this.thumbsTried.add(key)
@@ -620,13 +609,13 @@ export class SwatchService {
       await this.start()
       return this.status()
     })
-    this.op = next.catch(() => undefined)
+    this.op = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     return next
   }
 
   stop(): Promise<void> {
     const next = this.op.then(() => this.shutdown())
-    this.op = next.catch(() => undefined)
+    this.op = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     return next
   }
 

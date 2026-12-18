@@ -1,3 +1,4 @@
+import { warnedSync } from '@shared/failures'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -9,10 +10,7 @@ const dispatchers = new Map<string, { modifiedAt: number; size: number; digest: 
 
 export function trustedCertificates(): string[] {
   const out = new Set<string>(STARTUP_DEFAULT)
-  try {
-    for (const c of getCACertificates('system')) out.add(c)
-  } catch {
-  }
+  for (const c of warnedSync(() => getCACertificates('system'), 'reading the system certificates', [] as string[])) out.add(c)
   return [...out]
 }
 const STARTUP_DEFAULT: string[] = (() => {

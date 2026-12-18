@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 export type RenderPage = (url: string, width: number, height: number) => Promise<Buffer>
 
 export interface RenderDetailedOptions {
@@ -50,18 +51,18 @@ export const renderPageDetailed: RenderPageDetailed = async (url, width, height,
       if (errors.length < MAX_ERRORS) errors.push(`Renderer process gone: ${details.reason}`)
     })
     await Promise.race([win.loadURL(url), new Promise((_, reject) => setTimeout(() => reject(new Error('The page took over 15 s to load')), LOAD_TIMEOUT))])
-    await win.webContents.insertCSS('html{scrollbar-width:none}html::-webkit-scrollbar{display:none}').catch(() => undefined)
+    await win.webContents.insertCSS('html{scrollbar-width:none}html::-webkit-scrollbar{display:none}').catch(warned('hiding the scrollbars'))
     await new Promise((r) => setTimeout(r, settleMs))
     if (opts.click?.trim()) {
       const sel = JSON.stringify(opts.click.trim())
       await win.webContents
         .executeJavaScript(`(() => { const el = document.querySelector(${sel}); if (el && typeof el.click === 'function') { el.click(); return true; } return false; })()`, true)
-        .catch(() => undefined)
+        .catch(warned('clicking in the swatch'))
       await new Promise((r) => setTimeout(r, 350))
     }
     await win.webContents
       .executeJavaScript('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))')
-      .catch(() => undefined)
+      .catch(warned('waiting for the swatch to paint'))
     const img = await win.webContents.capturePage({ x: 0, y: 0, width, height })
     return { png: img.toPNG(), errors }
   } finally {
