@@ -225,6 +225,8 @@ function renderTable(rows) {
     ['tokens', 'Tokens', (r) => r.tokens, (r) => r.tokens?.toLocaleString('en') ?? '—', true],
     ['tool_calls', 'Tool calls', (r) => r.tool_calls, (r) => r.tool_calls ?? '—', true],
     ['own', 'Own tests', (r) => r.own_tests, (r) => (r.own_tests == null ? '—' : `<span class="${r.own_pass ? 'ok' : 'bad'}">${r.own_tests} ${r.own_pass ? 'pass' : 'fail'}</span>`), true],
+    ['shape', 'Code · tests · docs', (r) => r.code_lines, (r) => (r.code_lines == null ? '—' : `${r.code_lines} · ${r.test_lines} · ${r.doc_lines}`), true],
+    ['slop', 'Slop', (r) => r.slop, (r) => (r.slop == null ? '—' : `<span class="${r.slop ? 'warn' : 'ok'}" title="${esc(Object.entries(r.slop_detail ?? {}).filter(([, n]) => n).map(([k, n]) => `${k.replace('_', ' ')} ${n}`).join(', ') || 'none')}">${r.slop}</span>`), true],
     ['build', 'Build · lint', (r) => (r.build_ok === false ? 1 : 0) + (r.lint_errors ?? 0), (r) => (r.build_ok == null ? '—' : `${r.build_ok ? '<span class="ok">ok</span>' : '<span class="bad">failed</span>'} · ${r.lint_errors ?? '?'} errors`)],
     ['note', 'Note', (r) => (r.cached ? 1 : 0), (r) => [r.cached ? `<span class="chip">reused · ${esc(r.from)}</span>` : '', r.timed_out ? '<span class="chip warn">time limit</span>' : '', r.error ? `<span class="bad">${esc(r.error)}</span>` : ''].join(' ')]
   ]

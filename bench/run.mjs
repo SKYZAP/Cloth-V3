@@ -117,10 +117,10 @@ function publish(night) {
 function summary(night) {
   const file = process.env.GITHUB_STEP_SUMMARY
   const lines = [`## Benchmark ${night.id}${night.done ? '' : ' (stopped early: partial results)'}`, '', `Cloth ${night.release ?? ''} \`${night.commit.slice(0, 7)}\` ${night.subject} · OMP ${night.omp ?? '—'} · GPT-6 Luna, medium${dash(night.id)}`, '']
-  lines.push('| Task | Harness | Mode | Hidden tests | Minutes | Cost | Tokens | Tool calls | Note |', '|---|---|---|---|---|---|---|---|---|')
+  lines.push('| Task | Harness | Mode | Hidden tests | Minutes | Cost | Tokens | Tool calls | Code · tests · docs | Slop | Note |', '|---|---|---|---|---|---|---|---|---|---|---|')
   for (const r of night.rows) {
     const note = [r.cached ? `reused from ${r.from}` : '', r.timed_out ? 'time limit' : '', r.error ?? ''].filter(Boolean).join('; ')
-    lines.push(`| ${r.task} | ${r.harness} | ${r.mode} | ${r.hidden_passed}/${r.hidden_total} | ${r.minutes ?? '—'} | ${r.cost != null ? `$${r.cost.toFixed(3)}` : '—'} | ${r.tokens?.toLocaleString('en') ?? '—'} | ${r.tool_calls ?? '—'} | ${note} |`)
+    lines.push(`| ${r.task} | ${r.harness} | ${r.mode} | ${r.hidden_passed}/${r.hidden_total} | ${r.minutes ?? '—'} | ${r.cost != null ? `$${r.cost.toFixed(3)}` : '—'} | ${r.tokens?.toLocaleString('en') ?? '—'} | ${r.tool_calls ?? '—'} | ${r.code_lines == null ? '—' : `${r.code_lines} · ${r.test_lines} · ${r.doc_lines}`} | ${r.slop ?? '—'} | ${note} |`)
   }
   const text = lines.join('\n') + '\n'
   if (file) appendFileSync(file, text)
