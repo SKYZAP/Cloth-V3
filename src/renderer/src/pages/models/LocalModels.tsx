@@ -2,8 +2,9 @@ import { warned } from '@shared/failures'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CloudArrowDown, Cpu, GearSix, Play, Stop } from '@phosphor-icons/react'
-import type { LemonadeModel, Runner, RunnerStatus } from '@shared/types'
+import type { LemonadeModel, Runner, RunnerStatus, SystemUsage } from '@shared/types'
 import { lemonadeRole } from '@shared/lemonade'
+import { estimateLemonadeMemory, formatGiB } from '@shared/run-memory'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Spinner } from '@/components/ui'
@@ -79,55 +80,69 @@ function rowType(row: Row): string {
   return 'Chat · GPU'
 }
 
-function MemoryBar() {
-  const usage = useUsage(5000)
+function MemoryBar({ usage }: { usage: SystemUsage | null }) {
   const hardware = useLocal((s) => s.hardware)
   const lemStatus = useLemonade((s) => s.status)
   const lemModels = useLemonade((s) => s.models)
+  const lemConfig = useLemonade((s) => s.config)
 
   const gpu = usage?.gpu ?? (hardware?.gpus[0] ? { name: hardware.gpus[0].name, totalMiB: hardware.gpus[0].totalMiB, usedMiB: 0 } : null)
   const capMiB = gpu?.totalMiB ?? usage?.ramTotalMiB ?? 0
-  const parts = [
-    ...(usage?.loaded ?? []).map((l) => ({ name: l.name, mib: l.aboutMiB })),
-    ...(lemStatus?.loadedModels ?? [])
-      .filter((l) => !/npu|cpu/i.test(l.device ?? ''))
-      .map((l) => ({ name: l.model_name, mib: (lemModels.find((m) => m.id === l.model_name)?.sizeGB ?? 0) * 1024 }))
-      .filter((p) => p.mib > 0)
-  ]
+  const runnerParts = (usage?.loaded ?? [])
+    .filter((l) => !gpu || l.onGpu !== false)
+    .map((l) => ({ name: l.name, mib: l.aboutMiB, measured: !!l.measured }))
+  const lemParts = (lemStatus?.loadedModels ?? [])
+    .filter((l) => !gpu || !/npu|cpu/i.test(l.device ?? ''))
+    .map((l) => {
+      const m = lemModels.find((x) => x.id === l.model_name)
+      const mib = m ? estimateLemonadeMemory(m, l.recipe_options, lemConfig?.ctxSize).totalMiB : 0
+      return { name: l.model_name, mib, measured: false }
+    })
+    .filter((p) => p.mib > 0)
+  const parts = [...runnerParts, ...lemParts]
+  const allMeasured = parts.length > 0 && parts.every((p) => p.measured)
   const usedMiB = parts.reduce((n, p) => n + p.mib, 0)
   const freeMiB = Math.max(0, capMiB - usedMiB)
-  const gb = (mib: number) => (mib / 1024).toFixed(1)
+  const overMiB = Math.max(0, usedMiB - capMiB)
+  const scaleMiB = Math.max(capMiB, usedMiB, 1)
   const where = gpu ? gpu.name : 'system memory'
 
   return (
     <div className="grid gap-2">
-      <div className="flex flex-wrap items-baseline gap-x-2 text-ui">
-        <span className="font-semibold tabular-nums text-fg">{!capMiB ? 'Memory' : parts.length ? `About ${gb(usedMiB)} of ${gb(capMiB)} GB` : `${gb(capMiB)} GB free`}</span>
-        <span className="text-muted" translate="no">
-          {parts.length ? 'used on' : 'on'} {where}
-        </span>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-ui">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-semibold tabular-nums text-fg">
+            {!capMiB ? 'Memory' : parts.length ? `${allMeasured ? '' : 'About '}${formatGiB(usedMiB)} of ${formatGiB(capMiB)} GB` : `${formatGiB(capMiB)} GB free`}
+          </span>
+          <span className="text-muted" translate="no">
+            {parts.length ? 'used on' : 'on'} {where}
+          </span>
+        </div>
+        {overMiB > 0 && <span className="text-caption font-medium tabular-nums text-warn">Over limit by {formatGiB(overMiB)} GB</span>}
       </div>
       <div
         className="flex h-6 overflow-hidden rounded-[7px] border border-line bg-card"
         role="img"
-        aria-label={parts.length ? `${where}: ${parts.map((p) => `${p.name} about ${gb(p.mib)} GB`).join(', ')}; ${gb(freeMiB)} GB free` : `${where}: nothing loaded, ${gb(freeMiB)} GB free`}
+        aria-label={parts.length ? `${where}: ${parts.map((p) => `${p.name} ${p.measured ? '' : 'about '}${formatGiB(p.mib)} GB`).join(', ')}; ${formatGiB(freeMiB)} GB free` : `${where}: nothing loaded, ${formatGiB(freeMiB)} GB free`}
       >
         {parts.map((p, i) => (
           <span
             key={p.name}
-            title={`${p.name}: about ${gb(p.mib)} GB`}
-            className={clsx('flex min-w-0 items-center overflow-hidden whitespace-nowrap border-r-2 border-bg px-2 text-micro text-white', SEGMENT_COLORS[i % SEGMENT_COLORS.length])}
-            style={{ width: `${capMiB ? Math.min(100, (p.mib / capMiB) * 100) : 0}%` }}
+            title={`${p.name}: ${p.measured ? '' : 'about '}${formatGiB(p.mib)} GB`}
+            className={clsx('flex min-w-0 items-center overflow-hidden whitespace-nowrap border-r-2 border-bg px-2 text-micro text-white last:border-r-0', SEGMENT_COLORS[i % SEGMENT_COLORS.length])}
+            style={{ width: `${(p.mib / scaleMiB) * 100}%` }}
             translate="no"
           >
             <span className="truncate">
-              {p.name} · {gb(p.mib)} GB
+              {p.name} · {formatGiB(p.mib)} GB
             </span>
           </span>
         ))}
-        <span className="flex min-w-0 flex-1 items-center overflow-hidden whitespace-nowrap px-2 text-micro text-dim [background:repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.03)_6px_12px)]">
-          {parts.length ? `${gb(freeMiB)} GB free` : 'Nothing loaded'}
-        </span>
+        {(!parts.length || freeMiB > 0) && (
+          <span className="flex min-w-0 flex-1 items-center overflow-hidden whitespace-nowrap px-2 text-micro text-dim [background:repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.03)_6px_12px)]">
+            {parts.length ? `${formatGiB(freeMiB)} GB free` : 'Nothing loaded'}
+          </span>
+        )}
       </div>
     </div>
   )
@@ -207,6 +222,7 @@ function ServerStrip() {
 const wide = () => window.matchMedia('(min-width: 1100px)').matches
 
 export function LocalPage() {
+  const usage = useUsage(5000)
   const runners = useLocal((s) => s.runners)
   const statuses = useLocal((s) => s.statuses)
   const progress = useLocal((s) => s.progress)
@@ -311,7 +327,7 @@ export function LocalPage() {
           <section aria-label="Memory and local server" className="grid gap-3 rounded-[12px] border border-line bg-panel px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-[240px] flex-1">
-                <MemoryBar />
+                <MemoryBar usage={usage} />
               </div>
               <ServerStrip />
             </div>
@@ -458,7 +474,7 @@ export function LocalPage() {
 
             <div ref={inspectorRef} className="flex min-w-0 scroll-mt-3 flex-col min-[1100px]:min-h-0">
               {inspectorTarget ? (
-                <LocalModelInspector key={selected!.key} target={inspectorTarget} />
+                <LocalModelInspector key={selected!.key} target={inspectorTarget} usage={usage} />
               ) : (
                 <div className="grid flex-1 place-content-center justify-items-center gap-2 rounded-[12px] border border-line bg-panel p-8 text-center">
                   <Cpu size={22} className="text-dim" aria-hidden="true" />

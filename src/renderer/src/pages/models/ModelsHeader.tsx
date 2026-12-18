@@ -15,6 +15,7 @@ import { ensureLocal, useLocal } from './local'
 import { isLemonade, isOllama } from './rows'
 import { useModelsUi } from './ui'
 import { lemonadeListId } from '@shared/lemonade'
+import { estimateLemonadeMemory, formatGiB } from '@shared/run-memory'
 import { ensureLemonade, useLemonade } from './lemonade'
 
 const TABS: { page: Page; label: string }[] = [
@@ -39,9 +40,9 @@ export function useUsage(every: number): SystemUsage | null {
   return usage
 }
 
-const GiB = (mib: number) => (mib / 1024).toFixed(mib >= 10240 ? 0 : 1)
+const GiB = (mib: number) => formatGiB(mib)
 
-function meters(u: SystemUsage | null, extraGpuMiB = 0) {
+function meters(u: SystemUsage | null, extraGpuMiB = 0, exactGpu = false) {
   const usedGpu = u?.gpu ? Math.min(u.gpu.totalMiB, u.gpu.usedMiB + extraGpuMiB) : 0
   const gpuPct = u?.gpu && u.gpu.totalMiB ? Math.round((usedGpu / u.gpu.totalMiB) * 100) : 0
   const ramPct = u ? Math.round((u.ramUsedMiB / u.ramTotalMiB) * 100) : 0
@@ -50,7 +51,7 @@ function meters(u: SystemUsage | null, extraGpuMiB = 0) {
       label: 'GPU',
       name: u?.gpu ? `GPU memory, ${u.gpu.name}` : 'GPU memory',
       pct: gpuPct,
-      detail: u?.gpu ? `about ${GiB(usedGpu)} / ${GiB(u.gpu.totalMiB)} GB` : 'No GPU found',
+      detail: u?.gpu ? `${exactGpu ? '' : 'about '}${GiB(usedGpu)} / ${GiB(u.gpu.totalMiB)} GB` : 'No GPU found',
       color: 'bg-crimson'
     },
     { label: 'CPU', name: u ? `CPU, ${u.cores} threads` : 'CPU', pct: u?.cpuPct ?? 0, detail: `${u?.cpuPct ?? 0}% busy`, color: 'bg-series-7' },
@@ -74,13 +75,17 @@ export function ModelsHeader() {
   const runners = useLocal((s) => s.runners)
   const lemStatus = useLemonade((s) => s.status)
   const lemModels = useLemonade((s) => s.models)
+  const lemConfig = useLemonade((s) => s.config)
   const usage = useUsage(dialog === 'pc' ? 2000 : 5000)
   useEffect(ensureLocal, [])
   useEffect(ensureLemonade, [])
   useSyncEffect(() => preloadPages(['providers', 'run', 'arena', 'evals']), [])
   const lemGpuMiB = (lemStatus?.loadedModels ?? [])
     .filter((l) => !/npu|cpu/i.test(l.device ?? ''))
-    .reduce((n, l) => n + (lemModels.find((x) => x.id === l.model_name)?.sizeGB ?? 0) * 1024, 0)
+    .reduce((n, l) => {
+      const m = lemModels.find((x) => x.id === l.model_name)
+      return n + (m ? estimateLemonadeMemory(m, l.recipe_options, lemConfig?.ctxSize).totalMiB : 0)
+    }, 0)
   const m = meters(usage, lemGpuMiB)
 
   return (
@@ -162,33 +167,40 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
   const setPage = useApp((s) => s.setPage)
   const lemStatus = useLemonade((s) => s.status)
   const lemModels = useLemonade((s) => s.models)
+  const lemConfig = useLemonade((s) => s.config)
   const [unloading, setUnloading] = useState<string | null>(null)
   useEffect(() => {
     if (open) void useLemonade.getState().refresh()
   }, [open])
   const ollama = providers.find((p) => !p.runnerId && isOllama(p))
   const lemonadeProvider = providers.find((p) => isLemonade(p))
-  const lemLoaded = (lemStatus?.loadedModels ?? []).map((l) => ({
-    key: `lem:${l.model_name}`,
-    kind: 'lemonade' as const,
-    id: l.model_name,
-    name: l.model_name,
-    aboutMiB: Math.round((lemModels.find((x) => x.id === l.model_name)?.sizeGB ?? 0) * 1024),
-    device: l.device,
-    label: l.recipe === 'sd-cpp' ? 'Image · GPU' : l.device ? `Lemonade · ${l.device}` : 'Lemonade'
-  }))
+  const lemLoaded = (lemStatus?.loadedModels ?? []).map((l) => {
+    const m = lemModels.find((x) => x.id === l.model_name)
+    return {
+      key: `lem:${l.model_name}`,
+      kind: 'lemonade' as const,
+      id: l.model_name,
+      name: l.model_name,
+      aboutMiB: m ? estimateLemonadeMemory(m, l.recipe_options, lemConfig?.ctxSize).totalMiB : 0,
+      measured: false,
+      device: l.device,
+      label: l.recipe === 'sd-cpp' ? 'Image · GPU' : l.device ? `Lemonade · ${l.device}` : 'Lemonade'
+    }
+  })
   const prismLoaded = (usage?.loaded ?? []).map((l) => ({
     key: `r:${l.id}`,
     kind: 'prism' as const,
     id: l.id,
     name: l.name,
     aboutMiB: l.aboutMiB,
+    measured: !!l.measured,
     device: undefined,
     label: 'Ternary · PrismML'
   }))
   const allLoaded = [...lemLoaded, ...prismLoaded]
   const lemGpuMiB = lemLoaded.filter((l) => !/npu|cpu/i.test(l.device ?? '')).reduce((n, l) => n + l.aboutMiB, 0)
-  const m = meters(usage, lemGpuMiB)
+  const exactGpu = lemGpuMiB === 0 && prismLoaded.length > 0 && prismLoaded.every((l) => l.measured)
+  const m = meters(usage, lemGpuMiB, exactGpu)
 
   return (
     <Modal
@@ -267,7 +279,7 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
                 {l.name}
               </span>
               <span className="text-caption text-dim">
-                {l.aboutMiB > 0 ? `about ${GiB(l.aboutMiB)} GB, ` : ''}
+                {l.aboutMiB > 0 ? `${l.measured ? '' : 'about '}${GiB(l.aboutMiB)} GB, ` : ''}
                 {l.label}
               </span>
               <Button

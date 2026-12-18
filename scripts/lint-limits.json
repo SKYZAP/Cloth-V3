@@ -159,13 +159,13 @@
     "src/renderer/src/pages/WebSearchSettings.tsx": 1
   },
   "size/max-lines": {
-    "src/main/run/run.ts": 1559,
+    "src/main/run/run.ts": 1540,
     "src/main/agent/tools.ts": 1485,
     "src/main/agent/chat.ts": 1478,
     "src/main/boards/boards.ts": 1477,
     "src/renderer/src/pages/Swatches.tsx": 1430,
     "src/renderer/src/pages/Settings.tsx": 1321,
-    "src/renderer/src/pages/models/LocalModelInspector.tsx": 1305,
+    "src/renderer/src/pages/models/LocalModelInspector.tsx": 1303,
     "src/renderer/src/pages/chat/ChatView.tsx": 1283,
     "src/renderer/src/pages/Boards.tsx": 1151,
     "src/main/providers/providers.ts": 1091,
