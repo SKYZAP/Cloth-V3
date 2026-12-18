@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ArrowDown, ArrowLeft, ArrowUp, ArrowUUpLeft, CaretDown, CaretRight, CaretUpDown, Check, GitBranch, GitCommit as CommitIcon, Minus, Plus, Sparkle, Stack } from '@phosphor-icons/react'
@@ -23,7 +25,6 @@ const split = (p: string) => {
   return i < 0 ? { name: p, dir: '' } : { name: p.slice(i + 1), dir: p.slice(0, i) }
 }
 
-/** The panel's choice of repository, per chat: a path from `gitRepos`, or ALL for every repository's changes. */
 const ALL = '*'
 const repoKey = (sessionId: string) => `cloth.git.repo.${sessionId}`
 function savedRepo(sessionId: string): string {
@@ -34,10 +35,8 @@ function savedRepo(sessionId: string): string {
   }
 }
 
-/** Git for the chat's folder (or a repository inside it): changes, diffs, staging, commits, pull and push. */
 export function GitPanel({ sessionId, session, visible }: { sessionId: string; session?: ChatSession; visible: boolean }) {
   const [root, setRoot] = useState<WorkspaceRoot | null>(null)
-  // The repositories in the folder, and which one the panel shows.
   const [repos, setRepos] = useState<GitRepo[] | null>(null)
   const [pick, setPickState] = useState(() => savedRepo(sessionId))
   const setPick = (r: string) => {
@@ -45,15 +44,9 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
     setStatus(null)
     setLog([])
     setDiff(null)
-    try {
-      localStorage.setItem(repoKey(sessionId), r)
-    } catch {
-      /* storage unavailable */
-    }
+    remember(repoKey(sessionId), r)
   }
-  // Every repository's changes, for the All repositories view.
   const [everything, setEverything] = useState<{ repo: GitRepo; status: GitStatus }[] | null>(null)
-  // The repository the git calls act on ('' is the chat's folder).
   const repo = pick === ALL ? '' : pick
   const arg = repo || undefined
   const [status, setStatus] = useState<GitStatus | null>(null)
@@ -64,21 +57,19 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
   const [showLog, setShowLog] = useState(false)
 
   const refresh = useCallback(async () => {
-    const [r, list] = await Promise.all([api.panel.root(sessionId), api.panel.gitRepos(sessionId).catch(() => [] as GitRepo[])])
+    const [r, list] = await Promise.all([api.panel.root(sessionId), api.panel.gitRepos(sessionId).catch(warned<GitRepo[]>('listing git repos', []))])
     setRoot(r)
     setRepos(list)
-    // The saved repository is gone, or the folder isn't one itself but holds some: show the first that's there.
     if (pick !== ALL && list.length && !list.some((x) => x.path === pick)) return setPick(list[0].path)
     if (pick === ALL) {
       if (list.length < 2) return setPick(list[0]?.path ?? '')
-      const all = await Promise.all(list.map(async (x) => ({ repo: x, status: await api.panel.gitStatus(sessionId, x.path || undefined).catch(() => null) })))
+      const all = await Promise.all(list.map(async (x) => ({ repo: x, status: await api.panel.gitStatus(sessionId, x.path || undefined).catch(warned('reading the git status', null)) })))
       setEverything(all.filter((x): x is { repo: GitRepo; status: GitStatus } => !!x.status))
       return
     }
-    const s = await api.panel.gitStatus(sessionId, arg).catch(() => null)
+    const s = await api.panel.gitStatus(sessionId, arg).catch(warned('reading the git status', null))
     setStatus(s)
     if (s?.repo) void api.panel.gitLog(sessionId, arg).then(setLog)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, pick])
 
   useEffect(() => {
@@ -89,7 +80,6 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
     setEverything(null)
     setPickState(savedRepo(sessionId))
   }, [sessionId])
-  // Poll while visible: the agent, a terminal or another app may change files at any time.
   useEffect(() => {
     if (!visible) return
     void refresh()
@@ -349,10 +339,6 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
   )
 }
 
-/**
- * The current branch, as a button that opens the branch switcher: find a branch by typing, switch to it (a remote
- * one becomes a local branch tracking it), or create a new one from here with the name typed.
- */
 function BranchMenu({ sessionId, repo, status, disabled, onChanged }: { sessionId: string; repo?: string; status: GitStatus; disabled: boolean; onChanged(s: GitStatus, verb: string, name: string): void }) {
   const [open, setOpen] = useState(false)
   const [branches, setBranches] = useState<Branch[] | null>(null)
@@ -470,7 +456,6 @@ function BranchMenu({ sessionId, repo, status, disabled, onChanged }: { sessionI
   )
 }
 
-/** Which repository the panel shows, when the folder holds more than one: each with its branch and changes. */
 function RepoBar({ repos, pick, onPick }: { repos: GitRepo[]; pick: string; onPick(path: string): void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)

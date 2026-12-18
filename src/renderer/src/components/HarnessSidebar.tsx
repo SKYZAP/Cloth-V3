@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import {
@@ -27,10 +27,12 @@ import {
   Tray,
   X
 } from '@phosphor-icons/react'
+import { warned } from '@shared/failures'
 import type { ChatSession, McpStatus, Project } from '@shared/types'
 import { ordered } from '@shared/chat-order'
 import { useApp, type Page } from '@/lib/store'
 import { useHarness, type LibrarySubPage } from '@/lib/harness'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { ensureThreadsBridge, LOOSE_GROUP, useThreads } from '@/lib/threads'
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
 import { preloadPage } from '@/lib/preload'
@@ -51,10 +53,6 @@ interface HarnessSidebarProps {
   onPrefetchChat?(sessionId: string): void
 }
 
-/**
- * Single unified 256px Codex / Claude Code / Cursor Agent sidebar.
- * Eliminates the old 496px double-sidebar by placing Projects & Threads right in the primary nav rail.
- */
 export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
@@ -109,34 +107,28 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; entries: MenuEntry[]; label: string } | null>(null)
   const filterRef = useRef<HTMLInputElement>(null)
 
-  // Remember the last Library sub-page visited so clicking "Library" returns there.
-  useEffect(() => {
+  useSyncEffect(() => {
     if (LIBRARY_PAGES.includes(page)) setLastLibraryPage(page as LibrarySubPage)
   }, [page, setLastLibraryPage])
 
-  useEffect(() => {
+  useSyncEffect(() => {
     ensureThreadsBridge()
-    void load().catch(() => undefined)
-    void loadProjects().catch(() => undefined)
+    void load().catch(warned('loading threads'))
+    void loadProjects().catch(warned('loading projects'))
   }, [load, loadProjects])
 
-  useEffect(() => {
-    if (reconnectTick > 0) void load().catch(() => undefined)
+  useSyncEffect(() => {
+    if (reconnectTick > 0) void load().catch(warned('reloading threads'))
   }, [reconnectTick, load])
 
-  // Global Ctrl+Shift+F focuses the sidebar thread filter.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
-      if (e.shiftKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        if (useApp.getState().sidebarFolded) setFolded(false)
-        setFilterOpen(true)
-        requestAnimationFrame(() => filterRef.current?.focus())
-      }
+  useWindowKey((e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+    if (e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      if (useApp.getState().sidebarFolded) setFolded(false)
+      setFilterOpen(true)
+      requestAnimationFrame(() => filterRef.current?.focus())
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
   }, [setFolded])
 
   const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr])
@@ -171,7 +163,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : LOOSE_GROUP)
   const loose = useMemo(() => ordered(live.filter((s) => !s.projectId || !known.has(s.projectId))), [live, known])
 
-  // Drag-and-drop thread reordering & moving across projects.
   type Drop = { group: string; before?: string; after?: string }
   const [drag, setDrag] = useState<{ id: string; title: string; x: number; y: number; target: Drop | null } | null>(null)
   const dragged = useRef(false)
@@ -455,7 +446,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
           folded ? 'w-14' : 'w-[238px]'
         )}
       >
-        {/* Top drag clearance & brand / quick actions */}
         <div className={clsx('drag shrink-0', isMac ? 'h-7' : 'h-1')} aria-hidden="true" />
         <div className={clsx('no-drag flex h-10 shrink-0 items-center gap-2', folded ? 'justify-center px-2' : 'justify-between px-3')}>
           {folded ? (
@@ -505,7 +495,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
           )}
         </div>
 
-        {/* Top Harness Actions (Codex / Claude Code pattern: New thread, Inbox, Automations, Skills, Boards) */}
         <div className="shrink-0 space-y-0.5 border-b border-line px-2 pb-2 pt-1">
           <NavBtn
             folded={folded}
@@ -564,7 +553,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
           />
         </div>
 
-        {/* Projects & Threads Hero List */}
         {!folded ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-2.5">
@@ -750,7 +738,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
           <div className="flex-1" />
         )}
 
-        {/* Quiet Bottom Utility Footer (Models, Library, Extensions, Settings + Notifications) */}
         <div className="shrink-0 space-y-0.5 border-t border-line px-2 py-2">
           <NavBtn
             folded={folded}

@@ -16,7 +16,6 @@ import { HarnessSidebar } from './components/HarnessSidebar'
 import { isMobile } from './lib/platform'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
-// Phone-only chrome (and its Capacitor plugins) never loads on the desktop.
 const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: m.MobileShell })))
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
 
@@ -33,7 +32,6 @@ const WorkflowsPage = lazy(() => PAGE_LOADERS.workflows().then((m) => ({ default
 const LibraryPage = lazy(() => PAGE_LOADERS.providers().then((m) => ({ default: m.LibraryPage })))
 const LocalPage = lazy(() => PAGE_LOADERS.run().then((m) => ({ default: m.LocalPage })))
 const McpPage = lazy(() => PAGE_LOADERS.mcp().then((m) => ({ default: m.McpPage })))
-// The llama.cpp update check and its notification, and the toast while it updates: loaded after the first screen.
 const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
 const EngineUpdateToast = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateToast })))
 const BoardsPage = lazy(() => PAGE_LOADERS.boards().then((m) => ({ default: m.BoardsPage })))
@@ -53,7 +51,6 @@ export function App() {
   )
 }
 
-/** Renders one page of the app — shared by the desktop window and the phone shell. Chat stays mounted once visited. */
 export function PageContent({ page }: { page: Page }) {
   const [chatMounted, setChatMounted] = useState(page === 'chat')
   useEffect(() => {
@@ -63,7 +60,6 @@ export function PageContent({ page }: { page: Page }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {/* Keep ChatPage persistently mounted after first open so switching pages preserves scroll, files, traces, and terminals. */}
         {chatMounted && (
           <div className={clsx('h-full w-full', page !== 'chat' && 'hidden')}>
             <ErrorBoundary resetKey="chat" label="chat">
@@ -117,20 +113,17 @@ function DesktopApp() {
   const toast = useApp((s) => s.toast)
   const [mcp, setMcp] = useState<McpStatus | null>(null)
 
-  // Global harness keyboard shortcuts (Codex / Claude Code / Cursor muscle memory).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       const inXterm = !!target?.closest('.xterm')
 
-      // Ctrl+O: cycle tool output density (Compact / Normal / Verbose).
       if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'o' && !inXterm) {
         e.preventDefault()
         const next = useHarness.getState().cycleDensity()
         useApp.getState().toast(`Output density: ${next}`, 'info')
         return
       }
-      // Ctrl+`: toggle bottom worktree terminal drawer.
       if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === '`' || e.code === 'Backquote')) {
         e.preventDefault()
         useApp.getState().setPage('chat')
@@ -191,7 +184,6 @@ function DesktopApp() {
   useEvent('mcpClients', () => void api.settings.get().then((fresh) => useApp.setState({ settings: fresh })))
   useEvent('settings', () => void api.settings.get().then((fresh) => useApp.setState({ settings: fresh })))
   useEvent('computer', (n) => toast(n.text, 'error', { label: 'Open System Settings', run: () => void api.app.openPrivacySettings(n.kind) }))
-
   const announced = useRef<string | null>(null)
   useEvent('updates', (u) => {
     if (u.state !== 'ready' || !u.version || announced.current === u.version || useApp.getState().page === 'settings') return
@@ -204,10 +196,8 @@ function DesktopApp() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative flex h-full gap-2 bg-shell p-2">
-        {/* 1. Unified single 248px floating left harness sidebar (Projects & Threads + top actions + quiet footer) */}
         <HarnessSidebar mcp={mcp} onPrefetchChat={prefetchChat} />
 
-        {/* 2. Center Stage + On-Demand Right Inspector (full height on macOS; clears Windows/Linux overlay controls) */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-shell">
           {!isMac && <div aria-hidden="true" className="drag mb-2 h-8 shrink-0 rounded-[12px] border border-line bg-panel" />}
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden bg-shell">

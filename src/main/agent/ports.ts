@@ -4,8 +4,8 @@ import type { Readable, Writable } from 'node:stream'
 import type { ContainerPort, ContainerSettings } from '@shared/types'
 import type { Ctx } from '../core/context'
 import type { ContainerWatcher, DockerRun } from './containers'
+import { warned } from '@shared/failures'
 
-/** A running `docker exec -i` whose stdin and stdout carry one connection. */
 export interface DockerStream {
   stdin: Writable
   stdout: Readable
@@ -20,13 +20,11 @@ export function dockerSpawn(bin: string | (() => string) = 'docker'): DockerSpaw
   return (args) => spawn(typeof bin === 'function' ? bin() : bin, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) as unknown as DockerStream
 }
 
-/** A port listening inside the container and the address to reach it at from inside. */
 export interface Listening {
   port: number
   host: string
 }
 
-/** /proc/net/tcp addresses are 32-bit words in host (little-endian) byte order. */
 function decode(hex: string): string {
   const bytes: number[] = []
   for (let w = 0; w < hex.length; w += 8) for (let i = 6; i >= 0; i -= 2) bytes.push(parseInt(hex.slice(w + i, w + i + 2), 16))
@@ -34,7 +32,6 @@ function decode(hex: string): string {
   if (bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 255 && bytes[11] === 255) return bytes.slice(12).join('.')
   const groups: string[] = []
   for (let i = 0; i < 16; i += 2) groups.push(((bytes[i] << 8) | bytes[i + 1]).toString(16))
-  // Longest run of zero groups becomes '::'.
   let best = [-1, 0]
   for (let i = 0; i < 8; i++) {
     let j = i
@@ -46,14 +43,12 @@ function decode(hex: string): string {
   return `${groups.slice(0, best[0]).join(':')}::${groups.slice(best[0] + best[1]).join(':')}`
 }
 
-/** Where to connect from inside the container to reach a server bound to these addresses. */
 function target(addrs: string[]): string {
   if (addrs.some((a) => a === '0.0.0.0' || a === '::' || a.startsWith('127.'))) return '127.0.0.1'
   if (addrs.includes('::1')) return '::1'
   return addrs[0]
 }
 
-/** The listening TCP ports in the text of /proc/net/tcp and /proc/net/tcp6. */
 export function parseProcNet(text: string): Listening[] {
   const byPort = new Map<number, string[]>()
   for (const line of text.split('\n')) {
@@ -73,7 +68,6 @@ export type Forwarder = 'socat' | 'nc' | 'node' | 'python3' | 'python'
 const FORWARDERS: Forwarder[] = ['socat', 'nc', 'node', 'python3', 'python']
 
 const NODE_PIPE = "const s=require('net').connect(+process.argv[2],process.argv[1]);process.stdin.pipe(s).pipe(process.stdout);s.on('error',()=>process.exit(1));s.on('close',()=>process.exit(0))"
-// os.read/os.write so it runs on python 2 as well.
 const PY_PIPE = [
   'import os,socket,sys,threading',
   's=socket.create_connection((sys.argv[1],int(sys.argv[2])))',
@@ -91,7 +85,6 @@ const PY_PIPE = [
   ' while d: d=d[os.write(1,d):]'
 ].join('\n')
 
-/** The command (inside the container) that pipes its stdin/stdout to host:port. */
 export function forwarderCommand(tool: Forwarder, host: string, port: number): string[] {
   switch (tool) {
     case 'socat':
@@ -133,11 +126,6 @@ interface Watched {
   again: boolean
 }
 
-/**
- * Servers started inside a chat's container, opened on this PC: Docker Desktop can't route to container
- * addresses, so each listening port gets a listener on the host's 127.0.0.1 that pipes every connection
- * into the container through `docker exec -i`.
- */
 export class PortService implements ContainerWatcher {
   private chats = new Map<string, Watched>()
 
@@ -168,7 +156,6 @@ export class PortService implements ContainerWatcher {
 
   ran(sessionId: string): void {
     void this.scan(sessionId)
-    // A server started in the background usually isn't listening yet when its command returns.
     const t = setTimeout(() => void this.scan(sessionId), 2000)
     t.unref?.()
   }
@@ -188,7 +175,6 @@ export class PortService implements ContainerWatcher {
     }
   }
 
-  /** Look for listening ports now (the poll does this too). */
   scan(sessionId: string): Promise<void> {
     const c = this.chats.get(sessionId)
     if (!c) return Promise.resolve()
@@ -206,9 +192,9 @@ export class PortService implements ContainerWatcher {
   }
 
   private async scanOnce(sessionId: string, c: Watched): Promise<void> {
+    // lint-allow errors/no-swallow: a container that just stopped fails the scan, and the next scan tries again
     const r = await this.docker(['exec', c.name, 'cat', '/proc/net/tcp', '/proc/net/tcp6'], { timeout: 15 }).catch(() => null)
     if (this.chats.get(sessionId) !== c || !r) return
-    // tcp6 is missing when IPv6 is off: cat fails but still prints tcp.
     if (r.code !== 0 && !r.stdout.trim()) {
       if (/not running|no such container/i.test(r.stderr)) this.stopped(sessionId)
       return
@@ -233,16 +219,15 @@ export class PortService implements ContainerWatcher {
         if (this.chats.get(sessionId) !== c || c.ports.get(f.port) !== f) continue
         if ('error' in fw) f.error = fw.error
         else await this.listen(c, f, fw.tool)
-        // Stopped while the listener was opening.
         if (this.chats.get(sessionId) !== c || c.ports.get(f.port) !== f) this.close(f)
       }
     }
     if (changed && this.chats.get(sessionId) === c) this.emit(sessionId)
   }
 
-  /** What the image has to pipe a connection with; socat is installed when nothing is there and the container is online. */
   private async findForwarder(c: Watched): Promise<{ tool: Forwarder } | { error: string }> {
     const look = async () => {
+      // lint-allow errors/no-swallow: a container that just stopped fails the scan, and the next scan tries again
       const r = await this.docker(['exec', c.name, 'sh', '-c', PROBE], { timeout: 15 }).catch(() => null)
       const have = new Set(r?.stdout.split(/\s+/) ?? [])
       return FORWARDERS.find((t) => have.has(t)) ?? null
@@ -250,7 +235,7 @@ export class PortService implements ContainerWatcher {
     const found = await look()
     if (found) return { tool: found }
     if (!c.network) return { error: NO_FORWARDER_OFFLINE }
-    await this.docker(['exec', '-u', '0', '-e', 'DEBIAN_FRONTEND=noninteractive', c.name, 'sh', '-c', INSTALL], { timeout: 300 }).catch(() => null)
+    await this.docker(['exec', '-u', '0', '-e', 'DEBIAN_FRONTEND=noninteractive', c.name, 'sh', '-c', INSTALL], { timeout: 300 }).catch(warned('installing the port forwarder', null))
     const installed = await look()
     return installed ? { tool: installed } : { error: NO_FORWARDER_INSTALL }
   }

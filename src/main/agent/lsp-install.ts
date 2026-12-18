@@ -1,10 +1,3 @@
-// Language servers Cloth can install for itself, into its own data folder (`<data>/lsp/servers/<id>`), so code
-// intelligence for Go, Rust, C/C++ and Java works without the person setting anything up:
-// - rust-analyzer and clangd: the official release builds from GitHub;
-// - jdtls: Eclipse's release, started straight on Java (no Python launcher script); it still needs Java 21+;
-// - gopls: there are no prebuilt builds, so `go install` builds it with the Go toolchain on this PC.
-// A copy installed here is used before one on PATH. Each install writes a small manifest saying what to run.
-
 import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -14,17 +7,15 @@ import { gunzip } from 'node:zlib'
 import { downloadFile, USER_AGENT, type Fetch } from '../run/download'
 import { unzip } from '../run/zip'
 import { untarGz } from '../run/untar'
+import { warned } from '@shared/failures'
 
 const gunzipAsync = promisify(gunzip)
 
 export type InstallableServer = 'go' | 'rust' | 'cpp' | 'java'
 
-/** What an installed copy runs: a program (relative to its folder), or jdtls' launcher jar and configuration. */
 export interface ServerManifest {
   version: string
-  /** Relative path of the executable (gopls, rust-analyzer, clangd). */
   program?: string
-  /** jdtls: relative paths of the Equinox launcher jar and the configuration folder for this OS. */
   launcher?: string
   configuration?: string
   installedAt: number
@@ -38,7 +29,6 @@ export const CLANGD_RELEASES = 'https://api.github.com/repos/clangd/clangd/relea
 export const JDTLS_LATEST = 'https://download.eclipse.org/jdtls/snapshots/jdt-language-server-latest.tar.gz'
 export const GOPLS_MODULE = 'golang.org/x/tools/gopls@latest'
 
-/** Where to get what an install needs and can't do itself. */
 export const PREREQUISITE = {
   go: { name: 'Go', url: 'https://go.dev/dl/' },
   java: { name: 'Java 21 or newer', url: 'https://adoptium.net/temurin/releases/?version=21' }
@@ -48,7 +38,6 @@ export function serverDir(serversDir: string, id: InstallableServer): string {
   return join(serversDir, id)
 }
 
-/** The installed copy's manifest, when there is a complete install. */
 export function readManifest(serversDir: string, id: InstallableServer): ServerManifest | null {
   try {
     const m = JSON.parse(readFileSync(join(serverDir(serversDir, id), MANIFEST), 'utf8')) as ServerManifest
@@ -61,13 +50,11 @@ export function readManifest(serversDir: string, id: InstallableServer): ServerM
   }
 }
 
-/** The installed program (absolute), for gopls, rust-analyzer and clangd. */
 export function installedProgram(serversDir: string, id: Exclude<InstallableServer, 'java'>): string | null {
   const m = readManifest(serversDir, id)
   return m?.program ? join(serverDir(serversDir, id), m.program) : null
 }
 
-/** jdtls' launcher jar and configuration folder (absolute), when it's installed. */
 export function installedJdtls(serversDir: string): { launcher: string; configuration: string } | null {
   const m = readManifest(serversDir, 'java')
   if (!m?.launcher || !m.configuration) return null
@@ -75,7 +62,6 @@ export function installedJdtls(serversDir: string): { launcher: string; configur
   return { launcher: join(dir, m.launcher), configuration: join(dir, m.configuration) }
 }
 
-/** The Java arguments that start an installed jdtls (the same ones its own launcher script uses). */
 export function jdtlsJavaArgs(jdtls: { launcher: string; configuration: string }, data: string): string[] {
   return [
     '-Declipse.application=org.eclipse.jdt.ls.core.id1',
@@ -105,7 +91,6 @@ interface Release {
   assets: ReleaseAsset[]
 }
 
-/** rust-analyzer's build for this computer: a zip on Windows, a gzipped binary elsewhere. */
 export function rustAsset(release: Release, platform = process.platform, arch = process.arch): ReleaseAsset | null {
   const cpu = arch === 'arm64' ? 'aarch64' : arch === 'x64' ? 'x86_64' : null
   if (!cpu) return null
@@ -113,7 +98,6 @@ export function rustAsset(release: Release, platform = process.platform, arch = 
   return release.assets.find((a) => a.name === name) ?? null
 }
 
-/** clangd's build for this computer (Windows and Linux on x64; one macOS build that runs on both chips). */
 export function clangdAsset(release: Release, platform = process.platform, arch = process.arch): ReleaseAsset | null {
   if (platform === 'linux' && arch !== 'x64') return null
   if (platform === 'win32' && arch !== 'x64' && arch !== 'arm64') return null
@@ -122,7 +106,6 @@ export function clangdAsset(release: Release, platform = process.platform, arch 
   return release.assets.find((a) => a.name === `clangd-${os}-${release.tag_name}.zip`) ?? release.assets.find((a) => new RegExp(`^clangd-${os}-[\\w.]+\\.zip$`).test(a.name)) ?? null
 }
 
-/** jdtls' configuration folder for this computer. */
 export function jdtlsConfigName(platform = process.platform, arch = process.arch): string {
   const os = platform === 'win32' ? 'win' : platform === 'darwin' ? 'mac' : 'linux'
   return arch === 'arm64' && os !== 'win' ? `config_${os}_arm` : `config_${os}`
@@ -151,11 +134,8 @@ async function latestRelease(url: string, fetchFn: Fetch, signal?: AbortSignal):
 export interface InstallOptions {
   fetch?: Fetch
   signal?: AbortSignal
-  /** What it's doing now, for the UI ("Downloading clangd", 40%). */
   onProgress?: (text: string, fraction: number | null) => void
-  /** Finds a program on PATH (lsp.ts' findOnPath); a parameter so tests can stub it. */
   findOnPath: (program: string) => string | null
-  /** Runs `go install` (a parameter so tests can stub it). */
   run?: (cmd: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal) => Promise<void>
   platform?: NodeJS.Platform
   arch?: NodeJS.Architecture
@@ -169,16 +149,11 @@ const runCommand = (cmd: string, args: string[], env: NodeJS.ProcessEnv, signal?
     })
   })
 
-/** What an install of this server needs from the computer and is missing (null when nothing is). */
 export function missingPrerequisite(id: InstallableServer, findOnPath: (program: string) => string | null): (typeof PREREQUISITE)[keyof typeof PREREQUISITE] | null {
   if (id === 'go' && !findOnPath('go')) return PREREQUISITE.go
   return null
 }
 
-/**
- * Download (or build) the language server into `<serversDir>/<id>`, replacing any earlier copy. The new copy
- * only takes over once it's complete: it's unpacked beside the old one first.
- */
 export async function installServer(serversDir: string, id: InstallableServer, opts: InstallOptions): Promise<ServerManifest> {
   const fetchFn = opts.fetch ?? fetch
   const platform = opts.platform ?? process.platform
@@ -197,7 +172,6 @@ export async function installServer(serversDir: string, id: InstallableServer, o
       const go = opts.findOnPath('go')
       if (!go) throw new Error(`gopls is built with Go, and Go isn't installed. Install ${PREREQUISITE.go.name} from ${PREREQUISITE.go.url}, then try again.`)
       progress('Building gopls with go install (this takes a minute or two)', null)
-      // GOBIN puts the binary in Cloth's folder; GOFLAGS stops a workspace go.work or vendor setting from interfering.
       await (opts.run ?? runCommand)(go, ['install', GOPLS_MODULE], { ...process.env, GOBIN: staging, GOFLAGS: '-mod=mod', GO111MODULE: 'on' }, opts.signal)
       const program = exe('gopls', platform)
       if (!existsSync(join(staging, program))) throw new Error('go install finished but gopls is not where it should be')
@@ -244,10 +218,9 @@ export async function installServer(serversDir: string, id: InstallableServer, o
     }
     await writeFile(join(staging, MANIFEST), JSON.stringify(manifest, null, 2))
   } catch (err) {
-    await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    await rm(staging, { recursive: true, force: true }).catch(warned('removing files'))
     throw err
   }
-  // Swap in the new copy. A server still running from the old one keeps its files open on Windows: say so.
   await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }).catch(() => {
     throw new Error(`The old copy in ${dir} is in use. Close chats using code intelligence for this language and try again.`)
   })
@@ -256,12 +229,10 @@ export async function installServer(serversDir: string, id: InstallableServer, o
   return manifest
 }
 
-/** Remove Cloth's copy (PATH copies are left alone). */
 export async function uninstallServer(serversDir: string, id: InstallableServer): Promise<void> {
   await rm(serverDir(serversDir, id), { recursive: true, force: true, maxRetries: 4, retryDelay: 250 })
 }
 
-/** Size on disk of an installed copy, for the Settings list (bytes). */
 export function installedSize(serversDir: string, id: InstallableServer): number {
   let total = 0
   const walk = (d: string) => {

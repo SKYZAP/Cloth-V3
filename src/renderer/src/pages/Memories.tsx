@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { Brain, MagnifyingGlass, Plus } from '@phosphor-icons/react'
-import type { MemoryRecord, MemoryScopeKind } from '../../../main/agent/memory-store'
+import type { MemoryRecord, MemoryScopeKind } from '@shared/memory'
 import { api } from '@/lib/api'
 import { getCache, setCache } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
@@ -9,7 +9,6 @@ import { timeAgo } from '@/lib/format'
 import { Button, Input, Segmented, Textarea, confirmAction } from '@/components/ui'
 import { KnowledgeHeader } from '@/components/KnowledgeHeader'
 
-/** Where a memory applies, in words, and the colour that marks it. */
 const SCOPES: Record<MemoryScopeKind, { label: string; plural: string; tone: string }> = {
   global: { label: 'Every chat', plural: 'Every chat', tone: 'text-info' },
   project: { label: 'Project', plural: 'Projects', tone: 'text-warn' },
@@ -19,15 +18,12 @@ const SCOPES: Record<MemoryScopeKind, { label: string; plural: string; tone: str
 
 const DISTILLED = 'auto-distilled'
 
-/** Where a memory came from, in words. */
 const origin = (m: MemoryRecord) => (m.tags.includes(DISTILLED) ? 'Learned from a chat' : m.sourceSession ? 'Saved in a chat' : 'Added by you')
 
-/** The last part of a folder path, or the id as it is. */
 const shortTarget = (id: string) => id.split(/[\\/]/).filter(Boolean).pop() ?? id
 
 const COLS = 'grid grid-cols-[180px_minmax(0,1fr)_170px_90px] items-center gap-3.5 px-4 mobile:grid-cols-[minmax(0,1fr)_auto]'
 
-/** What Cloth remembers between chats, for every chat or for one project, repository or agent. */
 export function MemoriesPage() {
   const settings = useApp((s) => s.settings)
   const [filter, setFilter] = useState<'all' | MemoryScopeKind>('all')

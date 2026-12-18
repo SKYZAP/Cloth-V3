@@ -30,7 +30,8 @@ import type {
 } from '@shared/types'
 import { contextIsGuess } from '@shared/types'
 import { json } from '../core/db'
-import { errorMessage, newId, type Ctx, type Secrets } from '../core/context'
+import { newId, type Ctx, type Secrets } from '../core/context'
+import { errorMessage, warned } from '@shared/failures'
 import { mapSecrets, opener, restoreHeaders, sealer } from '../core/secret-fields'
 import { UsageService, type Pricing } from '../core/usage'
 import { isCertificateError } from '../web/trust'
@@ -38,7 +39,6 @@ import { builtinProviderIdFor, catalogCapabilities, catalogCost, catalogModel, i
 import { CLOTH_IDENTITY, ClothModelRuntime } from './runtime'
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
-  // Cloud native providers
   { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', needsKey: true, hint: 'Responses API (API key or ChatGPT OAuth)', builtinProviderId: 'openai', oauth: true, category: 'cloud' },
   { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com', needsKey: true, hint: 'Messages API (API key or Claude Pro/Max OAuth)', builtinProviderId: 'anthropic', oauth: true, category: 'cloud' },
   { id: 'google', label: 'Google Gemini', kind: 'google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', needsKey: true, hint: 'Native Gemini API (thinking, caching, vision)', builtinProviderId: 'google', category: 'cloud' },
@@ -53,7 +53,6 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: 'amazon-bedrock', label: 'Amazon Bedrock', kind: 'amazon-bedrock', baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com', needsKey: false, hint: 'AWS Converse Stream (uses AWS credentials/env)', builtinProviderId: 'amazon-bedrock', category: 'cloud' },
   { id: 'google-vertex', label: 'Google Vertex AI', kind: 'google-vertex', baseUrl: 'https://us-central1-aiplatform.googleapis.com', needsKey: false, hint: 'Google Cloud Vertex AI (uses ADC / GOOGLE_CLOUD_PROJECT)', builtinProviderId: 'google-vertex', category: 'cloud' },
   { id: 'azure', label: 'Azure OpenAI', kind: 'azure', baseUrl: 'https://YOUR-RESOURCE.openai.azure.com/openai/v1', needsKey: true, hint: 'Azure OpenAI Responses API', builtinProviderId: 'azure', category: 'cloud' },
-  // Local servers & gateways
   { id: 'lemonade', label: 'Lemonade Server', kind: 'openai-compatible', baseUrl: 'http://localhost:13305/api/v1', needsKey: false, hint: 'Local multi-backend server (GPU/NPU/CPU) on :13305', category: 'local' },
   { id: 'lmstudio', label: 'LM Studio', kind: 'openai-compatible', baseUrl: 'http://localhost:1234/v1', needsKey: false, hint: 'Local server — start it from the Developer tab', category: 'local' },
   { id: 'ollama', label: 'Ollama', kind: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', needsKey: false, hint: 'Local server on :11434', category: 'local' },
@@ -102,22 +101,15 @@ export interface CompleteInput {
   temperature?: number
   thinking?: ThinkingLevel
   signal?: AbortSignal
-  /** Disable automatic retry on transient provider errors (default: enabled). */
   retry?: boolean
 }
 
 export class ProviderService {
-  /** "providerId/modelId" for models that rejected a custom temperature this session. */
   private noTemperature = new Set<string>()
-  /** Providers that exist only while something serves them (runners on the Run page / Lemonade); never saved. */
   private transient = new Map<string, Provider>()
-  /** Hydrated persistent providers keyed by id (avoids repeated SQLite reads, JSON parses and keychain decrypts). */
   private cache = new Map<string, Provider>()
-  /** Ordered snapshot of persistent providers (null = reload on next list()). */
   private listCache: Provider[] | null = null
-  /** Why an unknown provider id can't be used right now (e.g. its runner is stopped), or null. */
   missingHint: (id: string) => string | null = () => null
-  /** Canonical pi-coding-agent ModelRuntime manager. */
   readonly modelRuntime: ClothModelRuntime
 
   constructor(
@@ -128,17 +120,14 @@ export class ProviderService {
     usage.pricing = (providerId, modelId) => this.pricing(providerId, modelId)
   }
 
-  /** Set browser opener for interactive OAuth flows. */
   setOpenUrl(openUrl?: (url: string) => void): void {
     this.modelRuntime.openUrl = openUrl
   }
 
-  /** Settle in-flight OAuth/credential writes cleanly before app exit. */
   async settle(): Promise<void> {
     await this.modelRuntime.settle()
   }
 
-  /** USD per 1M tokens: the user's price for the model, else its provider's listed price, else the built-in catalogue; null when unknown or free. */
   pricing(providerId: string, modelId: string): Pricing | null {
     try {
       const provider = this.get(providerId)
@@ -153,7 +142,6 @@ export class ProviderService {
     return PROVIDER_PRESETS
   }
 
-  /** Header secrets saved before they were encrypted get encrypted now. */
   sealAtRest(): void {
     const seal = sealer(this.ctx.secrets)
     let changed = false
@@ -192,11 +180,9 @@ export class ProviderService {
     return p
   }
 
-  /** Add or replace a provider that lives only in memory (a running local model or Lemonade Server). */
   setTransient(provider: Provider): void {
     const before = this.transient.get(provider.id)
     this.transient.set(provider.id, provider)
-    // Tell the windows when what it offers changed, so pickers and the Library list it without a reload.
     const shape = (p: Provider | undefined) => (p ? JSON.stringify([p.baseUrl, p.models.map((m) => [m.id, m.image, m.embedding, m.vision, m.reasoning, m.contextWindow])]) : '')
     if (shape(before) !== shape(provider)) this.ctx.emit('providers', { type: 'changed', providerId: provider.id } satisfies ProviderEvent)
     const rt = this.modelRuntime.current()
@@ -242,7 +228,6 @@ export class ProviderService {
         input.kind ?? cur.kind,
         input.baseUrl ? normalizeBaseUrl(input.baseUrl) : cur.base_url,
         apiKey,
-        // Masked header values sent back unchanged keep what's saved; everything secret is stored encrypted.
         JSON.stringify(mapSecrets(input.headers ? restoreHeaders(input.headers, mapSecrets(json(cur.headers, {}), opener(this.ctx.secrets))) : json(cur.headers, {}), sealer(this.ctx.secrets))),
         input.enabled === undefined ? cur.enabled : input.enabled ? 1 : 0,
         id
@@ -259,7 +244,6 @@ export class ProviderService {
     this.modelRuntime.unregisterClothProvider(id)
   }
 
-  /** Save a model list edited by hand (e.g. flagging a model as embedding). */
   setModels(id: string, models: ModelInfo[]): Provider {
     const live = this.transient.get(id)
     if (live) {
@@ -288,7 +272,6 @@ export class ProviderService {
     }
   }
 
-  /** Sync a Cloth provider and its resolved models into `ModelRuntime`. */
   private syncProviderToRuntime(rt: import('@earendil-works/pi-coding-agent').ModelRuntime, provider: Provider, extraModel?: Model<Api>): void {
     const api = API_FOR_KIND[provider.kind]
     const models = provider.models
@@ -313,12 +296,10 @@ export class ProviderService {
     const fetched = await this.fetchModels(id).catch((err: unknown) => {
       throw certificateHint(err, this.get(id).baseUrl)
     })
-    // Keep user overrides (e.g. embedding flag, pricing) for models we already know.
     const previous = new Map(this.get(id).models.map((m) => [m.id, m]))
     const merged = fetched.map((m) => {
       const prev = previous.get(m.id)
       if (!prev) return m
-      // Capability flags only get switched on by detection; a user's ticks are never removed.
       return { ...m, ...prev, id: m.id, reasoning: prev.reasoning || m.reasoning, vision: prev.vision || m.vision, ...freshLimits(m) }
     })
     return this.setModels(id, merged)
@@ -326,10 +307,6 @@ export class ProviderService {
 
   private limitChecks = new Map<string, number>()
 
-  /**
-   * Re-read one model's context size from its provider (e.g. after switching a chat to it, or once a
-   * local server has loaded it). Throttled per model unless forced; never drops models from the list.
-   */
   async refreshModel(ref: ModelRef, opts: { force?: boolean; timeoutMs?: number } = {}): Promise<ModelInfo | null> {
     const key = `${ref.providerId}:${ref.modelId}`
     const last = this.limitChecks.get(key) ?? 0
@@ -352,13 +329,11 @@ export class ProviderService {
     return row.api_key ? this.ctx.secrets.decrypt(row.api_key) : ''
   }
 
-  /** Build a full `pi-ai` `Model<Api>` preserving catalog `compat`, `thinkingLevelMap`, `promptCache`, `inputLimits`, `cost.tiers`, and `samplingParams`. */
   private buildPiModel(provider: Provider, storedOrGuessed: ModelInfo): Model<Api> {
     const info = contextIsGuess(storedOrGuessed) ? { ...storedOrGuessed, ...catalogLimits(provider, storedOrGuessed.id) } : storedOrGuessed
     const cat = catalogModel(provider, info.id) ?? (isLocalUrl(provider.baseUrl) ? catalogCapabilities(info.id) : null)
     const api = API_FOR_KIND[provider.kind]
     const cost = modelCost(provider, info, info.id)
-    // Preserve catalog tiered pricing (e.g. >200K input context tiers) when not local and using catalog/default price.
     if (!isLocalUrl(provider.baseUrl) && cat?.cost?.tiers && !info.pricing && !info.listPrice) {
       cost.tiers = cat.cost.tiers
     }
@@ -382,8 +357,6 @@ export class ProviderService {
       headers: Object.keys(provider.headers).length ? provider.headers : cat?.headers
     }
 
-    // Preserve catalog compat when APIs match, merging safe defaults for generic OpenAI-compatible servers
-    // without clobbering provider-specific thinkingFormat / chatTemplateKwargs / cacheControlFormat / routing.
     if (cat?.compat && cat.api === api) {
       ;(model as { compat?: unknown }).compat = { ...cat.compat }
     }
@@ -398,14 +371,11 @@ export class ProviderService {
         ...baseCompat,
         supportsReasoningEffort: baseCompat.supportsReasoningEffort ?? info.reasoning
       }
-      // Local reasoning models (Qwen 3.x, DeepSeek-R1, …) think by default. With thinking "off",
-      // send reasoning_effort "none" so they answer directly (LM Studio / Ollama / Lemonade honour it).
       if (info.reasoning) {
         const existingMap = (model.thinkingLevelMap ?? {}) as Record<string, string | null | undefined>
         const map: Record<string, string | null | undefined> = info.efforts?.length
           ? { ...existingMap, ...effortMap(info.efforts) }
           : { off: 'none', ...existingMap }
-        // A model that can't switch thinking off gets no reasoning_effort at all when off (its server's default).
         if (info.offEffort === null) delete map.off
         else if (info.offEffort) map.off = info.offEffort
         model.thinkingLevelMap = map
@@ -414,26 +384,22 @@ export class ProviderService {
     return model
   }
 
-  /** Build a pi-ai Model for a registered provider + model id. */
   resolve(ref: ModelRef): { model: Model<Api>; apiKey: string } {
     const provider = this.get(ref.providerId)
     if (!provider.enabled) throw new Error(`Provider "${provider.name}" is disabled`)
     const stored = provider.models.find((m) => m.id === ref.modelId)
     const info = stored ?? guessModelInfo(provider, ref.modelId)
     const model = this.buildPiModel(provider, info)
-    // Local servers accept any key; pi-ai still wants a non-empty one. OAuth/ambient providers resolve auth via ModelRuntime.
     const key = this.apiKey(provider.id)
     const needsFallback = !key && provider.authType !== 'oauth' && provider.authType !== 'ambient'
     return { model, apiKey: key || (needsFallback ? 'cloth-local' : '') }
   }
 
-  /** Stream a model response directly through `ModelRuntime` (used by `Agent` in `chat.ts`). */
   streamSimple(model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions = {}): AssistantMessageEventStream {
     let provider: Provider | null = null
     try {
       provider = this.get(model.provider)
     } catch {
-      /* Built-in OAuth provider id handled directly by ModelRuntime */
     }
     const clampedReasoning = options.reasoning ? clampThinkingLevel(model, options.reasoning) : undefined
     const effectiveReasoning = clampedReasoning && clampedReasoning !== 'off' ? clampedReasoning : undefined
@@ -445,7 +411,6 @@ export class ProviderService {
     })
   }
 
-  /** Generate images via `ModelRuntime.generateImages()`. */
   async generateImages(providerId: string, model: ImageModel<ImageApi>, context: ImagesContext, signal?: AbortSignal): Promise<AssistantImages> {
     const provider = this.get(providerId)
     const apiKey = this.apiKey(provider.id)
@@ -465,7 +430,6 @@ export class ProviderService {
     }
   }
 
-  /** One-shot completion that returns the assistant text, backed by `ModelRuntime` + `retryAssistantCall`. */
   async complete(ref: ModelRef, input: CompleteInput): Promise<{ text: string; message: AssistantMessage }> {
     const { model, apiKey } = this.resolve(ref)
     const context: Context = input.context ?? {
@@ -495,7 +459,6 @@ export class ProviderService {
       const t0 = Date.now()
       const first = await sendOnce(temperature)
       this.usage.message(first, first.durationMs ?? Date.now() - t0, ref)
-      // Reasoning-class models (OpenAI o-series, gpt-5+, …) only accept their default temperature.
       if (temperature !== undefined && first.stopReason === 'error' && rejectsTemperature(first.errorMessage)) {
         this.noTemperature.add(modelKey)
         this.ctx.log('providers', `${modelKey} rejects temperature; retrying with the model default`)
@@ -510,8 +473,6 @@ export class ProviderService {
     if (message.stopReason === 'error' || message.stopReason === 'aborted') {
       throw new Error(message.errorMessage || `Model call ${message.stopReason}`)
     }
-    // A model we didn't know reasons by default can burn the whole output budget thinking and
-    // never answer. Retry once with thinking explicitly disabled.
     if (!thinking && !textOf(message) && hasThinking(message) && model.api === 'openai-completions') {
       const noThink: Model<Api> = {
         ...model,
@@ -533,7 +494,6 @@ export class ProviderService {
     return { text, message }
   }
 
-  /** OpenAI-compatible /embeddings. Batches inputs; returns one vector per text. */
   async embed(ref: ModelRef, texts: string[], signal?: AbortSignal): Promise<Float32Array[]> {
     const provider = this.get(ref.providerId)
     if (provider.kind === 'anthropic') throw new Error('Anthropic does not offer an embeddings endpoint')
@@ -558,7 +518,6 @@ export class ProviderService {
         throw new Error(`Embeddings ${res.status}: ${(await res.text()).slice(0, 300)}`)
       }
       const body = (await res.json()) as { data: { index: number; embedding: number[] }[]; usage?: { prompt_tokens?: number; total_tokens?: number } }
-      // Servers that don't report usage get a chars/4 estimate.
       const tokens = body.usage?.prompt_tokens ?? body.usage?.total_tokens ?? Math.ceil(batch.reduce((n, t) => n + t.length, 0) / 4)
       this.usage.embed(ref.providerId, ref.modelId, tokens, Date.now() - t0, true)
       const sorted = [...body.data].sort((a, b) => a.index - b.index)
@@ -567,14 +526,10 @@ export class ProviderService {
     return out
   }
 
-  // ── Auto-Detection & OAuth (powered by ModelRuntime) ────────────────────────
-
-  /** List built-in OAuth providers and whether each is currently signed in. */
   async oauthProviders(): Promise<OAuthProviderInfo[]> {
     return this.modelRuntime.oauthProviders()
   }
 
-  /** Sign in to a built-in OAuth provider via ModelRuntime and ensure a Cloth provider row exists for it. */
   async loginOAuth(builtinProviderId: string): Promise<Provider> {
     await this.modelRuntime.loginOAuth(builtinProviderId)
     const preset = PROVIDER_PRESETS.find((p) => p.builtinProviderId === builtinProviderId || p.id === builtinProviderId)
@@ -613,10 +568,6 @@ export class ProviderService {
     }
   }
 
-  /**
-   * Detect available local servers (Lemonade, Ollama, LM Studio, llama.cpp, vLLM/oMLX, Jan) and
-   * ambient/OAuth cloud credentials via ModelRuntime so users can connect them in one click.
-   */
   async detect(): Promise<DetectedProvider[]> {
     const existing = this.list()
     const hasUrl = (url: string) => {
@@ -628,7 +579,6 @@ export class ProviderService {
 
     const out: DetectedProvider[] = []
 
-    // 1. Probe common localhost servers concurrently with tight timeouts.
     const localProbes: { id: string; name: string; baseUrl: string; probeUrl: string; kind: ProviderKind }[] = [
       { id: 'lemonade', name: 'Lemonade Server', baseUrl: 'http://127.0.0.1:13305/api/v1', probeUrl: 'http://127.0.0.1:13305/api/v1/models', kind: 'openai-compatible' },
       { id: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', probeUrl: 'http://127.0.0.1:11434/api/tags', kind: 'openai-compatible' },
@@ -643,7 +593,7 @@ export class ProviderService {
         try {
           const res = await fetch(probe.probeUrl, { signal: AbortSignal.timeout(1200) })
           if (!res.ok) return null
-          const body = (await res.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] }
+          const body = (await res.json().catch(warned('reading the model list', {}))) as { data?: unknown[]; models?: unknown[] }
           const count = Array.isArray(body.data) ? body.data.length : Array.isArray(body.models) ? body.models.length : undefined
           return {
             id: probe.id,
@@ -662,7 +612,6 @@ export class ProviderService {
     )
     for (const r of localResults) if (r) out.push(r)
 
-    // 2. Check ambient env / AWS / GCP / stored OAuth credentials via ModelRuntime.
     const authChecks = await this.modelRuntime.checkBuiltinAuth()
     for (const preset of PROVIDER_PRESETS) {
       if (!preset.builtinProviderId) continue
@@ -690,8 +639,6 @@ export class ProviderService {
     const key = this.apiKey(id)
     const signal = AbortSignal.timeout(timeoutMs)
 
-    // OAuth or ambient cloud providers without a raw /models listing (Bedrock, Vertex, Codex, Copilot)
-    // pull their authoritative catalog directly from ModelRuntime.
     if (
       provider.authType === 'oauth' ||
       provider.kind === 'amazon-bedrock' ||
@@ -783,14 +730,11 @@ export class ProviderService {
         info.contextSource = 'server'
       }
       if (m.top_provider?.max_completion_tokens) info.maxTokens = m.top_provider.max_completion_tokens
-      // OpenRouter (and routers like it) list each model's current price, per token.
       const listed = serverPrice(m.pricing)
       if (listed && !isLocalUrl(provider.baseUrl)) info.listPrice = listed
-      // OpenRouter lists input & output modalities plus supported_parameters (reasoning, tools, etc.).
       if (m.architecture?.input_modalities?.includes('image')) info.vision = true
       if (m.architecture?.output_modalities?.includes('image')) info.image = true
       if (m.supported_parameters?.includes('reasoning') || m.supported_parameters?.includes('include_reasoning')) info.reasoning = true
-      // Lemonade Server includes `labels` directly on /api/v1/models entries.
       if (Array.isArray(m.labels)) {
         if (m.labels.includes('vision')) info.vision = true
         if (m.labels.includes('reasoning')) info.reasoning = true
@@ -808,7 +752,6 @@ export class ProviderService {
       ])
     }
     if (provider.kind === 'openai') {
-      // The OpenAI list includes audio/image/moderation models that can't chat.
       return models.filter((m) => m.image || (/^(gpt|o\d|chatgpt|codex|text-embedding)/.test(m.id) && !/(audio|realtime|tts|transcribe|image|search)/.test(m.id)))
     }
     return models
@@ -842,10 +785,6 @@ function builtinCatalogModelInfos(builtinProviderId: string): ModelInfo[] {
 
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'] as const
 
-/**
- * For a model that takes only some efforts: every level it doesn't take is sent as the nearest one it does,
- * rounding up (Bonsai 2: high → xhigh), and off or minimal as its lowest.
- */
 export function effortMap(efforts: NonNullable<ModelInfo['efforts']>): Record<string, string> {
   const allowed = EFFORT_ORDER.filter((e) => efforts.includes(e))
   const map: Record<string, string> = { off: allowed[0], minimal: allowed[0] }
@@ -887,10 +826,7 @@ function normalize(v: Float32Array): Float32Array {
   return v
 }
 
-/** What a model costs per 1M tokens: the user's price (cache prices from the list when they didn't give them), else what
- *  the provider lists for it, else the catalogue. Servers on this PC cost nothing. */
 export function modelCost(provider: { kind: ProviderKind; baseUrl: string; builtinProviderId?: string }, info: Pick<ModelInfo, 'pricing' | 'listPrice'> | undefined, id: string): Cost {
-  // A gateway on this PC (LiteLLM) still bills for the hosted models behind it, and lists what they cost.
   if (isLocalUrl(provider.baseUrl) && !info?.listPrice && !(info?.pricing && (info.pricing.input > 0 || info.pricing.output > 0))) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   const listed: Cost = info?.listPrice ? { ...info.listPrice } : catalogCost(provider, id)
   const own = info?.pricing
@@ -898,7 +834,6 @@ export function modelCost(provider: { kind: ProviderKind; baseUrl: string; built
   return { input: own.input, output: own.output, cacheRead: own.cacheRead ?? listed.cacheRead, cacheWrite: own.cacheWrite ?? listed.cacheWrite }
 }
 
-/** A provider's per-token price strings (OpenRouter: prompt, completion, input_cache_read, input_cache_write) as USD per 1M tokens. */
 export function serverPrice(p: Record<string, string | number | undefined> | undefined): Cost | null {
   if (!p) return null
   const per = (v: string | number | undefined) => {
@@ -914,7 +849,6 @@ function catalogLimits(provider: { kind: ProviderKind; baseUrl: string; builtinP
   return known ? { contextWindow: known.contextWindow, maxTokens: known.maxTokens, contextSource: 'catalog' } : {}
 }
 
-/** Image generation models by id (OpenAI, and common open models served behind OpenAI-style APIs). */
 export function isImageModelId(id: string): boolean {
   return /(^|\/)(gpt-image|dall-e|chatgpt-image|imagen|flux|stable-diffusion|sdxl|sd3|sd-|seedream|recraft|grok-imagine|playground-v|kolors|hidream|qwen-image|mai-image|riverflow)|-image(-|$)|image-(gen|preview)/.test(id.toLowerCase())
 }
@@ -937,8 +871,6 @@ export function guessModelInfo(provider: { kind: ProviderKind; baseUrl: string; 
   const lower = id.toLowerCase()
   if (isImageModelId(lower)) return { id, name: id, contextWindow: 4096, maxTokens: 0, reasoning: false, vision: false, embedding: false, image: true, contextSource: 'guess' }
   const embedding = /embed|bge|e5-|gte-|nomic|minilm/.test(lower)
-  // For local URLs, still borrow reasoning/vision hints from the built-in catalog when the model id matches a known family,
-  // while keeping contextSource as 'guess' so the server's loaded context length wins.
   const localCap = isLocalUrl(provider.baseUrl) ? catalogCapabilities(id) : null
   const reasoning = kind === 'anthropic' || !!localCap?.reasoning || isReasoningModelId(lower)
   return {
@@ -953,18 +885,14 @@ export function guessModelInfo(provider: { kind: ProviderKind; baseUrl: string; 
   }
 }
 
-/** Limits from a fresh model listing that should replace stored ones (a guess never does). */
 function freshLimits(m: ModelInfo): Partial<ModelInfo> {
-  // The provider's listed price is as fresh as the listing.
   const price = m.listPrice ? { listPrice: m.listPrice } : {}
-  // A LiteLLM proxy's output limit and reasoning levels are as fresh as its context size.
   const gateway = fromGateway.get(m) ?? {}
   if (m.contextSource === 'server') return { contextWindow: m.contextWindow, contextSource: 'server', ...gateway, ...price }
   if (m.contextSource === 'catalog') return { contextWindow: m.contextWindow, maxTokens: m.maxTokens, contextSource: 'catalog', ...gateway, ...price }
   return { ...gateway, ...price }
 }
 
-/** LM Studio exposes richer metadata (model type, context length) on /api/v0/models. */
 async function enrichFromLmStudio(baseUrl: string, models: ModelInfo[]): Promise<void> {
   try {
     const origin = new URL(baseUrl).origin
@@ -978,7 +906,6 @@ async function enrichFromLmStudio(baseUrl: string, models: ModelInfo[]): Promise
       m.embedding = meta.type === 'embeddings'
       if (meta.type === 'vlm') m.vision = true
       if (meta.arch && isReasoningModelId(meta.arch)) m.reasoning = true
-      // A loaded model's real limit is the context it was loaded with, often far below its maximum.
       const ctx = meta.loaded_context_length || meta.max_context_length
       if (ctx) {
         m.contextWindow = ctx
@@ -987,11 +914,9 @@ async function enrichFromLmStudio(baseUrl: string, models: ModelInfo[]): Promise
       if (meta.capabilities?.includes('tool_use') === false) m.name = `${m.id} (no tools)`
     }
   } catch {
-    // Not LM Studio — ignore.
   }
 }
 
-/** Ollama exposes exact context_length and capabilities (vision, thinking, tools, embedding) via /api/show. */
 export async function enrichFromOllama(baseUrl: string, models: ModelInfo[]): Promise<void> {
   if (!isLocalUrl(baseUrl) || !models.length) return
   try {
@@ -1031,16 +956,13 @@ export async function enrichFromOllama(baseUrl: string, models: ModelInfo[]): Pr
             }
           }
         } catch {
-          /* skip individual model show failure */
         }
       })
     )
   } catch {
-    // Not Ollama — ignore.
   }
 }
 
-/** llama-server exposes live n_ctx and vision modality on GET /props. */
 export async function enrichFromLlamaServer(baseUrl: string, models: ModelInfo[]): Promise<void> {
   if (!isLocalUrl(baseUrl) || !models.length) return
   try {
@@ -1062,14 +984,11 @@ export async function enrichFromLlamaServer(baseUrl: string, models: ModelInfo[]
       if (hasVision) m.vision = true
     }
   } catch {
-    // Not llama-server — ignore.
   }
 }
 
-/** What a LiteLLM proxy reported for a model in this listing: a refresh takes these over saved values. */
 const fromGateway = new WeakMap<ModelInfo, Partial<ModelInfo>>()
 
-/** One entry of a LiteLLM proxy's GET /model_group/info (litellm/types/router.py ModelGroupInfo). */
 export interface LiteLlmGroup {
   model_group: string
   mode?: string | null
@@ -1083,19 +1002,11 @@ export interface LiteLlmGroup {
   deployment_pricing?: { provider: string; costs: Record<string, number> }[]
 }
 
-/** LiteLLM modes a chat can't use (speech, transcription, rerank, moderation, …). Chat, completion, responses,
- *  embedding and image generation stay. */
 const LITELLM_SKIP = /^(audio_|rerank|moderation|ocr|realtime|search|decisions|evaluation|extraction|video)/
 
-/**
- * A LiteLLM proxy describes each model group it serves (the ids /v1/models lists) on GET /model_group/info, for any
- * valid key: input and output limits, price per token, vision, reasoning and the reasoning efforts it takes. Other
- * servers answer 404 and are left alone.
- */
 export async function enrichFromLiteLlm(provider: { baseUrl: string; headers: Record<string, string> }, key: string, models: ModelInfo[]): Promise<ModelInfo[]> {
   let groups: LiteLlmGroup[]
   try {
-    // The proxy serves its API both at the root and under /v1, but /model_group/info only at the root.
     const root = provider.baseUrl.replace(/\/v1\/?$/, '')
     const res = await fetch(`${root}/model_group/info`, {
       signal: AbortSignal.timeout(4000),
@@ -1106,7 +1017,7 @@ export async function enrichFromLiteLlm(provider: { baseUrl: string; headers: Re
     if (!Array.isArray(body.data)) return models
     groups = (body.data as LiteLlmGroup[]).filter((g) => g && typeof g.model_group === 'string')
   } catch {
-    return models // not LiteLLM, or unreachable
+    return models
   }
   const byId = new Map(groups.map((g) => [g.model_group, g]))
   for (let i = models.length - 1; i >= 0; i--) {
@@ -1118,10 +1029,8 @@ export async function enrichFromLiteLlm(provider: { baseUrl: string; headers: Re
   return models
 }
 
-/** USD per token as USD per 1M tokens. */
 const perMillion = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? +(v * 1_000_000).toFixed(6) : undefined)
 
-/** What one LiteLLM model group says about a model, written onto it. */
 export function applyLiteLlmGroup(m: ModelInfo, g: LiteLlmGroup): void {
   m.embedding = g.mode === 'embedding'
   if (g.mode === 'image_generation') m.image = true
@@ -1132,7 +1041,6 @@ export function applyLiteLlmGroup(m: ModelInfo, g: LiteLlmGroup): void {
   const fresh: Partial<ModelInfo> = {}
   if (g.max_output_tokens && g.max_output_tokens > 0) m.maxTokens = fresh.maxTokens = Math.floor(g.max_output_tokens)
   if (g.supports_vision) m.vision = true
-  // supported_reasoning_efforts names every level the group takes, 'none' included when thinking can be switched off.
   const efforts = (g.supported_reasoning_efforts ?? []).map((e) => e.toLowerCase())
   const levels = EFFORT_ORDER.filter((e) => efforts.includes(e))
   if (!m.embedding && (g.supports_reasoning || levels.length)) {
@@ -1143,7 +1051,6 @@ export function applyLiteLlmGroup(m: ModelInfo, g: LiteLlmGroup): void {
   } else if (g.supports_reasoning === false && !isReasoningModelId(m.id)) {
     m.reasoning = false
   }
-  // Prices: the group's own price per token, with cache prices from its first deployment's cost map entry.
   const input = perMillion(g.input_cost_per_token)
   const output = perMillion(g.output_cost_per_token)
   if (input !== undefined || output !== undefined) {
@@ -1153,12 +1060,10 @@ export function applyLiteLlmGroup(m: ModelInfo, g: LiteLlmGroup): void {
   fromGateway.set(m, fresh)
 }
 
-/** Model families that reason (think) by default. Matches ids and LM Studio `arch` values. */
 export function isReasoningModelId(id: string): boolean {
   return /(^o\d|gpt-5|reason|think|deepseek-r1|r1-distill|qwq|qwen-?3|qwen35|qwen-?4|gpt-oss|magistral|nemotron|phi-4-(mini-)?reasoning|glm-4\.[5-9]|glm-5|glm-z1|kimi-k2|smollm3|exaone-deep|seed-oss)/.test(id.toLowerCase())
 }
 
-/** Provider errors that mean "this model does not accept a custom temperature". */
 export function rejectsTemperature(error: string | undefined): boolean {
   if (!error || !/temperature/i.test(error)) return false
   return /unsupported|not supported|does not support|only the default|not allowed|invalid/i.test(error)
@@ -1175,22 +1080,12 @@ function hasThinking(message: AssistantMessage): boolean {
   return message.content.some((b) => b.type === 'thinking' && b.thinking.trim()) || /<think>/.test(textOf(message))
 }
 
-/** Some servers leave the reasoning inline as <think>…</think> in the content. */
 export function stripThinkTags(text: string): string {
   return text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
 }
 
-/**
- * A connection refused because the network re-signed the site's certificate (a company proxy, some antivirus) says so,
- * and where to fix it, instead of "fetch failed". Other errors pass through unchanged.
- */
 export function certificateHint(err: unknown, url: string): unknown {
   if (!isCertificateError(err)) return err
-  let host = url
-  try {
-    host = new URL(url).host
-  } catch {
-    /* keep the address as given */
-  }
+  const host = URL.canParse(url) ? new URL(url).host : url
   return new Error(`Couldn't connect to ${host}: its certificate isn't trusted. Your network may inspect HTTPS (a company proxy or antivirus). Add its certificate in Settings → Network.`, { cause: err })
 }

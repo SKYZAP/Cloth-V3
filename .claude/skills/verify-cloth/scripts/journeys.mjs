@@ -9,6 +9,8 @@
 // Evidence: .cloth-dev/verify/<run>/evidence/<label>/<feature>-*.png|.aria.txt, results.json, results.md
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { connect } from './control-cloth.mjs'
 import { sleep } from './cdp.mjs'
 
@@ -25,6 +27,7 @@ mkdirSync(out, { recursive: true })
 
 const c = await connect(targetName)
 const phone = targetName !== 'desktop'
+const NAV = phone ? 'nav' : 'nav[aria-label=Pages]'
 // Viewport emulation lives only as long as a CDP session, so the phone web target sets it on every run.
 // --viewport WxH@dpr (default 412x915@2.625, a common Android phone). Android targets use the real screen.
 if (targetName === 'web-mobile') {
@@ -106,12 +109,12 @@ async function go(page) {
   await settle()
   // Phone: a full-screen chat or settings page hides the tab bar; step back out first.
   for (let i = 0; phone && i < 3; i++) {
-    if (await has('button', 'More', { exact: true }) || await has('button', page, { exact: true, within: 'nav' })) break
+    if (await has('button', 'More', { exact: true }) || await has('button', page, { exact: true, within: NAV })) break
     if (await has('button', 'Back', { exact: true })) { await click('button', 'Back', { exact: true }); await sleep(600) } else break
   }
   const alias = { Extensions: ['Extensions', 'MCP', 'Tools'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
   for (const name of alias) {
-    if (await has('button', name, { exact: true, within: 'nav' })) { await click('button', name, { exact: true, within: 'nav' }); await sleep(900); return 'nav' }
+    if (await has('button', name, { exact: true, within: NAV })) { await click('button', name, { exact: true, within: NAV }); await sleep(900); return 'nav' }
   }
   if (phone && (await has('button', 'More', { exact: true }))) {
     await click('button', 'More', { exact: true })
@@ -191,7 +194,7 @@ const FEATURES = {
         await go('Chat')
         if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
         else await c.press('k', { meta: true })
-        await c.waitFor(`!!document.querySelector('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input' })
+        await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
         await c.send('Input.insertText', { text: 'Skills' })
         await sleep(500)
         await shot('quick-jump')
@@ -672,10 +675,10 @@ const FEATURES = {
     await click('button', 'Local', { exact: true, within: 'main' })
     await sleep(800)
     let localRow = null
-    await check('local-table', 'Local: one table lists every local model, with All / Running / On disk filters', async () => {
+    await check('local-table', 'Local: one table lists every local model, with All / Loaded / On disk filters', async () => {
       localRow = await until(() => c.eval(`document.querySelector('section[aria-label="Local models"] tbody td button')?.innerText.split('\\n')[0].trim() || null`), 10000)
       expect(localRow, 'no model rows')
-      for (const f of ['All', 'Running', 'On disk']) expect(await c.eval(`[...document.querySelectorAll('[role=group][aria-label=Show] button')].some((b) => b.innerText.startsWith(${JSON.stringify(f)}))`), `no ${f} filter`)
+      for (const f of ['All', 'Loaded', 'On disk']) expect(await c.eval(`[...document.querySelectorAll('[role=group][aria-label=Show] button')].some((b) => b.innerText.startsWith(${JSON.stringify(f)}))`), `no ${f} filter`)
       const n = await c.eval(`document.querySelectorAll('section[aria-label="Local models"] tbody td button').length`)
       return `${n} models; first ${localRow}`
     })
@@ -771,6 +774,39 @@ const FEATURES = {
       expect(shownAfter.length > 0, 'clearing the filter did not bring chats back')
       return `${shownAfter.length} chats listed again after clearing`
     })
+    if (!phone) {
+      await check('done-gate', 'Spec → Ship: a Build that adds a rule problem is refused twice, then the card offers Finish anyway', async () => {
+        const root = join(tmpdir(), `cloth-done-gate-${Date.now()}`)
+        const files = { 'sgconfig.yml': 'ruleDirs: [rules]\n', 'rules/no-console.yml': 'id: no-console\nlanguage: TypeScript\nseverity: warning\nmessage: Use the logger.\nrule:\n  pattern: console.log($$$ARGS)\n', 'a.ts': 'export const a = 1\n', 'docs/specs/x/log.md': '| stage | decision | why | evidence |\n' }
+        for (const [rel, text] of Object.entries(files)) { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text) }
+        const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+        git('init', '-q'); git('config', 'user.email', 'journey@example.com'); git('config', 'user.name', 'Journey'); git('add', '-A'); git('commit', '-qm', 'base')
+        const base = git('rev-parse', '--short', 'HEAD')
+        writeFileSync(join(root, 'a.ts'), 'export const a = 1\nconsole.log(a)\n')
+        const title = `Done gate ${Date.now() % 10000}`
+        const id = await c.eval(`window.cloth.invoke('chat.create', [{ title: ${JSON.stringify(title)}, workspace: ${JSON.stringify(root)}, permissions: 'auto', knowledgeEnabled: false }]).then((r) => r.value.id)`)
+        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', base: '${base}', autoContinue: false } }])`)
+        if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
+        else await c.press('k', { meta: true })
+        await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
+        await c.send('Input.insertText', { text: title })
+        await sleep(500)
+        await c.press('Enter')
+        await c.waitFor(`(document.querySelector('main')?.innerText ?? '').includes(${JSON.stringify(title)})`, { what: 'the gate chat opens' })
+        await fill('textbox', 'Ask anything', 'Build it')
+        await click('button', 'Send message')
+        await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('Problems left')`, { timeout: 40000, what: 'the problems card' })
+        await shot('done-gate')
+        const t = await c.text('[role=log]')
+        expect(t.includes('no-console'), 'the card does not name the rule')
+        await click('button', 'Finish anyway', { exact: true })
+        const stage = await until(() => c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.find((s) => s.id === '${id}')?.workflow?.stage === 'review' || null)`), 15000)
+        expect(stage, 'Finish anyway did not start Review')
+        expect(readFileSync(join(root, 'docs/specs/x/log.md'), 'utf8').includes('Finished anyway'), 'log.md has no Finish anyway line')
+        await c.eval(`window.cloth.invoke('chat.stopWorkflow', ['${id}'])`)
+        return 'refused twice, Finish anyway reached Review and wrote log.md'
+      })
+    } else skip('done-gate', 'Spec → Ship Done gate', 'desktop layout only')
     await layoutCheck('chat')
   },
 
@@ -1211,4 +1247,4 @@ writeFileSync(join(out, 'results.md'), md)
 const tally = results.reduce((a, r) => ((a[r.status] = (a[r.status] ?? 0) + 1), a), {})
 console.log(`[journeys] ${label}: ${JSON.stringify(tally)} → ${join(out, 'results.md')}`)
 c.close()
-process.exit(0)
+process.exit(tally.fail ? 1 : 0)

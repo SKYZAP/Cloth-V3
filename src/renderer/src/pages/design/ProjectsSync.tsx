@@ -14,12 +14,10 @@ const STATE: Record<DesignFileState, { label: string; cls: string }> = {
   edited: { label: 'edited by hand', cls: 'text-warn' }
 }
 
-/** Which projects use the system, whether their copy of its files is current, and writing updates with a diff. */
 export function ProjectsSync({ designId, version }: { designId: string; version: number }) {
   const [list, setList] = useState<DesignProjectSync[] | null>(null)
   const load = () => void api.design.projects(designId).then(setList, () => setList([]))
-  // Re-check after edits to the system (it saves a moment after each change).
-  useEffect(load, [designId, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [designId, version])
 
   if (!list)
     return (

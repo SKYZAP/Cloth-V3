@@ -6,8 +6,8 @@ import { fauxAssistantMessage } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent } from '../src/shared/types'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const nudge = (text: string) => ({ text, skills: [], agents: [], attachments: [] })
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
@@ -16,7 +16,6 @@ afterEach(() => {
   faux = null
 })
 
-/** A chat whose first reply waits until `release()`; every call records the last user text the model saw. */
 function setup() {
   const env = makeServices()
   const provider = env.services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
@@ -57,7 +56,6 @@ describe('nudging a running chat', () => {
     expect(t.chat.nudges(t.session.id)).toEqual([])
     const roles = t.chat.messages(t.session.id).map((m) => m.role)
     expect(roles).toEqual(['user', 'assistant', 'user', 'assistant'])
-    // It showed in the chat when the agent read it, and nothing went back to the queue.
     expect(t.events().some((e) => e.type === 'message' && e.message.role === 'user' && e.message.blocks.some((b) => b.type === 'text' && b.text === 'use tabs'))).toBe(true)
     expect(t.events().some((e) => e.type === 'nudges' && e.returned)).toBe(false)
     expect(t.events().filter((e) => e.type === 'end')).toHaveLength(1)
@@ -86,7 +84,6 @@ describe('nudging a running chat', () => {
     expect(t.seen).toEqual(['Format the file'])
     const back = t.events().find((e) => e.type === 'nudges' && e.returned)
     expect(back && back.type === 'nudges' && back.returned).toEqual([nudge('use tabs')])
-    // Handed back before the run's end, so the queue sends it once the chat is free.
     const order = t.events().map((e) => (e.type === 'nudges' && e.returned ? 'returned' : e.type))
     expect(order.indexOf('returned')).toBeLessThan(order.lastIndexOf('end'))
   })

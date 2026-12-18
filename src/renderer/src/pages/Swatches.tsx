@@ -116,7 +116,6 @@ const IMAGE_SWATCHES = [
   "bg-elev-2",
 ];
 
-/** Swatches: pages chats publish, previewed here and shared by private link. */
 export function SwatchesPage() {
   const [items, setItems] = useCachedState<Swatch[] | null>("swatches:items", null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -309,7 +308,6 @@ function SwatchLibrary({
     return out;
   }, [items]);
 
-  // Only the formats the library holds, so the row reads as a table of contents rather than a list of zeros.
   const shownFilters = FORMAT_FILTERS.filter(
     ({ value }) => value === "all" || counts[value] > 0 || value === formatFilter,
   );
@@ -322,32 +320,16 @@ function SwatchLibrary({
         count={items?.length ?? null}
         actions={
           <>
-            <ShareToggle
-              status={status}
-              network={network}
-              busy={networkBusy}
-              compact={compact}
-              onChange={onNetworkChange}
-            />
-            {compact ? (
-              <IconButton
-                aria-label="Ask a chat to make a swatch"
-                title="Ask a chat to make a swatch"
-                onClick={onOpenChat}
-                className="h-8 w-8 border border-line text-muted"
-              >
-                <ChatCircleDots size={16} />
-              </IconButton>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<ChatCircleDots size={14} />}
-                onClick={onOpenChat}
-              >
-                Ask a chat to make one
-              </Button>
-            )}
+              <ShareToggle status={status} network={network} busy={networkBusy} compact={compact} onChange={onNetworkChange} />
+              {compact ? (
+                <IconButton aria-label="Ask a chat to make a swatch" title="Ask a chat to make a swatch" onClick={onOpenChat} className="h-8 w-8 border border-line text-muted">
+                  <ChatCircleDots size={16} />
+                </IconButton>
+              ) : (
+                <Button size="sm" variant="primary" icon={<ChatCircleDots size={14} />} onClick={onOpenChat}>
+                  Ask a chat to make one
+                </Button>
+              )}
           </>
         }
       />
@@ -523,10 +505,6 @@ function SwatchLibrary({
   );
 }
 
-/**
- * Who can open swatch links, as one compact switch beside the page's main button.
- * The longer explanation sits in its tooltip; the label says the state in two words.
- */
 function ShareToggle({
   status,
   network,
@@ -636,7 +614,6 @@ function SwatchSkeleton({ compact }: { compact: boolean }) {
   );
 }
 
-/** A swatch in the library, shaped like a design system's card: the swatch's own picture, then a footer with what it is. */
 function SwatchCard({ swatch, onOpen }: { swatch: Swatch; onOpen(): void }) {
   const { label } = FORMAT[swatch.format];
   const size =
@@ -714,7 +691,6 @@ function SwatchRow({ swatch, onOpen }: { swatch: Swatch; onOpen(): void }) {
   );
 }
 
-/** The picture on a swatch's card: its first board or the page as rendered; null until made (in the background). */
 function useCover(swatch: Swatch, elRef: React.RefObject<Element | null>): string | null {
   const cacheKey = `${swatch.id}:${swatch.version}`;
   const [cover, setCover] = useState<string | null>(() => coverCache.get(cacheKey) ?? null);
@@ -760,12 +736,10 @@ function useCover(swatch: Swatch, elRef: React.RefObject<Element | null>): strin
 
   useEffect(() => {
     if (visible) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey, visible]);
 
   useEvent("swatches", (event) => {
     if (!visible) return;
-    // Made, or the server it is rendered from has just started (only retry missing covers on status).
     if (event.type === "thumbs" && event.id === swatch.id) {
       coverCache.delete(cacheKey);
       load(true);
@@ -802,7 +776,6 @@ function SwatchArt({ swatch }: { swatch: Swatch }) {
   );
 }
 
-/** Stand-in art for a card while its picture is made (or when it can't be). */
 function SwatchPlaceholder({ swatch }: { swatch: Swatch }) {
   return (
     <>

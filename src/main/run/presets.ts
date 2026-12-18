@@ -14,17 +14,11 @@ export interface BuiltinSpec {
   repo: string
   quant: string
   port: number
-  /** Primary downloadable model shard(s) inside `repo` (relative HF paths, first shard is passed to `-m`). */
   modelFiles: string[]
-  /** Candidate local filenames to auto-detect on disk (preferred first). */
   detectModelFiles: string[]
-  /** Optional vision projector file inside `repo`. */
   mmprojFile: string | null
-  /** Candidate vision projector filenames to auto-detect on disk (preferred first). */
   detectMmprojFiles: string[]
-  /** Whether the preset uses `--spec-type draft-mtp` only when the loaded GGUF contains MTP tensors. */
   mtpFilePattern?: RegExp
-  /** Short note shown to users explaining why this preset is optimal. */
   note: string
 }
 
@@ -88,7 +82,6 @@ export const BUILTIN_SPECS: Record<RunnerBuiltin, BuiltinSpec> = {
 
 export const BUILTIN_ORDER: RunnerBuiltin[] = ['bonsai-2.5-27b', 'bonsai-2-27b', 'qwen4-35b-a3b']
 
-/** Built-in PrismML ternary models kept pinned directly in Models › Local. */
 export const PINNED_BUILTINS: RunnerBuiltin[] = ['bonsai-2.5-27b', 'bonsai-2-27b']
 
 export function builtinRequiresPrism(builtin: RunnerBuiltin | null | undefined): boolean {
@@ -101,7 +94,6 @@ const FEATURED_SIZES: Record<RunnerBuiltin, { weightsGB: number; visionGB: numbe
   'qwen4-35b-a3b': { weightsGB: 24.72, visionGB: 0.9, kvPer32K: 1.4, estSpeed: 'MoE 3B active + lazy Engram' }
 }
 
-/** Curated local models shown in Add local model › Featured (Bonsai 2/2.5 on PrismML, Qwen 4 on Lemonade). */
 export function featuredLocalModels(): FeaturedLocalModel[] {
   return BUILTIN_ORDER.map((id) => {
     const { spec, config } = loadBuiltinPreset(id)
@@ -142,7 +134,6 @@ export function featuredLocalModels(): FeaturedLocalModel[] {
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-/** Locate the packaged `resources/llama-presets` directory in dev, tests, or packaged Electron builds. */
 export function presetsDir(): string | null {
   const candidates = [
     process.resourcesPath ? join(process.resourcesPath, 'llama-presets') : '',
@@ -156,7 +147,6 @@ export function presetsDir(): string | null {
   return null
 }
 
-/** Full path to a packaged preset `.ini` file on disk, or null if not found. */
 export function presetFilePath(file: string): string | null {
   const dir = presetsDir()
   if (!dir) return null
@@ -164,10 +154,6 @@ export function presetFilePath(file: string): string | null {
   return existsSync(full) ? full : null
 }
 
-/**
- * Parse a llama.cpp `--models-preset` INI file into sections of key-value pairs.
- * Supports `#` and `;` comments and merges global `[*]` defaults into named sections.
- */
 export function parseLlamaPresetIni(text: string): Record<string, Record<string, string>> {
   const sections: Record<string, Record<string, string>> = {}
   let current = '*'
@@ -204,7 +190,6 @@ const numVal = (v: string | undefined): number | undefined => {
   return Number.isFinite(n) ? n : undefined
 }
 
-/** Convert parsed INI entries for one llama.cpp preset section into Cloth's `RunnerConfig`. */
 export function presetEntriesToConfig(spec: BuiltinSpec, kv: Record<string, string>): RunnerConfig {
   const sampling: RunnerSampling = {}
   const temp = numVal(kv['temp'])
@@ -223,7 +208,6 @@ export function presetEntriesToConfig(spec: BuiltinSpec, kv: Record<string, stri
   const reasoning: RunnerReasoning =
     reasoningEffort && ['default', 'off', 'on', 'low', 'medium', 'high', 'xhigh'].includes(reasoningEffort) ? reasoningEffort : 'default'
 
-  // Remaining llama-server flags not represented by dedicated first-class Runner fields go into `extraArgs`.
   const extra: string[] = []
   if (boolVal(kv['jinja'])) extra.push('--jinja')
   if (kv['ubatch-size']) extra.push('-ub', kv['ubatch-size'])
@@ -260,14 +244,12 @@ export function presetEntriesToConfig(spec: BuiltinSpec, kv: Record<string, stri
   }
 }
 
-/** Embedded fallback INI text used only if `resources/llama-presets/*.ini` cannot be resolved from disk. */
 const FALLBACK_INI: Record<RunnerBuiltin, string> = {
   'bonsai-2-27b': `[bonsai-2-27b]\nalias = bonsai-2-27b\nn-gpu-layers = 99\nflash-attn = on\nctx-size = 32768\nparallel = 1\ncache-type-k = q8_0\ncache-type-v = q8_0\nbatch-size = 2048\nubatch-size = 512\ncache-reuse = 256\njinja = true\ntemp = 1.0\ntop-p = 0.95\ntop-k = 20\nmin-p = 0\nreasoning-preserve = true\nreasoning-max-tokens-floor = 8192\nreasoning-effort = xhigh\n`,
   'bonsai-2.5-27b': `[bonsai-2.5-27b]\nalias = bonsai-2.5-27b\nn-gpu-layers = 99\nflash-attn = on\nctx-size = 32768\nparallel = 1\ncache-type-k = q8_0\ncache-type-v = q8_0\nbatch-size = 2048\nubatch-size = 512\ncache-reuse = 256\njinja = true\nspec-type = draft-mtp\nspec-draft-n-min = 0\nspec-draft-n-max = 2\nspec-draft-p-min = 0.5\nspec-draft-sampling = probabilistic\ntemp = 1.0\ntop-p = 0.95\ntop-k = 20\nmin-p = 0\nreasoning-preserve = true\nreasoning-max-tokens-floor = 8192\nreasoning-effort = xhigh\n`,
   'qwen4-35b-a3b': `[qwen4-35b-a3b]\nalias = qwen4-35b-a3b\nn-gpu-layers = 999\nflash-attn = on\nctx-size = 32768\nparallel = 1\ncache-type-k = q8_0\ncache-type-v = q8_0\nbatch-size = 2048\nubatch-size = 512\ncache-reuse = 256\nload-mode = mmap\nlazy-mode = on\noverride-tensor = per_layer_token_embd=CPU\njinja = true\nspec-type = draft-mtp\nspec-draft-n-min = 0\nspec-draft-n-max = 2\nspec-draft-p-min = 0.5\nspec-draft-sampling = probabilistic\ntemp = 1.0\ntop-p = 0.95\ntop-k = 20\nmin-p = 0\nreasoning-preserve = true\nreasoning-max-tokens-floor = 8192\n`
 }
 
-/** Load the packaged `.ini` preset for a built-in runner and return its `RunnerConfig`. */
 export function loadBuiltinPreset(builtin: RunnerBuiltin): { name: string; spec: BuiltinSpec; config: RunnerConfig; iniPath: string | null } {
   const spec = BUILTIN_SPECS[builtin]
   const iniPath = presetFilePath(spec.presetFile)
@@ -277,10 +259,6 @@ export function loadBuiltinPreset(builtin: RunnerBuiltin): { name: string; spec:
   return { name: spec.name, spec, config: presetEntriesToConfig(spec, kv), iniPath }
 }
 
-/**
- * Strip `--spec-type draft-mtp` and its `--spec-draft-*` companion flags when a runner's loaded
- * GGUF doesn't carry an embedded MTP head (e.g. an existing non-MTP Bonsai 2.5 file on disk).
- */
 export function stripMtpArgs(args: string[]): string[] {
   const out: string[] = []
   for (let i = 0; i < args.length; i++) {

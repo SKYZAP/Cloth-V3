@@ -32,7 +32,6 @@ describe('agent looks', () => {
     expect(services.agents.get(a.id).look).toEqual(a.look)
     const chosen = { pattern: 'halftone' as const, hue: 120, seed: 5 }
     expect(services.agents.update(a.id, { look: chosen }).look).toEqual(chosen)
-    // A duplicate looks like the agent it came from.
     expect(services.agents.duplicate(a.id).look).toEqual(chosen)
   })
 })

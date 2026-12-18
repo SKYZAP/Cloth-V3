@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { isMobile } from '@/lib/platform'
@@ -42,10 +43,8 @@ const RANGES: { value: UsageRange; label: string }[] = [
   { value: 'all', label: 'All' }
 ]
 
-/** Model calls keyed the way the timeline splits them, and the colour slot each model keeps. */
 const modelKey = (m: { providerId: string; modelId: string }) => `${m.providerId}/${m.modelId}`
 
-/** Gives models seen for the first time a colour slot and saves it, so a model's colour never moves. */
 function useModelSlots(stats: DashboardStats | null): Record<string, number> {
   const known = useApp((s) => s.settings?.chartModelSlots) ?? NO_SLOTS
   const update = useApp((s) => s.updateSettings)
@@ -92,11 +91,7 @@ export function DashboardPage() {
   }, [range, load])
 
   const setRange = (r: UsageRange) => {
-    try {
-      localStorage.setItem('cloth.dashboard.range', r)
-    } catch {
-      /* ignore */
-    }
+    remember('cloth.dashboard.range', r)
     setRangeState(r)
   }
 
@@ -229,8 +224,6 @@ export function DashboardPage() {
   )
 }
 
-// ─── Building blocks ────────────────────────────────────────────────────────
-
 function Panel({ children, className, delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
   return (
     <motion.div
@@ -257,7 +250,6 @@ function Heading({ icon: I, title, right }: { icon: Icon; title: string; right?:
 
 const defaultCountFormat = (n: number) => compact(Math.round(n))
 
-/** Number that eases from its previous value. */
 function Count({ value, format = defaultCountFormat }: { value: number; format?: (n: number) => string }) {
   const ref = useRef<HTMLSpanElement>(null)
   const last = useRef<number | null>(null)
@@ -306,7 +298,6 @@ function pct(part: number, whole: number): string {
   return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`
 }
 
-/** Change vs the previous period. Only cost and latency are judged (lower is better, green or red); for volumes like tokens and calls more is neither good nor bad, so they stay neutral. */
 function Delta({ now, before, lowerIsBetter }: { now: number; before: number | undefined; lowerIsBetter?: boolean }) {
   if (before === undefined) return null
   if (!before && !now) return null
@@ -323,8 +314,6 @@ function Delta({ now, before, lowerIsBetter }: { now: number; before: number | u
     </span>
   )
 }
-
-// ─── KPIs ───────────────────────────────────────────────────────────────────
 
 function Kpis({ t, prev, onPricing }: { t: DashboardTotals; prev: DashboardTotals | null; onPricing(): void }) {
   const secs = useCallback((n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}s` : `${Math.round(n)}ms`), [])
@@ -420,13 +409,10 @@ function SplitBar({ parts }: { parts: { v: number; c: string }[] }) {
   )
 }
 
-// ─── Timeline ───────────────────────────────────────────────────────────────
-
 type Metric = 'tokens' | 'cost' | 'calls'
 
 type StackBy = 'io' | 'source' | 'model'
 
-/** One coloured part of a bar: a series' share of the bucket. */
 interface Part {
   key: string
   label: string
@@ -443,17 +429,11 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
     }
   })
   const setStackBy = (s: StackBy) => {
-    try {
-      localStorage.setItem('cloth.dashboard.stackBy', s)
-    } catch {
-      /* ignore */
-    }
+    remember('cloth.dashboard.stackBy', s)
     setStackByState(s)
   }
   const [hover, setHover] = useState<number | null>(null)
   const data = stats.timeline
-  // The series a tokens bar splits into, largest first, so the biggest part sits on the baseline. Models past the eight
-  // colour slots share Other.
   const otherTokens = useCallback(
     (b: DashboardStats['timeline'][number]): number =>
       Math.max(0, b.input + b.output - Object.entries(b.byModel).reduce((n, [k, v]) => n + (k in slots ? v : 0), 0)),
@@ -467,7 +447,6 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
     const keys = [...sum.keys()].sort((a, b) => sum.get(b)! - sum.get(a)!)
     if (stackBy === 'source') return keys.map((k) => ({ key: k, label: SOURCE[k as UsageSource]?.label ?? k, color: SOURCE[k as UsageSource]?.color ?? OTHER }))
     const own = keys.filter((k) => k in slots).map((k) => ({ key: k, label: names.get(k) ?? k.split('/').pop() ?? k, color: modelColor(slots, k) }))
-    // Other: models past the colour slots, and embeddings (counted in the total, not a chat model's).
     return data.some((b) => otherTokens(b) > 0) ? [...own, { key: '_other', label: 'Other & embeddings', color: OTHER }] : own
   }, [stackBy, stats.models, data, slots, otherTokens])
   const partValue = (b: DashboardStats['timeline'][number], key: string): number => {
@@ -495,7 +474,6 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
     const d = new Date(t)
     return stats.bucket === 'hour' ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' })
   }
-  // Narrow (phone) charts fit fewer date labels before they collide.
   const every = Math.max(1, Math.ceil(data.length / (isMobile ? 4 : 8)))
   const h = hover !== null ? data[hover] : null
 
@@ -569,7 +547,6 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
                     transition={{ duration: 0.6, delay: 0.15 + i * 0.012, ease: [0.22, 1, 0.36, 1] }}
                   >
                     {metric === 'tokens' ? (
-                      // Each part's share of the bar (bySource/byModel split the same tokens as input + output).
                       parts.map((p) => {
                         const n = partValue(b, p.key)
                         return n > 0 && v > 0 ? <div key={p.key} className="shrink-0" style={{ flexBasis: `${(n / v) * 100}%`, background: p.color }} /> : null
@@ -602,8 +579,6 @@ function niceMax(n: number): number {
   const step = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10
   return step * exp
 }
-
-// ─── Sources & hours ────────────────────────────────────────────────────────
 
 function Sources({ stats }: { stats: DashboardStats }) {
   const total = stats.sources.reduce((n, s) => n + s.tokens, 0)
@@ -673,8 +648,6 @@ function Hours({ hours }: { hours: number[] }) {
   )
 }
 
-// ─── Models ─────────────────────────────────────────────────────────────────
-
 function Models({ stats, slots, onPricing }: { stats: DashboardStats; slots: Record<string, number>; onPricing(): void }) {
   const maxTokens = Math.max(...stats.models.map((m) => m.input + m.output), 0)
   return (
@@ -703,7 +676,6 @@ function Models({ stats, slots, onPricing }: { stats: DashboardStats; slots: Rec
                   <tr key={`${m.providerId}/${m.modelId}`} className="border-b border-line/60 last:border-0 hover:bg-elev/60">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2 font-mono text-caption text-fg">
-                        {/* The model's colour in "Usage over time" when stacked by model. */}
                         <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: modelColor(slots, modelKey(m)) }} aria-hidden="true" />
                         {m.modelId}
                       </div>
@@ -751,8 +723,6 @@ function Models({ stats, slots, onPricing }: { stats: DashboardStats; slots: Rec
     </div>
   )
 }
-
-// ─── Tools & skills ─────────────────────────────────────────────────────────
 
 function Ranked({ rank, name, sub, right, children }: { rank: number; name: ReactNode; sub?: ReactNode; right: ReactNode; children: ReactNode }) {
   return (
@@ -858,8 +828,6 @@ function Skills({ stats }: { stats: DashboardStats }) {
     </div>
   )
 }
-
-// ─── Flows, skill health, library ───────────────────────────────────────────
 
 function Ring({ value, size = 64, color = '#5ccb89', children }: { value: number; size?: number; color?: string; children?: ReactNode }) {
   const r = size / 2 - 5
@@ -998,7 +966,6 @@ function LinkButton({ onClick, children }: { onClick(): void; children: ReactNod
 
 const SETUP_LABEL: Record<OnboardingStep, string> = { welcome: 'Welcome', model: 'model', folder: 'main folder', langs: 'languages', deps: 'tools check', import: 'import', modes: 'ways to work' }
 
-/** Steps of first-run setup still to do (or setup never opened, on an older install), until dismissed. */
 function SetupCard() {
   const settings = useApp((s) => s.settings)
   const open = useApp((s) => s.openOnboarding)

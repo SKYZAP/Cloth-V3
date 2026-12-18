@@ -2,20 +2,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFi
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-/*
- * The user's own configuration: plain files in ~/.cloth that people read, edit by hand, sync or share, like
- * ~/.claude, ~/.codex and ~/.cursor. Cloth's working data (chats, usage, providers, encrypted secrets,
- * caches) stays in the data folder.
- */
-
-/** Where the config folder and the skills folder are. */
 export function configLocations(opts: { dataDir: string; packaged: boolean; env?: NodeJS.ProcessEnv; home?: string }): { configDir: string; skillsDir: string } {
   const env = opts.env ?? process.env
   const home = opts.home ?? homedir()
-  // CLOTH_HOME (tests, probes, screenshots) keeps everything in that folder, so nothing touches the real home folder.
   const isolated = !!env.CLOTH_HOME
   const configDir = env.CLOTH_CONFIG_DIR || (isolated ? join(opts.dataDir, 'config') : join(home, opts.packaged ? '.cloth' : '.cloth-dev'))
-  // Skills are shared with other tools (the skills CLI, Codex, Cursor…) in ~/.agents/skills.
   const skillsDir = env.CLOTH_SKILLS_DIR || (isolated ? join(opts.dataDir, 'skills') : join(home, '.agents', 'skills'))
   return { configDir, skillsDir }
 }
@@ -25,10 +16,6 @@ export interface ConfigProblem {
   message: string
 }
 
-/**
- * Reads and writes the files in the config folder. A file someone breaks by hand keeps its last good content
- * in use, and the problem is listed until it's fixed. Writes are atomic (a temporary file, then a rename).
- */
 export class ConfigFiles {
   private written = new Map<string, string>()
   private problems = new Map<string, string>()
@@ -55,7 +42,6 @@ export class ConfigFiles {
     }
   }
 
-  /** A JSON file's content; `undefined` when it's missing or broken (then the problem is recorded). */
   readJson<T>(name: string): T | undefined {
     const text = this.readText(name)
     if (text === null) {
@@ -100,7 +86,6 @@ export class ConfigFiles {
     this.written.delete(name)
   }
 
-  /** Files that couldn't be read, with why. */
   listProblems(): ConfigProblem[] {
     return [...this.problems].map(([file, message]) => ({ file, message }))
   }
@@ -110,10 +95,6 @@ export class ConfigFiles {
     else this.problems.delete(name)
   }
 
-  /**
-   * Calls `onChange(name)` when a file in the folder (or in one of `subdirs`) changes by someone else's hand.
-   * Cloth's own writes don't count. Changes are gathered for a moment, so an editor's save is one change.
-   */
   watch(onChange: (name: string) => void, subdirs: string[] = []): void {
     const fire = (name: string) => {
       clearTimeout(this.timers.get(name))
@@ -138,7 +119,6 @@ export class ConfigFiles {
         w.unref()
         this.watchers.push(w)
       } catch {
-        /* a folder that can't be watched just isn't live-reloaded */
       }
     }
     on('', this.dir)
@@ -153,7 +133,6 @@ export class ConfigFiles {
   }
 }
 
-/** JSON with // and /* comments and trailing commas (as VS Code's settings files allow) as plain JSON. */
 export function stripJsonComments(text: string): string {
   let out = ''
   let inString = false

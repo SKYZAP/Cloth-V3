@@ -19,7 +19,6 @@ export interface RemoteInfo {
   platform: string | null
   version: string | null
   error: string | null
-  /** True when this 'online' follows a drop, so screens should reload what they show. */
   reconnected: boolean
 }
 
@@ -30,10 +29,6 @@ const PING_EVERY = 15_000
 const PONG_TIMEOUT = 10_000
 const QUEUE_WAIT = 25_000
 
-/**
- * The phone's end of the Cloth remote protocol: finds the desktop on any of the paired addresses,
- * authenticates, then carries API calls and events. Reconnects on its own with backoff.
- */
 export class RemoteClient {
   state: RemoteState = 'offline'
   info: RemoteInfo = { host: null, desktop: null, platform: null, version: null, error: null, reconnected: false }
@@ -56,7 +51,6 @@ export class RemoteClient {
       name: string
       platform: string
       appVersion?: string
-      /** Address that worked last time — tried alongside the others. */
       preferHost?: string | null
       onEvent(channel: string, payload: unknown): void
       onState(state: RemoteState, info: RemoteInfo): void
@@ -70,7 +64,6 @@ export class RemoteClient {
     void this.attempt()
   }
 
-  /** Try again now (e.g. the app came back to the foreground). */
   nudge(): void {
     if (this.closed || this.state === 'online' || this.state === 'unpaired') return
     if (this.retryTimer) clearTimeout(this.retryTimer)
@@ -129,7 +122,6 @@ export class RemoteClient {
     this.setState('connecting', { error: null })
     const hosts = [...new Set([this.opts.preferHost, ...this.pairing.h].filter((h): h is string => !!h))]
     const tries = hosts.map((h) => this.open(h))
-    // First address to finish the handshake wins; the rest are closed.
     let winner: { host: string; ws: WebSocket; channel: SecureChannel; ready: Extract<ServerFrame, { t: 'ready' }> } | null = null
     let lastError = 'No addresses to try'
     let unpaired = false
@@ -192,7 +184,6 @@ export class RemoteClient {
         try {
           ws.close()
         } catch {
-          /* already closed */
         }
         reject(Object.assign(new Error(msg), { unpaired }))
       }
@@ -254,7 +245,6 @@ export class RemoteClient {
         const bytes = await sealed
         if (ws.readyState === ws.OPEN) ws.send(bytes)
       } catch {
-        /* the socket is going away; dropped() handles it */
       }
     })
   }
@@ -291,7 +281,6 @@ export class RemoteClient {
     this.pingTimer = setInterval(() => {
       if (this.pongTimer) return
       this.send({ t: 'ping' })
-      // A silent socket (Wi-Fi gone, laptop asleep) never closes on its own.
       this.pongTimer = setTimeout(() => {
         const ws = this.ws
         if (!ws) return

@@ -5,7 +5,6 @@ import { ChatCircleDots, Check, PaperPlaneRight } from '@phosphor-icons/react'
 import type { PendingQuestion } from '@shared/types'
 import { isMobile } from '@/lib/platform'
 
-/** Inline question from the agent (`ask_user`): pick an option, type an answer, or skip. */
 export function QuestionCard({ question, onAnswer }: { question: PendingQuestion; onAnswer(answer: string | null): Promise<void> | void }) {
   const [busy, setBusy] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
@@ -25,7 +24,6 @@ export function QuestionCard({ question, onAnswer }: { question: PendingQuestion
     } else if (other.trim()) void send(other.trim())
   }
 
-  // Number keys 1–9 pick single-select options immediately when no text field or dialog is focused.
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   keyRef.current = (e: KeyboardEvent) => {
     if (busy || question.multiple || !question.options.length || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return

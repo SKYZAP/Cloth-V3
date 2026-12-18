@@ -13,11 +13,23 @@ Helpers (all executable, no dependencies beyond Node 22 and the repo's `node_mod
 
 | Script | What it does |
 |---|---|
+| `scripts/verify.mjs` | `npm run verify`: build, launch, doctor, journeys, tear down, in one go |
 | `scripts/control-cloth.mjs` | launch / doctor / pair / drive / tear down |
 | `scripts/journeys.mjs` | runs the feature map's journeys on one target and writes results + evidence |
 | `scripts/cdp.mjs` | the CDP driver both use (locate by role + accessible name, tap, type, screenshot, ARIA outline) |
 
 Read [`features/README.md`](features/README.md) before driving a feature; each feature file is the recipe.
+
+## One command
+
+```bash
+npm run verify                              # build, up, doctor, every default journey on desktop, down
+npm run verify -- --only chat,skills        # adds onboarding (and models, for chat/knowledge/dashboard) first
+npm run verify -- --no-build --label mine   # reuse out/, write evidence under evidence/mine
+```
+
+It exits non-zero when doctor or any check fails and prints the `results.md` path. Works on macOS, Windows and
+Linux (CI runs it nightly under `xvfb-run`). The steps below are what it does, for driving by hand.
 
 ## Launch
 

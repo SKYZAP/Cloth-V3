@@ -1,32 +1,30 @@
 import { create } from 'zustand'
+import { warn, warned } from '@shared/failures'
 import type { ChatSession, Project } from '@shared/types'
 import { api, onEvent } from './api'
 import { attempt, useApp } from './store'
 import { chooseAction } from '@/components/ui'
 import { forgetUnsent } from './drafts'
 import { isMobile } from './platform'
+import { recall, remember } from './prefs'
 
 const COLLAPSED_KEY = 'cloth.projects.collapsed'
 const ARCHIVED_OPEN_KEY = 'cloth.chat.archivedOpen'
 
-/** Collapse key for threads that belong to no project. */
 export const LOOSE_GROUP = 'chats'
 
 function readJson<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = recall(key)
     return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
+  } catch (err) {
+    warn(`parsing ${key}`, err)
     return fallback
   }
 }
 
 function writeJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    /* storage unavailable */
-  }
+  remember(key, JSON.stringify(value))
 }
 
 interface ThreadsState {
@@ -34,7 +32,6 @@ interface ThreadsState {
   projects: Project[]
   loaded: boolean
   activeId: string | null
-  /** Mobile split-view flag: true when a conversation is open on narrow screens. */
   mobileOpen: boolean
   filter: string
   collapsed: string[]
@@ -85,13 +82,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
   sessions: [],
   projects: [],
   loaded: false,
-  activeId: (() => {
-    try {
-      return localStorage.getItem('cloth.chat') || null
-    } catch {
-      return null
-    }
-  })(),
+  activeId: recall('cloth.chat') || null,
   mobileOpen: false,
   filter: '',
   collapsed: readJson<string[]>(COLLAPSED_KEY, []),
@@ -108,7 +99,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
   },
 
   loadProjects: async () => {
-    const list = await api.projects.list().catch(() => [] as Project[])
+    const list = await api.projects.list().catch(warned('loading projects', [] as Project[]))
     set({ projects: list })
   },
 
@@ -243,11 +234,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
 }))
 
 function syncActive(id: string | null): void {
-  try {
-    if (id) localStorage.setItem('cloth.chat', id)
-  } catch {
-    /* storage unavailable */
-  }
+  remember('cloth.chat', id)
   useApp.getState().setActiveChatId(id)
-  if (!isMobile) void api.chat.setActive(id).catch(() => undefined)
+  if (!isMobile) void api.chat.setActive(id).catch(warned('syncing active chat'))
 }

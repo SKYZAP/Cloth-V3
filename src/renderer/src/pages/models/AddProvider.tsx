@@ -5,7 +5,6 @@ import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal } from '@/components/ui'
 
-/** Connect a cloud account (API key or OAuth) or a server on this PC (with auto-detection). */
 export function AddProvider({ open, onClose, onAdded, preset: initial }: { open: boolean; onClose(): void; onAdded(p: Provider): void; preset?: string }) {
   const [presets, setPresets] = useState<ProviderPreset[]>([])
   const [detected, setDetected] = useState<DetectedProvider[]>([])
@@ -39,7 +38,7 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
       if (first) choose(first)
     })
     void api.providers.detect().then((found) => setDetected(found.filter((d) => !d.alreadyConnected)), () => setDetected([]))
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
 
   useEvent('providers', (e: ProviderEvent) => {
     if (!open || e.type !== 'oauth') return
@@ -62,7 +61,6 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
     setBusy(true)
     const p = await attempt(() => api.providers.create({ name, kind: preset.kind, baseUrl, apiKey: apiKey || undefined }))
     if (p) {
-      // Listing its models is the test: a wrong key or address fails here.
       const refreshed = await api.providers.refreshModels(p.id).catch((err) => {
         useApp.getState().toast(`Added, but listing its models failed: ${err instanceof Error ? err.message : err}`, 'error')
         return p

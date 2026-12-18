@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ChatCircleDots, CheckCircle, Info, Plus, ShieldCheck, Sparkle, Warning, X } from '@phosphor-icons/react'
@@ -16,7 +18,6 @@ const KIND: Record<SkillSafetyFinding['kind'], string> = {
   injection: 'Reads like prompt injection'
 }
 
-/** What matters about a skill day to day: does it load when it should, is it used, is it sound and safe. */
 export function SkillOverview({
   skill,
   linked,
@@ -27,13 +28,10 @@ export function SkillOverview({
   onOpenTab
 }: {
   skill: Skill
-  /** The skills.sh link, or null for a local skill. */
   linked: SkillSource | null
   status: SkillRegistryStatus | null
   updating: boolean
-  /** Starts the same update flow as the header's Update button. */
   onUpdate(): void
-  /** Called after linking or unlinking so the parent refreshes the status and the skill. */
   onLinkChanged(): void
   onOpenTab(tab: 'instructions' | 'files'): void
 }) {
@@ -42,9 +40,9 @@ export function SkillOverview({
   const [model, setModel] = useState<ModelRef | null>(settings?.defaultModel ?? null)
   useEffect(() => {
     if (!model && settings?.defaultModel) setModel(settings.defaultModel)
-  }, [settings?.defaultModel]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings?.defaultModel])
   const load = () => void api.skills.insight(skill.name).then(setInfo, () => undefined)
-  useEffect(load, [skill.name, skill.updatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [skill.name, skill.updatedAt])
 
   if (!info)
     return (
@@ -83,7 +81,6 @@ function Card({ title, meta, children, className }: { title: string; meta?: Reac
   )
 }
 
-/** Requests that should and shouldn't load the skill, and which skill a model actually picks for each. */
 function TriggerCheck({ skill, info, model, onModel, onChanged }: { skill: Skill; info: SkillInsight; model: ModelRef | null; onModel(m: ModelRef | null): void; onChanged(): void }) {
   const [rows, setRows] = useState<SkillTrigger[]>(info.triggers)
   const [busy, setBusy] = useState<'run' | 'draft' | null>(null)
@@ -102,7 +99,7 @@ function TriggerCheck({ skill, info, model, onModel, onChanged }: { skill: Skill
   }
   const check = async () => {
     if (!model) return
-    await api.skills.saveTriggers(skill.name, rows).catch(() => undefined)
+    await api.skills.saveTriggers(skill.name, rows).catch(warned('saving the triggers'))
     setBusy('run')
     await attempt(() => api.skills.runTriggers(skill.name, model))
     setBusy(null)
@@ -254,9 +251,7 @@ const AUDIT: Record<SkillAuditStatus, { label: string; cls: string }> = {
   unknown: { label: 'Unknown', cls: 'bg-elev-2 text-dim' }
 }
 
-/** skills.sh security audits for linked skills, with Cloth's own local scan alongside (or instead, for local skills). */
 function AuditsCard({ skill, linked, info, onChanged }: { skill: Skill; linked: SkillSource | null; info: SkillInsight; onChanged(): void }) {
-  // undefined = loading, null = could not load
   const [audits, setAudits] = useState<SkillAudits | null | undefined>(undefined)
   const [refreshing, setRefreshing] = useState(false)
   const linkedId = linked?.id ?? null
@@ -278,7 +273,7 @@ function AuditsCard({ skill, linked, info, onChanged }: { skill: Skill; linked: 
   useEffect(() => {
     if (!linkedId) return
     return fetchAudits()
-  }, [skill.name, linkedId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [skill.name, linkedId])
 
   if (!linked)
     return (
@@ -358,7 +353,6 @@ const LINKED_BY: Record<NonNullable<SkillSource['linkedBy']>, string> = {
   user: 'Linked by you'
 }
 
-/** Where the skill comes from: its skills.sh link with update and unlink, or a way to link a local skill. */
 function SourceCard({
   skill,
   linked,
@@ -467,7 +461,6 @@ function SourceCard({
   )
 }
 
-/** Cloth's own scan: what the skill's scripts touch, and instructions that read like prompt injection. */
 function LocalScan({ skill, info, onChanged }: { skill: Skill; info: SkillInsight; onChanged(): void }) {
   const s = info.safety
   const groups = (Object.keys(KIND) as SkillSafetyFinding['kind'][]).map((k) => ({ k, items: s.findings.filter((f) => f.kind === k) })).filter((g) => g.items.length)
@@ -524,11 +517,7 @@ function TryCard({ skill }: { skill: Skill }) {
   const open = async () => {
     const chat = await attempt(() => api.skills.tryInChat(skill.name))
     if (!chat) return
-    try {
-      localStorage.setItem('cloth.chat', chat.id)
-    } catch {
-      /* storage unavailable */
-    }
+    remember('cloth.chat', chat.id)
     setPage('chat')
   }
   return (

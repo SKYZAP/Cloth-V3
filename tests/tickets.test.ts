@@ -50,7 +50,6 @@ describe('tickets', () => {
     })
     const marker = (stage: WorkflowStage): UiMessage => ({ id: stage, role: 'user', createdAt: 0, blocks: [], workflowStage: stage })
     const messages = [
-      // A Spec-stage todo naming tickets doesn't count: nothing is being built yet.
       marker('spec'),
       todo('s', [['Write ticket 01', 'completed'], ['Write ticket 02', 'in_progress']]),
       marker('build'),

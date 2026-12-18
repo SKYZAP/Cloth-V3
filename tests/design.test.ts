@@ -69,7 +69,6 @@ describe('design systems', () => {
 
     const picked = buildDesign({ ...DEFAULT_DESIGN, overrides: { light: { primary: '#ffcc00' }, dark: {} } })
     expect(picked.roles.light.primary).toBe('#ffcc00')
-    // Text on a hand-picked yellow turns dark to stay readable; the generated value is kept for "reset".
     expect(contrast(picked.roles.light.onPrimary, '#ffcc00')).toBeGreaterThan(4.5)
     expect(picked.generated.light.primary).not.toBe('#ffcc00')
     expect(picked.roles.dark.primary).toBe(picked.generated.dark.primary)
@@ -166,7 +165,6 @@ describe('palettes', () => {
     expect(parsePalette(':root { --taupe: #54494bff; --honeydew: #f1f7edff; --red: #B33951; }')).toEqual(['#54494b', '#f1f7ed', '#b33951'])
     expect(parsePalette('["54494b","f1f7ed"]')).toEqual(['#54494b', '#f1f7ed'])
     expect(parsePalette('rgba(84, 73, 75, 1), #abc')).toEqual(['#54494b', '#aabbcc'])
-    // Six-letter words are not colours.
     expect(parsePalette('a decade of facade')).toEqual([])
     expect(coolorsUrl(['#54494B', '#f1f7ed'])).toBe('https://coolors.co/54494b-f1f7ed')
   })
@@ -177,7 +175,6 @@ describe('palettes', () => {
     expect(input).toMatchObject({ palette: colors, brand: '#b33951', accent: null, neutral: 'custom', neutralSeed: '#f1f7ed' })
     const d = buildDesign(input)
     expect(d.roles.light.background).toBe('#f1f7ed')
-    // Exact where it is readable (light), a legible shade where it is not (dark).
     expect(d.roles.light.primary).toBe('#b33951')
     expect(d.roles.dark.primary).not.toBe('#b33951')
     expect(d.checks.filter((c) => c.ratio < c.need)).toEqual([])

@@ -13,11 +13,6 @@ const KIND = {
   computer: { icon: Desktop, verb: 'Use this computer' }
 } as const
 
-/**
- * Inline request for the user's go-ahead on a write, edit or shell command. A risky action (what
- * Manual asks about) says why it needs a look and offers Allow once / Deny / "Switch to Auto"
- * (which allows this one and stops asking). MCP tools set to ask can be always allowed per server.
- */
 export function ApprovalCard({
   approval,
   permissions,
@@ -33,7 +28,6 @@ export function ApprovalCard({
   const reasonInput = useRef<HTMLInputElement>(null)
   const k = KIND[approval.kind]
   const manual = permissions === 'manual'
-  // Manual asks only about risky actions; its third button switches the chat to Auto.
   const risky = !!approval.risk
   const switchToAuto = manual && approval.kind !== 'tool' && approval.kind !== 'computer'
   const canAlways = switchToAuto || approval.kind === 'tool'
@@ -49,7 +43,6 @@ export function ApprovalCard({
     setDenying(true)
     requestAnimationFrame(() => reasonInput.current?.focus())
   }
-  // Keyboard-first safety loop: Y = allow, N = deny (with optional reason), A = always (when no input/dialog is focused).
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   keyRef.current = (e: KeyboardEvent) => {
     if (busy || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return

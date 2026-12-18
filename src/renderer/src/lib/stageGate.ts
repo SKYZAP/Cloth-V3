@@ -1,8 +1,5 @@
 import type { FindingAxis, ReviewFinding } from '@shared/types'
 
-/* What a Spec → Ship stage stop shows: its summary split up, and the message that sends review findings back. */
-
-/** Splits a stage summary into its bullets and the "Assumed:" / "Unverified:" lines every stage ends with. */
 export function splitSummary(summary: string[]): { bullets: string[]; assumed: string | null; unverified: string | null } {
   let assumed: string | null = null
   let unverified: string | null = null
@@ -18,10 +15,12 @@ export function splitSummary(summary: string[]): { bullets: string[]; assumed: s
 
 export const isNothing = (s: string) => /^(nothing|none|n\/a)\.?$/i.test(s.trim())
 
-/** What each kind of finding is called on the review's stop. */
 export const AXIS_NAME: Record<FindingAxis, string> = { spec: 'Spec', break: 'Break', safety: 'Safety', standards: 'Standards' }
 
-/** The message that sends the chosen review findings back to be fixed. */
+export function problemsMessage(problems: string[]): string {
+  return ['Fix the problems the Done gate found, then call finish_stage again:', ...problems].join('\n\n')
+}
+
 export function fixMessage(findings: ReviewFinding[]): string {
   return [
     `Fix ${findings.length === 1 ? 'this review finding' : `these ${findings.length} review findings`}, then run the tests and check them again:`,

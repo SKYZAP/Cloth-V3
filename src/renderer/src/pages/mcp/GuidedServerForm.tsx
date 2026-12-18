@@ -13,7 +13,6 @@ const rows = (m: Record<string, string> | undefined): Row[] => Object.entries(m 
 const toMap = (r: Row[]) => Object.fromEntries(r.filter((x) => x.key.trim() || x.value.trim()).map((x) => [x.key.trim(), x.value]))
 const BEARER = /^Bearer\s+(.+)$/i
 
-/** The form's state from a saved server (or empty): the Authorization bearer gets its own field. */
 function fromConfig(c?: McpServerEntry) {
   const headers = { ...(c?.headers ?? {}) }
   const authKey = Object.keys(headers).find((k) => k.toLowerCase() === 'authorization')
@@ -31,10 +30,6 @@ function fromConfig(c?: McpServerEntry) {
   }
 }
 
-/**
- * A server filled in field by field: first how Cloth reaches it (a web address or a program it
- * starts), then just the fields that kind needs. Pasting a whole command line into Program splits it.
- */
 export function GuidedServerForm({
   initial,
   prefill,
@@ -45,12 +40,8 @@ export function GuidedServerForm({
   onCancel
 }: {
   initial?: McpClientConfig
-  /** A new server started from a preset (a ready-made address and name). */
   prefill?: McpServerEntry
-  /** Put the cursor in the access token box (a preset that needs one). */
-  /** The server needs a token (a preset that asks for one): the box is required and gets the cursor. */
   focusToken?: boolean
-  /** Where the token goes, when not the usual bearer header (Penpot puts its key in the address). */
   tokenHint?: string
   taken: string[]
   onSave(server: McpServerEntry): void
@@ -67,23 +58,18 @@ export function GuidedServerForm({
   const [command, setCommand] = useState(start.command)
   const [args, setArgs] = useState<Row[]>(start.args)
   const [env, setEnv] = useState<Row[]>(start.env)
-  // Follow changes made elsewhere (another window, the phone, an import).
   useEffect(() => resetTo(start), [start])
 
   const entry: McpServerEntry =
     kind === 'http'
       ? { name: name.trim(), transport: 'http', url: url.trim(), headers: { ...toMap(headers), ...(token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {}) }, command: '', args: [], env: {} }
       : { name: name.trim(), transport: 'stdio', command: command.trim(), args: args.map((a) => a.value).filter((a) => a.trim()), env: toMap(env) }
-  // Until the name is typed, it follows what the server runs or where it is.
   useEffect(() => {
     if (!named) setName(suggestName(entry))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [named, kind, url, command, args])
 
   const problem = serverProblem(entry, taken)
-  // A server that needs a token can't be added without one (the button waits; nothing turns red).
   const tokenMissing = !!focusToken && kind === 'http' && !token.trim()
-  // The side panel slides in and takes focus as it opens; move it to the token box once it has.
   const tokenBox = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!focusToken) return
@@ -205,7 +191,6 @@ export function GuidedServerForm({
   }
 }
 
-/** A saved server in the shape the form produces, to tell whether anything changed. */
 function fromConfigEntry(c: McpClientConfig): McpServerEntry {
   return c.transport === 'http'
     ? { name: c.name, transport: 'http', url: c.url ?? '', headers: c.headers ?? {}, command: '', args: [], env: {} }

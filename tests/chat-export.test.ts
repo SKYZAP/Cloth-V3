@@ -40,7 +40,6 @@ describe('chat export', () => {
     expect(md).toContain('Attached: auth.ts')
     expect(md).toContain('<summary>Thinking</summary>')
     expect(md).toContain('<summary>Tool: read_file (ok, 1.5s)</summary>')
-    // A result with backticks gets a longer fence, so it can't break out.
     expect(md).toContain('````\nconst x = ```fenced```\n````')
     expect(md).toContain('The token expiry is compared in seconds.')
     expect(md).toContain('2 messages, 170 tokens, $0.0012')

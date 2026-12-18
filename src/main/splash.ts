@@ -1,18 +1,12 @@
-// The small window that shows while Cloth starts, when starting takes long enough to notice (a cold start after a
-// reboot or an update can take over ten seconds). It is a self-contained page with no preload and no files to load,
-// so it can draw straight away; the main process tells it which step is running. It closes once Cloth's window shows.
 import { BrowserWindow } from 'electron'
 
 export interface Splash {
-  /** Say what is starting now. */
   step(text: string): void
-  /** Close it (the main window has shown). Safe to call more than once. */
   close(): void
 }
 
 const ICON = `<svg viewBox="64 64 896 896" aria-hidden="true"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1b1f"/><stop offset="1" stop-color="#09090a"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ef3d5c"/><stop offset="1" stop-color="#9f1830"/></linearGradient></defs><rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/><rect x="64.5" y="64.5" width="895" height="895" rx="207.5" fill="none" stroke="#303036" stroke-width="3"/><path d="M700 350a230 230 0 1 0 0 324" fill="none" stroke="url(#c)" stroke-width="92" stroke-linecap="round"/><path class="dash" d="M410 512h200" fill="none" stroke="#ececef" stroke-opacity=".55" stroke-width="40" stroke-linecap="round" stroke-dasharray="40 64"/></svg>`
 
-/** The startup window's page (exported for tests). */
 export function splashPage(version: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Starting Cloth</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
@@ -48,11 +42,6 @@ ${ICON}
 </body></html>`
 }
 
-/**
- * Shows the startup window `delayMs` after this is called unless closed first, so a quick start never flashes it.
- * Its page loads hidden from the start (starting its renderer takes about a second), so it can show on time.
- * The main window should call `close()` as soon as it shows.
- */
 export function openSplash(opts: { delayMs: number; version: string; icon?: string; onShown?: () => void }): Splash {
   let win: BrowserWindow | null = null
   let closed = false
@@ -68,7 +57,6 @@ export function openSplash(opts: { delayMs: number; version: string; icon?: stri
     opts.onShown?.()
     send()
   }
-  // Load it a moment after the main window, so the main window's renderer starts first.
   const create = setTimeout(() => {
     if (closed) return
     win = new BrowserWindow({

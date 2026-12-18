@@ -27,7 +27,6 @@ describe('worktree chats', () => {
     expect(s.worktree).toMatchObject({ base: 'main', origin: folder, branch: st.branch })
     expect(st.branch).toMatch(/^cloth\/chat\//)
     expect(s.workspace).not.toBe(folder)
-    // Work in the worktree doesn't touch the folder until it's merged.
     writeFileSync(join(s.workspace!, 'b.txt'), 'two\n')
     expect(existsSync(join(folder, 'b.txt'))).toBe(false)
     expect((await services.worktrees.status(chat.id)).uncommitted).toBe(1)
@@ -47,13 +46,11 @@ describe('worktree chats', () => {
     await services.worktrees.start(chat.id)
     const ws = services.chat.get(chat.id).workspace!
     const g = (...args: string[]) => execFileSync('git', args, { cwd: ws, stdio: 'pipe' })
-    // Committed on the branch: a new file, and a file removed.
     writeFileSync(join(ws, 'new.txt'), 'n\n')
     g('rm', '-q', 'gone.txt')
     g('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-qam', 'work')
     g('add', 'new.txt')
     g('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-qm', 'add new')
-    // Not committed yet: a change to a tracked file, and a new file.
     writeFileSync(join(ws, 'a.txt'), 'changed\n')
     writeFileSync(join(ws, 'temp.txt'), 't\n')
     const st = await services.worktrees.status(chat.id)
@@ -73,7 +70,6 @@ describe('worktree chats', () => {
     expect(services.worktrees.offered(chat.id)).toBe(true)
     expect(services.chat.get(chat.id).workspace).toBe(folder)
     expect(services.chat.get(chat.id).worktree ?? null).toBeNull()
-    // A chat that only reads isn't offered one.
     const planning = services.chat.create({ workspace: repo(), permissions: 'plan' } as never)
     expect(services.worktrees.offered(planning.id)).toBe(false)
   }, 30_000)
@@ -100,7 +96,6 @@ describe('worktree chats', () => {
     const s = services.chat.get(chat.id)
     expect(s.worktree).toMatchObject({ base: 'main', origin: folder })
     expect(s.workspace).toBe(r.workspace)
-    // The waiting change stays in the folder; the worktree starts from the last commit.
     expect(readFileSync(join(r.workspace, 'a.txt'), 'utf8').replace(/\r/g, '')).toBe('one\n')
     expect(readFileSync(join(folder, 'a.txt'), 'utf8')).toBe('someone else is editing\n')
     expect(services.worktrees.offered(chat.id)).toBe(false)

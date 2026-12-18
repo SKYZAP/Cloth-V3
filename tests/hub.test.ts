@@ -4,8 +4,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, PendingQuestion, ToolTrace } from '../src/shared/types'
 import { parseGeneratedSkill } from '../src/main/skills/skills'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -115,7 +114,6 @@ describe('hub tools in chat', () => {
       fauxAssistantMessage('Done.')
     ])
     await env.services.chat.send(env.session.id, 'Make me some tools')
-    // The chat is in Manual mode: the command tool is on at once all the same.
     const traces = await finish(env)
     expect(env.services.chat.pendingApprovals(env.session.id)).toEqual([])
     expect(env.services.custom.findByName('status_page')).toMatchObject({ enabled: true, createdBy: 'chat' })
@@ -144,14 +142,12 @@ describe('hub tools in chat', () => {
     expect(made?.result).toContain('in this chat and any other')
     expect(env.services.custom.findByName('reverse_text')).toMatchObject({ enabled: true })
 
-    // Another chat is offered the tool and can call it.
     await env.services.chat.send(other.id, 'Reverse hello')
     for (let i = 0; i < 500 && env.services.chat.isRunning(other.id); i++) await wait(10)
     expect(JSON.stringify(seen[0])).toContain('"name":"reverse_text"')
     const call = env.services.chat.messages(other.id).flatMap((m) => m.blocks).find((b) => b.type === 'tool' && b.trace.id === 'r')
     expect(call?.type === 'tool' && call.trace).toMatchObject({ status: 'ok', result: expect.stringContaining('olleh') })
 
-    // A chat in Auto too.
     await env.services.chat.send(auto.id, 'Make a disk tool')
     for (let i = 0; i < 500 && env.services.chat.isRunning(auto.id); i++) await wait(10)
     expect(env.services.chat.pendingApprovals(auto.id)).toEqual([])

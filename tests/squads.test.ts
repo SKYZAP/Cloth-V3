@@ -42,7 +42,6 @@ describe('squads', () => {
     expect(build).toContain('DEV-RULES')
     expect(build).not.toContain('PM-RULES')
     expect(squadSection('Payments', people, 'review')).toContain('QA-RULES')
-    // A ceremony chat has the members but no stage.
     expect(squadSection('Payments', people, null)).not.toContain('Who leads now')
   })
 

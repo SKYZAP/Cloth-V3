@@ -24,6 +24,7 @@ import { downloadFile, USER_AGENT, type Fetch } from './download'
 import { isTarGz, untarGz } from './untar'
 import { unzip } from './zip'
 import type { RunChild, RunSpawn } from './run'
+import { isMissing, warn, warned } from '@shared/failures'
 
 export const LEMONADE_RELEASES_URL = 'https://api.github.com/repos/lemonade-sdk/lemonade/releases?per_page=10'
 export const DEFAULT_LEMONADE_PORT = 13305
@@ -50,7 +51,6 @@ export interface LemonadeAsset {
   releaseUrl: string
 }
 
-/** Pick the embeddable `lemond` archive for this OS/arch from `lemonade-sdk/lemonade` GitHub releases. */
 export function pickLemonadeAsset(
   releases: LemonadeReleaseJson[],
   target: { platform: NodeJS.Platform; arch: string }
@@ -66,7 +66,6 @@ export function pickLemonadeAsset(
             ? [/^lemonade-embeddable-.*-(?:ubuntu|linux)-x64\.tar\.gz$/i]
             : []
   if (!patterns.length) return null
-  // Prefer stable releases first, then prereleases if no stable build matches.
   const ordered = [...releases.filter((r) => !r.draft && !r.prerelease), ...releases.filter((r) => !r.draft && r.prerelease)]
   for (const r of ordered) {
     if (!r.tag_name || !r.assets?.length) continue
@@ -86,7 +85,6 @@ export function pickLemonadeAsset(
   return null
 }
 
-/** Build the command and arguments to spawn `lemond` or `lemonade-server`. */
 export function buildLemonadeCommand(
   binary: string,
   config: LemonadeConfig
@@ -100,7 +98,6 @@ export function buildLemonadeCommand(
   return { file: binary, args, cwd: dirname(binary) }
 }
 
-/** Convert a Lemonade `/api/v1/models` entry to Cloth's `ModelInfo`. */
 export function lemonadeModelToInfo(m: LemonadeModel): ModelInfo {
   const labels = m.labels.map((l) => l.toLowerCase())
   const role = lemonadeRole(m)
@@ -138,7 +135,6 @@ export function defaultLemonadeDeps(): LemonadeDeps {
   return {
     spawn: (file, args, opts) =>
       nodeSpawn(file, args, { cwd: opts.cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' }),
-    // Lemonade takes seconds to shut down (longer with models loaded): wait for it, so it doesn't outlive Cloth.
     kill: async (child) => {
       if (child.pid) await stopTree(child.pid, 8000)
       else child.kill()
@@ -177,13 +173,6 @@ interface RawModelEntry {
   recipe_options?: Record<string, unknown>
 }
 
-/**
- * Manages Lemonade Server (`lemonade-sdk/lemonade` / `lemond`) for Cloth's Run local models feature:
- * installs the embeddable `lemond` binary, manages its lifecycle (or connects to an already-running
- * external Lemonade Server), wraps `/api/v1/pull`, `/load`, `/unload`, `/delete`, `/models`,
- * `/health`, `/system-info`, and automatically exposes downloaded/loaded models into Cloth's
- * `ProviderService` & `ModelRuntime`.
- */
 export class LemonadeService {
   private deps: LemonadeDeps
   private child: RunChild | null = null
@@ -196,7 +185,6 @@ export class LemonadeService {
   private logs: string[] = []
   private partial = { out: '', err: '' }
   private activeDownloads = new Map<string, AbortController>()
-  /** Optional hook invoked once Lemonade transitions into a healthy running/external state. */
   onReady: (() => void) | null = null
 
   constructor(
@@ -240,7 +228,6 @@ export class LemonadeService {
     return join(this.ctx.dataDir, 'runtimes', 'lemonade')
   }
 
-  /** Locate `lemond` or `lemonade-server` from config, Cloth's runtime folder, or system PATH. */
   detectBinary(): { path: string; version: string | null } | null {
     const cfg = this.config()
     const names = this.deps.platform === 'win32'
@@ -252,7 +239,6 @@ export class LemonadeService {
       if (resolved) return { path: resolved, version: null }
     }
 
-    // Cloth-installed embeddable builds (newest mtime first).
     const root = this.runtimesDir()
     const tags = safeReaddir(root)
       .filter((t) => isDir(join(root, t)))
@@ -264,7 +250,6 @@ export class LemonadeService {
       }
     }
 
-    // System-installed PATH binaries.
     for (const bin of ['lemond', 'lemonade-server']) {
       const found = this.deps.findOnPath(bin)
       if (found) return { path: found, version: null }
@@ -294,7 +279,6 @@ export class LemonadeService {
     return [...this.logs]
   }
 
-  /** Probe live `/api/v1/health` to update status (including detecting external Lemonade instances) and sync exposed models. */
   async refreshStatus(): Promise<LemonadeStatus> {
     try {
       const h = await this.fetchHealth(2500)
@@ -304,7 +288,7 @@ export class LemonadeService {
       this.maxLoadedModels = h.max_models
       this.error = undefined
       this.state = this.child ? 'running' : 'external'
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       if (!wasReady) this.onReady?.()
     } catch {
       if (!this.child) {
@@ -319,7 +303,6 @@ export class LemonadeService {
     return this.status()
   }
 
-  /** Download and unpack the official embeddable Lemonade Server (`lemond`) archive for this machine. */
   async install(): Promise<LemonadeStatus> {
     if (this.activeDownloads.has('install')) throw new Error('Lemonade Server download is already running')
     const ac = new AbortController()
@@ -376,11 +359,9 @@ export class LemonadeService {
     this.activeDownloads.get('install')?.abort()
   }
 
-  /** Start Lemonade Server (or attach immediately if an external instance is already healthy on the port). */
   async start(): Promise<LemonadeStatus> {
     if (this.child && (this.state === 'running' || this.state === 'starting')) return this.status()
 
-    // Reuse an already-running Lemonade Server on this port if healthy.
     try {
       const h = await this.fetchHealth(1500)
       this.version = h.version ?? this.version
@@ -388,12 +369,12 @@ export class LemonadeService {
       this.maxLoadedModels = h.max_models
       this.state = 'external'
       this.error = undefined
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       this.emitStatus()
       this.onReady?.()
       return this.status()
     } catch {
-      /* not running yet — proceed to spawn */
+      // lint-allow errors/no-swallow: no Lemonade answering here means Cloth starts its own below
     }
 
     const bin = this.detectBinary()
@@ -470,8 +451,6 @@ export class LemonadeService {
     await this.stop()
   }
 
-  // ── Lemonade REST API Client ─────────────────────────────────────────────────
-
   private async fetchHealth(timeoutMs = 3000): Promise<RawHealth> {
     const res = await this.deps.fetch(`${this.baseUrl()}/health`, { signal: AbortSignal.timeout(timeoutMs) })
     if (!res.ok) throw new Error(`Lemonade health HTTP ${res.status}`)
@@ -495,7 +474,7 @@ export class LemonadeService {
   async models(showAll = true): Promise<LemonadeModel[]> {
     const [modelsRes, health] = await Promise.all([
       this.deps.fetch(`${this.baseUrl()}/models${showAll ? '?show_all=true' : ''}`, { signal: AbortSignal.timeout(10_000) }),
-      this.fetchHealth(3000).catch(() => null)
+      this.fetchHealth(3000).catch(warned('asking Lemonade which models are loaded', null))
     ])
     if (!modelsRes.ok) throw new Error(`Lemonade models failed (HTTP ${modelsRes.status})`)
     const body = (await modelsRes.json()) as { data?: RawModelEntry[] }
@@ -515,18 +494,15 @@ export class LemonadeService {
       suggested: m.suggested === true,
       labels: Array.isArray(m.labels) ? m.labels : [],
       mmproj: m.mmproj,
-      // context_length is what it runs with (its saved ctx_size), max_context_window the most it takes.
       contextWindow: m.ctx_size || m.context_length,
       maxContextWindow: m.max_context_window && m.max_context_window > 0 ? m.max_context_window : undefined,
       recipeOptions: m.recipe_options && typeof m.recipe_options === 'object' ? m.recipe_options : undefined
     }))
   }
 
-  /** Pull/download a model via `POST /api/v1/pull` (streams SSE/JSON progress events when supported). */
   async pull(input: LemonadePullInput): Promise<void> {
     const name = input.modelName.trim()
     if (!name) throw new Error('Model name is required')
-    // Progress and cancelling go by the id Lemonade lists it under, which drops a `user.` prefix.
     const id = lemonadeListId(name)
     if (this.activeDownloads.has(`pull:${id}`)) throw new Error(`${id} is already downloading`)
     const ac = new AbortController()
@@ -590,7 +566,7 @@ export class LemonadeService {
         await res.text()
       }
       emit({ file: id, received: 100, total: 100, percent: 100, state: 'done' })
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       this.emitStatus()
     } catch (err) {
       if (ac.signal.aborted) {
@@ -604,12 +580,9 @@ export class LemonadeService {
     }
   }
 
-  /** Registers an image model whose files are already on disk (see RunService.setUpImageModel). */
   async registerImageModel(def: { name: string; main: string; textEncoder: string; vae: string; options: Record<string, string | number> }): Promise<string> {
     await this.requireUp()
     const checkpoints = { main: def.main, text_encoder: def.textEncoder, vae: def.vae }
-    // Lemonade refuses a name already registered with other files, and deleting it there would delete
-    // its files: reuse a registration of these same files, else take the next free name.
     const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) })
     const known = res.ok ? (((await res.json()) as { data?: { id: string; checkpoints?: Record<string, string> }[] }).data ?? []) : []
     const same = (c?: Record<string, string>) => !!c && Object.entries(checkpoints).every(([k, v]) => c[k] === v)
@@ -618,7 +591,7 @@ export class LemonadeService {
       const hit = known.find((m) => m.id === name || `user.${m.id}` === name)
       if (!hit) break
       if (same(hit.checkpoints)) {
-        await this.syncProvider().catch(() => undefined)
+        await this.syncProvider().catch(warned('syncing the Lemonade models'))
         this.emitStatus()
         return name
       }
@@ -635,11 +608,6 @@ export class LemonadeService {
     return name
   }
 
-  /**
-   * Adds an image model from Hugging Face: registers its denoiser with the text encoder and VAE its family
-   * needs, and Lemonade downloads all three (progress arrives as the model's pull). Resolves once the
-   * download starts; returns the Lemonade name.
-   */
   async addImageModel(input: { repo: string; file: string }): Promise<string> {
     const kit = diffusionKit(input.repo) ?? diffusionKit(input.file)
     if (!kit) throw new Error(`Cloth doesn’t know which text encoder and VAE ${input.repo} needs yet, so it can’t set it up.`)
@@ -653,13 +621,11 @@ export class LemonadeService {
       recipeOptions: kit.options
     })
     done.catch((err) => this.ctx.log('lemonade', `download of ${name} failed: ${errorMessage(err)}`))
-    // Lemonade registers the model before it downloads: list it so its row (and progress) shows.
     await new Promise((r) => setTimeout(r, 1500))
     this.emitStatus()
     return name
   }
 
-  /** Ensure Lemonade Server is running (auto-starts it if installed and stopped). */
   async ensureRunning(): Promise<LemonadeStatus> {
     const st = await this.refreshStatus()
     if (st.state === 'running' || st.state === 'external') return st
@@ -671,10 +637,6 @@ export class LemonadeService {
     throw new Error('Install Lemonade Server first (Models › Local).')
   }
 
-  /**
-   * Pulls a Hugging Face GGUF (chat, vision, embedding, reranking, or preset) directly into Lemonade Server
-   * under a `user.<name>` entry. Resolves once registered & downloading; returns the Lemonade model name.
-   */
   async addHubModel(input: {
     repo: string
     quant?: string
@@ -693,7 +655,7 @@ export class LemonadeService {
     const checkpoint = `${input.repo}:${(input.quant || input.file || '').trim()}`
     if (!input.quant?.trim() && !input.file?.trim()) throw new Error('Choose a GGUF file or quantization to download.')
 
-    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(warned('listing the Lemonade models', null))
     const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string }[] }).data ?? []) : []
     let name = baseName
     for (let n = 2; ; n++) {
@@ -731,16 +693,11 @@ export class LemonadeService {
       recipeOptions
     })
     done.catch((err) => this.ctx.log('lemonade', `download of ${name} failed: ${errorMessage(err)}`))
-    // Give Lemonade a moment to register the `user.*` entry so it appears in the table right away.
     await new Promise((r) => setTimeout(r, 1200))
     this.emitStatus()
     return name
   }
 
-  /**
-   * Registers an existing local `.gguf` file on disk into Lemonade Server (`source: 'local_path'`, zero copy).
-   * Idempotent: if the same file path is already registered, returns its existing Lemonade name.
-   */
   async registerLocalGguf(input: {
     path: string
     mmprojPath?: string | null
@@ -752,11 +709,11 @@ export class LemonadeService {
   }): Promise<string> {
     await this.ensureRunning()
     const baseName = lemonadeUserModelName(input.name?.trim() || basename(input.path))
-    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(warned('listing the Lemonade models', null))
     const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string; checkpoints?: Record<string, string> }[] }).data ?? []) : []
     const existing = known.find((m) => m.checkpoint === input.path || m.checkpoints?.main === input.path)
     if (existing) {
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       this.emitStatus()
       return existing.id
     }
@@ -841,19 +798,16 @@ export class LemonadeService {
     })
     if (!res.ok) throw new Error(`Lemonade delete failed (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`)
     await res.text()
-    await this.syncProvider().catch(() => undefined)
+    await this.syncProvider().catch(warned('syncing the Lemonade models'))
     this.emitStatus()
   }
 
-  /** Expose downloaded/loaded Lemonade models as a transient Cloth provider (visible in Chat, RAG, Images & ModelRuntime). */
   async syncProvider(): Promise<void> {
     if (this.state !== 'running' && this.state !== 'external') {
       this.providers.removeTransient(LEMONADE_PROVIDER_ID)
       return
     }
     const list = await this.models(false)
-    // Only models Cloth can offer as chat, embedding or image models: rerankers are used straight from
-    // Lemonade (rerankEndpoint), and speech, classification and upscaling models have no use in Cloth yet.
     const available = list.filter((m) => (m.downloaded || m.loaded) && ['chat', 'embedding', 'image'].includes(lemonadeRole(m)))
     const modelInfos = available.map(lemonadeModelToInfo)
     const provider: Provider = {
@@ -873,14 +827,11 @@ export class LemonadeService {
     this.providers.setTransient(provider)
   }
 
-  /** Running Lemonade reranker endpoint if a reranking model is loaded. */
   rerankEndpoint(): { url: string; model: string } | null {
     if (this.state !== 'running' && this.state !== 'external') return null
     const rr = this.loadedModels.find((m) => m.type === 'reranking' || /rerank/i.test(m.model_name))
     return rr ? { url: `${this.baseUrl()}/reranking`, model: rr.model_name } : null
   }
-
-  // ── Internal process helpers ─────────────────────────────────────────────────
 
   private async waitHealthy(child: RunChild): Promise<void> {
     const deadline = Date.now() + this.deps.healthTimeoutMs
@@ -894,13 +845,13 @@ export class LemonadeService {
         this.maxLoadedModels = h.max_models
         this.state = 'running'
         this.error = undefined
-        await this.syncProvider().catch(() => undefined)
+        await this.syncProvider().catch(warned('syncing the Lemonade models'))
         this.ctx.log('lemonade', `Lemonade Server ready at ${this.baseUrl()}`)
         this.emitStatus()
         this.onReady?.()
         return
       } catch {
-        /* still starting */
+        // lint-allow errors/no-swallow: Lemonade is not up yet, and the loop asks again
       }
       await new Promise((r) => setTimeout(r, this.deps.healthIntervalMs))
     }
@@ -957,8 +908,8 @@ function resolveBinary(p: string, names: string[]): string | null {
         if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
       }
     }
-  } catch {
-    /* missing */
+  } catch (err) {
+    if (!isMissing(err)) warn('checking the Lemonade path', err)
   }
   return null
 }

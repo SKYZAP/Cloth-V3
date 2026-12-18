@@ -2,14 +2,10 @@ import { chmod, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip } from 'node:zlib'
+import { warned } from '@shared/failures'
 
 const gunzipAsync = promisify(gunzip)
 
-/**
- * Unpack a .tar.gz (the macOS llama.cpp builds) into `dest`, keeping executable bits and symlinks (the
- * builds link their libraries by version). Entries that would land outside `dest` are refused.
- * Returns the paths written, relative to `dest`.
- */
 export async function untarGz(file: string, dest: string, opts: { signal?: AbortSignal } = {}): Promise<string[]> {
   const data = await gunzipAsync(await readFile(file))
   const root = resolve(dest)
@@ -29,7 +25,6 @@ export async function untarGz(file: string, dest: string, opts: { signal?: Abort
     const body = data.subarray(pos + 512, pos + 512 + size)
     pos += 512 + Math.ceil(size / 512) * 512
 
-    // GNU long names and pax headers name the entry that follows.
     if (type === 'L') {
       longName = body.toString('utf8').replace(/\0.*$/s, '')
       continue
@@ -53,22 +48,20 @@ export async function untarGz(file: string, dest: string, opts: { signal?: Abort
       await mkdir(target, { recursive: true })
     } else if (type === '2') {
       const link = field(157, 100)
-      // Only links that stay inside the folder.
       if (isAbsolute(link) || !resolve(dirname(target), link).startsWith(root + sep)) continue
       await mkdir(dirname(target), { recursive: true })
       await rm(target, { force: true })
-      await symlink(link, target).catch(() => undefined)
+      await symlink(link, target).catch(warned('linking a folder'))
       out.push(name)
     } else if (type === '0' || type === '\0' || type === '7') {
       await mkdir(dirname(target), { recursive: true })
       await writeFile(target, body)
-      if (mode) await chmod(target, mode).catch(() => undefined)
+      if (mode) await chmod(target, mode).catch(warned('setting a file mode'))
       out.push(name)
     }
   }
   return out
 }
 
-/** Whether a download is a .tar.gz (macOS builds) rather than a .zip. */
 export const isTarGz = (name: string) => /\.(tar\.gz|tgz)$/i.test(name)
 

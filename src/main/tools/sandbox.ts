@@ -2,21 +2,14 @@ import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/pro
 import { dirname, join, relative, sep } from 'node:path'
 import { confine } from '../agent/workspace'
 
-/** Where a custom tool runs: the workspace it may use, if any. */
 export interface ToolEnv {
   workspace?: {
     root: string
-    /** Writes allowed (flows, or chats that auto-approve edits). */
     writable: boolean
-    /** Called with the absolute path of every file the tool writes. */
     onWrite?: (abs: string) => void
   }
 }
 
-/**
- * Libraries JavaScript tools can `require`. They ship with Cloth and with exported flow apps, so a
- * tool that uses them works in both. Loaded on first use.
- */
 const LIBRARIES: Record<string, () => Promise<unknown>> = {
   pptxgenjs: async () => (await import('pptxgenjs')).default,
   docx: async () => import('docx')
@@ -24,7 +17,6 @@ const LIBRARIES: Record<string, () => Promise<unknown>> = {
 
 export const TOOL_LIBRARIES = Object.keys(LIBRARIES)
 
-/** Load the libraries a tool's code asks for, and return a synchronous `require` for the sandbox. */
 export async function sandboxRequire(code: string): Promise<(name: string) => unknown> {
   const wanted = new Set([...code.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]))
   const loaded = new Map<string, unknown>()
@@ -38,14 +30,12 @@ export async function sandboxRequire(code: string): Promise<(name: string) => un
 const isBytes = (v: unknown): v is ArrayBufferView => ArrayBuffer.isView(v)
 const isArrayBuffer = (v: unknown): v is ArrayBuffer => Object.prototype.toString.call(v) === '[object ArrayBuffer]'
 
-/** The `workspace` object JavaScript tools see: file access confined to the workspace folder. */
 export function workspaceApi(env: ToolEnv): Record<string, unknown> {
   const ws = env.workspace
   const need = () => {
     if (!ws) throw new Error('No workspace here — give the flow (or chat) a workspace folder to read and write files')
     return ws
   }
-  // Paths are reported under the workspace as given — not its resolved form (macOS /var → /private/var).
   const rel = async (abs: string) => relative(await realpath(ws!.root), abs)
   return {
     root: ws?.root ?? null,

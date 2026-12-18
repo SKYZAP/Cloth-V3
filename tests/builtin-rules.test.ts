@@ -6,7 +6,6 @@ import { BUILTIN_RULES, seedBuiltinRules } from '../src/main/agent/builtin-rules
 import { parse } from '@ast-grep/napi'
 import { checkRules, loadRules, type CodeRule } from '../src/main/agent/rules'
 
-/** For each rule: a file name and code it must flag, and code it must leave alone. */
 const CASES: Record<string, { file: string; flags: string[]; passes: string[] }> = {
   'go-add-cleanup': { file: 'a.go', flags: ['package a\nimport "runtime"\nfunc f(x *T) { runtime.SetFinalizer(x, nil) }\n'], passes: ['package a\nimport "runtime"\nfunc f(x *T) { runtime.AddCleanup(x, done, 0) }\n'] },
   'go-bench-loop': {

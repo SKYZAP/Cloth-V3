@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { toUiMessages } from '../src/main/agent/chat'
+import { toUiMessages } from '../src/main/agent/chat-messages'
 
 const step = (ts: number, output: number, genMs?: number, text = 'hi') =>
   ({

@@ -8,7 +8,6 @@ import type { RagService } from './rag'
 
 export const EXAMPLES_COLLECTION = 'Cloth examples'
 
-/** Bundled example knowledge: seeded once on first run, re-loadable from the Knowledge page. */
 export class ExamplesService {
   constructor(
     private ctx: Ctx,
@@ -23,14 +22,12 @@ export class ExamplesService {
       .map((f) => join(this.ctx.examplesDir, f))
   }
 
-  /** One hash over the bundled files' names and contents. */
   private bundleHash(files: string[]): string {
     const h = createHash('sha1')
     for (const f of [...files].sort()) h.update(basename(f)).update('\0').update(readFileSync(f)).update('\0')
     return h.digest('hex')
   }
 
-  /** Create/refresh the examples collection. Unchanged files are skipped by content hash. */
   async load(): Promise<Collection | null> {
     const files = this.files()
     if (!files.length) return null
@@ -45,10 +42,6 @@ export class ExamplesService {
     return this.rag.getCollection(col.id)
   }
 
-  /**
-   * First-run seeding; never re-seeds after the user deletes the collection. When the collection is still there,
-   * a release's updated docs (such as the user guide) replace the old ones: unchanged files are skipped by hash.
-   */
   async seedIfNeeded(): Promise<void> {
     if (this.settings.get().examplesLoaded) {
       const files = this.files()

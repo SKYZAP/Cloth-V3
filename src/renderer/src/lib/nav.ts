@@ -19,10 +19,6 @@ export const NAV: { page: Page; label: string; icon: Icon }[] = [
 
 const entry = (page: Page) => NAV.find((n) => n.page === page)!
 
-/**
- * The pages as the desktop sidebar names them, in its order: local models live under Models and Tools under
- * Extensions, so the phone shows the same places. `matches` are the routes each one stands for.
- */
 export const PAGE_NAV: { page: Page; label: string; icon: Icon; matches: Page[] }[] = [
   { ...entry('chat'), matches: ['chat'] },
   { ...entry('boards'), matches: ['boards'] },

@@ -7,9 +7,7 @@ const execFileAsync = promisify(execFile)
 export interface UiElement {
   name: string
   role: string
-  /** Bounding box [x0, y0, x1, y1] in screenshot coordinates. */
   rect: [number, number, number, number]
-  /** Clickable center [x, y] in screenshot coordinates. */
   center: [number, number]
 }
 
@@ -98,10 +96,6 @@ function mapElements(raw: RawElement[], display: ScreenDisplay, query?: string):
   return out
 }
 
-/**
- * Inspect interactive UI Accessibility elements on the active OS window (Windows UIAutomation / macOS AX)
- * and project their coordinates into the active display's screenshot coordinate space.
- */
 export async function inspectUiTree(display: ScreenDisplay, query?: string, platform: NodeJS.Platform = process.platform): Promise<UiElement[]> {
   try {
     if (platform === 'win32') {
@@ -121,7 +115,6 @@ export async function inspectUiTree(display: ScreenDisplay, query?: string, plat
       return mapElements(raw, display, query)
     }
   } catch {
-    /* unsupported platform or permission error — return empty gracefully */
   }
   return []
 }

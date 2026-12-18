@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 import type { PanelTab } from '@shared/panel-stack'
+import { recall, remember } from './prefs'
 
 export type OutputDensity = 'compact' | 'normal' | 'verbose'
 export type BottomDrawerTab = 'terminal' | 'local-logs' | 'mcp'
@@ -16,12 +18,6 @@ export interface SidebarToggleResolution {
   picker?: boolean
 }
 
-/**
- * Resolve clicking the Right Sidebar toggle button while enforcing mutual exclusivity
- * between floating unpinned Overview and the Right Sidebar.
- * When floating Overview is open, clicking the sidebar button auto-pins Overview inside
- * the opening Right Sidebar and closes the floating popover.
- */
 export function resolveSidebarToggle(
   panelOpen: boolean,
   panelTabs: readonly PanelTab[],
@@ -50,11 +46,6 @@ export interface OverviewToggleResolution {
   picker?: boolean
 }
 
-/**
- * Resolve clicking the top-bar Overview toggle button:
- * - When the Right Sidebar is already open, toggle Overview as a pinned tab inside it.
- * - When the Right Sidebar is closed, toggle the floating unpinned Overview popover.
- */
 export function resolveOverviewToggle(
   panelOpen: boolean,
   panelTabs: readonly PanelTab[],
@@ -96,10 +87,6 @@ export interface OverviewUnpinResolution {
   picker: boolean
 }
 
-/**
- * Unpinning Overview pops it out to floating HUD and closes the Right Sidebar so both
- * are never visible simultaneously.
- */
 export function resolveOverviewUnpin(panelTabs: readonly PanelTab[]): OverviewUnpinResolution {
   const remaining = panelTabs.filter((t) => t !== 'overview')
   const tabs: PanelTab[] = remaining.length ? remaining : ['setup']
@@ -130,38 +117,22 @@ const LIBRARY_PAGE_KEY = 'cloth.harness.libraryPage'
 export type LibrarySubPage = 'agents' | 'knowledge' | 'memories' | 'swatches' | 'design'
 
 function readStr<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const v = localStorage.getItem(key) as T | null
-    return v && allowed.includes(v) ? v : fallback
-  } catch {
-    return fallback
-  }
+  const v = recall(key) as T | null
+  return v && allowed.includes(v) ? v : fallback
 }
 
 function readNum(key: string, fallback: number, min: number, max: number): number {
-  try {
-    const n = Number(localStorage.getItem(key))
-    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
-  } catch {
-    return fallback
-  }
+  const n = Number(recall(key))
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
 }
 
 function readBool(key: string, fallback: boolean): boolean {
-  try {
-    const v = localStorage.getItem(key)
-    return v === null ? fallback : v === '1'
-  } catch {
-    return fallback
-  }
+  const v = recall(key)
+  return v === null ? fallback : v === '1'
 }
 
 function writeRaw(key: string, val: string): void {
-  try {
-    localStorage.setItem(key, val)
-  } catch {
-    /* storage unavailable */
-  }
+  remember(key, val)
 }
 
 export const DENSITIES: readonly OutputDensity[] = ['compact', 'normal', 'verbose']
@@ -169,12 +140,10 @@ const BOTTOM_TABS: readonly BottomDrawerTab[] = ['terminal', 'local-logs', 'mcp'
 const LIBRARY_PAGES: readonly LibrarySubPage[] = ['agents', 'knowledge', 'memories', 'swatches', 'design']
 
 interface HarnessState {
-  /** Controls how much tool call detail renders inline in the conversation stream (Ctrl+O). */
   density: OutputDensity
   setDensity(d: OutputDensity): void
   cycleDensity(): OutputDensity
 
-  /** Collapsible bottom worktree drawer: Terminal, Local Models Log, MCP Calls (Ctrl+` / ⌘J). */
   bottomOpen: boolean
   bottomHeight: number
   bottomTab: BottomDrawerTab
@@ -183,34 +152,27 @@ interface HarnessState {
   setBottomHeight(h: number): void
   setBottomTab(tab: BottomDrawerTab): void
 
-  /** Floating tangential Side Chat popover (⌘;). */
   sideChatOpen: boolean
   setSideChatOpen(open: boolean): void
   toggleSideChat(): void
 
-  /** Last visited Library sub-page so clicking "Library" returns where you left off. */
   lastLibraryPage: LibrarySubPage
   setLastLibraryPage(p: LibrarySubPage): void
 
-  /** Uncommitted git file count per sessionId, shared between thread list, review bar & header. */
   gitChanges: Record<string, number>
   setGitChanges(sessionId: string, count: number): void
 
-  /** Pending inline diff review comment dispatched from DiffView -> active ChatView. */
   pendingDiffComment: DiffCommentRequest | null
   sendDiffComment(req: Omit<DiffCommentRequest, 'seq'>): void
   consumeDiffComment(seq: number): void
 
-  /** Floating unpinned Overview HUD (mutually exclusive with Right Sidebar). */
   overviewOpen: boolean
   setOverviewOpen(open: boolean): void
   toggleOverview(): void
 
-  /** Zen Focus mode (collapses left + right chrome for centered focus). */
   zenMode: boolean
   setZenMode(on: boolean): void
 
-  /** Global toggle request for Right Inspector Drawer (⌘⇧D). */
   inspectorToggleSeq: number
   inspectorTargetTab: PanelTab | null
   requestToggleInspector(tab?: PanelTab | null): void
@@ -292,3 +254,15 @@ export const useHarness = create<HarnessState>((set, get) => ({
   requestToggleInspector: (tab = null) =>
     set((s) => ({ inspectorToggleSeq: s.inspectorToggleSeq + 1, inspectorTargetTab: tab }))
 }))
+
+export function useDiffComment(sessionId: string, onReceive: (req: DiffCommentRequest) => void): void {
+  const pendingDiffComment = useHarness((s) => s.pendingDiffComment)
+  const consumeDiffComment = useHarness((s) => s.consumeDiffComment)
+  const cbRef = useRef(onReceive)
+  cbRef.current = onReceive
+  useEffect(() => {
+    if (!pendingDiffComment || pendingDiffComment.sessionId !== sessionId) return
+    consumeDiffComment(pendingDiffComment.seq)
+    cbRef.current(pendingDiffComment)
+  }, [pendingDiffComment, sessionId, consumeDiffComment])
+}

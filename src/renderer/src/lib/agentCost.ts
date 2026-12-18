@@ -1,6 +1,5 @@
 import type { UiBlock, UiMessage } from '@shared/types'
 
-/** What the subagents a reply handed work to cost, nested runs included. */
 export function agentCost(message: Pick<UiMessage, 'blocks'>): number {
   const sum = (blocks: UiBlock[]): number =>
     blocks.reduce((total, b) => {

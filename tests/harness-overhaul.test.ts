@@ -33,12 +33,10 @@ describe('Harness overhaul store (useHarness)', () => {
     expect(useHarness.getState().bottomOpen).toBe(true)
     expect(useHarness.getState().bottomTab).toBe('terminal')
 
-    // Requesting a different tab while open keeps the drawer open and switches tab
     useHarness.getState().toggleBottom('local-logs')
     expect(useHarness.getState().bottomOpen).toBe(true)
     expect(useHarness.getState().bottomTab).toBe('local-logs')
 
-    // Requesting the same active tab toggles the drawer closed
     useHarness.getState().toggleBottom('local-logs')
     expect(useHarness.getState().bottomOpen).toBe(false)
   })
@@ -65,11 +63,9 @@ describe('Harness overhaul store (useHarness)', () => {
     expect(req?.file).toBe('src/App.tsx')
     expect(req?.line).toBe(42)
 
-    // Wrong seq does not clear it
     useHarness.getState().consumeDiffComment((req?.seq ?? 0) + 99)
     expect(useHarness.getState().pendingDiffComment).not.toBeNull()
 
-    // Exact seq clears it
     useHarness.getState().consumeDiffComment(req!.seq)
     expect(useHarness.getState().pendingDiffComment).toBeNull()
   })
@@ -92,7 +88,6 @@ describe('Harness overhaul store (useHarness)', () => {
   })
 
   it('auto-pins floating Overview into the Right Sidebar when sidebar is toggled open', () => {
-    // Overview open + Sidebar closed -> clicking sidebar auto-pins Overview inside sidebar and closes floating HUD
     const res = resolveSidebarToggle(false, ['setup'], true)
     expect(res).toEqual({
       panelOpen: true,
@@ -102,13 +97,11 @@ describe('Harness overhaul store (useHarness)', () => {
       picker: false
     })
 
-    // Sidebar closed + Overview closed -> normal sidebar open without forcing Overview tab
     expect(resolveSidebarToggle(false, ['setup'], false)).toEqual({
       panelOpen: true,
       overviewOpen: false
     })
 
-    // Sidebar open -> clicking sidebar closes it and keeps floating Overview closed
     expect(resolveSidebarToggle(true, ['setup', 'overview'], false)).toEqual({
       panelOpen: false,
       overviewOpen: false
@@ -116,7 +109,6 @@ describe('Harness overhaul store (useHarness)', () => {
   })
 
   it('enforces mutual exclusivity on Overview toggle and unpin', () => {
-    // When sidebar is closed, overview button toggles floating Overview HUD
     expect(resolveOverviewToggle(false, ['setup'], 'setup', false, false)).toEqual({
       panelOpen: false,
       overviewOpen: true
@@ -126,7 +118,6 @@ describe('Harness overhaul store (useHarness)', () => {
       overviewOpen: false
     })
 
-    // When sidebar is already open, overview button switches to pinned Overview tab (never opens floating HUD)
     expect(resolveOverviewToggle(true, ['setup'], 'setup', false, false)).toEqual({
       panelOpen: true,
       overviewOpen: false,
@@ -135,7 +126,6 @@ describe('Harness overhaul store (useHarness)', () => {
       picker: false
     })
 
-    // Clicking overview button again while viewing pinned Overview tab removes it back to Setup
     expect(resolveOverviewToggle(true, ['setup', 'overview'], 'overview', false, false)).toEqual({
       panelOpen: true,
       overviewOpen: false,
@@ -144,7 +134,6 @@ describe('Harness overhaul store (useHarness)', () => {
       picker: false
     })
 
-    // Unpinning Overview pops it out to floating HUD and closes sidebar so both never coexist
     expect(resolveOverviewUnpin(['setup', 'overview'])).toEqual({
       panelOpen: false,
       overviewOpen: true,

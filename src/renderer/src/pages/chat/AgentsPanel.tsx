@@ -59,7 +59,6 @@ function RunRow({ run, focused }: { run: RunInfo; focused?: boolean }) {
   )
 }
 
-/** Every agent run in this chat, plus its live Swarm Blackboard & linked secondary repositories. */
 export function AgentsPanel({ session, messages, update }: { session: ChatSession; messages: UiMessage[]; update(patch: SessionPatch): void }) {
   const { runs, cost } = useMemo(() => chatAgents(messages), [messages])
   const [sub, setSub] = useState<'runs' | 'swarm'>('runs')
@@ -89,7 +88,6 @@ export function AgentsPanel({ session, messages, update }: { session: ChatSessio
     update({ extraWorkspaces: (session.extraWorkspaces ?? []).filter((d) => d !== dir) })
   }
 
-  // openAgentRun(): scroll to that run and mark it for a moment.
   const pending = useSetupNav((s) => s.run)
   const list = useRef<HTMLDivElement>(null)
   const [focused, setFocused] = useState<string | null>(null)
@@ -145,7 +143,6 @@ export function AgentsPanel({ session, messages, update }: { session: ChatSessio
         </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
-          {/* Swarm Blackboard */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-caption font-semibold uppercase tracking-wider text-dim">
@@ -200,7 +197,6 @@ export function AgentsPanel({ session, messages, update }: { session: ChatSessio
             )}
           </div>
 
-          {/* Multi-Root Secondary Repositories */}
           <div className="space-y-2 border-t border-line pt-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-caption font-semibold uppercase tracking-wider text-dim">Linked Repos (Read-Only)</span>

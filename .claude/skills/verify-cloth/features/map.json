@@ -1,0 +1,30 @@
+{
+  "onboarding": ["src/renderer/src/components/Onboarding.tsx"],
+  "shell": ["src/renderer/src/App.tsx", "src/renderer/src/components/CommandPalette.tsx", "src/renderer/src/pages/Inbox.tsx"],
+  "models": ["src/renderer/src/pages/models/", "src/renderer/src/pages/Evals.tsx"],
+  "local": [
+    "src/renderer/src/pages/models/LocalModels.tsx",
+    "src/renderer/src/pages/models/LocalModelInspector.tsx",
+    "src/renderer/src/pages/models/LemonadeCatalog.tsx",
+    "src/renderer/src/pages/models/EngineDialog.tsx",
+    "src/renderer/src/pages/models/ServerSettingsDialog.tsx",
+    "src/renderer/src/pages/run/"
+  ],
+  "chat": ["src/renderer/src/pages/Chat.tsx", "src/renderer/src/pages/chat/"],
+  "knowledge": ["src/renderer/src/pages/Knowledge.tsx", "src/renderer/src/pages/Memories.tsx", "src/renderer/src/components/KnowledgeHeader.tsx"],
+  "skills": ["src/renderer/src/pages/Skills.tsx", "src/renderer/src/pages/skills/"],
+  "agents": ["src/renderer/src/pages/Agents.tsx", "src/renderer/src/pages/agents/"],
+  "automations": ["src/renderer/src/pages/Workflows.tsx", "src/renderer/src/pages/automation/"],
+  "boards": ["src/renderer/src/pages/Boards.tsx", "src/renderer/src/pages/boards/"],
+  "swatches": ["src/renderer/src/pages/Swatches.tsx", "src/renderer/src/pages/Design.tsx", "src/renderer/src/pages/design/", "src/renderer/src/components/SwatchesHeader.tsx"],
+  "extensions": ["src/renderer/src/pages/Mcp.tsx", "src/renderer/src/pages/mcp/", "src/renderer/src/pages/Tools.tsx", "src/renderer/src/components/ExtensionsHeader.tsx"],
+  "dashboard": ["src/renderer/src/pages/Dashboard.tsx"],
+  "settings": [
+    "src/renderer/src/pages/Settings.tsx",
+    "src/renderer/src/pages/settings/",
+    "src/renderer/src/pages/DependencySettings.tsx",
+    "src/renderer/src/pages/WebSearchSettings.tsx",
+    "src/renderer/src/pages/PhoneSettings.tsx"
+  ],
+  "phone": ["src/renderer/src/mobile/"]
+}

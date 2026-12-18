@@ -74,6 +74,10 @@ function plan(body) {
       }
     }
   }
+  // Spec → Ship: finish the stage, and try again while the Done gate refuses.
+  if (tools.includes('finish_stage') && (!toolMsg || /cannot finish yet/.test(textOf(toolMsg.content)))) {
+    return { tool: { name: 'finish_stage', args: { summary: ['Built the change', 'Unverified: nothing'] } } }
+  }
   if (!toolMsg && tools.includes('web_search') && /\bweb\b|latest|online/i.test(question)) {
     return { tool: { name: 'web_search', args: { query: question.replace(/search the web (for)?/i, '').slice(0, 100) } } }
   }

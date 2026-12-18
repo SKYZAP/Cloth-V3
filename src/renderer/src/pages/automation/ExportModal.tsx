@@ -9,7 +9,6 @@ import { Button, Field, Input, Modal, Spinner } from '@/components/ui'
 
 type Phase = 'form' | 'running' | 'done' | 'failed'
 
-/** Export an automation as a standalone Windows app: review what goes in, then watch the build log. */
 export function ExportModal({ open, workflow, onClose, beforeExport }: { open: boolean; workflow: Workflow; onClose(): void; beforeExport(): Promise<boolean> }) {
   const [preview, setPreview] = useState<ExportPreview | null>(null)
   const [name, setName] = useState(workflow.name)
@@ -37,7 +36,6 @@ export function ExportModal({ open, workflow, onClose, beforeExport }: { open: b
     })
   }, [open, workflow.id, workflow.name, workflow.description])
 
-  // Events can arrive before exportStart returns the id: keep them all, show this export's.
   useEvent('export', (e) => setEvents((es) => [...es, e]))
   const mine = exportId ? events.filter((e) => e.exportId === exportId) : []
   const step = [...mine].reverse().find((e) => e.type === 'step')

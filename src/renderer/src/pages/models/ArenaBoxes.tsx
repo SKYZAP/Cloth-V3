@@ -4,7 +4,6 @@ import { Cloud, Cpu, Plus, Scales, X } from '@phosphor-icons/react'
 import type { ModelRef } from '@shared/types'
 import { Badge, Button, IconButton, Input, Modal, Segmented } from '@/components/ui'
 
-/** A model the Arena can test: one per enabled provider model. */
 export interface ArenaModel {
   key: string
   ref: ModelRef
@@ -13,7 +12,6 @@ export interface ArenaModel {
   local?: boolean
 }
 
-/** One finished answer, as the Arena run returned it. */
 export interface ArenaResult {
   output: string
   error: string | null
@@ -22,7 +20,6 @@ export interface ArenaResult {
   rationale?: string
 }
 
-/** Each box keeps its own colour, in this order: A, B, C, D. */
 const SLOT_COLORS = ['var(--color-series-2)', 'var(--color-series-5)', 'var(--color-series-3)', 'var(--color-series-4)']
 export const SLOT_LETTERS = ['A', 'B', 'C', 'D']
 export const MAX_SLOTS = 4
@@ -59,10 +56,6 @@ function Spot({ model, color, ring, size = 92 }: { model: ArenaModel | null; col
   )
 }
 
-/**
- * The Arena's models, side by side: a lit box per model with a badge for where it runs (cloud or this PC),
- * an empty box to choose one, and after a run each model's answer, time and the judge's ranking as a ring.
- */
 export function ArenaBoxes({
   slots,
   results,
@@ -71,11 +64,8 @@ export function ArenaBoxes({
   onRemove,
   onAdd
 }: {
-  /** The models in boxes A to D; null is an empty box. */
   slots: (ArenaModel | null)[]
-  /** Answers by model key, after a run. */
   results: Map<string, ArenaResult> | null
-  /** The run had a judge, so ranks mean something. */
   judged: boolean
   onChoose(slot: number): void
   onRemove(slot: number): void
@@ -161,7 +151,6 @@ export function ArenaBoxes({
   )
 }
 
-/** The judge's seat: opens the same picker, for a model that ranks the answers blind. */
 export function JudgeButton({ judge, onClick }: { judge: ArenaModel | null; onClick(): void }) {
   return (
     <Button variant="outline" onClick={onClick} className={clsx(!judge && 'border-dashed')} title="A model that ranks the answers without seeing which model wrote them">
@@ -173,7 +162,6 @@ export function JudgeButton({ judge, onClick }: { judge: ArenaModel | null; onCl
 
 type Where = 'all' | 'cloud' | 'local'
 
-/** Choose a model for one box, or the judge. Models already in another box can't be picked twice. */
 export function ModelPickerDialog({
   open,
   title,
@@ -187,13 +175,10 @@ export function ModelPickerDialog({
   open: boolean
   title: string
   models: ArenaModel[]
-  /** The model in this box (or the judge) now. */
   current: string | null
-  /** Models in other boxes, by key, with their box letter. */
   taken: Map<string, string>
   onPick(key: string): void
   onClose(): void
-  /** Shown as "No judge" when set. */
   onNone?: () => void
 }) {
   const [query, setQuery] = useState('')

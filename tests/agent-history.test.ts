@@ -20,7 +20,6 @@ describe('agent history', () => {
   it('starts the history of an agent made before it was kept, and records hand edits of its file', () => {
     const { services } = makeServices()
     const reviewer = services.agents.builtin('reviewer')
-    // Built-ins were seeded without history: the first look starts it.
     expect(services.agents.history(reviewer.id).map((v) => v.action)).toEqual(['saved'])
     const a = services.agents.create({ name: 'Hand edited', instructions: 'One.' })
     const file = join(services.agents.folder(), readdirSync(services.agents.folder()).find((f) => readFileSync(join(services.agents.folder(), f), 'utf8').includes(a.id))!)
@@ -44,7 +43,6 @@ describe('agent history', () => {
     services.agents.remove(gone.id)
     expect(services.agents.find(gone.id)).toBeNull()
     expect(services.agents.deleted().map((v) => v.agentId)).toContain(gone.id)
-    // Its name was taken meanwhile: it comes back under another.
     services.agents.create({ name: 'Gone' })
     const again = services.agents.rollback(gone.id, 1)
     expect(again.id).toBe(gone.id)

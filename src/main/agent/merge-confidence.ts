@@ -1,14 +1,8 @@
 import { execFile } from 'node:child_process'
 import { git, repoRoot } from '../panel/git'
 
-/*
- * Merge confidence: how safe a change is to merge, from 0 to 100, with every point explained.
- * Computed from git (the diff, blame of the lines it replaces, references to the files it changes, a trial merge)
- * and, for a pull request, gh (its checks and reviews). It only reads; it never merges anything.
- * The Merge confidence agent starts from this score and adjusts it after reading the change itself.
- */
-
 import type { MergeConfidence, MergeSignal } from '@shared/merge'
+import { plural } from '@shared/text'
 export type { MergeConfidence, MergeSignal }
 
 interface FileChange {
@@ -16,7 +10,6 @@ interface FileChange {
   oldPath: string | null
   added: number
   removed: number
-  /** Line ranges of the old file this change replaces or deletes. */
   oldRanges: [number, number][]
   isNew: boolean
   isDeleted: boolean
@@ -45,7 +38,6 @@ function exec(cmd: string, args: string[], cwd: string, timeoutMs = 60_000): Pro
   })
 }
 
-/** Parse a unified diff into its files: lines added and removed, and which lines of the old file it touches. */
 export function parsePatch(patch: string): FileChange[] {
   const files: FileChange[] = []
   let cur: FileChange | null = null
@@ -69,7 +61,6 @@ export function parsePatch(patch: string): FileChange[] {
   return files.filter((f) => f.path)
 }
 
-/** The default branch to compare with: origin's HEAD, else main or master. */
 async function defaultBase(root: string): Promise<string | null> {
   const head = await git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])
   if (head.code === 0 && head.stdout.trim()) return head.stdout.trim()
@@ -77,9 +68,6 @@ async function defaultBase(root: string): Promise<string | null> {
   return null
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-
-/** Score a change: a pull request (by number, with gh), or the current branch and uncommitted work against a base. */
 export async function mergeConfidence(folder: string, opts: { base?: string; pr?: number; now?: number } = {}): Promise<MergeConfidence> {
   const root = await repoRoot(folder)
   if (!root) throw new Error('This folder is not in a git repository, so there is no change to score.')
@@ -111,7 +99,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     const mb = base && hasHead ? (await git(root, ['merge-base', base, 'HEAD'])).stdout.trim() || null : null
     blameRef = mb ?? (hasHead ? 'HEAD' : null)
     patch = blameRef ? await run(['diff', '--no-color', '--no-ext-diff', '-M', '-U0', blameRef]) : ''
-    // Files git doesn't track yet are part of the change too.
     const untracked = (await run(['ls-files', '--others', '--exclude-standard'])).split('\n').map((s) => s.trim()).filter(Boolean)
     for (const f of untracked.slice(0, 500)) {
       const lines = (await git(root, ['diff', '--no-index', '--numstat', '--', '/dev/null', f])).stdout.trim().split(/\s+/)[0]
@@ -128,7 +115,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
   const signals: MergeSignal[] = []
   const push = (s: MergeSignal) => signals.push(s)
 
-  // Size and spread.
   const lines = added + removed
   push({
     key: 'size', label: 'Size',
@@ -142,7 +128,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     penalty: areas.size > 6 ? 8 : areas.size > 3 ? 4 : 0
   })
 
-  // Legacy code: how old the lines it replaces are.
   const ages: number[] = []
   if (blameRef) {
     for (const f of files.filter((x) => !x.isNew && x.oldRanges.length && !DOC_FILE.test(x.path)).slice(0, 25)) {
@@ -163,7 +148,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     })
   } else push({ key: 'legacy', label: 'Legacy code', detail: 'Replaces no existing lines (new files, or only additions).', penalty: 0 })
 
-  // Blast radius: other files that refer to the files it changes or deletes.
   const dependents = new Set<string>()
   const changed = new Set(files.map((f) => f.path))
   for (const f of files.filter((x) => !x.isNew && !DOC_FILE.test(x.path) && !TEST_FILE.test(x.path)).slice(0, 20)) {
@@ -180,7 +164,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     penalty: dependents.size > 30 ? 10 : dependents.size > 10 ? 5 : 0
   })
 
-  // Tests against code.
   const code = files.filter((f) => !TEST_FILE.test(f.path) && !DOC_FILE.test(f.path)).reduce((n, f) => n + f.added + f.removed, 0)
   const tests = files.filter((f) => TEST_FILE.test(f.path)).reduce((n, f) => n + f.added + f.removed, 0)
   push({
@@ -189,7 +172,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     penalty: code > 20 && !tests ? 15 : code > 20 && tests / code < 0.2 ? 5 : 0
   })
 
-  // CI status (pull requests only).
   if (pr) {
     const checks = pr.statusCheckRollup ?? []
     const state = (c: (typeof checks)[number]) => (c.conclusion || c.state || c.status || '').toUpperCase()
@@ -202,7 +184,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     })
   } else push({ key: 'ci', label: 'CI', detail: 'Not a pull request, so there are no CI results; run the tests yourself.', penalty: 0 })
 
-  // Risky areas.
   const risky = new Map<string, string>()
   for (const f of files) for (const [re, what] of RISKY) if (re.test(f.path) && !risky.has(what)) risky.set(what, f.path)
   push({
@@ -211,7 +192,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     penalty: Math.min(15, risky.size * 5)
   })
 
-  // Spec coverage: an as-built document that describes the change (Spec → Ship writes one per feature).
   const asBuiltInDiff = files.some((f) => /(^|\/)as-built\.md$/i.test(f.path))
   let described = asBuiltInDiff
   if (!described && code) {
@@ -228,7 +208,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     penalty: !described && code > 100 ? 5 : 0
   })
 
-  // Open review findings (pull requests only).
   if (pr) {
     const changes = (pr.reviews ?? []).filter((r) => r.state === 'CHANGES_REQUESTED').length
     const decision = pr.reviewDecision || ''
@@ -239,7 +218,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     })
   } else push({ key: 'review', label: 'Review', detail: 'No review on record; the agent reviews the change itself.', penalty: 0 })
 
-  // Revertability: merge conflicts, deleted files and schema changes make it harder to back out.
   let conflicts: boolean | null = null
   if (pr?.mergeable) conflicts = pr.mergeable === 'CONFLICTING'
   else if (mergeHead) {
@@ -263,7 +241,6 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
   return { score, verdict: score >= 80 ? 'high' : score >= 60 ? 'medium' : 'low', subject, summary: { files: files.length, added, removed, commits }, signals }
 }
 
-/** The result as text for the agent: the score, then each signal with the points it cost. */
 export function formatMergeConfidence(m: MergeConfidence): string {
   if (!m.summary.files) return `No changes in ${m.subject}, so there is nothing to score.`
   return [

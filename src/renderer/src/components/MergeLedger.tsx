@@ -2,12 +2,6 @@ import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import type { MergeConfidence, MergeSignal } from '@shared/merge'
 
-/*
- * Merge confidence as a ledger: the score, then what each signal found and the points it cost.
- * Signals that cost nothing share one row at the end. Used for merge_confidence results in chat and
- * for a ticket's pull request on the board.
- */
-
 const VERDICT = {
   high: { label: 'High confidence', text: 'text-ok', border: 'border-ok/40', tint: 'rgb(92 203 137 / 0.08)' },
   medium: { label: 'Medium confidence', text: 'text-warn', border: 'border-warn/40', tint: 'rgb(246 184 77 / 0.08)' },

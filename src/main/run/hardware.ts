@@ -11,7 +11,6 @@ export function vendorOf(name: string): Vendor {
   return 'other'
 }
 
-/** The build that suits a GPU: Metal on a Mac, CUDA for NVIDIA, Vulkan for everything else with a GPU, CPU without one. */
 export function recommendedBackend(gpus: Hardware['gpus'], platform: NodeJS.Platform = 'win32'): EngineBackend {
   if (platform === 'darwin') return 'metal'
   const main = gpus[0]
@@ -19,13 +18,8 @@ export function recommendedBackend(gpus: Hardware['gpus'], platform: NodeJS.Plat
   return main.vendor === 'nvidia' ? 'cuda' : 'vulkan'
 }
 
-/** Share of a Mac's memory the GPU may use (macOS's working-set limit is about two thirds to three quarters). */
 export const MAC_GPU_SHARE = 0.7
 
-/**
- * A Mac's GPU from `sysctl -n hw.memsize machdep.cpu.brand_string`: Apple silicon shares memory between
- * the CPU and GPU, so the GPU gets most of it.
- */
 export function parseMacSysctl(stdout: string): Hardware['gpus'] {
   const [mem, ...rest] = stdout.trim().split('\n')
   const bytes = Number(mem)
@@ -34,9 +28,7 @@ export function parseMacSysctl(stdout: string): Hardware['gpus'] {
   return [{ name: `${chip} GPU`, totalMiB: Math.round((bytes / 1024 / 1024) * MAC_GPU_SHARE), freeMiB: null, vendor: 'apple' }]
 }
 
-/** GPUs from llama.cpp's own device list (`--list-devices`): the most reliable sizes and free memory. */
 export function fromDevices(devices: RunDevice[]): Hardware['gpus'] {
-  // One physical card can appear once per backend; keep the largest entry per name.
   const byName = new Map<string, Hardware['gpus'][number]>()
   for (const d of devices) {
     const name = d.description.replace(/\s*\(.*\)\s*$/, '').trim()
@@ -46,10 +38,6 @@ export function fromDevices(devices: RunDevice[]): Hardware['gpus'] {
   return [...byName.values()].sort((a, b) => b.totalMiB - a.totalMiB)
 }
 
-/**
- * GPUs from Windows when no llama.cpp is installed yet: names from the display adapters and memory from
- * the driver's registry value (Win32_VideoController's AdapterRAM stops at 4 GB).
- */
 export const WINDOWS_GPU_SCRIPT = `
 $out = @()
 Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object {
@@ -71,7 +59,6 @@ export function parseWindowsGpus(stdout: string): Hardware['gpus'] {
   for (const i of list) {
     if (!i?.name || !i.bytes) continue
     const totalMiB = Math.round(i.bytes / 1024 / 1024)
-    // Integrated GPUs report a small reserved slice; leave out anything under 1 GB.
     if (totalMiB < 1024) continue
     const cur = byName.get(i.name)
     if (!cur || totalMiB > cur.totalMiB) byName.set(i.name, { name: i.name, totalMiB, freeMiB: null, vendor: vendorOf(i.name) })

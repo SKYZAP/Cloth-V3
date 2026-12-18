@@ -13,26 +13,21 @@ type Kind = 'all' | 'chat' | 'image' | 'embedding' | 'other'
 
 const KIND_OF: Record<LemonadeRole, Exclude<Kind, 'all'>> = { chat: 'chat', image: 'image', embedding: 'embedding', reranking: 'other', other: 'other' }
 
-/** Where a model of this download size runs on this PC: its whole size has to fit, plus a little for its cache. */
 function sizeFit(gb: number | undefined, hw: Hardware | null): HubFit | null {
   if (!gb || !hw) return null
   const need = gb * 1.15
   const vram = (hw.gpus[0]?.totalMiB ?? 0) / 1024
   if (vram && need <= vram) return 'gpu'
-  // A Mac's GPU shares the system memory: nothing slower to spill into.
   if (hw.gpus[0]?.vendor === 'apple') return 'too-big'
   return need <= vram + (hw.ramMiB / 1024) * 0.6 ? 'ram' : 'too-big'
 }
 
-/** Start a Lemonade download without waiting for it: Models › Local shows its progress. */
 function startPull(input: Parameters<typeof api.lemonade.pull>[0], label: string) {
   void attempt(() => api.lemonade.pull(input)).then(() => useLemonade.getState().loadModels())
   useApp.getState().toast(`Downloading ${label}`, 'ok')
-  // Lemonade lists a new `user.*` model as soon as the download starts.
   setTimeout(() => void useLemonade.getState().loadModels(), 1500)
 }
 
-/** Lemonade's catalog models that aren't on this PC yet, filtered by the search box and kind. */
 export function LemonadeCatalogList({
   query,
   picked,
@@ -42,7 +37,6 @@ export function LemonadeCatalogList({
   query: string
   picked: string | null
   onPick(id: string): void
-  /** Narrow screens, where the form isn't beside the list: open the form for a model that isn't in the catalog. */
   onCustom?(): void
 }) {
   const models = useLemonade((s) => s.models)
@@ -123,7 +117,6 @@ export function LemonadeCatalogList({
   )
 }
 
-/** One catalog model: what it is, whether it fits, and the button that downloads it into Lemonade. */
 export function LemonadeCatalogDetail({ id, hardware, onBack, onStarted }: { id: string; hardware: Hardware | null; onBack?(): void; onStarted(name: string): void }) {
   const model = useLemonade((s) => s.models.find((m) => m.id === id))
   const dl = active(useLemonade((s) => s.pulls[id]))
@@ -193,13 +186,11 @@ export function LemonadeCatalogDetail({ id, hardware, onBack, onStarted }: { id:
   )
 }
 
-/** Download a Hugging Face model into Lemonade under a name you choose. */
 export function LemonadePullForm({ onStarted, onBack }: { onStarted(name: string): void; onBack?(): void }) {
   const [name, setName] = useState('')
   const [checkpoint, setCheckpoint] = useState('')
   const [recipe, setRecipe] = useState('llamacpp')
   const raw = name.trim()
-  // Lemonade keeps models you add under the `user.` prefix.
   const modelName = raw && !raw.startsWith('user.') ? `user.${raw}` : raw
   const ready = !!raw && !!checkpoint.trim()
   return (

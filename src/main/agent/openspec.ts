@@ -1,16 +1,11 @@
-// OpenSpec mode: the chat takes one change from proposal to a finished, committed branch with the openspec CLI
-// (@fission-ai/openspec), on its own. The agent runs the CLI with the `openspec` tool, reports each
-// step with `openspec_step` (the chat's progress strip and the step cards come from those reports),
-// and follows the section below, which replaces itself as the run moves on.
-
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { OPENSPEC_STEP_LABEL, OPENSPEC_STEPS, type OpenSpecRun, type OpenSpecStep } from '@shared/types'
+import { isMissing, warn } from '@shared/failures'
 
 export const OPENSPEC_SECTION = 'openspec'
 
-/** A new run, as the mode starts it: Set up comes first. */
 export function newOpenSpecRun(waitAfterPropose = false): OpenSpecRun {
   return { step: 'setup', change: null, waitAfterPropose, tasks: null, pr: null, startedAt: Date.now() }
 }
@@ -24,17 +19,14 @@ export interface CliResult {
 const MAX_OUT = 20_000
 const clip = (s: string) => (s.length > MAX_OUT ? `${s.slice(0, MAX_OUT)}\n… (${s.length - MAX_OUT} more characters)` : s)
 
-/** Folders that may hold a staged copy of the CLI (sidecars/openspec), first match wins. Set at startup. */
 let homes: string[] = []
 
 export function setOpenSpecHomes(dirs: string[]): void {
   homes = dirs
 }
 
-/** The CLI's entry script inside a staged copy. */
 const entryIn = (home: string) => join(home, 'node_modules', '@fission-ai', 'openspec', 'bin', 'openspec.js')
 
-/** The copy of the CLI Cloth ships (or one staged later), with its version; null when there is none. */
 export function bundledOpenSpec(): { home: string; entry: string; version: string | null } | null {
   for (const home of homes) {
     const entry = entryIn(home)
@@ -42,18 +34,14 @@ export function bundledOpenSpec(): { home: string; entry: string; version: strin
     let version: string | null = null
     try {
       version = (JSON.parse(readFileSync(join(home, 'node_modules', '@fission-ai', 'openspec', 'package.json'), 'utf8')) as { version?: string }).version ?? null
-    } catch {
-      /* unreadable: still usable */
+    } catch (err) {
+      if (!isMissing(err)) warn('reading the OpenSpec version', err)
     }
     return { home, entry, version }
   }
   return null
 }
 
-/**
- * Run the openspec CLI in a folder: the copy Cloth ships, on Electron's own Node (so nothing needs installing),
- * else one on the PATH. On Windows the npm shim on the PATH is openspec.cmd, which needs a shell.
- */
 export function runOpenSpec(cwd: string, args: string[], signal?: AbortSignal, timeoutMs = 5 * 60_000): Promise<CliResult> {
   const bundled = bundledOpenSpec()
   if (bundled) {
@@ -66,7 +54,6 @@ export function runOpenSpec(cwd: string, args: string[], signal?: AbortSignal, t
   }
   return new Promise((resolve) => {
     const win = process.platform === 'win32'
-    // A shell joins the arguments: quote each one so spaces and quotes in descriptions survive.
     const quoted = win ? args.map((a) => (/^[\w./:=@-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`)) : args
     execFile(win ? 'openspec.cmd' : 'openspec', quoted, { cwd, signal, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, shell: win, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } }, (err, stdout, stderr) => {
       const e = err as (NodeJS.ErrnoException & { code?: number | string }) | null
@@ -79,7 +66,6 @@ export function runOpenSpec(cwd: string, args: string[], signal?: AbortSignal, t
   })
 }
 
-/** What the agent is told while a chat is in OpenSpec mode (null once it's done or off). */
 export function openspecSection(run: OpenSpecRun | null | undefined, folder: string | null): string | null {
   if (!run || run.step === 'done') return null
   const initialised = !!folder && existsSync(join(folder, 'openspec'))
@@ -106,7 +92,6 @@ export function openspecSection(run: OpenSpecRun | null | undefined, folder: str
   ].join('\n')
 }
 
-/** Whether the run must pause before Apply for the person to read the proposal. */
 export function pausesBeforeApply(run: OpenSpecRun | null | undefined): boolean {
   return !!run && run.waitAfterPropose && !run.proposalApproved
 }

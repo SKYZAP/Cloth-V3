@@ -16,18 +16,12 @@ export type AddTab = 'registry' | 'import' | 'new'
 type NewServer = Omit<McpClientConfig, 'id'>
 const fresh = (c: Pick<McpClientConfig, 'name' | 'transport' | 'command' | 'args' | 'env' | 'url' | 'headers' | 'oauth'>): NewServer => ({ ...c, enabled: true, defaultOn: false, approval: 'ask' })
 
-/** A name not taken yet: github, then github-2, github-3… */
 function freeName(want: string, taken: string[]): string {
   const base = want.slice(0, 29) || 'server'
   if (!taken.includes(base)) return base
   for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
 }
 
-/**
- * Adding servers, like Add skills: search the official MCP registry, bring over servers set up in other coding
- * tools, or paste whatever a server's README says to run. Each server added starts at once.
- */
-/** What the registry tab starts with: a search typed on the empty page, or a suggested server that was picked. */
 export type AddSeed = { query?: string; preset?: string }
 
 export function AddServers({ open, tab, onTab, onClose, servers, onAdded, seed }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; servers: ExternalServers; onAdded(id: string): void; seed?: AddSeed }) {
@@ -54,8 +48,6 @@ export function AddServers({ open, tab, onTab, onClose, servers, onAdded, seed }
     </Modal>
   )
 }
-
-// ─── MCP registry ──────────────────────────────────────────────────────────────
 
 const TOPICS = ['github', 'postgres', 'browser', 'filesystem', 'sentry', 'notion', 'slack', 'docker']
 
@@ -331,8 +323,6 @@ function PresetPreview({ preset, servers, onAdded }: { preset: McpPreset; server
   )
 }
 
-// ─── Import ────────────────────────────────────────────────────────────────────
-
 type ImportItem = { key: string; source: ImportSourceId; sourceName: string; name: string; summary: string; imported: boolean }
 
 function importItems(sources: ImportSource[]): ImportItem[] {
@@ -342,7 +332,6 @@ function importItems(sources: ImportSource[]): ImportItem[] {
 function Import({ items, servers, onAdded }: { items: ImportItem[] | null; servers: ExternalServers; onAdded(id: string): void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
-  // Each server once: a name found in several tools keeps the first.
   const list = useMemo(() => {
     const seen = new Set<string>()
     return (items ?? []).filter((i) => !seen.has(i.name.toLowerCase()) && !!seen.add(i.name.toLowerCase()))
@@ -413,8 +402,6 @@ function Import({ items, servers, onAdded }: { items: ImportItem[] | null; serve
     </div>
   )
 }
-
-// ─── Add new server ────────────────────────────────────────────────────────────
 
 function NewServerTab({ servers, onAdded }: { servers: ExternalServers; onAdded(id: string): void }) {
   const [fields, setFields] = useState(false)

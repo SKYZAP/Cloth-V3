@@ -1,10 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { ArrowClockwise, WarningCircle } from '@phosphor-icons/react'
 
-/**
- * Catches a render crash in one part of the UI so the rest of the app keeps working, and offers a way
- * back instead of a blank window. `resetKey` changing (e.g. the page) clears the error.
- */
 export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: unknown; label?: string }, { error: Error | null; stack: string }> {
   state = { error: null as Error | null, stack: '' }
 

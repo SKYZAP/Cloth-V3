@@ -52,7 +52,6 @@ describe('design systems in projects', () => {
     expect(existsSync(join(folder, 'design', 'DESIGN.md'))).toBe(true)
     expect(readFileSync(join(folder, 'design', 'shadcn', 'app', 'globals.css'), 'utf8')).toContain('@theme inline')
 
-    // A change to the system makes the written files out of date; a file edited by hand is flagged.
     services.designs.update(design.id, { input: { ...design.input, brand: '#0f8a5f' } })
     writeFileSync(join(folder, 'design', 'tokens.json'), '{"mine": true}\n')
     ;[p] = await services.designs.projectSync(design.id)

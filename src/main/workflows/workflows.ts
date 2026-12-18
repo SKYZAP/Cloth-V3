@@ -10,7 +10,8 @@ import type { ProviderService } from '../providers/providers'
 import type { SettingsService } from '../core/settings'
 import { formatHitsForModel, type RagService } from '../rag/rag'
 import { skillSystemPrompt, type SkillService } from '../skills/skills'
-import { agentScope, type AgentRuntime } from '../agent/chat'
+import { agentScope } from '../agent/session-config'
+import { type AgentRuntime } from '../agent/runtime'
 import type { AgentService } from '../agent/agents'
 import type { ContainerService } from '../agent/containers'
 import { describeBuiltins, type ToolScope } from '../agent/tools'
@@ -25,7 +26,6 @@ import { flowToAutomation } from './convert'
 import { REPORT_GUIDANCE, reportTools, reportTranscript, type RunReport } from './report'
 
 export interface RunOptions {
-  /** Overrides the flow's workspace for this run (null = none). */
   workspace?: string | null
 }
 
@@ -54,7 +54,6 @@ export function validateCron(expr: string): { ok: boolean; next: number | null; 
 export class WorkflowService {
   private jobs = new Map<string, Cron>()
   private running = new Map<string, AbortController>()
-  /** The run in progress per automation: starting it again joins that run instead of starting a second one. */
   private inFlight = new Map<string, { run: WorkflowRun; done: Promise<WorkflowRun> }>()
 
   constructor(
@@ -73,7 +72,6 @@ export class WorkflowService {
     return this.toWorkflow(row)
   }
 
-  /** A flow with no steps yet; the caller saves its content (an automation, or an exported app's graph). */
   create(input: { name: string; description?: string }): Workflow {
     const id = newId('wf_')
     const now = Date.now()
@@ -98,11 +96,7 @@ export class WorkflowService {
     return this.get(id)
   }
 
-  // ─── Automations ──────────────────────────────────────────────────────────
-
-  /** Makes the chat an automation's run reported in (its transcript and reports); set up by the app. Returns the chat's id. */
   deliver: ((wf: Workflow, chat: { id: string; title: string; messages: AgentMessage[] }) => Promise<string>) | null = null
-  /** The chat a container automation's run works in and reports to, when it already has one; set up by the app. */
   reportChat: ((wf: Workflow) => string | null) | null = null
 
   createAutomation(input: AutomationInput & { name: string; automation: Automation }): Workflow {
@@ -110,10 +104,6 @@ export class WorkflowService {
     return this.saveAutomation(wf.id, input)
   }
 
-  /**
-   * Drafts an automation from a plain description with the default model, choosing only tools, MCP servers,
-   * knowledge collections and skills that exist. Saves nothing: the caller shows it for the user to check.
-   */
   async draftAutomation(description: string): Promise<AutomationDraft> {
     const desc = String(description ?? '').trim()
     if (!desc) throw new Error('Describe what the automation should do')
@@ -192,20 +182,17 @@ export class WorkflowService {
     }
   }
 
-  /** The folder an automation with an empty container folder works in (created when missing). */
   emptyFolder(id: string): string {
     const dir = join(this.ctx.dataDir, 'automations', id, 'files')
     mkdirSync(dir, { recursive: true })
     return dir
   }
 
-  /** Saves an automation and rebuilds its one-step graph from it. */
   saveAutomation(id: string, input: AutomationInput): Workflow {
     const cur = this.get(id)
     const automation = cleanAutomation(input.automation ?? cur.automation)
     if (!automation) throw new Error('This flow is not an automation')
     if (!automation.prompt.trim()) throw new Error('Say what the automation should do')
-    // An empty folder in a container: the automation gets a folder of its own, made now and kept between runs.
     const workspace = automation.commands?.mode === 'container' && automation.commands.empty ? this.emptyFolder(id) : input.workspace === undefined ? cur.workspace : input.workspace
     if (automation.watch?.kind === 'url' && !/^https?:\/\/\S+$/i.test(automation.watch.url)) throw new Error('Give the address of the page to watch, starting with https://')
     if (automation.watch?.kind === 'mcp' && (!automation.watch.serverId || !automation.watch.tool)) throw new Error('Pick the server and tool to check')
@@ -215,11 +202,6 @@ export class WorkflowService {
     return this.save(id, { name, ...automationGraph(automation), automation, cron: input.cron === undefined ? cur.cron : input.cron, cronEnabled: input.cronEnabled ?? cur.cronEnabled, workspace })
   }
 
-  /**
-   * Turns every graph flow into an automation (Flows holds automations only): backs each one up as
-   * JSON in <dataDir>/backups/flows first, then rewrites it in place. Flows that are automations already
-   * are left alone, so running it again changes nothing. Returns the flows it converted.
-   */
   convertFlows(): Workflow[] {
     const rows = this.ctx.db.prepare('SELECT * FROM workflows ORDER BY created_at').all() as unknown as WorkflowRow[]
     const converted: Workflow[] = []
@@ -240,15 +222,10 @@ export class WorkflowService {
     return converted
   }
 
-  /**
-   * Hands over what the run reported: its chat (made now, with the run's transcript), and a notification.
-   * The run record keeps how it reported, for its run history.
-   */
   private async afterAutomation(wf: Workflow, run: WorkflowRun, transcript: AgentMessage[], report: RunReport): Promise<void> {
     const a = wf.automation
     if (!a) return
     let chatId: string | null = null
-    // A finished run in a container hands its changes over in a chat, whether or not it reported in one.
     const chat = report.chat.length > 0 || (run.status === 'ok' && a.commands?.mode === 'container')
     try {
       if (chat && report.chatId && this.deliver) chatId = await this.deliver(wf, { id: report.chatId, title: report.chat[0]?.title || wf.name, messages: reportTranscript(transcript, report) })
@@ -273,7 +250,6 @@ export class WorkflowService {
       ok,
       summary: text.replace(/\s+/g, ' ').trim().slice(0, 180),
       chatId,
-      // Failed runs always say so; finished ones when the agent asked to notify.
       notify: !ok || !!note,
       ...(ok && note?.title ? { title: note.title } : {})
     })
@@ -282,11 +258,9 @@ export class WorkflowService {
   remove(id: string): void {
     this.unschedule(id)
     this.ctx.db.prepare('DELETE FROM workflows WHERE id = ?').run(id)
-    // Its own folder (an empty container folder), if it had one.
     rmSync(join(this.ctx.dataDir, 'automations', id), { recursive: true, force: true })
   }
 
-  /** Every flow's last runs and upcoming schedule, and the latest runs overall. */
   overview(): WorkflowOverview {
     const week = Date.now() + 7 * 86_400_000
     const labels = new Map<string, Map<string, string>>()
@@ -319,7 +293,6 @@ export class WorkflowService {
           upcoming = c.nextRuns(60).map((d) => d.getTime()).filter((t) => t <= week)
           c.stop()
         } catch {
-          /* invalid expression: nothing scheduled */
         }
       }
       return { id: wf.id, runs: this.runs(wf.id, 10).map(summary), upcoming }
@@ -341,7 +314,6 @@ export class WorkflowService {
     return rows.map((r) => JSON.parse(r.data) as WorkflowRun)
   }
 
-  /** Every chat a kept run record says it reported in (older runs are pruned, so not always all of them). */
   reportedChatIds(): string[] {
     const ids: string[] = []
     for (const r of this.ctx.db.prepare("SELECT data FROM workflow_runs WHERE data LIKE '%\"chatId\"%'").all() as { data: string }[]) {
@@ -355,17 +327,11 @@ export class WorkflowService {
     this.running.get(runId)?.abort()
   }
 
-  // ─── Scheduling ───────────────────────────────────────────────────────────
-
   startScheduler(): void {
     this.retireFileWatches()
     for (const wf of this.list()) this.schedule(wf.id)
   }
 
-  /**
-   * Automations can no longer run when files in their folder change. One saved that way now runs on its schedule
-   * or by hand; its name is kept for the one-time notice on the Automations page (retiredWatches).
-   */
   retireFileWatches(): string[] {
     const rows = this.ctx.db.prepare('SELECT id, name, graph FROM workflows').all() as unknown as { id: string; name: string; graph: string }[]
     const names: string[] = []
@@ -380,7 +346,6 @@ export class WorkflowService {
     return names
   }
 
-  /** Automations that ran on file changes until that was retired, until the notice is dismissed. */
   retiredWatches(): string[] {
     return this.ctx.kv.get<string[]>(RETIRED_KEY, [])
   }
@@ -396,7 +361,6 @@ export class WorkflowService {
   private schedule(id: string): void {
     this.unschedule(id)
     const wf = this.get(id)
-    // `cronEnabled` is the automation's on/off switch: paused stops its schedule and its watch.
     if (wf.cronEnabled) this.watch(wf)
     if (!wf.cron || !wf.cronEnabled) {
       this.ctx.emit('workflow', { type: 'schedule', workflowId: id, nextRunAt: null })
@@ -421,12 +385,8 @@ export class WorkflowService {
     this.watchers.delete(id)
   }
 
-  // ─── Watching (automations that run when something changes) ──────────────
-
   private watchers = new Map<string, () => void>()
-  /** When each flow's last run ended (Infinity while one runs): its own writes don't trigger it again. */
   private active = new Map<string, number>()
-  /** Waits before a folder change runs the automation, and how long after a run its own writes are ignored. */
   watchTiming = { debounceMs: 4000, quietMs: 5000 }
 
   private watch(wf: Workflow): void {
@@ -437,7 +397,6 @@ export class WorkflowService {
       const at = this.active.get(id)
       return at === Infinity || (at !== undefined && Date.now() - at < this.watchTiming.quietMs)
     }
-    // A cheap check on an interval: run only when its answer differs from last time.
     let stopped = false
     const tick = this.checkTick(wf, w, () => stopped || busy())
     void tick()
@@ -450,7 +409,6 @@ export class WorkflowService {
     })
   }
 
-  /** One look at a check-based watch: remembers the answer and runs the automation when it changed. */
   private checkTick(wf: Workflow, w: AutomationWatch, skip: () => boolean): () => Promise<void> {
     const id = wf.id
     const key = `automation.watch.${id}.${createHash('sha1').update(JSON.stringify(w)).digest('hex').slice(0, 12)}`
@@ -481,12 +439,10 @@ export class WorkflowService {
 
   private checks = new Map<string, () => Promise<void>>()
 
-  /** Run an automation's check now instead of waiting for its interval (runs it if the answer changed). */
   async checkNow(id: string): Promise<{ checkedAt: number | null; error: string | null }> {
     const live = this.checks.get(id)
     if (live) await live()
     else {
-      // Paused: still look once when asked.
       const wf = this.get(id)
       const w = wf.automation?.watch
       if (w) await this.checkTick(wf, w, () => false)()
@@ -494,7 +450,6 @@ export class WorkflowService {
     return this.watchState(id)
   }
 
-  /** What a check-based watch looks at, as text. */
   private async probe(w: AutomationWatch): Promise<string> {
     if (w.kind === 'git') {
       const repo = w.repo.trim()
@@ -503,7 +458,6 @@ export class WorkflowService {
         const res = await git(repo, ['log', '-n', '5', '--oneline'])
         return res.stdout.trim() || '(no commits)'
       }
-      // PR review or CI status snapshot via git branch + reflog / gh when available
       const head = await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
       const status = await git(repo, ['status', '--short'])
       return `${w.event}:${head.stdout.trim()}\n${status.stdout.trim()}`
@@ -532,7 +486,6 @@ export class WorkflowService {
     const res = await fetch(w.url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'Cloth automation' } })
     if (!res.ok) throw new Error(`${w.url} answered ${res.status}`)
     const body = await res.text()
-    // A page's text, without scripts, styles and markup that change on every load.
     return /<html|<body|<div/i.test(body)
       ? body
           .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ')
@@ -543,7 +496,6 @@ export class WorkflowService {
       : body.trim()
   }
 
-  /** When a check-based watch last looked, and what went wrong if it failed. */
   watchState(id: string): { checkedAt: number | null; error: string | null } {
     const w = this.get(id).automation?.watch
     if (!w) return { checkedAt: null, error: null }
@@ -557,8 +509,6 @@ export class WorkflowService {
     return json(trigger?.data.defaultInput ?? '{}', {})
   }
 
-  // ─── Execution ────────────────────────────────────────────────────────────
-
   startRun(id: string, input: unknown, trigger: WorkflowRun['trigger'] = 'manual', opts: RunOptions = {}): WorkflowRun {
     const { run } = this.begin(id, input, trigger, opts)
     return run
@@ -569,7 +519,6 @@ export class WorkflowService {
     return done
   }
 
-  /** Trigger a workflow via webhook payload, validating an optional `webhookSecret` configured on its trigger node. */
   triggerWebhook(id: string, payload: unknown, opts: { secret?: string } = {}): WorkflowRun {
     const wf = this.get(id)
     const triggerNode = wf.nodes.find((n) => n.type === 'trigger')
@@ -578,7 +527,6 @@ export class WorkflowService {
     return this.startRun(id, payload, 'webhook')
   }
 
-  /** Resume a paused (`waiting`) or failed (`error`) workflow run from its saved checkpoint without re-running completed nodes. */
   async resumeRun(runId: string, decision?: { approved: boolean; note?: string; output?: unknown }): Promise<WorkflowRun> {
     const row = this.ctx.db.prepare('SELECT data FROM workflow_runs WHERE id = ?').get(runId) as { data: string } | undefined
     if (!row) throw new Error(`Unknown workflow run ${runId}`)
@@ -629,8 +577,6 @@ export class WorkflowService {
     this.running.set(run.id, controller)
     this.persist(run)
     let transcript: AgentMessage[] = []
-    // A container run's copy belongs to the chat its result goes to, made with this id.
-    // It reuses the automation's earlier chat (its copy and container) when it has one.
     const report: RunReport = { chatId: wf.automation?.commands?.mode === 'container' ? (this.reportChat?.(wf) ?? newId('ses_')) : null, chat: [], notes: [], saved: [] }
     this.active.set(id, Infinity)
     const done = this.deps.providers.usage.run({ source: 'workflow', ref: id }, () =>
@@ -705,10 +651,6 @@ export class WorkflowService {
       .run(workflowId, workflowId)
   }
 
-  /**
-   * The flow with each Agent step's saved agent written into the step itself (instructions, switches,
-   * the skills it may use), for an exported app, which has no saved agents.
-   */
   async withAgentsInlined(wf: Workflow): Promise<Workflow> {
     if (!wf.nodes.some((n) => n.type === 'agent' && n.data.agentId)) return wf
     const skills = (await this.deps.skills.list()).map((s) => s.name)
@@ -741,7 +683,6 @@ export class WorkflowService {
 
   private executor(env: { workflowId?: string; workspace: string | null; onFile(abs: string): void; onTranscript?(messages: AgentMessage[]): void; report?: RunReport }): Executor {
     const { providers, rag, skills, runtime, web, custom } = this.deps
-    /** Tool-like nodes count as tool calls on the dashboard. */
     const timed = async <T>(name: string, kind: string, fn: () => Promise<T>): Promise<T> => {
       const started = Date.now()
       try {
@@ -778,7 +719,6 @@ export class WorkflowService {
         }
 
         case 'agent': {
-          // An agent works in its own folder (read-only unless set otherwise) or in the flow's workspace (read & write).
           const workspace = d.workspace || env.workspace
           const fileAccess = d.fileAccess ?? (workspace && workspace === env.workspace ? 'write' : 'read')
           let scope: ToolScope = {
@@ -790,14 +730,11 @@ export class WorkflowService {
             skillNames: Array.isArray(d.skills) ? d.skills : null,
             workspace: workspace || null,
             fileAccess,
-            // Nobody is watching a flow run: it works like Manual mode without a person, so edits inside
-            // its workspace are approved up front, and risky actions (risk.ts), which would need a person, are refused.
             permissions: () => 'manual',
             autoApprove: () => (fileAccess === 'write' ? 'edits' : 'none'),
             onFile: env.onFile,
             codeIntel: false
           }
-          // A saved agent brings its own instructions, model, effort and what it may use.
           const saved = d.agentId ? this.deps.agents?.find(String(d.agentId)) : null
           if (d.agentId && !saved) throw new Error('The agent this step runs was deleted. Pick another one in the step settings.')
           let system = t(d.system)
@@ -810,7 +747,6 @@ export class WorkflowService {
             }
             system = [`You are the "${saved.name}" agent. ${saved.purpose}`, saved.instructions.trim(), system].filter(Boolean).join('\n\n')
           }
-          // An automation's step may use exactly what was picked for it, whoever it runs as, and decides how to report.
           const report = d.automation ? (env.report ?? { chatId: null, chat: [], notes: [], saved: [] }) : null
           if (report) {
             scope = await this.automationScope(d, scope, report.chatId)
@@ -917,7 +853,6 @@ export class WorkflowService {
     }
   }
 
-  /** The scope of an automation's agent step: its picked tools, servers, collections and skills, and nothing else. */
   private async automationScope(d: Record<string, any>, scope: ToolScope, chatId: string | null): Promise<ToolScope> {
     const tools: string[] = Array.isArray(d.tools) ? d.tools : []
     const collectionIds: string[] = Array.isArray(d.collectionIds) ? d.collectionIds : []
@@ -945,7 +880,6 @@ export class WorkflowService {
         only.add(shellTool)
         extra = { shell: true, commandAllow: commands.allow }
       } else {
-        // In a container: it works on a copy of its folder, so changes and commands need no approval.
         const containers = this.deps.containers
         if (!containers) throw new Error('Containers are not available here')
         const status = await containers.status(true)
@@ -980,7 +914,6 @@ export class WorkflowService {
       fileAccess: writes && scope.workspace ? 'write' : 'read',
       shell: false,
       subagents: false,
-      // Computer use only when the automation's tools name it (it still needs the user's OK to start).
       computerUse: only.has('computer'),
       ...extra
     }
@@ -1005,7 +938,6 @@ export class WorkflowService {
   }
 }
 
-/** An automation as a graph: Start → one agent step that does the prompt → Output. */
 export function automationGraph(a: Automation): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
   return {
     nodes: [
@@ -1035,7 +967,6 @@ From the user's description, reply with ONLY a JSON object, no prose:
 - cron: a 5-field cron expression in local time (e.g. "30 8 * * 1-5" for 8:30 on weekdays); null when it should run only on changes or by hand.
 - workspace: a folder path only if the description names one; else null.`
 
-/** A draft's name: at most 5 words and 40 characters, sentence case; from the description when the model gave none. */
 function draftName(raw: string, description: string): string {
   const words = (raw.replace(/["“”]/g, '').trim() || description).split(/\s+/).filter(Boolean).slice(0, 5)
   const name = words.join(' ').slice(0, 40).replace(/[.,;:!?]+$/, '').trim() || 'New automation'
@@ -1052,7 +983,6 @@ function cleanAutomation(a: Automation | null | undefined): Automation | null {
     servers: (Array.isArray(a.servers) ? a.servers : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, tools: Array.isArray(s.tools) ? list(s.tools) : null })),
     collectionIds: list(a.collectionIds),
     skills: list(a.skills),
-    // No longer used (the agent decides how to report); kept as they were so old data reads the same.
     ...(a.deliver ? { deliver: a.deliver } : {}),
     ...(a.collectionId ? { collectionId: a.collectionId } : {}),
     watch: cleanWatch(a.watch),
@@ -1063,7 +993,6 @@ function cleanAutomation(a: Automation | null | undefined): Automation | null {
 function cleanWatch(w: AutomationWatch | null | undefined): AutomationWatch | null {
   if (!w) return null
   const every = (n: unknown) => Math.min(24 * 60, Math.max(1, Math.round(Number(n) || 15)))
-  // Watching a folder for file changes was retired (retireFileWatches): such a watch reads as none.
   if (w.kind === 'url') return { kind: 'url', url: String(w.url ?? '').trim(), everyMinutes: every(w.everyMinutes) }
   if (w.kind === 'mcp') return { kind: 'mcp', serverId: String(w.serverId ?? ''), tool: String(w.tool ?? ''), args: w.args && typeof w.args === 'object' ? w.args : {}, everyMinutes: every(w.everyMinutes) }
   return null
@@ -1076,7 +1005,6 @@ function cleanCommands(c: AutomationCommands | null | undefined): AutomationComm
   return null
 }
 
-/** Why a run started, for the agent, when a watched thing changed. */
 function changeNote(input: unknown): string {
   const i = input as { changed?: unknown; now?: unknown } | null
   if (!i?.changed) return ''

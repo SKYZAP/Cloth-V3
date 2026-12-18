@@ -2,13 +2,8 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Services } from '../../main/services'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-/**
- * Dev check (CLOTH_RUNNER_SMOKE=<out dir>): screenshots of the setup screen, then — with a scripted
- * model standing in for OpenAI — a full run, and the results screen.
- */
 export async function runnerSmoke(win: BrowserWindow, s: Services, flowId: string, outDir: string): Promise<void> {
   mkdirSync(outDir, { recursive: true })
   const shot = async (name: string) => writeFileSync(join(outDir, name), (await win.webContents.capturePage()).toPNG())

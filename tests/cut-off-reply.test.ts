@@ -8,8 +8,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import { estimateTokens } from '@earendil-works/pi-coding-agent'
 import { cutOffEmpty, fitToolResults } from '../src/main/agent/compaction'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -54,7 +53,6 @@ describe('a reply cut off before it starts', () => {
     ])
     await send(env, 'Tell me about the original Cloth')
     expect(calls).toHaveLength(2)
-    // The cut-off reply isn't sent again, and no "continue" was added for the person.
     expect(calls[1]!.messages.filter((m) => m.role === 'assistant')).toHaveLength(0)
     const ui = env.services.chat.messages(env.session.id)
     expect(ui.filter((m) => m.role === 'user')).toHaveLength(1)
@@ -81,7 +79,6 @@ describe('tool results too big for the window', () => {
     expect(text.endsWith('END')).toBe(true)
     expect(text).toMatch(/characters left out here/)
     expect(estimateTokens(fitted[1]!)).toBeLessThanOrEqual(40_000 * 1.05)
-    // The originals are untouched, and results that fit pass through as they were.
     expect(textOf(msgs[1]!)).toBe(big)
     const small = [result('short')]
     expect(fitToolResults(small, 40_000)).toBe(small)
@@ -96,8 +93,6 @@ describe('tool results too big for the window', () => {
   })
 
   it('no longer leave a turn without room to answer', async () => {
-    // A 20k window (summarises above 15k) and one step reading three big files: their results alone are over the line,
-    // and summarising keeps that step whole, so it can't make room.
     const env = setup(20_000)
     const names = ['a.json', 'b.json', 'c.json']
     for (const n of names) writeFileSync(join(env.root, n), Array.from({ length: 1200 }, (_, i) => `{"${n}": ${i}, "pad": "${'z'.repeat(90)}"}`).join('\n'))
@@ -111,7 +106,6 @@ describe('tool results too big for the window', () => {
     const sent = answer.messages.filter((m) => m.role === 'toolResult')
     expect(sent).toHaveLength(3)
     const full = env.services.chat.messages(env.session.id)
-    // Without trimming the three results would be well over the line.
     expect(sent.reduce((n, m) => n + estimateTokens(m as AgentMessage), 0)).toBeLessThanOrEqual(15_000)
     expect(JSON.stringify(sent)).toMatch(/characters left out here/)
     expect(JSON.stringify(full)).not.toMatch(/characters left out here/)

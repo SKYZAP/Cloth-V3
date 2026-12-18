@@ -15,12 +15,10 @@ const KIND: Record<ContainerChange['kind'], { label: string; tone: 'ok' | 'info'
   delete: { label: 'deleted', tone: 'danger' }
 }
 
-/** Header pill for a container chat: shows it runs in a container and how many changes wait for review. */
 export function ContainerPill({ session, running }: { session: ChatSession; running: boolean }) {
   const [data, setData] = useState<ContainerChanges | null>(null)
   const [open, setOpen] = useState(false)
   const load = () => void api.containers.changes(session.id).then(setData, () => undefined)
-  // After every turn (the agent may have changed files), when the folder changes and when the sheet opens.
   useEffect(load, [session.id, session.workspace, running, open])
   const [ports, setPorts] = useState<ContainerPort[]>([])
   useEffect(() => void api.containers.ports(session.id).then(setPorts, () => undefined), [session.id, running, open])

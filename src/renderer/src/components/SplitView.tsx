@@ -10,14 +10,8 @@ import { EASE_DRAWER } from './BottomSheet'
 const SplitCtx = createContext<{ open: boolean; onBack(): void } | null>(null)
 const BackCtx = createContext<(() => void) | null>(null)
 
-/** How many phone detail screens are open: the tab bar steps aside while any is (more room for a chat or a flow). */
 export const useDetailOpen = create<{ count: number }>(() => ({ count: 0 }))
 
-/**
- * A list (ListPane) beside the selected item's detail (SplitDetail). On the desktop and wide phone screens
- * (an unfolded foldable) both show side by side; on a narrow phone the list fills the screen and the
- * detail slides over it while `open` (Android back returns to the list).
- */
 export function SplitRoot({ open, onBack, children }: { open: boolean; onBack(): void; children: ReactNode }) {
   const side = useSideBySide()
   const stacked = !side && open
@@ -27,7 +21,6 @@ export function SplitRoot({ open, onBack, children }: { open: boolean; onBack():
     useDetailOpen.setState((s) => ({ count: s.count + 1 }))
     return () => useDetailOpen.setState((s) => ({ count: s.count - 1 }))
   }, [stacked])
-  // One tree shape in both modes, so folding or unfolding keeps the list (and its scroll) in place.
   return (
     <SplitCtx.Provider value={side ? null : { open, onBack }}>
       <div className={side ? 'flex h-full' : 'relative h-full overflow-hidden'}>{children}</div>
@@ -56,7 +49,6 @@ export function SplitDetail({ children }: { children: ReactNode }) {
   )
 }
 
-/** Back-to-list button for a detail header; renders nothing outside a phone SplitDetail. */
 export function SplitBack({ className }: { className?: string }) {
   const back = useContext(BackCtx)
   if (!back) return null

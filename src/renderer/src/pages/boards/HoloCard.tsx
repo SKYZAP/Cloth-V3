@@ -5,12 +5,6 @@ import { CARD_STATE_LABELS, cardState, type BoardTicket, type CardState, type Pr
 import type { Agent } from '@shared/types'
 import { AgentFace } from '@/components/AgentFace'
 
-/*
- * A ticket as a foil card: a sheen in its state's colour that follows the pointer, and a slight tilt.
- * The sheen and tilt are off with reduced motion (CSS) and on boards past LIVE_LIMIT cards (`still`).
- */
-
-/** Past this many cards, cards stay flat and still (no tilt or moving sheen). */
 export const LIVE_LIMIT = 300
 
 const PRIORITY: Record<TicketPriority, { icon: ReactNode; label: string } | null> = {
@@ -28,13 +22,11 @@ const REVIEW: Record<PrReview, { label: string; tone: string } | null> = {
   none: null
 }
 
-/** Whose face is the art on a full card: the working agent, else whoever built it. */
 function artAgent(t: BoardTicket, agents: Agent[]): Agent | null {
   const id = t.pipeline?.agents.implementer
   return workingAgent(t, agents) ?? ((id && agents.find((a) => a.id === id)) || null)
 }
 
-/** The step's agent on a running ticket: planner while writing requirements, reviewer in review, else the implementer. */
 function workingAgent(t: BoardTicket, agents: Agent[]): Agent | null {
   const p = t.pipeline
   if (!p || (p.status !== 'running' && p.status !== 'queued')) return null
@@ -52,7 +44,6 @@ export function ConfidenceMark({ c, className }: { c: PrConfidence; className?: 
   )
 }
 
-/** What's happening on the card's bottom line: the PR (checks, review, score), or what the agents are doing. */
 function Status({ t, noScore }: { t: BoardTicket; noScore?: boolean }) {
   const p = t.pipeline
   const pr = p?.pr ?? t.linkedPr ?? null
@@ -93,12 +84,10 @@ function Status({ t, noScore }: { t: BoardTicket; noScore?: boolean }) {
 
 export function HoloCard({ ticket: t, agents, active, still, compact, onOpen }: { ticket: BoardTicket; agents: Agent[]; active: boolean; still: boolean; compact?: boolean; onOpen(): void }) {
   const ref = useRef<HTMLButtonElement>(null)
-  // Measured once when the pointer enters, not on every move.
   const rect = useRef<DOMRect | null>(null)
   const state: CardState = cardState(t)
   const pri = PRIORITY[t.priority]
   const agent = workingAgent(t, agents)
-  // Pointer position as CSS variables (no re-render); the sheen and tilt read them.
   const move = (e: React.PointerEvent) => {
     const el = ref.current
     if (!el || still) return
@@ -134,7 +123,6 @@ export function HoloCard({ ticket: t, agents, active, still, compact, onOpen }: 
 
 type Pri = (typeof PRIORITY)[TicketPriority]
 
-/** "MB-1: Title": the key leads the title, a shade dimmer, and never breaks across lines. */
 function KeyedTitle({ t }: { t: BoardTicket }) {
   return (
     <>
@@ -143,7 +131,6 @@ function KeyedTitle({ t }: { t: BoardTicket }) {
   )
 }
 
-/** Full-art foil: the key and title on dark glass, the agent as the art, and the state, status and priority underneath. */
 function FullArt({ t, art, working, pri, state }: { t: BoardTicket; art: Agent | null; working: boolean; pri: Pri; state: CardState }) {
   const confidence = t.pipeline?.pr?.confidence
   return (
@@ -179,7 +166,6 @@ function FullArt({ t, art, working, pri, state }: { t: BoardTicket; art: Agent |
   )
 }
 
-/** The narrow card used in the lane columns. */
 function Compact({ t, agent, pri, state }: { t: BoardTicket; agent: Agent | null; pri: Pri; state: CardState }) {
   return (
     <>

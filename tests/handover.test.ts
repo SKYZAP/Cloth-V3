@@ -31,10 +31,8 @@ describe('Spec → Ship handover', () => {
     const round = (n: number) => Array.from({ length: 6 }, (_, i) => `Q${i + 1} (Decision ${n}.${i + 1}): yes, ${'use the existing reply format and keep it ephemeral '.repeat(2).trim()}`).join('\n')
     const rounds = [1, 2, 3].map(round)
     const text = handoverText({ slug: 'queue', gates: [], said: ['Add /remove.', ...rounds] })
-    // A round of six answers is far past the old 600-character cut; every answer of every round survives.
     expect(rounds[0].length).toBeGreaterThan(600)
     for (const r of rounds) for (const line of r.split('\n')) expect(text).toContain(line)
-    // Past the limit, the oldest round still appears (shortened), and the latest is whole.
     const many = Array.from({ length: 40 }, (_, i) => `round ${i}\n${round(i)}`)
     const long = handoverText({ slug: 'queue', gates: [], said: ['Add /remove.', ...many] })
     expect(long).toContain('- round 0')

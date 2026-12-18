@@ -7,31 +7,23 @@ import type { ContainerSettings, TerminalInfo } from '@shared/types'
 import { newId, type Ctx } from '../core/context'
 import type { ContainerService } from '../agent/containers'
 
-/** Kept per terminal so a panel that opens later can replay what it missed. */
 const SCROLLBACK = 256 * 1024
-/** Batch rapid terminal chunks before pushing over Electron IPC and remote WebSockets. */
 const FLUSH_MS = 24
 
-/** What the service uses of a pseudo-terminal. */
 export type Pty = Pick<IPty, 'onData' | 'onExit' | 'write' | 'resize' | 'kill'>
 
-/** Starts a process in a pseudo-terminal (tests pass a stand-in). */
 export type PtySpawn = (file: string, args: string[], options: IWindowsPtyForkOptions) => Pty | Promise<Pty>
 
-// Loaded on first use: a native module, and most sessions never open a terminal.
 const nodePty: PtySpawn = async (file, args, options) => (await import('@lydell/node-pty')).spawn(file, args, options)
 
 interface Term {
   info: TerminalInfo
-  /** Its number in the chat's tab titles (shells only). */
   n?: number
-  /** null for a background command's tab: output only, no shell to type into. */
   pty: Pty | null
   chunks: string[]
   bytes: number
   pendingOut: string
   flushTimer: ReturnType<typeof setTimeout> | null
-  /** Stops a background command (its tab's Stop, or closing the tab). */
   stop?: () => void
 }
 
@@ -57,7 +49,6 @@ function appendChunk(term: Term, data: string): void {
   }
 }
 
-/** Where a background command's output goes: its tab in the chat's Terminals panel. */
 export interface TerminalSink {
   data(text: string): void
   exit(code: number | null): void
@@ -65,14 +56,12 @@ export interface TerminalSink {
 
 export interface TerminalTarget {
   sessionId: string
-  /** The chat's folder (null: none chosen). */
   folder: string | null
   container: ContainerSettings | null
 }
 
 let shellCache: { file: string; args: string[] } | null = null
 
-/** The user's shell: PowerShell 7 if installed (else Windows PowerShell), $SHELL elsewhere. */
 function hostShell(): { file: string; args: string[] } {
   if (shellCache) return shellCache
   if (process.platform === 'win32') {
@@ -91,7 +80,6 @@ function hostShell(): { file: string; args: string[] } {
   return shellCache
 }
 
-/** Interactive shells for the chat side panel: in the chat's folder, or inside its container. */
 export class TerminalService {
   private terms = new Map<string, Term>()
 
@@ -106,7 +94,6 @@ export class TerminalService {
   }
 
   async create(target: TerminalTarget, size: { cols: number; rows: number }): Promise<TerminalInfo> {
-    // The lowest number no open terminal of the chat has: closing terminal 1 and opening another gives terminal 1 again.
     const used = new Set([...this.terms.values()].filter((t) => t.info.sessionId === target.sessionId && t.n).map((t) => t.n))
     let n = 1
     while (used.has(n)) n++
@@ -151,17 +138,12 @@ export class TerminalService {
     return info
   }
 
-  /**
-   * A command the agent runs in the background, as a tab in the chat's Terminals panel: its output streams in,
-   * Stop ends it and closing the tab ends it too. A finished one stays until closed, so its output can be read.
-   */
   attach(input: { sessionId: string; command: string; cwd: string; container: boolean; stop(): void }): TerminalSink {
     const first = input.command.split('\n')[0].trim()
     const title = first.length > 28 ? `${first.slice(0, 27)}…` : first
     const info: TerminalInfo = { id: newId('term_'), sessionId: input.sessionId, title, cwd: input.cwd, container: input.container, running: true, exitCode: null, background: true, command: input.command }
     const term: Term = { info, pty: null, chunks: [], bytes: 0, pendingOut: '', flushTimer: null, stop: input.stop }
     this.terms.set(info.id, term)
-    // Plain output, not a terminal's: line feeds need a carriage return to start the next line.
     const push = (text: string) => {
       const data = text.replace(/\r?\n/g, '\r\n')
       appendChunk(term, data)
@@ -204,13 +186,11 @@ export class TerminalService {
     if (this.terms.has(term.info.id)) this.ctx.emit('terminal', { type: 'data', id: term.info.id, data })
   }
 
-  /** Stop a background command's process; its tab stays with the output. */
   stop(id: string): void {
     const t = this.terms.get(id)
     if (t?.info.running) t.stop?.()
   }
 
-  /** What the terminal printed so far (to replay into a newly shown view). */
   buffer(id: string): string {
     const t = this.terms.get(id)
     if (!t || !t.chunks.length) return ''
@@ -229,7 +209,6 @@ export class TerminalService {
     try {
       t.pty.resize(Math.max(20, Math.min(500, Math.floor(cols))), Math.max(5, Math.min(200, Math.floor(rows))))
     } catch {
-      /* the process exited between the check and the resize */
     }
   }
 
@@ -245,13 +224,11 @@ export class TerminalService {
         if (t.pty) t.pty.kill()
         else t.stop?.()
       } catch {
-        /* already gone */
       }
     }
     this.ctx.emit('terminal', { type: 'closed', id, sessionId: t.info.sessionId })
   }
 
-  /** The chat was deleted. */
   killSession(sessionId: string): void {
     for (const t of this.list(sessionId)) this.kill(t.id)
   }

@@ -8,8 +8,8 @@ import { PassThrough } from 'node:stream'
 import type { Ctx } from '../src/main/core/context'
 import { ContainerService, type DockerRun } from '../src/main/agent/containers'
 import { NO_FORWARDER_INSTALL, NO_FORWARDER_OFFLINE, PortService, parseProcNet, type DockerSpawn } from '../src/main/agent/ports'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const hex = (port: number) => port.toString(16).toUpperCase().padStart(4, '0')
 const row = (addr: string, port: number, state = '0A') => `   0: ${addr}:${hex(port)} 00000000:0000 ${state} 00000000:00000000 00:00000000 00000000     0        0 12345 1 0000000000000000 100 0 0 10 0`
 const HEADER = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'
@@ -26,7 +26,6 @@ function makeCtx() {
   return { ctx, events }
 }
 
-/** The docker CLI as port forwarding sees it: listening ports, which forwarders the image has, and whether installing one works. */
 function fakeDocker() {
   const state = { proc: proc(), tools: ['socat'] as string[], installWorks: true, created: false, running: false }
   const calls: string[][] = []
@@ -72,7 +71,6 @@ async function echoServer(): Promise<Server> {
 }
 const portOf = (s: Server) => (s.address() as AddressInfo).port
 
-/** Stands in for `docker exec -i`: every "forwarder" connects to `to` on this PC. */
 function fakeSpawn(to: () => number) {
   const spawned: string[][] = []
   const spawn: DockerSpawn = (args) => {
@@ -98,7 +96,6 @@ async function freePort(): Promise<number> {
   return port
 }
 
-/** Send `text` through localhost:port and read back what comes out. */
 function roundTrip(port: number, text: string, host = '127.0.0.1'): Promise<string> {
   return new Promise((resolve, reject) => {
     const sock = connect(port, host)
@@ -139,7 +136,7 @@ describe('parseProcNet', () => {
       HEADER,
       row('00000000', 8000),
       row('0100007F', 5173),
-      row('0100007F', 8000, '01'), // an established connection, not a listener
+      row('0100007F', 8000, '01'),
       row('0200A8C0', 3000),
       HEADER,
       row('00000000000000000000000000000000', 8000),
@@ -156,7 +153,6 @@ describe('parseProcNet', () => {
       { port: 5173, host: '127.0.0.1' },
       { port: 8000, host: '127.0.0.1' }
     ])
-    // Bound to both loopbacks: IPv4 wins.
     expect(parseProcNet([row('00000000000000000000000001000000', 9000), row('0100007F', 9000)].join('\n'))).toEqual([{ port: 9000, host: '127.0.0.1' }])
     expect(parseProcNet('')).toEqual([])
   })
@@ -168,7 +164,6 @@ describe('port forwarding', () => {
     const { ports, events, spawned, setTarget, docker } = service()
     setTarget(portOf(echo))
     const free = await freePort()
-    // The echo server holds its own port number on this PC: that one falls back to another port.
     docker.state.proc = proc(free, portOf(echo))
     await ports.scan('s1')
 
@@ -184,13 +179,11 @@ describe('port forwarding', () => {
     expect(await roundTrip(moved.hostPort!, 'second')).toBe('second')
     expect(spawned[0]).toEqual(['exec', '-i', 'cloth-s1', 'socat', '-', `TCP:127.0.0.1:${free}`])
 
-    // Not reachable from other machines.
     const lan = Object.values(networkInterfaces())
       .flat()
       .find((a) => a && a.family === 'IPv4' && !a.internal)
     if (lan) expect(await refused(free, lan.address)).toBe(true)
 
-    // The server stopped listening: its port on this PC closes.
     docker.state.proc = proc(portOf(echo))
     await ports.scan('s1')
     expect(ports.list('s1').map((p) => p.port)).toEqual([portOf(echo)])
@@ -217,14 +210,12 @@ describe('port forwarding', () => {
     await roundTrip(b.ports.list('s1')[0].hostPort!, 'y')
     expect(b.spawned[0].slice(3, 5)).toEqual(['python3', '-c'])
 
-    // Offline with nothing to forward with: an error, no install.
     const c = service({ network: false })
     c.docker.state.tools = []
     c.docker.state.proc = proc(4321)
     await c.ports.scan('s1')
     expect(c.ports.list('s1')).toEqual([{ port: 4321, hostPort: null, url: null, error: NO_FORWARDER_OFFLINE }])
     expect(c.docker.calls.some((x) => x[1] === '-u')).toBe(false)
-    // The probe is cached.
     c.docker.state.proc = proc(4321, 4322)
     await c.ports.scan('s1')
     expect(c.docker.calls.filter((x) => x.at(-1)!.startsWith('for t in'))).toHaveLength(1)
@@ -310,7 +301,6 @@ describe('port forwarding and the container', () => {
     await ports.scan('s1')
     await wait(150)
     expect(stops()).toHaveLength(1)
-    // Stopped: no more polling for it.
     expect(ports.list('s1')).toEqual([])
     await ports.scan('s1')
     expect(docker.calls.filter((a) => a.includes('/proc/net/tcp')).length).toBe(2)

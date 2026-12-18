@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
@@ -34,7 +35,7 @@ import type { SwatchServerStatus } from '@shared/swatches'
 import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type AppInfo, type CertificateInfo, type NetworkCheck, type Settings, type UpdateStatus, type SubagentSettings, type ThinkingLevel } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { useApp } from '@/lib/store'
-import { DENSITIES, useHarness } from '@/lib/harness'
+import { OutputDensityRow, SpendGuardrailsGroup } from './settings/DisplayAndGuardrails'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { Button, Card, IconButton, Input, ListPane, RowLabel, Select, Spinner, Switch, Textarea, chooseAction, confirmAction } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
@@ -63,7 +64,6 @@ interface SectionDef {
   title: string
   icon: Icon
   blurb: string
-  /** Extra words the search matches besides the title and blurb. */
   keywords: string
   desktopOnly?: boolean
 }
@@ -87,13 +87,8 @@ const SECTIONS: SectionDef[] = [
 
 const LAST_SECTION = 'cloth.settingsSection'
 
-/** Opens Settings on one section (the toast for a found update uses it). */
 export function openSettingsSection(id: SectionId): void {
-  try {
-    localStorage.setItem(LAST_SECTION, id)
-  } catch {
-    // Without storage Settings opens on its first section.
-  }
+  remember(LAST_SECTION, id)
   useApp.getState().setPage('settings')
 }
 
@@ -112,15 +107,10 @@ const savedSection = (): SectionId => {
   }
 }
 const saveSection = (id: SectionId) => {
-  try {
-    localStorage.setItem(LAST_SECTION, id)
-  } catch {
-    /* storage unavailable */
-  }
+  remember(LAST_SECTION, id)
 }
 const matches = (s: SectionDef, q: string) => !q || `${s.title} ${s.blurb} ${s.keywords}`.toLowerCase().includes(q)
 
-/** Settings changed from their defaults: a blue outline, wash and Reset on the row, a count in the index. */
 interface Tracked {
   section: SectionId
   changed(s: Settings): boolean
@@ -161,7 +151,6 @@ const SECTION_GROUPS: { id: SectionGroup; label: string }[] = [
   { id: 'Data & About', label: 'Data & About' }
 ]
 
-/** Desktop: zero-sidebar centered column (max 780px) with horizontal group tabs and cross-section Ctrl+F search. */
 function SettingsDocument({ settings }: { settings: Settings }) {
   const setPage = useApp((s) => s.setPage)
   const update = useApp((s) => s.updateSettings)
@@ -208,8 +197,6 @@ function SettingsDocument({ settings }: { settings: Settings }) {
     }
     scroller.current?.scrollTo({ top: 0 })
   }
-
-  // Open where openSettingsSection pointed (e.g. from update notification or deep link).
   useEffect(() => {
     const id = savedSection()
     const target = sections.find((s) => s.id === id)
@@ -223,8 +210,6 @@ function SettingsDocument({ settings }: { settings: Settings }) {
       }
     }
   }, [sections])
-
-  // Ctrl+F finds a setting.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -366,7 +351,6 @@ function SettingsDocument({ settings }: { settings: Settings }) {
   )
 }
 
-/** Phone: a list of sections, each opening on its own screen. */
 function SettingsSplit({ settings }: { settings: Settings }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<SectionId>(savedSection)
@@ -375,7 +359,6 @@ function SettingsSplit({ settings }: { settings: Settings }) {
 
   const sections = useMemo(() => SECTIONS.filter((s) => !(s.desktopOnly && isMobile)), [])
   const shown = useMemo(() => sections.filter((s) => matches(s, query.trim().toLowerCase())), [sections, query])
-  // Searching jumps to the first matching section.
   useEffect(() => {
     if (shown.length && !shown.some((s) => s.id === active)) setActive(shown[0].id)
   }, [shown, active])
@@ -549,7 +532,6 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
   }
 }
 
-/** The swatch server: whether it's running (and why not), sharing with the network, and its port. */
 function SwatchSettings({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const [status, setStatus] = useState<SwatchServerStatus | null>(null)
@@ -678,7 +660,6 @@ const FORMAT_GROUPS: { name: string; langs: LanguageId[] }[] = [
   { name: 'Java', langs: ['java'] }
 ]
 
-/** Formatting and linting: when they run, and each tool with where it stands (Cloth installs some itself). */
 function FormattingSection({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const checks = settings.codeChecks
@@ -704,7 +685,6 @@ function FormattingSection({ settings }: { settings: Settings }) {
   }
   const off = checks.when === 'off'
   const chosen = settings.languages ?? []
-  // Before any language is picked (no setup yet), every tool shows.
   const shown = (langs: LanguageId[]) => !chosen.length || langs.some((l) => chosen.includes(l))
   return (
     <>
@@ -765,7 +745,6 @@ function FormattingSection({ settings }: { settings: Settings }) {
   )
 }
 
-/** One formatter or linter: where it stands, and Install / Update / Remove when Cloth handles it. */
 function FormatToolState({ info, name, progress, onInstall, onRemove }: { info: FormatToolStatus | undefined; name: string; progress?: { text: string; fraction: number | null }; onInstall(): void; onRemove(): void }) {
   if (!info) return <span className="text-caption text-dim">Checking…</span>
   if (progress)
@@ -840,8 +819,6 @@ function FormatToolState({ info, name, progress, onInstall, onRemove }: { info: 
   }
 }
 
-/** Rules for all code agents write: instructions in their prompt, and the global ast-grep rules folder checked after each edit. */
-/** The languages the user works in (they gate PATH servers and shape setup's library), and each one's language server. */
 function LanguagesSection({ languages }: { languages: LanguageId[] }) {
   const update = useApp((s) => s.updateSettings)
   const ls = useLanguageServers(LANGUAGES.map((l) => l.id))
@@ -884,7 +861,6 @@ function CodingRulesSection() {
   )
 }
 
-/** The tiers (model + effort) agents can run at, in order. */
 function TierSection({ tiers }: { tiers: AgentTier[] }) {
   const update = useApp((s) => s.updateSettings)
   const save = (next: AgentTier[]) => void update({ agentTiers: next })
@@ -1024,7 +1000,6 @@ function AboutSection() {
   )
 }
 
-/** The chat background: which theme, how strongly it shows, and the themes you or the agent made. */
 function BackgroundRows({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const themes = allThemes(settings.chatThemes)
@@ -1098,7 +1073,6 @@ function BackgroundRows({ settings }: { settings: Settings }) {
   )
 }
 
-/** Wipe everything Cloth has saved and restart as if just installed. Downloaded models can stay (they're large). */
 function ResetGroup() {
   const [resetting, setResetting] = useState(false)
   const reset = async () => {
@@ -1129,7 +1103,6 @@ function ResetGroup() {
 const UPDATE_REPO = 'SKYZAP/Cloth-V3'
 const mb = (bytes: number) => `${Math.round(bytes / 1_048_576)} MB`
 
-/** Check for updates from the GitHub releases, download when asked, restart into the new version. */
 function UpdatesGroup() {
   const [st, setSt] = useState<UpdateStatus | null>(null)
   useEffect(() => {
@@ -1198,14 +1171,8 @@ function UpdatesGroup() {
   )
 }
 
-/** A titled card of setting rows. */
-/** The operating system's certificate store, as people know it. */
 const settingsStoreName = () => (/Mac/i.test(navigator.platform) ? 'the macOS Keychain' : /Win/i.test(navigator.platform) ? 'Windows' : 'the system certificates')
 
-/**
- * The certificate Cloth trusts on top of the computer's own, for networks that inspect HTTPS (company proxies, some
- * antivirus): the whole app and the programs it starts use it. Shows what the file holds, so a wrong pick is caught here.
- */
 function NetworkSection({ settings }: { settings: Settings }) {
   const update = useApp((s) => s.updateSettings)
   const [path, setPath] = useState(settings.webCaCertPath)
@@ -1294,35 +1261,7 @@ function NetworkSection({ settings }: { settings: Settings }) {
   )
 }
 
-function OutputDensityRow() {
-  const density = useHarness((s) => s.density)
-  const setDensity = useHarness((s) => s.setDensity)
-  return (
-    <Row label="Output density" hint="Controls how much tool call detail renders inline in chat turns (Ctrl+O).">
-      <div className="inline-flex rounded-lg border border-line bg-bg p-0.5" role="group" aria-label="Output density">
-        {DENSITIES.map((d) => {
-          const active = density === d
-          return (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setDensity(d)}
-              className={clsx(
-                'rounded-md px-2.5 py-1 text-caption font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                active ? 'bg-elev-2 text-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]' : 'text-muted hover:text-fg'
-              )}
-            >
-              {d}
-            </button>
-          )
-        })}
-      </div>
-    </Row>
-  )
-}
-
-function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
+export function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section className="mb-6">
       {title && <div className="mb-2 px-1 text-caption font-medium text-dim">{title}</div>}
@@ -1332,15 +1271,13 @@ function Group({ title, note, children }: { title?: string; note?: ReactNode; ch
   )
 }
 
-/** One setting: what it does on the left, its control on the right (or below when `stacked`). */
-function Row({ label, hint, children, stacked, track }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean; /** A TRACKED key: marks the row when it differs from the default. */ track?: string }) {
+export function Row({ label, hint, children, stacked, track }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean; track?: string }) {
   const settings = useApp((s) => s.settings)
   const update = useApp((s) => s.updateSettings)
   const t = track ? TRACKED.get(track) : undefined
   const changed = !!(t && settings && t.changed(settings))
   return (
     <div className={clsx('relative gap-x-6 gap-y-2.5 rounded-[7px] px-3 py-3.5', changed && 'bg-info/[0.07]', stacked ? 'space-y-2.5' : 'flex items-center mobile:flex-col mobile:items-stretch')}>
-      {/* The ring sits above the dividers on either side, so a changed row reads as one outlined block. */}
       {changed && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -inset-y-px z-[1] rounded-[7px] ring-1 ring-inset ring-info/45" />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-ui font-medium">
@@ -1360,7 +1297,6 @@ function Row({ label, hint, children, stacked, track }: { label: string; hint?: 
   )
 }
 
-/** Number field that saves a clamped value on blur or Enter. */
 function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: number; min: number; max: number; step?: number; suffix?: string; onCommit(n: number): void }) {
   const [text, setText] = useState(String(value))
   useEffect(() => setText(String(value)), [value])
@@ -1378,7 +1314,6 @@ function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: n
   )
 }
 
-/** Highlights matching search query substrings in Settings headings and blurbs. */
 function HighlightMatch({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>
   const idx = text.toLowerCase().indexOf(query)
@@ -1389,68 +1324,5 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
       <mark className="rounded bg-crimson-soft px-0.5 text-fg">{text.slice(idx, idx + query.length)}</mark>
       {text.slice(idx + query.length)}
     </>
-  )
-}
-
-/** Optional per-run and daily USD spend limits for autonomous chats and workflows. */
-function SpendGuardrailsGroup({ settings, onUpdate }: { settings: Settings; onUpdate(patch: Partial<Settings>): Promise<void> }) {
-  const g = settings.spendGuardrails ?? { dailyLimitUsd: null, runLimitUsd: null }
-  const [daily, setDaily] = useState(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')
-  const [perRun, setPerRun] = useState(g.runLimitUsd != null ? String(g.runLimitUsd) : '')
-  useEffect(() => {
-    setDaily(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')
-    setPerRun(g.runLimitUsd != null ? String(g.runLimitUsd) : '')
-  }, [g.dailyLimitUsd, g.runLimitUsd])
-
-  const parse = (raw: string): number | null => {
-    const trimmed = raw.trim()
-    if (!trimmed) return null
-    const n = Number(trimmed)
-    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
-  }
-  const commit = (field: 'dailyLimitUsd' | 'runLimitUsd', raw: string) => {
-    const val = parse(raw)
-    if (field === 'dailyLimitUsd') setDaily(val != null ? String(val) : '')
-    else setPerRun(val != null ? String(val) : '')
-    if (g[field] !== val) void onUpdate({ spendGuardrails: { ...g, [field]: val } })
-  }
-
-  return (
-    <Group title="Spend guardrails">
-      <Row label="Daily spend warning" hint="Notify once per day when total API spend crosses this USD threshold. Leave blank for no limit.">
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-caption text-dim">$</span>
-          <Input
-            type="number"
-            min={0}
-            step={0.5}
-            placeholder="Off"
-            aria-label="Daily spend warning in USD"
-            className="w-28"
-            value={daily}
-            onChange={(e) => setDaily(e.target.value)}
-            onBlur={() => commit('dailyLimitUsd', daily)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-        </div>
-      </Row>
-      <Row label="Pause autonomous runs at" hint="Pauses Spec → Ship auto-continue and notifies you when a single chat crosses this USD limit.">
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono text-caption text-dim">$</span>
-          <Input
-            type="number"
-            min={0}
-            step={0.25}
-            placeholder="Off"
-            aria-label="Per-run spend pause in USD"
-            className="w-28"
-            value={perRun}
-            onChange={(e) => setPerRun(e.target.value)}
-            onBlur={() => commit('runLimitUsd', perRun)}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-        </div>
-      </Row>
-    </Group>
   )
 }

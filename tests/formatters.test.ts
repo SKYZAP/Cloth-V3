@@ -21,7 +21,6 @@ describe('plan', () => {
   it('uses only what a folder is set up for, unless Cloth’s defaults are wanted', () => {
     const bare = folder({ 'a.ts': 'x', 'b.py': 'y' })
     expect(ids(plan(bare, ['a.ts', 'b.py'], checks(), null))).toEqual([])
-    // Bundled Prettier stands in; ESLint never runs without the folder's config.
     expect(ids(plan(bare, ['a.ts'], checks({ noSetup: 'defaults' }), null))).toEqual(['prettier'])
   })
 

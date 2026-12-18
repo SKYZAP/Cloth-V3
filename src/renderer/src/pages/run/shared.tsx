@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, Check, Copy } from '@phosphor-icons/react'
@@ -18,7 +19,6 @@ const subscribeNarrow = (cb: () => void) => {
   narrowQuery.addEventListener('change', cb)
   return () => narrowQuery.removeEventListener('change', cb)
 }
-/** Too narrow for the list beside the detail: the detail opens in an inspector instead. */
 export function useNarrow(): boolean {
   const narrow = useSyncExternalStore(subscribeNarrow, () => narrowQuery.matches)
   return isMobile || narrow
@@ -35,14 +35,12 @@ export function fileSize(n: number): string {
   return `${Math.max(1, Math.round(n / MiB))} MB`
 }
 
-/** 8.2e9 → "8B", 1.5e9 → "1.5B", 270e6 → "270M". */
 export function paramCount(n: number | null): string | null {
   if (!n) return null
   if (n >= 1e9) return `${n >= 1e10 ? Math.round(n / 1e9) : Math.round(n / 1e8) / 10}B`
   return `${Math.round(n / 1e6)}M`
 }
 
-/** 131072 → "128K". */
 export function tokens(n: number): string {
   return n >= 1000 ? `${Math.round(n / 1024)}K` : String(n)
 }
@@ -84,7 +82,6 @@ export function Row({ label, children, top }: { label: ReactNode; children: Reac
   )
 }
 
-/** A text box that saves when it loses focus (or on Enter); a refused value goes back to the saved one. */
 export function CommitInput({ value, onCommit, ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: string; onCommit(v: string): Promise<boolean> }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
@@ -154,16 +151,14 @@ export function Devices({ runner, locked, onSelect }: { runner: Runner; locked: 
   const [loading, setLoading] = useState(false)
   const load = async (loud: boolean) => {
     setLoading(true)
-    const list = loud ? await attempt(() => api.runs.devices(runner.id)) : await api.runs.devices(runner.id).catch(() => undefined)
+    const list = loud ? await attempt(() => api.runs.devices(runner.id)) : await api.runs.devices(runner.id).catch(warned('listing devices'))
     if (list) setDevices(list)
     setLoading(false)
-    // With several GPUs llama.cpp splits the model across all of them, integrated graphics included, which
-    // is much slower: until one is chosen, take the one with the most memory.
     if (list && list.length > 1 && runner.device === null && !locked) onSelect([...list].sort((a, b) => b.totalMiB - a.totalMiB)[0].id)
   }
   useEffect(() => {
     if (runner.serverPath) void load(false)
-  }, [runner.id, runner.serverPath]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [runner.id, runner.serverPath])
 
   const known = devices?.some((d) => d.id === runner.device)
   return (
@@ -186,7 +181,6 @@ export function Devices({ runner, locked, onSelect }: { runner: Runner; locked: 
 
 const MAX_LINES = 2000
 
-/** `tall`: in a wide layout the log fills the window's height. */
 export function LogCard({ id, tall }: { id: string; tall?: boolean }) {
   const [lines, setLines] = useState<string[]>([])
   const [copied, setCopied] = useState(false)

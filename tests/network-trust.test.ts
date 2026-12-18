@@ -24,7 +24,6 @@ describe('the system certificate store', () => {
     expect(applyNetworkCertificate('', dir)).toBeNull()
     const trusted = new Set(getCACertificates('default'))
     for (const c of getCACertificates('system').slice(0, 20)) expect(trusted.has(c)).toBe(true)
-    // Programs Cloth starts keep what they had: nothing is set for them without a certificate.
     for (const k of KEYS) expect(process.env[k]).toBe(saved[k])
   })
 })
@@ -32,7 +31,6 @@ describe('the system certificate store', () => {
 describe('a certificate set in Settings → Network', () => {
   const dir = tmp()
   const file = join(dir, 'corp.pem')
-  // A real CA certificate stands in for a company's: one of Node's own roots.
   writeFileSync(file, rootCertificates[0]!)
 
   it('is described before it is used', () => {

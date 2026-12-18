@@ -5,6 +5,7 @@ import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
 import { resizeImage } from '@earendil-works/pi-coding-agent'
 import type { ChatAttachment, UiAttachment } from '@shared/types'
 import { extractFile } from '../rag/extract'
+import { warn, warned } from '@shared/failures'
 
 export const FILE_OPEN = '<attached-file name="'
 export const FILE_CLOSE = '</attached-file>'
@@ -12,13 +13,10 @@ export const FILE_CLOSE = '</attached-file>'
 export const MAX_ATTACHMENTS = 10
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_FILE_BYTES = 100 * 1024 * 1024
-/** About 30k tokens: enough for a long document, without one file swallowing the context. */
 const MAX_FILE_CHARS = 120_000
-/** Image formats every vision provider accepts; the composer converts anything else before sending. */
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const RICH = new Set(['.pdf', '.docx', '.html', '.htm'])
 
-/** Turn the composer's attachments into message content: files become tagged text, images stay images. */
 export async function attachmentContent(attachments: ChatAttachment[]): Promise<(TextContent | ImageContent)[]> {
   if (attachments.length > MAX_ATTACHMENTS) throw new Error(`Attach up to ${MAX_ATTACHMENTS} files at a time`)
   const files: TextContent[] = []
@@ -37,8 +35,8 @@ export async function attachmentContent(attachments: ChatAttachment[]): Promise<
               continue
             }
           }
-        } catch {
-          /* fall through to size error */
+        } catch (err) {
+          warn('shrinking the image', err)
         }
         throw new Error(`${name} is too large (images up to 5 MB)`)
       }
@@ -60,7 +58,6 @@ async function readText(name: string, bytes: Buffer): Promise<string> {
     if (looksBinary(bytes)) throw new Error(`${name} isn't a text file Cloth can read (text, code, PDF, Word and HTML files work)`)
     return bytes.toString('utf8').replace(/^﻿/, '')
   }
-  // The extractors read from disk: give them a private temporary copy.
   const dir = await mkdtemp(join(tmpdir(), 'cloth-attach-'))
   try {
     const path = join(dir, name)
@@ -69,7 +66,7 @@ async function readText(name: string, bytes: Buffer): Promise<string> {
     if (!text.trim()) throw new Error(`No text found in ${name}${ext === '.pdf' ? ' (a scanned PDF? attach the pages as images instead)' : ''}`)
     return text
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    await rm(dir, { recursive: true, force: true }).catch(warned('removing files'))
   }
 }
 
@@ -81,7 +78,6 @@ function looksBinary(bytes: Buffer): boolean {
   return head.length > 0 && odd / head.length > 0.1
 }
 
-/** Read an attached-file block back for the chat view; null when the text isn't one. */
 export function parseFileBlock(text: string): UiAttachment | null {
   if (!text.startsWith(FILE_OPEN)) return null
   const head = text.slice(0, text.indexOf('>') + 1)

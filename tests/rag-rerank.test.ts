@@ -26,7 +26,6 @@ async function setup(withModel = true) {
   return { services, col }
 }
 
-/** The model's ratings, by title: answers the rating prompt in the order the snippets were listed. */
 function rate(byTitle: Record<string, number>, prompts: string[]) {
   return (ctx: { messages: unknown[] }) => {
     const prompt = JSON.stringify(ctx.messages)
@@ -86,7 +85,6 @@ describe('hybrid search reranks', () => {
       req.on('data', (c) => (raw += c))
       req.on('end', () => {
         body = JSON.parse(raw)
-        // The stampede document is the most relevant to the cross-encoder.
         const results = body!.documents.map((d, index) => ({ index, relevance_score: d.startsWith('Cache stampede') ? 0.9 : 0.1 }))
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify({ results }))

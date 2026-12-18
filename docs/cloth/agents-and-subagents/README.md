@@ -20,7 +20,9 @@ subagent run is shown in a chat.
 |---|---|
 | `src/main/agent/merge-confidence.ts` | The `merge_confidence` tool: a 0–100 score from measured signals, each with the points it cost |
 | `src/main/agent/agents.ts` | `AgentService`: CRUD, built-ins (Designer, Researcher, Code reviewer, Merge confidence), AI drafting and rewriting of instructions, 7-day activity |
-| `src/main/agent/chat.ts` | `taskTool()`, `resolveDelegation()`, `subagentSlot()`, `agentScope()`, `SUBAGENT_INSTRUCTIONS`, `AgentRuntime.run()` (the headless run used by subagents, automations and MCP) |
+| `src/main/agent/task-tool.ts` | `taskTool()` |
+| `src/main/agent/runtime.ts` | `resolveDelegation()`, `subagentSlot()`, `SUBAGENT_INSTRUCTIONS`, `AgentRuntime.run()` (the headless run used by subagents, automations and MCP) |
+| `src/main/agent/session-config.ts` | `agentScope()` |
 | `src/main/agent/checks.ts` | `VERIFIER_INSTRUCTIONS`, `parseCheckReport()`, `checkNote()`: verifiers must prove findings |
 | `src/main/agent/worktrees.ts` | Git worktrees for Spec → Ship workers and verifiers |
 | `src/shared/access.ts` | Access levels, `capAccess`, `maxDelegatedAccess` |

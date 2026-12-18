@@ -10,7 +10,8 @@ checkpoints with undo, and the other safety layers: path confinement, containers
 | `src/shared/permissions.ts` | `permissionCaps()`, `asksBeforeRisky()`, legacy switch migration. **The one place a mode turns into tool switches** |
 | `src/main/agent/risk.ts` (650 lines) | Pure risk classification of commands and paths (`commandRisk`, `pathRisk`, and the `*Resolved` variants that follow links) |
 | `src/main/agent/workspace.ts` | `confine()`, `ask()` in the change pipeline, `ApprovalService`, `CheckpointStore`, `PLAN_REFUSAL`, `NEEDS_PERSON` |
-| `src/main/agent/chat.ts` | `permissionSection()` (what the model is told), `approvePlan`, `undoChange`, `migrateAutoToManual` |
+| `src/main/agent/chat-text.ts` | `permissionSection()` (what the model is told) |
+| `src/main/agent/chat.ts` | `approvePlan`, `undoChange`, `migrateAutoToManual` |
 | `src/renderer/src/lib/permissions.ts` | `cyclesPermission`, `nextModePatch`, `planStatus` for the mode picker |
 | `src/main/web/trust.ts`, `src/main/mcp/*` | Network certificates; trusting MCP servers |
 | `src/main/core/secret-fields.ts` | Encrypting secrets inside settings |

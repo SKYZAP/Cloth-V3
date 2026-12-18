@@ -1,9 +1,5 @@
 import { GitBranch, GitDiff } from '@phosphor-icons/react'
 
-/**
- * Sticky Change Review Strip anchored directly above the composer box (Codex / Claude Code / Cursor Agent pattern).
- * Only renders when the workspace has uncommitted git changes.
- */
 export function ReviewStrip({
   changedCount,
   branch,

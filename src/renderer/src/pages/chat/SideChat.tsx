@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowUp, ChatCircleDots, Eraser, SpinnerGap, X } from '@phosphor-icons/react'
 import { api } from '@/lib/api'
+import { useAutoScroll, useFocusOnOpen, useWindowKey } from '@/lib/hooks'
 import { useHarness } from '@/lib/harness'
 import { Markdown } from '@/components/Markdown'
 
@@ -14,10 +15,6 @@ interface SideTurn {
 
 let turnSeq = 0
 
-/**
- * Floating tangential Side Chat popover (⌘; — Claude Code Desktop ergonomics).
- * Uses the active thread's model & recent messages as read-only context without modifying thread history.
- */
 export function SideChat({ sessionId, sessionTitle }: { sessionId: string; sessionTitle: string }) {
   const open = useHarness((s) => s.sideChatOpen)
   const setOpen = useHarness((s) => s.setSideChatOpen)
@@ -29,24 +26,14 @@ export function SideChat({ sessionId, sessionTitle }: { sessionId: string; sessi
 
   const turns = turnsBySession[sessionId] ?? []
 
-  useEffect(() => {
-    if (open) requestAnimationFrame(() => inputRef.current?.focus())
-  }, [open, sessionId])
+  useFocusOnOpen(open, inputRef, [sessionId])
 
-  useEffect(() => {
-    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
-  }, [turns.length, busy, open])
+  useAutoScroll(logRef, [turns.length, busy, open])
 
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        setOpen(false)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+  useWindowKey((e) => {
+    if (!open || e.key !== 'Escape') return
+    e.preventDefault()
+    setOpen(false)
   }, [open, setOpen])
 
   const append = (t: SideTurn) =>

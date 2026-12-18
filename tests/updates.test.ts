@@ -49,12 +49,10 @@ describe('updates', () => {
     const found = await u.check()
     expect(calls.feed).toEqual({ provider: 'github', owner: 'SKYZAP', repo: 'Cloth-V3' })
     expect(found).toMatchObject({ state: 'available', version: '0.2.0', size: 300 })
-    // The download starts on its own.
     await new Promise((r) => setTimeout(r, 0))
     expect(calls.downloads).toBe(1)
     expect(u.get().state).toBe('ready')
     expect(events).toContainEqual(expect.objectContaining({ state: 'downloading', progress: { transferred: 50, total: 100 } }))
-    // Installing: silent (no setup wizard), and Cloth starts again afterwards.
     u.install()
     expect(calls.installs).toBe(1)
     expect(calls.installArgs).toEqual([true, true])
@@ -79,7 +77,6 @@ describe('updates', () => {
     expect(await u.check()).toMatchObject({ state: 'available', version: '0.2.0' })
     expect(feeds.at(-1)).toEqual({ provider: 'generic', url: 'https://github.com/SKYZAP/Cloth-V3/releases/download/v0.2.0' })
 
-    // No release has one: the original error stands.
     const none = setup({ ...updater, setFeedURL: (o) => void feeds.push(o) }, releases.slice(0, 1))
     expect(await none.u.check()).toMatchObject({ state: 'error' })
     expect(missingChannelFile(new Error('other'))).toBe(false)

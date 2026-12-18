@@ -22,7 +22,6 @@ export function SkillShelf({
 }: {
   shelf: Shelf
   used: Usage
-  /** The most any skill has been used: the scale of the usage bars. */
   most: number
   modes: SharedSkills | null
   onOpen(name: string): void
@@ -133,7 +132,6 @@ function SkillTile({ skill, uses, most, on, always, onOpen, onMode }: { skill: S
         <span className="flex-1" />
         {always && <span className="text-skill">always</span>}
         {!on && <span>off in chats</span>}
-        {/* On is the usual state: with a mouse, the switch shows on hover or focus; off, or on touch, it always shows. */}
         <span className={clsx('pointer-events-auto transition-opacity', on && '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100')}>
           <Switch checked={on} onChange={onMode} ariaLabel={`Use ${skill.name} in chats`} />
         </span>

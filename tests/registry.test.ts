@@ -36,7 +36,6 @@ beforeAll(async () => {
       hits.download++
       return res.end(JSON.stringify(snapshot()))
     }
-    // Another set with a skill of the same name.
     if (url.pathname === '/api/download/other/agent-skills/nest-guards') return res.end(JSON.stringify({ hash: 'other-1', files: [{ path: 'SKILL.md', contents: '---\nname: nest-guards\ndescription: Other guards\n---\n\n# Other' }] }))
     if (url.pathname === '/api/download/evil/skills/escape') return res.end(JSON.stringify({ hash: 'x', files: [{ path: 'SKILL.md', contents: '---\nname: escape\ndescription: x\n---\nx' }, { path: '../../outside.txt', contents: 'pwned' }] }))
     if (url.pathname === '/acme/skills/nest-guards') {
@@ -74,7 +73,6 @@ beforeEach(() => {
   Object.assign(hits, { page: 0, api: 0, download: 0, search: 0 })
 })
 
-/** A hub skill written straight to disk, as if copied from another tool. */
 function hubSkill(skillsDir: string, name: string, files: Record<string, string>) {
   for (const [path, contents] of Object.entries(files)) {
     const full = join(skillsDir, name, ...path.split('/'))
@@ -113,7 +111,6 @@ describe('skills.sh registry', () => {
     expect((await registry.checkUpdate(name)).updateAvailable).toBe(false)
     version = 2
     expect((await registry.checkUpdate(name)).updateAvailable).toBe(true)
-    // The diff shows what the update changes, and leaves out evals.json.
     await services.skills.writeFile(name, 'notes.md', 'mine')
     const diff = await registry.updateDiff(name)
     expect(diff.map((f) => [f.path, f.kind])).toEqual([
@@ -133,7 +130,6 @@ describe('skills.sh registry', () => {
     const registry = new SkillRegistry(services.ctx, services.skills, base, () => '', () => '')
     expect(await registry.install('acme/skills/nest-guards')).toBe('nest-guards')
     expect(await registry.install('other/agent-skills/nest-guards')).toBe('agent-skills-nest-guards')
-    // Both are kept, each linked to its own set, and the groups list each under its set.
     expect((await services.skills.get('nest-guards')).description).toBe('Guards v1')
     expect(await services.skills.get('agent-skills-nest-guards')).toMatchObject({ description: 'Other guards', source: { id: 'other/agent-skills/nest-guards' } })
     expect((await registry.groups()).map((g) => [g.repo, g.skills])).toEqual(
@@ -142,7 +138,6 @@ describe('skills.sh registry', () => {
         ['other/agent-skills', ['agent-skills-nest-guards']]
       ])
     )
-    // Installing either again updates it in its own folder rather than adding a third copy.
     expect(await registry.install('other/agent-skills/nest-guards')).toBe('agent-skills-nest-guards')
     expect(await registry.install('acme/skills/nest-guards')).toBe('nest-guards')
     expect((await services.skills.list()).map((s) => s.name)).toEqual(['agent-skills-nest-guards', 'nest-guards'])
@@ -226,7 +221,6 @@ describe('skills.sh security audits', () => {
     await registry.audits(name, { refresh: true })
     expect(hits.page).toBe(2)
 
-    // A stale cache is refreshed; the page failing falls back to the audit API.
     services.ctx.kv.set('skillAudit:acme/skills/nest-guards', { ...first, fetchedAt: Date.now() - 25 * 60 * 60_000 })
     pageMode = 'error'
     const fallback = await registry.audits(name)
@@ -259,7 +253,6 @@ describe('linking hub skills to skills.sh', () => {
     const lock = lockFile({ 'nest-guards': { source: 'acme/skills', skillPath: 'skills/nest-guards/SKILL.md' } })
     const registry = new SkillRegistry(services.ctx, services.skills, base, () => '', () => lock)
 
-    // Nothing is fetched until the status is asked for.
     await services.skills.list()
     expect(hits.download).toBe(0)
 
@@ -279,11 +272,9 @@ describe('linking hub skills to skills.sh', () => {
     const registry = new SkillRegistry(services.ctx, services.skills, base, () => '', () => lock)
     expect(await registry.status('nest-guards')).toEqual({ linked: null, updateAvailable: false, latest: null })
     expect(existsSync(join(services.ctx.skillsDir, 'nest-guards', SOURCE_FILE))).toBe(false)
-    // The mismatch is remembered for a while rather than downloaded again.
     await registry.status('nest-guards')
     expect(hits.download).toBe(1)
 
-    // A skill without a lock entry never touches the network.
     hubSkill(services.ctx.skillsDir, 'other', { 'SKILL.md': '---\nname: other\ndescription: x\n---\ny' })
     expect((await registry.status('other')).linked).toBeNull()
     expect(hits.download).toBe(1)
@@ -308,7 +299,6 @@ describe('linking hub skills to skills.sh', () => {
     await registry.unlink('nest-guards')
     expect(existsSync(join(services.ctx.skillsDir, 'nest-guards', SOURCE_FILE))).toBe(false)
     expect((await services.skills.get('nest-guards')).source).toBeNull()
-    // Unlinked by the user: the lock file does not link it again, even once SKILL.md matches.
     writeFileSync(join(services.ctx.skillsDir, 'nest-guards', 'SKILL.md'), skillMd(1))
     expect((await registry.status('nest-guards')).linked).toBeNull()
     await registry.link('nest-guards', 'acme/skills/nest-guards')
@@ -363,19 +353,16 @@ Body.`
     const lock = lockFile({
       'minimal-ui': { source: 'leon/taste-skill', skillPath: 'skills/minimalist-skill/SKILL.md' },
       'brutal-ui': { source: '/Leon/Taste-Skill/', skillPath: 'skills/brutalist-skill/SKILL.md' },
-      // The link wins over the lock file.
       guards: { source: 'other/repo', skillPath: 'guards/SKILL.md' }
     })
     const registry = new SkillRegistry(services.ctx, services.skills, base, () => '', () => lock)
     const groups = await registry.groups()
     expect(groups).toEqual(
       expect.arrayContaining([
-        // One set however each source writes the owner's case.
         { repo: 'Leon/Taste-Skill', url: 'https://github.com/Leon/Taste-Skill', skills: ['brutal-ui', 'minimal-ui'] },
         { repo: 'acme/skills', url: 'https://github.com/acme/skills', skills: ['guards'] }
       ])
     )
-    // A skill written here is in no group.
     expect(groups.flatMap((g) => g.skills)).not.toContain('mine')
     expect(hits.download).toBe(0)
   })

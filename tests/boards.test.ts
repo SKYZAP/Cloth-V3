@@ -9,8 +9,8 @@ import { makeServices } from './helpers'
 import { checksReport, cleanLog, installCommand, commitHeader, commitMessage, describe as describeTicket, failedChecks, goalOf, parseJson, prBody, prTitle } from '../src/main/boards/boards'
 import { adfToText, defaultStateMap, htmlToText, projectIdentifiers, textToAdf, textToHtml } from '../src/main/boards/trackers'
 import type { TrackerState } from '../src/shared/boards'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
   faux?.unregister()
@@ -18,7 +18,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** A small Plane: one project, its states, and tickets that PATCH and comments change. */
 function fakePlane() {
   const states = [
     { id: 's-backlog', name: 'Backlog', group: 'backlog', sequence: 1 },
@@ -114,7 +113,6 @@ describe('boards', () => {
     expect(o.connection).toMatchObject({ kind: 'plane', label: 'plane.test · 1 project' })
     expect(o.settings?.stateMap).toMatchObject({ new: 's-backlog', req: 's-todo', rev: 's-spec', build: 's-prog', pr: 's-rev', merged: 's-done' })
     expect(o.tickets).toEqual([expect.objectContaining({ key: 'CL-1', stage: 'req', pipeline: null, priority: 'high' })])
-    // The token is never sent back to the renderer.
     expect(JSON.stringify(o)).not.toContain('secret-tok')
 
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
@@ -130,7 +128,6 @@ describe('boards', () => {
       await wait(10)
       t = services.boards.overview().tickets.find((x) => x.title === 'Pin chats')
     }
-    // Sent back once, revised, approved; the build waits for a code folder.
     expect(t?.pipeline).toMatchObject({ stage: 'build', status: 'needsYou', sendBacks: 1, requirements: ['Pins stay on top'], outOfScope: ['Drag to reorder'] })
     expect(t?.pipeline?.note).toMatch(/code folder/)
     const issue = plane.issues.find((i) => i.name === 'Pin chats')!
@@ -146,12 +143,10 @@ describe('boards', () => {
     const { services } = makeServices()
     await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
 
-    // Same name, any case: the existing project is the board.
     const same = services.projects.create({ name: 'cloth APP', folder: null })
     expect(await services.boards.linkChatProject(same.id)).toEqual({ kind: 'plane', projectId: 'p-1', name: 'Cloth app' })
     expect(plane.projects).toHaveLength(1)
 
-    // No such project: one is made (CL is taken, so CL2), its board takes the folder and is shown.
     const fresh = services.projects.create({ name: 'Command Line', folder: 'E:/code/cli' })
     const link = await services.boards.linkChatProject(fresh.id)
     expect(plane.projects[1]).toMatchObject({ name: 'Command Line', identifier: 'CL2' })
@@ -177,7 +172,6 @@ describe('boards', () => {
     const { services } = makeServices()
     await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
     expect(services.boards.overview().settings).toMatchObject({ git: 'none', trackerUpdates: false, approveRequirements: false, reviewRounds: 2, checkFixes: 0, autoMerge: false })
-    // Auto-merge needs pull requests; numbers are clamped.
     expect(services.boards.saveSettings('p-1', { autoMerge: true, reviewRounds: 9, checkFixes: -1 }).settings).toMatchObject({ autoMerge: false, reviewRounds: 5, checkFixes: 0 })
     expect(services.boards.saveSettings('p-1', { git: 'pr', autoMerge: true }).settings).toMatchObject({ git: 'pr', autoMerge: true })
     expect(services.boards.saveSettings('p-1', { git: 'commit' }).settings?.autoMerge).toBe(false)
@@ -201,7 +195,6 @@ describe('boards', () => {
       t = services.boards.overview().tickets[0]
     }
     expect(t.pipeline).toMatchObject({ stage: 'build', status: 'needsYou', requirements: ['Keeps it'] })
-    // The ticket stays in Todo (the Requirements state); a sync doesn't send it back to the planner.
     await services.boards.sync()
     expect(services.boards.overview().tickets[0].pipeline?.stage).toBe('build')
     expect(plane.calls.filter((c) => !c.startsWith('GET'))).toEqual([])
@@ -232,7 +225,6 @@ describe('boards', () => {
       }
       return t
     }
-    // One round allowed: the first send-back already waits for you.
     let t = await ticket()
     expect(t.pipeline).toMatchObject({ stage: 'req', status: 'needsYou', sendBacks: 1 })
     expect(t.pipeline?.note).toMatch(/back once/)
@@ -261,7 +253,6 @@ async function gitRepo(): Promise<string> {
 }
 
 describe('the Cloth board', () => {
-  /** Plan, approve, then the implementer writes one file. */
   const buildResponses = () => [
     fauxAssistantMessage('{"requirements":["Adds notes.txt"],"outOfScope":[]}'),
     fauxAssistantMessage('{"verdict":"approve","notes":"Good."}'),
@@ -293,19 +284,16 @@ describe('the Cloth board', () => {
     expect(o.projects).toEqual([expect.objectContaining({ name: 'My board' })])
     expect(o.settings?.stateMap).toEqual({ new: 'new', req: 'req', rev: 'rev', build: 'build', pr: 'pr', merged: 'merged' })
 
-    // Ticket updates don't apply: a Cloth board always updates its own tickets.
     await services.boards.createTicket({ title: 'Manual one', goal: '', auto: false })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses(buildResponses().slice(0, 2))
     await services.boards.createTicket({ title: 'Agent one', goal: 'Notes exist.', auto: true })
     const t = await settle(services, 'Agent one')
-    // No code folder yet: it waits at Build. The ticket's state followed the stages, and the review is a comment.
     expect(t).toMatchObject({ key: 'MB-2', stage: 'build', stateName: 'Building', url: '' })
     expect(t.pipeline?.note).toMatch(/code folder/)
     expect(t.description).toContain('- Adds notes.txt')
     expect(t.comments?.map((c) => c.text)).toEqual([expect.stringContaining('Approved')])
 
-    // More projects, goals, closing and deleting.
     const more = await services.boards.createProject('Side project')
     expect(more.projects.map((p) => p.name)).toEqual(['My board', 'Side project'])
     expect(more.projectId).not.toBe(projectId)
@@ -316,7 +304,6 @@ describe('the Cloth board', () => {
     expect((await services.boards.closeTicket(manual.id)).tickets.map((x) => x.title)).toEqual(['Agent one'])
     expect((await services.boards.deleteTicket(t.id)).tickets).toEqual([])
 
-    // Closing the board keeps its tickets for next time.
     await services.boards.disconnect()
     await services.boards.connect({ kind: 'cloth' })
     expect(services.boards.overview().projects).toHaveLength(2)
@@ -335,14 +322,12 @@ describe('the Cloth board', () => {
     expect(t).toMatchObject({ stage: 'pr', stateName: 'Ready', pipeline: { status: 'needsYou', files: 1, local: { mode: 'none', base: 'main' } } })
     const dir = t.pipeline!.local!.dir!
     expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('from the agent\n')
-    // Nothing committed, no branch made, the code folder untouched.
     expect((await git(repo, ['log', '--oneline'])).stdout.trim().split('\n')).toHaveLength(1)
     expect((await git(repo, ['branch', '--format=%(refname:short)'])).stdout.trim()).toBe('main')
     expect(existsSync(join(repo, 'notes.txt'))).toBe(false)
 
     const after = await services.boards.applyChanges(t.id)
     expect(after.tickets).toEqual([])
-    // Line endings follow the machine's git settings (core.autocrlf on Windows), as in any checkout.
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('from the agent\n')
     expect((await git(repo, ['status', '--porcelain'])).stdout).toContain('notes.txt')
     expect((await git(repo, ['log', '--oneline'])).stdout.trim().split('\n')).toHaveLength(1)
@@ -366,11 +351,9 @@ describe('the Cloth board', () => {
     expect(t.pipeline).toMatchObject({ status: 'needsYou', files: 1, local: { mode: 'copy' } })
     const dir = t.pipeline!.local!.dir!
     expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('from the agent\n')
-    // Installed folders aren't copied, and the code folder is untouched until the changes are applied.
     expect(existsSync(join(dir, 'node_modules', 'x'))).toBe(false)
     expect(existsSync(join(repo, 'notes.txt'))).toBe(false)
 
-    // The same file made in the code folder meanwhile: nothing is applied.
     writeFileSync(join(repo, 'notes.txt'), 'mine\n')
     await expect(services.boards.applyChanges(t.id)).rejects.toThrow(/notes\.txt/)
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('mine\n')
@@ -384,12 +367,10 @@ describe('the Cloth board', () => {
   it('takes a chosen ticket key for a new project, and renames its tickets when the key changes', async () => {
     const { services, projectId } = await board()
     expect(services.boards.overview().projects[0].key).toBe('MB')
-    // Typed keys are tidied up; bad and taken ones are refused.
     const made = await services.boards.createProject('Website', ' web-x ')
     expect(made.projects.find((p) => p.name === 'Website')?.key).toBe('WEBX')
     await expect(services.boards.createProject('Docs', '1A')).rejects.toThrow(/starting with a letter/)
     await expect(services.boards.createProject('Docs', 'mb')).rejects.toThrow(/already uses MB/)
-    // Left out, it's suggested from the name and kept clear of the others.
     expect((await services.boards.createProject('Mobile build')).projects.find((p) => p.name === 'Mobile build')?.key).toBe('MB2')
 
     await services.boards.selectProject(projectId)
@@ -403,7 +384,6 @@ describe('the Cloth board', () => {
     const o = await services.boards.setProjectKey(projectId, 'cart')
     expect(o.projects.find((p) => p.id === projectId)?.key).toBe('CART')
     expect(o.tickets.map((t) => t.key).sort()).toEqual(['CART-1', 'CART-2'])
-    // The agents' record of the ticket follows, and new tickets carry on the numbering.
     const pipes = (services.boards as unknown as { pipes(): Record<string, { title: string; key: string }> }).pipes()
     expect(Object.values(pipes).find((x) => x.title === 'Second')?.key).toBe('CART-2')
     const next = await services.boards.createTicket({ title: 'Third', goal: '', auto: false })
@@ -423,7 +403,6 @@ describe('the Cloth board', () => {
     expect(after.projects.map((p) => p.name)).toEqual(['Side project'])
     expect(after.projectId).toBe(after.projects[0].id)
     expect(after.tickets).toEqual([])
-    // Deleting the last one leaves a fresh, empty board to work in.
     const last = await services.boards.deleteProject(after.projectId!)
     expect(last.projects.map((p) => p.name)).toEqual(['My board'])
     services.boards.stop()
@@ -439,7 +418,6 @@ describe('the Cloth board', () => {
     const t = await settle(services, 'Add notes')
     expect(t.pipeline).toMatchObject({ status: 'needsYou', branch: 'boards/mb-1', local: { mode: 'commit', branch: 'boards/mb-1', base: 'main' } })
     expect((await git(repo, ['log', '--format=%s', 'boards/mb-1', '-1'])).stdout.trim()).toBe('feat: add notes')
-    // The repository has no remote, so a push would have failed the step.
     expect((await git(repo, ['remote'])).stdout.trim()).toBe('')
     expect(existsSync(join(repo, 'notes.txt'))).toBe(false)
 
@@ -480,7 +458,6 @@ describe('commits and pull requests', () => {
 
   it('writes one conventional commit for the change', () => {
     expect(commitMessage({ commit: { type: 'test', subject: 'Raise coverage to 80%' }, built: { summary: 'Added specs.', testing: [] } }, t)).toBe('test: raise coverage to 80%\n\nAdded specs.\n\nRefs: BB-2 http://plane.test/i/2')
-    // No planner type: a feature named after the ticket.
     expect(commitMessage({}, t).split('\n')[0]).toBe('feat: increase test coverage')
     expect(commitMessage({ commit: { type: 'oops', subject: 'x' } }, t).split('\n')[0]).toBe('feat: x')
   })
@@ -536,13 +513,11 @@ describe('worktree setup and step limits', () => {
     const read = (i: number) => fauxAssistantMessage([fauxToolCall('read', { path: 'a.txt' }, { id: `r${i}` })], { stopReason: 'toolUse' })
     let told = false
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    // Answers once it's told it's out of steps.
     faux.setResponses([read(1), read(2), (ctx) => ((told = JSON.stringify(ctx.messages).includes('step limit')), fauxAssistantMessage('Done: read a.txt.'))])
     const res = await services.runtime.run({ model, prompt: 'Read a.txt', scope, maxTurns: 2 })
     expect(told).toBe(true)
     expect(res.text).toBe('Done: read a.txt.')
 
-    // Keeps calling tools: stopped two turns past the limit, saying why.
     faux.setResponses([read(1), read(2), read(3), read(4), read(5)])
     await expect(services.runtime.run({ model, prompt: 'Read a.txt', scope, maxTurns: 2 })).rejects.toThrow(/Ran out of steps/)
   })

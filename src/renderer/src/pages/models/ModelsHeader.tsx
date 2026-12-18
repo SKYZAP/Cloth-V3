@@ -23,7 +23,6 @@ const TABS: { page: Page; label: string }[] = [
   { page: 'evals', label: 'Evals' }
 ]
 
-/** What this PC is using, every `every` ms while mounted (keeps last reading cached across tab switches). */
 export function useUsage(every: number): SystemUsage | null {
   const [usage, setUsage] = useCachedState<SystemUsage | null>('models:usage', null)
   useEffect(() => {
@@ -58,10 +57,6 @@ function meters(u: SystemUsage | null, extraGpuMiB = 0) {
   ]
 }
 
-/**
- * The Models section's header: one title, the PC meter and the add buttons, then Library, Arena and Evals.
- * It also holds the dialogs those open (and the rail's Manage llama.cpp, and the update notification's See versions).
- */
 export function ModelsHeader() {
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
@@ -158,7 +153,6 @@ export function ModelsHeader() {
   )
 }
 
-/** This PC: fuller bars, local server status, and all loaded local models (Lemonade + PrismML). */
 function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage | null; onClose(): void }) {
   const providers = useApp((s) => s.providers)
   const openDialog = useModelsUi((s) => s.open)

@@ -3,16 +3,8 @@ import type { RagService } from '../rag/rag'
 import type { SkillService } from '../skills/skills'
 import type { CustomToolService } from '../tools/custom'
 
-/**
- * Actions that let a model add to the hub itself: index knowledge, create custom tools and
- * write skills. Shared by the chat agent's built-in tools and the MCP server.
- */
-
-// ─── rag_index ───────────────────────────────────────────────────────────────
-
 export interface IndexKnowledgeInput {
   collection: string
-  /** Create the collection when no collection has this name (default true). */
   create?: boolean
   description?: string
   title?: string
@@ -45,7 +37,6 @@ export async function indexKnowledge(rag: RagService, p: IndexKnowledgeInput, op
     col = rag.createCollection({ name, description: p.description?.trim() ?? '' })
     lines.push(`Created the collection "${col.name}".`)
   }
-  // Resolve every path before indexing anything, so a bad one fails the whole call.
   const resolved = paths.length ? await Promise.all(paths.map((x) => opts.resolvePath!(x))) : []
 
   if (text) {
@@ -65,15 +56,12 @@ export async function indexKnowledge(rag: RagService, p: IndexKnowledgeInput, op
   return lines.join('\n')
 }
 
-// ─── tool_create ─────────────────────────────────────────────────────────────
-
 export interface CreateToolInput {
   name: string
   description: string
   kind: CustomToolKind
   params?: { name: string; type?: ToolParamType; description?: string; required?: boolean }[]
   config: Record<string, unknown>
-  /** Replace a tool of the same name that a model created earlier. */
   replace?: boolean
 }
 
@@ -88,12 +76,10 @@ export const TOOL_CREATE_DESCRIPTION =
   'Set replace to update a tool you created earlier.'
 
 
-/** A tool definition from the natural JSON shapes a model writes, stored as the Tools page edits them. */
 export function toolInputFrom(p: CreateToolInput): Omit<CustomToolInput, 'enabled'> {
   const kind = p.kind
   if (!['http', 'javascript', 'command', 'prompt'].includes(kind)) throw new Error('kind must be http, javascript, command or prompt')
   const config: Record<string, unknown> = { ...(p.config ?? {}) }
-  // Accept the natural JSON shapes and store them as the Tools page edits them.
   if (Array.isArray(config.args)) config.args = config.args.map(String).join('\n')
   if (config.headers && typeof config.headers === 'object') config.headers = JSON.stringify(config.headers, null, 2)
   if (kind === 'prompt' && config.model === undefined) config.model = null
@@ -108,13 +94,11 @@ export function toolInputFrom(p: CreateToolInput): Omit<CustomToolInput, 'enable
 
 export function createTool(custom: CustomToolService, p: CreateToolInput, origin: Exclude<ToolOrigin, 'user'>): { tool: CustomTool; text: string } {
   const kind = p.kind
-  // Made by a model, it is on at once, like one the user makes (replacing a switched-off one turns it on).
   const input: CustomToolInput = { ...toolInputFrom(p), enabled: true }
 
   const existing = custom.findByName(input.name)
   let tool: CustomTool
   if (existing) {
-    // A tool switched off isn't offered to chats, so say why it can't be called rather than only that it exists.
     const off = existing.enabled ? '' : ' It is switched off: the user can turn it on on the Tools page.'
     if (!p.replace) throw new Error(`A tool named "${input.name}" already exists.${off} Pick another name${existing.createdBy !== 'user' ? ', or set replace to update it' : ''}.`)
     if (existing.createdBy === 'user') throw new Error(`"${input.name}" was made by the user and cannot be replaced; pick another name`)
@@ -125,8 +109,6 @@ export function createTool(custom: CustomToolService, p: CreateToolInput, origin
   const text = `${verb} the ${kind} tool "${tool.name}". It is enabled and listed on the Tools page${origin === 'chat' ? '; it can be called from the next message on' : ''}.`
   return { tool, text }
 }
-
-// ─── skill_create ────────────────────────────────────────────────────────────
 
 export interface CreateSkillInput {
   name: string

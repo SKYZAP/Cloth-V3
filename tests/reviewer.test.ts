@@ -31,7 +31,6 @@ describe('the Code reviewer', () => {
   it('moves a reviewer still on the first instructions to the new ones, and leaves edited ones alone', () => {
     const { services } = makeServices()
     const id = services.agents.builtin('reviewer').id
-    // Edits the agent file by hand, as someone could.
     const setInstructions = (text: string) => {
       const file = readAgentFiles(services.settings.files).find((f) => f.id === id)!
       writeFileSync(services.settings.files.path(`agents/${file.file}`), agentFileText({ ...file, config: { ...file.config, instructions: text } }))

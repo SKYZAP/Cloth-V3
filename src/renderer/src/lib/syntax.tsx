@@ -12,7 +12,6 @@ const LITERALS = new Set(['true', 'false', 'null', 'undefined', 'None', 'True', 
 
 const TOKEN_RE = /(\/\/.*$|#(?!!\[).*$|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\b[A-Za-z_$][\w$]*\b)/gm
 
-/** Lightweight syntax tokenizer using Cloth's dark palette (zero WASM/grammar overhead). */
 export function highlightCode(line: string, lang?: string): ReactNode {
   if (!line || line.length > 800 || lang === 'text' || lang === 'txt' || lang === 'plain') return line
   TOKEN_RE.lastIndex = 0

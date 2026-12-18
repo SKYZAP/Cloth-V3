@@ -6,18 +6,12 @@ import { Button } from '@/components/ui'
 import type { ExternalServers } from './ExternalServers'
 import type { AddSeed, AddTab } from './AddServers'
 
-/**
- * The MCP page before any server is added: what a server is for, a search of the MCP registry, the servers
- * people add first (one click each), and the ways to bring over servers set up elsewhere. Whether other apps
- * can use Cloth (`side`) sits beside it.
- */
 export function ServersEmpty({ servers, onOpen, onAdded, side }: { servers: ExternalServers; onOpen(tab: AddTab, seed?: AddSeed): void; onAdded(id: string): void; side: ReactNode }) {
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const first = servers.unused.slice(0, 6)
 
   const add = async (p: McpPreset) => {
-    // A server that needs a token opens in the registry, where its token is pasted.
     if (p.needsToken) return onOpen('registry', { preset: p.name })
     const { about: _a, needsToken: _n, tokenQuery: _t, ...config } = p
     setBusy(p.name)

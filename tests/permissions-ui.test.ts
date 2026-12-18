@@ -14,7 +14,6 @@ describe('mode and access', () => {
     expect(chatMode(chat('manual', 'manual', { kind: 'spec-ship', stage: 'done', slug: 'x' }))).toBe('chat')
     expect(accessOf(chat('auto'))).toBe('auto')
     expect(accessOf(chat('plan', 'auto'))).toBe('auto')
-    // Older chats in Plan mode have no access saved: Manual.
     expect(accessOf(chat('plan'))).toBe('manual')
   })
 

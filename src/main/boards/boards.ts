@@ -28,7 +28,8 @@ import { errorMessage, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
 import type { AgentService } from '../agent/agents'
 import type { ProjectService } from '../agent/projects'
-import { agentScope, type AgentRuntime } from '../agent/chat'
+import { agentScope } from '../agent/session-config'
+import { type AgentRuntime } from '../agent/runtime'
 import type { ToolScope } from '../agent/tools'
 import { canonicalPath } from '../agent/worktrees'
 import { git, repoRoot } from '../panel/git'
@@ -40,37 +41,23 @@ import { feedbackPrompt, newSince, parseReplies, prFeedback, replyBody, reviewed
 import { applyCopy, changeCount, changesIn, copyFolder, inGitRepo, loadSnapshot, saveSnapshot } from './copy'
 import { boardKeyError, normaliseBoardKey, rekeyTicket } from '@shared/board-key'
 
-/*
- * Boards keeps one tracker connection, the chosen project, each project's settings, and a pipeline record
- * per ticket handed to agents. The tracker stays the source of truth for tickets; Cloth moves them between
- * the mapped states as its agents work, writes requirements into the description, and comments reviews.
- */
-
 const K_CONN = 'boards.connection'
 const K_PROJECT = 'boards.project'
 const K_SETTINGS = 'boards.settings'
 const K_PIPES = 'boards.pipelines'
-/** chat project id → its board. */
 const K_LINKS = 'boards.links'
-/** Your edits to tickets' details, by project and ticket. */
 const K_DETAILS = 'boards.details'
 const SYNC_MS = 60_000
 const MAX_RUNNING = 2
-/** Send-backs from review before the ticket waits for you, unless the project sets its own. */
 const REVIEW_ROUNDS = 2
-/** Fixes an agent pushes for failing checks on its own before it hands the PR to you, unless the project sets its own. */
 const CHECK_FIXES = 0
-/** Times an agent answers PR comments and reviews on its own before the PR waits for you, unless the project sets its own. */
 const FEEDBACK_ROUNDS = 3
-// Bare `node` isn't here: `node -e …` runs any code, and these run with nobody watching.
 const DEFAULT_COMMANDS = ['npm test', 'npm run', 'npx tsc', 'npx vitest', 'pnpm test', 'pnpm run', 'yarn test']
-/** Always allowed next to the project's commands: adding a package updates the lockfile, and `view` checks a version exists. */
 const PACKAGE_COMMANDS = ['npm install', 'npm i', 'npm ci', 'npm view', 'pnpm install', 'pnpm add', 'pnpm view', 'yarn install', 'yarn add', 'yarn info']
 const clamp = (n: unknown, lo: number, hi: number, fallback: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback)
 
 interface StoredConn extends Omit<TrackerConfig, 'token' | 'kind'> {
   kind: TrackerConfig['kind'] | 'cloth'
-  /** Encrypted, base64. Empty for a Cloth board. */
   token: string
 }
 type StoredPipe = TicketPipeline & { projectId: string; key: string; title: string }
@@ -82,7 +69,6 @@ export interface BoardDeps {
   projects: ProjectService
 }
 
-// `shell` only for fixed commands: on Windows npm, pnpm and yarn are .cmd scripts that need one.
 function exec(cmd: string, args: string[], cwd: string, timeoutMs = 120_000, shell = false): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: shell && process.platform === 'win32' }, (err, stdout, stderr) => {
@@ -94,10 +80,6 @@ function exec(cmd: string, args: string[], cwd: string, timeoutMs = 120_000, she
   })
 }
 
-/**
- * The command that installs a JS project's dependencies in `dir` from its lockfile: null when there's no package.json,
- * or node_modules is already there. Without a lockfile none is written, so it can't end up in the commit.
- */
 export function installCommand(dir: string): { cmd: string; args: string[] } | null {
   if (!existsSync(join(dir, 'package.json')) || existsSync(join(dir, 'node_modules'))) return null
   if (existsSync(join(dir, 'pnpm-lock.yaml'))) return { cmd: 'pnpm', args: ['install', '--frozen-lockfile'] }
@@ -113,7 +95,6 @@ const gitRun = async (cwd: string, args: string[]) => {
   return r.stdout
 }
 
-/** The first {...} JSON object in a reply (agents often wrap it in a fence). */
 export function parseJson<T>(text: string): T | null {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1]
   for (const candidate of [fenced, text]) {
@@ -124,13 +105,11 @@ export function parseJson<T>(text: string): T | null {
     try {
       return JSON.parse(candidate.slice(start, end + 1)) as T
     } catch {
-      /* try the next */
     }
   }
   return null
 }
 
-/** The ticket's description as Cloth writes it back: the goal, then the requirements. */
 export function describe(goal: string, requirements: string[], outOfScope: string[]): string {
   const parts = [`## Goal`, goal.trim()]
   if (requirements.length) parts.push('', '## Requirements', ...requirements.map((r) => `- ${r}`))
@@ -161,14 +140,12 @@ Reply with only a JSON object: {"verdict": "approve" | "revise", "notes": "..."}
 
 const COMMIT_TYPES = ['feat', 'fix', 'test', 'refactor', 'perf', 'docs', 'build', 'ci', 'chore', 'style', 'revert']
 
-/** A conventional commit header (`feat(scope): add x`), or null when `line` isn't one. */
 export function commitHeader(line: unknown): string | null {
   const s = String(line ?? '').trim().split('\n')[0].replace(/\.$/, '')
   const m = /^(\w+)(\([\w./-]+\))?(!)?: (.+)$/.exec(s)
   return m && COMMIT_TYPES.includes(m[1]) && m[4].length <= 100 ? s : null
 }
 
-/** The commit for a ticket's change: the planner's type and summary, else `feat` and the title. */
 export function commitMessage(pipe: Pick<TicketPipeline, 'commit' | 'built'>, t: { key: string; title: string; url?: string | null }): string {
   const type = COMMIT_TYPES.includes(pipe.commit?.type ?? '') ? pipe.commit!.type : 'feat'
   const subject = (pipe.commit?.subject || t.title).trim().replace(/\.$/, '')
@@ -178,7 +155,6 @@ export function commitMessage(pipe: Pick<TicketPipeline, 'commit' | 'built'>, t:
 
 export const prTitle = (t: { key: string; title: string }) => `[Cloth][${t.key}] ${t.title.trim()}`
 
-/** The pull request description, in one shape for every ticket. */
 export function prBody(t: { key: string; title: string; url?: string | null }, pipe: Pick<TicketPipeline, 'goal' | 'requirements' | 'outOfScope' | 'built' | 'research'>, files: string[]): string {
   const list = (xs: string[]) => xs.map((x) => `- ${x}`)
   const parts = ['## Summary', pipe.built?.summary?.trim() || pipe.goal.trim(), '', '## Ticket', t.url ? `[${t.key}](${t.url}): ${t.title}` : `${t.key}: ${t.title}`, '', '## Goal', pipe.goal.trim()]
@@ -191,7 +167,6 @@ export function prBody(t: { key: string; title: string; url?: string | null }, p
   return parts.join('\n')
 }
 
-/** A CI log without colour codes or GitHub's per-line job/step/timestamp prefix. */
 export function cleanLog(log: string): string {
   return log
     .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
@@ -203,7 +178,6 @@ export function cleanLog(log: string): string {
 const CODE_REVIEWER = `You review a pull request's diff against the ticket's requirements. Approve when the change meets them and has no
 obvious bugs; otherwise say what is wrong. Reply with only a JSON object: {"verdict": "approve" | "revise", "notes": "..."}.`
 
-/** Checks GitHub reports as failed (check runs and commit statuses). */
 const FAILED = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED']
 
 export interface RollupCheck {
@@ -217,7 +191,6 @@ export interface RollupCheck {
   description?: string
 }
 
-/** GitHub's review decision as a card shows it. */
 export function reviewOf(decision: string | undefined | null): PrReview {
   return decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : decision === 'REVIEW_REQUIRED' ? 'pending' : 'none'
 }
@@ -228,14 +201,12 @@ export interface FailedCheck {
   description: string
 }
 
-/** The failed checks in a PR's status rollup, by name. */
 export function failedChecks(roll: RollupCheck[]): FailedCheck[] {
   return roll
     .filter((c) => FAILED.includes(String(c.conclusion ?? c.state ?? '')))
     .map((c) => ({ name: c.name || c.context || 'Unnamed check', url: c.detailsUrl || c.targetUrl || '', description: c.description ?? '' }))
 }
 
-/** The PR's failing checks with the end of each one's log, as the fixer reads them. */
 export function checksReport(checks: (FailedCheck & { log: string })[]): string {
   return checks.map((c) => [`### ${c.name}${c.url ? ` (${c.url})` : ''}`, c.description, c.log ? '```\n' + c.log + '\n```' : '(No log available.)'].filter(Boolean).join('\n')).join('\n\n')
 }
@@ -302,9 +273,7 @@ export class BoardService {
   private running = new Map<string, AbortController>()
   private queue: string[] = []
   private syncing: Promise<void> | null = null
-  /** Open pull requests that name a ticket's key, by project, then ticket id (from the last sync). */
   private prLinks = new Map<string, Map<string, LinkedPr>>()
-  /** PRs being scored for merge confidence, so a slow score isn't started twice. */
   private scoring = new Set<number>()
 
   constructor(
@@ -313,7 +282,6 @@ export class BoardService {
   ) {
     const c = this.storedConn()
     if (c) this.tracker = this.trackerFor(c)
-    // Steps cut off when Cloth closed wait for the user to resume them.
     const pipes = this.pipes()
     let changed = false
     for (const p of Object.values(pipes))
@@ -325,7 +293,6 @@ export class BoardService {
     if (changed) this.ctx.kv.set(K_PIPES, pipes)
   }
 
-  /** Start syncing in the background (the app calls this once it's up). */
   start(): void {
     if (this.timer) return
     this.timer = setInterval(() => void this.sync().catch(() => undefined), SYNC_MS)
@@ -338,8 +305,6 @@ export class BoardService {
     for (const a of this.running.values()) a.abort()
   }
 
-  // ---- Connection ----
-
   private storedConn(): StoredConn | null {
     return this.ctx.kv.get<StoredConn | null>(K_CONN, null)
   }
@@ -349,7 +314,6 @@ export class BoardService {
     return makeTracker({ ...c, kind: c.kind, token: this.ctx.secrets.decrypt(Buffer.from(c.token, 'base64')) })
   }
 
-  /** The connected board is a Cloth board (everything on this PC). */
   private isLocal(): boolean {
     return this.tracker?.kind === 'cloth'
   }
@@ -358,12 +322,10 @@ export class BoardService {
     return this.isLocal() ? (this.tracker as LocalTracker) : null
   }
 
-  /** Cloth may change the tracker's tickets: always on a Cloth board, else when the project allows ticket updates. */
   private writes(s: BoardProjectSettings): boolean {
     return this.isLocal() || s.trackerUpdates
   }
 
-  /** A comment on the ticket, when Cloth may write to it; failures are only logged. */
   private async note(p: BoardProject, t: RawTicket, s: BoardProjectSettings, text: string): Promise<void> {
     if (!this.tracker || !this.writes(s)) return
     await this.tracker.comment(p, t, text).catch((err) => this.ctx.log('boards', `couldn't comment on ${t.key}: ${errorMessage(err)}`))
@@ -377,7 +339,6 @@ export class BoardService {
     try {
       host = new URL(c.baseUrl).host
     } catch {
-      /* keep the raw value */
     }
     return { kind: c.kind, baseUrl: c.baseUrl, workspace: c.workspace, email: c.email, label: `${host} · ${this.projects.length} project${this.projects.length === 1 ? '' : 's'}` }
   }
@@ -386,7 +347,6 @@ export class BoardService {
     let tracker: Tracker
     let stored: StoredConn
     if (input.kind === 'cloth') {
-      // Nothing to check: the board lives in Cloth's own storage. A first board gets a project to start in.
       tracker = localTracker(this.ctx.kv)
       if (!(await tracker.projects()).length) await tracker.createProject!('My board')
       stored = { kind: 'cloth', baseUrl: '', token: '' }
@@ -401,7 +361,6 @@ export class BoardService {
       stored = { ...config, token: Buffer.from(this.ctx.secrets.encrypt(config.token)).toString('base64') }
     }
     const projects = await tracker.projects()
-    // One tracker at a time: whatever was running on the old one stops.
     for (const a of this.running.values()) a.abort()
     this.running.clear()
     this.queue = []
@@ -429,8 +388,6 @@ export class BoardService {
     this.changed()
   }
 
-  // ---- Projects and settings ----
-
   private projectId(): string | null {
     return this.ctx.kv.get<string | null>(K_PROJECT, null)
   }
@@ -446,7 +403,6 @@ export class BoardService {
   private settingsFor(projectId: string): BoardProjectSettings {
     const all = this.ctx.kv.get<Record<string, BoardProjectSettings>>(K_SETTINGS, {})
     const saved = all[this.skey(projectId)] as Partial<BoardProjectSettings> | undefined
-    // A Cloth board's states are its stages, so its map is fixed.
     const stateMap = this.isLocal()
       ? { ...LOCAL_STATE_MAP }
       : ({ ...defaultStateMap(this.states.get(projectId) ?? []), ...Object.fromEntries(Object.entries(saved?.stateMap ?? {}).filter(([, v]) => v)) } as BoardProjectSettings['stateMap'])
@@ -461,14 +417,12 @@ export class BoardService {
       checkFixes: clamp(saved?.checkFixes, 0, 5, CHECK_FIXES),
       feedbackRounds: clamp(saved?.feedbackRounds, 0, 5, FEEDBACK_ROUNDS),
       prReplies: saved?.prReplies === true,
-      // Auto-merge needs a pull request to merge.
       autoMerge: git === 'pr' && saved?.autoMerge === true,
       agents: saved?.agents ?? { planner: null, reviewer: null, implementer: null },
       commands: saved?.commands ?? DEFAULT_COMMANDS
     }
   }
 
-  /** A new project on a Cloth board, shown at once. `key` prefixes its tickets (KEY-1); suggested from the name when left out. */
   async createProject(name: string, key?: string): Promise<BoardOverview> {
     const local = this.local()
     if (!local) throw new Error('Make projects in Plane or Jira itself; Cloth makes projects only on a Cloth board')
@@ -486,7 +440,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Rename a project on a Cloth board. Its ticket keys stay as they are. */
   async renameProject(id: string, name: string): Promise<BoardOverview> {
     const local = this.local()
     if (!local) throw new Error('Rename projects in Plane or Jira itself')
@@ -499,10 +452,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /**
-   * Change a Cloth board project's ticket key. Its tickets are renamed to match (MB-3 → WEB-3), and so are
-   * the agents' records of them; branches and copies already made keep their names.
-   */
   async setProjectKey(id: string, key: string): Promise<BoardOverview> {
     const local = this.local()
     if (!local) throw new Error('Change ticket keys in Plane or Jira itself')
@@ -527,7 +476,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Delete a project from a Cloth board with its tickets: agents on them stop and copies holding their changes go. */
   async deleteProject(id: string): Promise<BoardOverview> {
     const local = this.local()
     if (!local) throw new Error('Delete projects in Plane or Jira itself')
@@ -551,7 +499,6 @@ export class BoardService {
     this.projects = this.projects.filter((p) => p.id !== id)
     this.raw.delete(id)
     this.states.delete(id)
-    // A board always has somewhere to put tickets.
     if (!this.projects.length) this.projects = [await local.createProject!('My board')]
     if (this.projectId() === id || !this.project()) this.ctx.kv.set(K_PROJECT, this.projects[0].id)
     await this.sync()
@@ -581,19 +528,12 @@ export class BoardService {
     return this.overview()
   }
 
-  // ---- Chat projects ----
-
-  /** Links to boards on the connected tracker, for chat projects that still exist. */
   links(): Record<string, BoardLink> {
     const kind = this.storedConn()?.kind
     const all = this.ctx.kv.get<Record<string, BoardLink>>(K_LINKS, {})
     return Object.fromEntries(Object.entries(all).filter(([id, l]) => l.kind === kind && this.deps.projects.find(id)))
   }
 
-  /**
-   * Link a chat project to the tracker project with the same name (any case), making one in Plane when
-   * there is none. The board's code folder starts as the chat project's folder, and the board is shown.
-   */
   async linkChatProject(chatProjectId: string): Promise<BoardLink> {
     const cp = this.deps.projects.get(chatProjectId)
     const conn = this.storedConn()
@@ -622,8 +562,6 @@ export class BoardService {
     this.ctx.kv.set(K_LINKS, all)
     this.changed()
   }
-
-  // ---- Sync ----
 
   async sync(): Promise<void> {
     if (this.syncing) return this.syncing
@@ -657,7 +595,6 @@ export class BoardService {
     this.changed()
   }
 
-  /** Changes made in the tracker come back: a ticket moved to the Requirements state waits there for you to resume it; one moved to the merged state is done. */
   private async reconcile(p: BoardProject, tickets: RawTicket[]): Promise<void> {
     const s = this.settingsFor(p.id)
     const pipes = this.pipes()
@@ -670,8 +607,6 @@ export class BoardService {
         pipe.status = 'done'
         changed = true
       } else if (this.writes(s) && t.stateId === s.stateMap.req && STAGES.indexOf(pipe.stage) > STAGES.indexOf('req') && pipe.stage !== 'pr') {
-        // Only when Cloth moves tickets itself: with updates off the tracker's state stays where it was, so it says nothing.
-        // Anyone with access to the tracker can move a ticket, so agents don't start again on their own: it waits for you.
         Object.assign(pipe, { stage: 'req', status: 'needsYou', note: 'Moved back to Requirements in the tracker. Resume to write the requirements again.', activity: undefined, review: undefined, sendBacks: 0, updatedAt: Date.now() })
         changed = true
       }
@@ -694,7 +629,6 @@ export class BoardService {
         const state = states.find((s) => s.id === t.stateId)
         if (pipe?.status === 'done') continue
         if (!pipe && (state?.group === 'completed' || state?.group === 'cancelled' || t.stateId === settings.stateMap.merged)) continue
-        // Without agents, the column comes from the tracker state (the first stage mapped to it).
         const mapped = STAGES.find((st) => settings.stateMap[st] === t.stateId)
         const stage: Stage = pipe?.stage ?? mapped ?? (state?.group === 'started' ? 'build' : 'new')
         const linkedPr = pipe?.pr ? null : (this.prLinks.get(p.id)?.get(t.id) ?? null)
@@ -709,8 +643,6 @@ export class BoardService {
     const { projectId: _p, key: _k, title: _t, ...rest } = p
     return rest
   }
-
-  // ---- Tickets ----
 
   async createTicket(input: NewTicketInput): Promise<BoardOverview> {
     const t = this.tracker
@@ -730,7 +662,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Hand an existing ticket to agents; its description (or the goal in it) is the goal. */
   handToAgents(ticketId: string, agents?: Partial<BoardAgents>): BoardOverview {
     const p = this.project()
     const t = p && this.raw.get(p.id)?.find((x) => x.id === ticketId)
@@ -757,15 +688,12 @@ export class BoardService {
   resume(ticketId: string): BoardOverview {
     const pipe = this.pipes()[this.pkey(ticketId)]
     if (!pipe) throw new Error('Agents aren\'t on for this ticket')
-    // Built without a PR: nothing runs any more; the changes wait to be applied or the ticket marked done.
     if (pipe.stage === 'pr' && pipe.local) return this.overview()
     if (pipe.stage === 'pr' && !pipe.fixing && !pipe.responding) {
-      // Nothing to rerun: the PR is open; go back to watching its checks.
       this.update(ticketId, { status: 'running', note: undefined })
       void this.sync()
       return this.overview()
     }
-    // A ticket stopped after review sent it back twice gets one more round.
     this.update(ticketId, { status: 'queued', note: undefined, sendBacks: pipe.status === 'needsYou' && pipe.stage === 'req' ? 0 : pipe.sendBacks })
     this.enqueue(ticketId)
     return this.overview()
@@ -775,7 +703,6 @@ export class BoardService {
     return this.ctx.kv.get<Record<string, TicketDetailsEdit>>(K_DETAILS, {})[`${projectId}:${ticketId}`] ?? {}
   }
 
-  /** A ticket's details: the tracker's, the gaps inferred from the code folder, and your edits over both. */
   async details(ticketId: string): Promise<TicketDetails> {
     const p = this.project()
     const t = p && this.raw.get(p.id)?.find((x) => x.id === ticketId)
@@ -785,7 +712,6 @@ export class BoardService {
     return ticketDetails({ title: t.title, description: t.description, pipeline: pipe ? this.publicPipe(pipe) : null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, ticketId) })
   }
 
-  /** Correct a ticket's details. A field set to undefined goes back to the tracker's or the inferred one. */
   async editDetails(ticketId: string, edit: TicketDetailsEdit): Promise<TicketDetails> {
     const p = this.project()
     if (!p) throw new Error('No project is open')
@@ -806,7 +732,6 @@ export class BoardService {
     return this.details(ticketId)
   }
 
-  /** Whether gh is installed, and the GitHub account it is signed in to. */
   async github(): Promise<{ installed: boolean; user: string | null }> {
     try {
       const user = (await exec('gh', ['api', 'user', '-q', '.login'], process.cwd(), 15_000)).trim()
@@ -816,7 +741,6 @@ export class BoardService {
     }
   }
 
-  /** Open pull requests in the code folder's repository that name a ticket's key in their title or branch. */
   private async linkPrs(p: BoardProject, tickets: RawTicket[]): Promise<void> {
     const s = this.settingsFor(p.id)
     if (!s.repo || !existsSync(s.repo) || !inGitRepo(s.repo) || !tickets.length) return
@@ -824,7 +748,6 @@ export class BoardService {
     try {
       prs = JSON.parse(await exec('gh', ['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,headRefName,url,isDraft,reviewDecision,statusCheckRollup'], s.repo, 30_000))
     } catch {
-      // No gh, not signed in, or no GitHub remote: nothing to link.
       this.prLinks.delete(p.id)
       return
     }
@@ -841,7 +764,6 @@ export class BoardService {
     this.prLinks.set(p.id, links)
   }
 
-  /** Score a PR's latest commit for merge confidence, in the background (it reads the diff and blames it). */
   private scorePr(ticketId: string, repo: string, number: number, sha: string): void {
     if (this.scoring.has(number)) return
     this.scoring.add(number)
@@ -854,7 +776,6 @@ export class BoardService {
       .finally(() => this.scoring.delete(number))
   }
 
-  /** Queue an agent to read the PR's comments and reviews again, all of them, and answer or change the code. */
   answerFeedback(ticketId: string): BoardOverview {
     const pipe = this.pipes()[this.pkey(ticketId)]
     if (!pipe || pipe.stage !== 'pr' || !pipe.pr) throw new Error('This ticket has no open pull request')
@@ -864,7 +785,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Queue an agent to fix the PR's failing checks and push to the same PR. */
   fixChecks(ticketId: string): BoardOverview {
     const pipe = this.pipes()[this.pkey(ticketId)]
     if (!pipe || pipe.stage !== 'pr' || !pipe.pr) throw new Error('This ticket has no open pull request')
@@ -874,7 +794,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Take agents off a ticket; it stays in the tracker as it is. */
   stopAgents(ticketId: string): BoardOverview {
     this.running.get(ticketId)?.abort()
     this.queue = this.queue.filter((q) => q !== ticketId)
@@ -885,7 +804,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** The ticket and its project, with its pipeline when agents are on. */
   private find(ticketId: string): { p: BoardProject; t: RawTicket; s: BoardProjectSettings; pipe: StoredPipe | null } {
     const pipe = this.pipes()[this.pkey(ticketId)] ?? null
     const p = this.project(pipe?.projectId ?? this.projectId())
@@ -894,10 +812,6 @@ export class BoardService {
     return { p, t, s: this.settingsFor(p.id), pipe }
   }
 
-  /**
-   * Copy a ticket's finished changes into the project's code folder as uncommitted changes (from its worktree,
-   * or from its local branch), then mark it done. Refuses, changing nothing, when they don't apply cleanly.
-   */
   async applyChanges(ticketId: string): Promise<BoardOverview> {
     const { p, t, s, pipe } = this.find(ticketId)
     const local = pipe?.local
@@ -936,7 +850,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Change a ticket's goal: what the planner works from. Written to the ticket too when Cloth may update it. */
   async setGoal(ticketId: string, goal: string): Promise<BoardOverview> {
     const { p, t, s, pipe } = this.find(ticketId)
     const text = goal.trim()
@@ -953,7 +866,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Mark a ticket built without a PR done. Its worktree (and uncommitted changes) goes; a local branch stays. */
   async finish(ticketId: string): Promise<BoardOverview> {
     const { p, t, s, pipe } = this.find(ticketId)
     if (!pipe?.local) throw new Error('Only a ticket built without a pull request is marked done here; a PR finishes when it merges')
@@ -976,7 +888,6 @@ export class BoardService {
     if (root) await git(root, ['worktree', 'prune']).catch(() => undefined)
   }
 
-  /** Close a ticket on a Cloth board: it moves to Done and leaves the board; agents on it stop. */
   async closeTicket(ticketId: string): Promise<BoardOverview> {
     const local = this.local()
     if (!local) throw new Error('Close tickets in the tracker itself')
@@ -991,7 +902,6 @@ export class BoardService {
     return this.overview()
   }
 
-  /** Delete a ticket from a Cloth board, with its agents' record and any worktree holding its changes. */
   async deleteTicket(ticketId: string): Promise<BoardOverview> {
     const local = this.local()
     if (!local) throw new Error('Delete tickets in the tracker itself')
@@ -1007,8 +917,6 @@ export class BoardService {
     this.changed()
     return this.overview()
   }
-
-  // ---- Pipeline ----
 
   private pkey(ticketId: string): string {
     return `${this.storedConn()?.kind ?? 'none'}:${ticketId}`
@@ -1050,7 +958,6 @@ export class BoardService {
     }
   }
 
-  /** Run the ticket's stages until it reaches a PR, waits for the user, or fails. */
   private async drive(ticketId: string, signal: AbortSignal): Promise<void> {
     for (let guard = 0; guard < 12 && !signal.aborted; guard++) {
       const pipe = this.pipes()[this.pkey(ticketId)]
@@ -1100,7 +1007,6 @@ export class BoardService {
     return { model, system, saved }
   }
 
-  /** Reads the code; with `web`, also searches the web and fetches pages (docs, READMEs, registry pages). */
   private readScope(repo: string | null, saved: ReturnType<AgentService['find']>, web = false): ToolScope {
     const base: ToolScope = { collectionIds: [], skillsEnabled: false, webEnabled: web, customTools: false, workspace: repo && existsSync(repo) ? repo : null, fileAccess: 'read', permissions: () => 'manual', autoApprove: () => 'none', codeIntel: false }
     return saved ? { ...agentScope(saved, base), fileAccess: 'read', shell: false, codeIntel: false, autoApprove: () => 'none', ...(web ? { webEnabled: true } : {}) } : base
@@ -1124,7 +1030,6 @@ export class BoardService {
   private async plan(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
     this.update(t.id, { activity: 'Researching the ticket' })
     const revise = pipe.review?.verdict === 'revise' ? `\n\nThe reviewer sent the last version back:\n${pipe.review.notes}\n\nThe last version:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}${pipe.research?.notes.length ? `\n\nWhat you found last time:\n${pipe.research.notes.map((r) => `- ${r}`).join('\n')}` : ''}` : ''
-    // The full ticket, not just the goal: links, examples and notes people wrote in it are part of what to research.
     const ticket = t.description.trim() && t.description.trim() !== pipe.goal.trim() ? `\n\nThe ticket as written in the tracker:\n${t.description.trim()}` : ''
     const facts = await ticketDetails({ title: t.title, description: t.description, pipeline: null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, t.id) }).catch(() => null)
     const known = facts ? detailsBrief(facts) : ''
@@ -1139,7 +1044,6 @@ export class BoardService {
     const type = String(out?.type ?? '').trim().toLowerCase()
     const commit = { type: COMMIT_TYPES.includes(type) ? type : 'feat', subject: String(out?.summary ?? '').trim().slice(0, 72) || t.title }
     this.update(t.id, { research, commit })
-    // With ticket updates off the requirements stay in Cloth (on the pipeline), and the ticket keeps its description.
     if (this.writes(s)) {
       await this.tracker!.setDescription(p, t, describe(pipe.goal, requirements, outOfScope))
       t.description = describe(pipe.goal, requirements, outOfScope)
@@ -1147,7 +1051,6 @@ export class BoardService {
     this.update(t.id, { requirements, outOfScope, stage: 'rev', activity: undefined })
   }
 
-  /** False when the ticket went back to the planner too often and now waits for the user. */
   private async review(p: BoardProject, t: RawTicket, pipe: StoredPipe, signal: AbortSignal): Promise<boolean> {
     this.update(t.id, { activity: 'Reviewing' })
     const s = this.settingsFor(p.id)
@@ -1159,7 +1062,6 @@ export class BoardService {
     await this.note(p, t, s, verdict === 'approve' ? `Cloth review: the requirements match the goal. Approved.${notes ? `\n${notes}` : ''}` : `Cloth review: sent back to the planner.\n${notes}`)
     if (verdict === 'approve') {
       if (s.approveRequirements) {
-        // The person reads the requirements before any code is written; Resume starts the build.
         this.update(t.id, { review: { verdict, notes }, stage: 'build', status: 'needsYou', note: 'The reviewer approved the requirements. Check them, then resume to build.', activity: undefined })
         return false
       }
@@ -1182,10 +1084,8 @@ export class BoardService {
       throw Object.assign(new Error('no repo'), { quiet: true })
     }
     const root = await repoRoot(s.repo)
-    // Not a git repository: build in a copy of the folder instead of a worktree (nothing is committed).
     if (!root) return this.buildInCopy(p, t, s, pipe, signal)
     const base = (await gitRun(root, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-    // Without commits the worktree is detached: no branch is made, and the changes stay uncommitted in it.
     const branch = s.git === 'none' ? undefined : (pipe.branch ?? `boards/${t.key.toLowerCase()}`)
     this.update(t.id, { branch, activity: 'Setting up the worktree' })
     const dir = await this.worktree(root, branch ?? null, base, t.key)
@@ -1224,7 +1124,6 @@ export class BoardService {
     await gitRun(dir, ['add', '-A'])
     const changed = (await gitRun(dir, ['status', '--porcelain'])).trim()
     if (!changed && !(await gitRun(dir, ['log', `${base}..HEAD`, '--oneline'])).trim()) throw new Error('The implementer finished without changing anything. Resume to try again.')
-    // One commit for the feature: commits from earlier runs that never left this PC are folded into it.
     const pushed = branch ? (await git(root, ['ls-remote', '--exit-code', '--heads', 'origin', branch])).code === 0 : false
     if (!pushed) {
       const fork = (await gitRun(dir, ['merge-base', base, 'HEAD'])).trim()
@@ -1232,7 +1131,6 @@ export class BoardService {
     }
     if ((await gitRun(dir, ['status', '--porcelain'])).trim()) await gitRun(dir, ['commit', '-m', commitMessage(done, t)])
     if (s.git === 'commit' || !branch) {
-      // Nothing leaves this PC: the commit stays on the local branch, and the worktree goes (the branch keeps it).
       await git(root, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
       this.update(t.id, { stage: 'pr', status: 'needsYou', local: { mode: 'commit', base, branch }, note: `Committed to the local branch ${branch}. Nothing was pushed. Apply the changes to your code folder, or merge the branch yourself.`, activity: undefined })
       await this.moveTo(p, t, s, 'pr')
@@ -1247,7 +1145,6 @@ export class BoardService {
     let url = ''
     try {
       url = (await exec('gh', ['pr', 'view', branch, '--json', 'url', '-q', '.url'], dir)).trim()
-      // An open PR from an earlier run: bring its title and description up to date.
       await exec('gh', ['pr', 'edit', branch, '--title', prTitle(t), '--body', body], dir).catch((err) => this.ctx.log('boards', `couldn't update the PR for ${t.key}: ${errorMessage(err)}`))
     } catch {
       url = (await exec('gh', ['pr', 'create', '--base', base, '--head', branch, '--title', prTitle(t), '--body', body], dir)).trim().split('\n').pop() ?? ''
@@ -1262,12 +1159,10 @@ export class BoardService {
     this.update(t.id, { status: s.autoMerge ? 'running' : 'needsYou', note: s.autoMerge ? undefined : 'Waiting for you to review and merge.' })
   }
 
-  /** Where a ticket's copy keeps the snapshot it was made from (beside the copy, never inside it). */
   private snapshotFile(dir: string): string {
     return `${dir}.snapshot.json`
   }
 
-  /** Build in a copy of a code folder that isn't a git repository; the changes wait there to be applied. */
   private async buildInCopy(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
     const repo = s.repo!
     const dir = join(this.ctx.dataDir, 'boards', 'worktrees', `${this.storedConn()?.kind ?? 'none'}-${t.key.toLowerCase()}`)
@@ -1299,9 +1194,7 @@ export class BoardService {
     await this.note(p, t, s, `Cloth built this ticket. ${files} file${files === 1 ? '' : 's'} changed, in a copy of ${repo} at ${dir}.`)
   }
 
-  /** The ticket's worktree on `branch` (made from `start` when the branch doesn't exist yet). */
   private async worktree(root: string, branch: string | null, start: string, key: string): Promise<string> {
-    // Named by board kind too: a Cloth board's CL-1 and a Plane board's CL-1 are different tickets.
     const dir = join(this.ctx.dataDir, 'boards', 'worktrees', `${this.storedConn()?.kind ?? 'none'}-${key.toLowerCase()}`)
     if (!existsSync(dir)) {
       await mkdir(join(this.ctx.dataDir, 'boards', 'worktrees'), { recursive: true })
@@ -1311,21 +1204,15 @@ export class BoardService {
         await gitRun(root, exists ? ['worktree', 'add', dir, branch] : ['worktree', 'add', '-b', branch, dir, start])
       }
     } else if (branch && (await git(dir, ['symbolic-ref', '-q', 'HEAD'])).code !== 0) {
-      // Left detached by a run without commits, before the project allowed them: put its work on the branch.
       await gitRun(dir, ['checkout', '-B', branch])
     }
     return dir
   }
 
-  /**
-   * Installs the dependencies in a fresh worktree, so agents can run the tests and add packages properly.
-   * Returns a line for the agent's prompt when that failed ('' otherwise); failing doesn't stop the run.
-   */
   private async installDeps(worktree: string, project: string, key: string, onActivity: (a: string) => void): Promise<string> {
     const dir = installCommand(project) ? project : project !== worktree && installCommand(worktree) ? worktree : null
     const c = dir && installCommand(dir)
     if (!dir || !c) return ''
-    // node_modules mustn't reach the commit (`git add -A`) even where the project doesn't ignore it.
     if (inGitRepo(dir) && (await git(dir, ['check-ignore', '-q', 'node_modules'])).code !== 0) {
       const exclude = (await gitRun(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'])).trim()
       await mkdir(dirname(exclude), { recursive: true })
@@ -1342,15 +1229,12 @@ export class BoardService {
     }
   }
 
-  /** The implementer edits files in its worktree and runs only the project's allowed commands. */
   private writeScope(workspace: string, s: BoardProjectSettings, saved: ReturnType<AgentService['find']>): ToolScope {
-    // No commands at all stays no shell; otherwise the package manager comes too.
     const commandAllow = s.commands.length ? [...new Set([...s.commands, ...PACKAGE_COMMANDS])] : []
     const scope: ToolScope = { collectionIds: [], skillsEnabled: true, webEnabled: false, customTools: false, workspace, fileAccess: 'write', shell: true, commandAllow, permissions: () => 'manual', autoApprove: () => 'edits', codeIntel: false }
     return saved ? { ...agentScope(saved, scope), fileAccess: 'write', shell: true, commandAllow, autoApprove: () => 'edits', codeIntel: false } : scope
   }
 
-  /** The failing checks' logs (GitHub Actions jobs; other checks give only their name and link), tails only. */
   private async checkLogs(checks: FailedCheck[], root: string): Promise<(FailedCheck & { log: string })[]> {
     let budget = 40_000
     const out: (FailedCheck & { log: string })[] = []
@@ -1372,7 +1256,6 @@ export class BoardService {
     return out
   }
 
-  /** An agent fixes the PR's failing checks in a worktree on its branch, then Cloth pushes to the same PR. */
   private async fix(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
     const pr = pipe.pr!
     if (!s.repo || !existsSync(s.repo)) {
@@ -1387,7 +1270,6 @@ export class BoardService {
     if (view.state !== 'OPEN') throw new Error(`PR #${pr.number} is ${view.state.toLowerCase()}, so there's nothing to fix`)
     const failed = failedChecks(view.statusCheckRollup ?? [])
     if (!failed.length) {
-      // Fixed in the meantime (or re-run and passed): back to watching.
       this.update(t.id, { fixing: false, status: 'running', note: undefined, activity: undefined, pr: { ...pr, failing: [] } })
       return
     }
@@ -1395,7 +1277,6 @@ export class BoardService {
     this.update(t.id, { pr: { ...pr, failing: failed.map((c) => c.name), fixedSha: view.headRefOid }, activity: 'Setting up the worktree' })
     await gitRun(root, ['fetch', 'origin', branch])
     const dir = await this.worktree(root, branch, `origin/${branch}`, t.key)
-    // Pick up anything pushed to the branch since (a person's commits, an earlier fix).
     await gitRun(dir, ['merge', '--ff-only', `origin/${branch}`]).catch(() => {
       throw new Error(`The local ${branch} branch has commits GitHub doesn't, so Cloth won't push over it. Sync the branch, then fix the checks again.`)
     })
@@ -1437,7 +1318,6 @@ export class BoardService {
     this.update(t.id, { fixing: false, status: 'running', note: undefined, activity: undefined, pr: { ...latest, checks: 'pending', failing: [], fixes } })
   }
 
-  /** Inline review comments on a PR (`gh api`; none when it can't read them). */
   private async inlineComments(repo: string, number: number): Promise<GhInlineComment[]> {
     try {
       return JSON.parse(await exec('gh', ['api', `repos/{owner}/{repo}/pulls/${number}/comments?per_page=100`], repo, 30_000)) as GhInlineComment[]
@@ -1447,11 +1327,6 @@ export class BoardService {
     }
   }
 
-  /**
-   * An agent reads the PR's new comments and reviews in a worktree on its branch: it changes the code where they need
-   * it (Cloth commits and pushes to the same PR), answers questions, and says why when no change is needed. Cloth
-   * posts its replies on the PR.
-   */
   private async respond(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
     const pr = pipe.pr!
     if (!s.repo || !existsSync(s.repo)) {
@@ -1523,7 +1398,6 @@ export class BoardService {
     else this.update(t.id, { responding: false, status: 'running', note: undefined, activity: undefined, pr: next })
   }
 
-  /** Experimental: a code review of the diff, then GitHub's auto-merge (it merges once required checks pass). */
   private async tryAutoMerge(p: BoardProject, t: RawTicket, root: string, base: string, branch: string, signal: AbortSignal): Promise<void> {
     const pipe = this.pipes()[this.pkey(t.id)]
     if (!pipe?.pr) return
@@ -1544,17 +1418,14 @@ export class BoardService {
     }
   }
 
-  /** Checks and merges for open PRs; a merged PR moves the ticket to the merged state, failed checks go to a fixer. */
   private async checkPrs(p: BoardProject): Promise<void> {
     const s = this.settingsFor(p.id)
     if (!s.repo || !existsSync(s.repo)) return
     for (const [k, pipe] of Object.entries(this.pipes())) {
-      // A fix in progress owns the PR until it pushes.
       if (pipe.projectId !== p.id || pipe.stage !== 'pr' || !pipe.pr || pipe.status === 'done' || pipe.fixing || pipe.responding) continue
       const id = k.slice(k.indexOf(':') + 1)
       try {
         const v = JSON.parse(await exec('gh', ['pr', 'view', String(pipe.pr.number), '--json', 'state,headRefOid,statusCheckRollup,reviewDecision,comments,reviews'], s.repo, 30_000)) as GhPrView & { state: string; headRefOid?: string; statusCheckRollup?: RollupCheck[]; reviewDecision?: string }
-        // Read again: a step may have changed the ticket while GitHub answered.
         const cur = this.pipes()[k]
         if (!cur?.pr || cur.fixing || cur.responding || this.running.has(id)) continue
         const roll = v.statusCheckRollup ?? []
@@ -1564,7 +1435,6 @@ export class BoardService {
         const pr: NonNullable<TicketPipeline['pr']> = { ...cur.pr, checks, failing: failed.map((c) => c.name), review: reviewOf(v.reviewDecision) }
         if (v.state === 'OPEN' && v.headRefOid && cur.pr.confidence?.sha !== v.headRefOid) this.scorePr(id, s.repo, cur.pr.number, v.headRefOid)
         const raw = this.raw.get(p.id)?.find((t) => t.id === id)
-        // PRs opened before Cloth read comments start from now, so old threads aren't answered twice.
         const since = cur.pr.feedbackAt ?? Date.now()
         if (cur.pr.feedbackAt === undefined) pr.feedbackAt = since
         const fresh = v.state === 'OPEN' ? newSince(prFeedback(v, reviewedSince(v, since) ? await this.inlineComments(s.repo, pr.number) : []), since) : []

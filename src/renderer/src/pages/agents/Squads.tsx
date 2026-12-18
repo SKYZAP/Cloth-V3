@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CaretRight, ChatsCircle, Flask, Folder, Plus, Trash, UserMinus } from '@phosphor-icons/react'
@@ -9,24 +10,13 @@ import { leaveDraft } from '@/lib/drafts'
 import { Button, Input, Modal, Textarea, confirmAction } from '@/components/ui'
 import { AgentFace } from '@/components/AgentFace'
 
-/*
- * Squads (experimental): a team of agents, one per role, that runs Spec → Ship together. "Talk to squad" pitches a
- * feature: the product manager and business analyst grill you, the tech lead writes the spec, the developer builds
- * and QA reviews, each stage on its role's model. Estimate, Stand-up and Retro start chats with the squad.
- */
-
 function openChat(id: string): void {
-  try {
-    localStorage.setItem('cloth.chat', id)
-  } catch {
-    /* storage unavailable */
-  }
+  remember('cloth.chat', id)
   useApp.getState().setPage('chat')
 }
 
 type Start = { squad: Squad; mode: 'talk' | SquadRitual }
 
-/** Squads, in a dialog opened from the Agents page: each squad's stages and who leads them, and making a new one. */
 export function SquadsModal({ open, onClose, agents, onOpenAgent }: { open: boolean; onClose(): void; agents: Agent[]; onOpenAgent(id: string): void }) {
   const [squads, setSquads] = useState<Squad[] | null>(null)
   const [making, setMaking] = useState(false)
@@ -97,7 +87,6 @@ const STAGES: { id: keyof typeof STAGE_ROLES; title: string; does: string }[] = 
   { id: 'done', title: 'Done', does: 'Sums up what shipped and what’s left.' }
 ]
 
-/** A squad as its Spec → Ship stages: who leads each one and which model it runs on. */
 function SquadPipeline({ squad, agents, onManage, onStart, onOpenAgent, onChanged }: { squad: Squad; agents: Map<string, Agent>; onManage(): void; onStart(mode: Start['mode']): void; onOpenAgent(id: string): void; onChanged(): void }) {
   const byRole = new Map(squad.members.flatMap((m) => { const a = agents.get(m.agentId); return a ? [[m.role, a] as const] : [] }))
   const people = squad.members.flatMap((m) => agents.get(m.agentId) ?? [])
@@ -368,7 +357,6 @@ function StartWithSquad({ start, agents, onClose }: { start: Start; agents: Map<
   )
 }
 
-/** The squad around the pitch: who asks first (Grill's leads) lit, the rest by the stage they lead. */
 function Seats({ squad, agents }: { squad: Squad; agents: Map<string, Agent> }) {
   const stageOf = (r: SquadRole) => (Object.keys(STAGE_ROLES) as (keyof typeof STAGE_ROLES)[]).find((st) => STAGE_ROLES[st].includes(r))
   const first = new Set<SquadRole>(['pm', 'ba'])

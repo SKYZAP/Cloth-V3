@@ -15,9 +15,7 @@ const COMMIT_SYSTEM = `You write git commit messages. Given a diff, answer with 
 - if the change needs it, a blank line and a short body (what and why, wrapped at 72)
 No code fences, no quotes, no preamble.`
 
-/** Folders the Git panel doesn't look in for repositories: dependencies and build output. */
 const SKIP_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', 'out', 'target', 'bin', 'obj', '__pycache__', 'venv'])
-/** Path segments ignored by the live workspace file watcher so builds and git internals don't flood refreshes. */
 const WATCH_IGNORE = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.turbo', '.venv', 'venv', '__pycache__', 'target', '.cache', 'coverage'])
 
 function ignoredWatchPath(rel: string): boolean {
@@ -33,7 +31,6 @@ interface WorkspaceWatcher {
   refs: number
 }
 
-/** The chat side panel: the chat's files, its terminals and its folder's git state. */
 export class PanelService {
   private watchers = new Map<string, WorkspaceWatcher>()
 
@@ -50,7 +47,6 @@ export class PanelService {
     const folder = s.workspace && existsSync(s.workspace) ? s.workspace : null
     if (s.container && this.containers) {
       const copy = this.containers.copyDir(sessionId)
-      // Before the agent first runs, the copy doesn't exist yet: show the folder it will copy.
       return { path: existsSync(copy) ? copy : folder, container: existsSync(copy), folder }
     }
     return { path: folder, container: false, folder }
@@ -62,8 +58,6 @@ export class PanelService {
     return r.path
   }
 
-  /** Where git runs: the chat's real folder (a container's copy is reviewed with its own changes view), or one of
-   *  the repositories inside it (`repo`, a path relative to the folder, from `gitRepos`). */
   private gitDir(sessionId: string, repo?: string): string | null {
     const folder = this.root(sessionId).folder
     if (!folder) return null
@@ -94,12 +88,10 @@ export class PanelService {
     return readWorkspaceFile(this.files(sessionId), path)
   }
 
-  /** Absolute path of a workspace file (to open or reveal it on the desktop). */
   absolute(sessionId: string, path: string): string {
     return inside(this.files(sessionId), path)
   }
 
-  /** Start a debounced OS watcher on the chat's workspace folder so the Files sidebar stays up to date automatically. */
   watchFiles(sessionId: string): void {
     let root: string | null = null
     try {
@@ -173,25 +165,20 @@ export class PanelService {
     try {
       entry.watcher.close()
     } catch {
-      /* already closed */
     }
   }
 
-  // ─── Terminals ──────────────────────────────────────────────────────────────
   openTerminal(sessionId: string, size: { cols: number; rows: number }) {
     const s = this.chat.get(sessionId)
     return this.terminals.create({ sessionId, folder: this.root(sessionId).folder, container: s.container }, size)
   }
 
-  // ─── Git ────────────────────────────────────────────────────────────────────
   async gitStatus(sessionId: string, repo?: string): Promise<GitStatus> {
     const dir = this.gitDir(sessionId, repo)
     if (!dir) return { repo: false, root: null, branch: null, upstream: null, ahead: 0, behind: 0, files: [] }
     return gitStatus(dir)
   }
 
-  /** Every repository in the chat's folder: its own (the folder may sit inside one), and repos and submodules one or
-   *  two folders down (dependency, build and hidden folders are skipped). Each with its branch and change count. */
   async gitRepos(sessionId: string): Promise<GitRepo[]> {
     const folder = this.root(sessionId).folder
     if (!folder) return []
@@ -202,7 +189,6 @@ export class PanelService {
       for (const e of entries) {
         if (!e.isDirectory() || e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue
         const sub = join(dir, e.name)
-        // A repository, or a submodule (whose .git is a file).
         if (existsSync(join(sub, '.git'))) found.push(sub)
         await walk(sub, depth + 1)
       }
@@ -218,7 +204,6 @@ export class PanelService {
         return { path, name: path ? basename(dir) : basename(st.root), root: st.root, branch: st.branch, changes: st.files.length, ahead: st.ahead, behind: st.behind }
       })
     )
-    // A repository reached twice (the same top folder) is listed once.
     const seen = new Set<string>()
     return repos.filter((r): r is GitRepo => {
       if (!r || seen.has(r.root)) return false
@@ -227,7 +212,6 @@ export class PanelService {
     })
   }
 
-  /** `git init` in the chat's real folder (the same folder git status reads; never a container's copy). */
   async gitInit(sessionId: string): Promise<GitStatus> {
     const folder = this.root(sessionId).folder
     if (!folder) throw new Error('This chat has no folder')
@@ -305,7 +289,6 @@ export class PanelService {
     return this.gitStatus(sessionId, repo)
   }
 
-  /** A commit message for the staged changes (or all of them), written by the chat's model. */
   async commitMessage(sessionId: string, all: boolean, repo?: string): Promise<string> {
     const model = this.chat.get(sessionId).model
     if (!model) throw new Error('Pick a model for this chat first')

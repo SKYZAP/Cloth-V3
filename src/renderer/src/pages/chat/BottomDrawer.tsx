@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Cpu, PlugsConnected, TerminalWindow, X } from '@phosphor-icons/react'
+import { warn, warned } from '@shared/failures'
 import type { ChatSession, McpCallLog, McpStatus } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { useAutoScroll, useSyncEffect } from '@/lib/hooks'
 import { useHarness, type BottomDrawerTab } from '@/lib/harness'
 import { duration, preview } from '@/lib/format'
 
@@ -10,10 +12,6 @@ const Terminals = lazy(() => import('./Terminals').then((m) => ({ default: m.Ter
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-/**
- * Collapsible worktree-scoped Bottom Drawer (Ctrl+` or ⌘J).
- * Hosts persistent xterm.js Terminals alongside live Local Models (Lemonade) logs and MCP Calls.
- */
 export function BottomDrawer({
   session,
   onPickFolder
@@ -29,7 +27,7 @@ export function BottomDrawer({
   const setTab = useHarness((s) => s.setBottomTab)
 
   const [terminalMounted, setTerminalMounted] = useState(open && tab === 'terminal')
-  useEffect(() => {
+  useSyncEffect(() => {
     if (open && tab === 'terminal' && !terminalMounted) setTerminalMounted(true)
   }, [open, tab, terminalMounted])
 
@@ -46,7 +44,6 @@ export function BottomDrawer({
       )}
       style={open ? { height } : undefined}
     >
-      {/* Top drag-resize handle */}
       <div
         role="separator"
         aria-orientation="horizontal"
@@ -67,7 +64,6 @@ export function BottomDrawer({
         onDoubleClick={() => setHeight(220)}
       />
 
-      {/* Drawer header tabs */}
       <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
         <div role="tablist" aria-label="Bottom drawer tabs" className="flex items-center gap-1 overflow-x-auto">
           {(
@@ -108,7 +104,6 @@ export function BottomDrawer({
         </button>
       </div>
 
-      {/* Tab bodies: Terminal stays mounted once opened so running shells survive tab switches & hides */}
       <div className="relative min-h-0 flex-1 overflow-hidden bg-bg">
         {terminalMounted && (
           <div className={clsx('absolute inset-0', !(open && tab === 'terminal') && 'invisible pointer-events-none')}>
@@ -135,7 +130,7 @@ function LocalLogsPane() {
   const [status, setStatus] = useState<string>('Checking Lemonade Server…')
   const boxRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
+  useSyncEffect(() => {
     let live = true
     void api.lemonade
       .status()
@@ -143,11 +138,13 @@ function LocalLogsPane() {
         if (!live) return
         setStatus(s.state === 'running' ? `Lemonade Server · port ${s.port}${s.loadedModels.length ? ` · ${s.loadedModels.length} loaded` : ''}` : s.installed ? 'Lemonade Server stopped' : 'Lemonade Server not installed')
       })
-      .catch(() => live && setStatus('Local server unavailable'))
+      .catch((err) => {
+        warn('reading lemonade server status', err)
+        if (live) setStatus('Local server unavailable')
+      })
     void api.lemonade
       .logs()
-      .then((l) => live && setLines(l.slice(-400)))
-      .catch(() => undefined)
+      .then((l) => live && setLines(l.slice(-400)), warned('reading lemonade logs'))
     return () => {
       live = false
     }
@@ -161,9 +158,7 @@ function LocalLogsPane() {
     }
   })
 
-  useEffect(() => {
-    if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight
-  }, [lines.length])
+  useAutoScroll(boxRef, [lines.length])
 
   return (
     <div ref={boxRef} className="h-full overflow-y-auto p-3 font-mono text-caption leading-relaxed text-muted">
@@ -185,10 +180,10 @@ function McpCallsPane() {
   const [status, setStatus] = useState<McpStatus | null>(null)
   const [outCalls, setOutCalls] = useState<McpCallLog[]>([])
 
-  useEffect(() => {
+  useSyncEffect(() => {
     let live = true
-    void api.mcp.status().then((s) => live && setStatus(s), () => undefined)
-    void api.mcp.externalCalls().then((c) => live && setOutCalls(c), () => undefined)
+    void api.mcp.status().then((s) => live && setStatus(s), warned('reading MCP status'))
+    void api.mcp.externalCalls().then((c) => live && setOutCalls(c), warned('reading MCP calls'))
     return () => {
       live = false
     }

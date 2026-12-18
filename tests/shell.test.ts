@@ -8,10 +8,10 @@ import { buildWorkspaceTools, runAsCall, type ApprovalService } from '../src/mai
 import type { PendingApproval, TerminalEvent } from '../src/shared/types'
 import { TerminalService } from '../src/main/panel/terminals'
 import type { Ctx } from '../src/main/core/context'
+import { wait } from '@shared/time'
 
 const win = process.platform === 'win32'
 const SHELL = win ? 'powershell' : 'bash'
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 describe('Git Bash on Windows', () => {
   const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local', SystemRoot: 'C:\\Windows' }
@@ -30,7 +30,6 @@ describe('Git Bash on Windows', () => {
     const where = (p: string) => (p === 'bash.exe' ? ['C:\\Windows\\System32\\bash.exe', 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\bash.exe'] : [])
     expect(findGitBash({ env, exists: () => true, where: (p) => (p === 'git.exe' ? [] : where(p)) }) ?? null).not.toMatch(/System32|WindowsApps/i)
     expect(findGitBash({ env, exists: (p) => /System32|WindowsApps/i.test(p), where })).toBeNull()
-    // A bash.exe on PATH that is a real Git Bash (MSYS2, a portable Git) is fine.
     expect(findGitBash({ env, exists: (p) => p === 'E:\\PortableGit\\usr\\bin\\bash.exe', where: (p) => (p === 'bash.exe' ? ['E:\\PortableGit\\usr\\bin\\bash.exe'] : []) })).toBe('E:\\PortableGit\\usr\\bin\\bash.exe')
   })
 })
@@ -66,7 +65,6 @@ describe('the folder report after a command', () => {
   })
 })
 
-/** Approvals that record what was asked and answer with `decision`. */
 function approvals(decision: 'allow' | 'deny' = 'deny') {
   const asked: Omit<PendingApproval, 'id' | 'createdAt'>[] = []
   const svc = { request: async (a: Omit<PendingApproval, 'id' | 'createdAt'>) => (asked.push(a), decision) } as unknown as ApprovalService
@@ -122,7 +120,6 @@ describe('the shell keeps its folder between commands', () => {
     expect(shellCwd.get(s)).toBe('sub')
     const out = await run(t, SHELL, { command: win ? 'Get-Content marker.txt' : 'cat marker.txt' })
     expect(out).toContain('in sub')
-    // A new set of tools (the next turn) is still there.
     const again = await run(tools(root, s), SHELL, { command: win ? '(Get-Location).Path' : 'pwd' })
     expect(again.replace(/\\/g, '/')).toMatch(/\/sub\s*$/)
   }, 60_000)
@@ -137,7 +134,6 @@ describe('the shell keeps its folder between commands', () => {
     expect(out).toContain('outside the workspace')
     expect(shellCwd.get(s)).toBeNull()
     const here = await run(t, SHELL, { command: win ? '(Get-Location).Path' : 'pwd' })
-    // The root as given or its real path: Windows may print the long form of an 8.3 name, macOS /var or /private/var.
     const norm = (p: string) => p.trim().replace(/\\/g, '/').toLowerCase()
     expect([norm(root), norm(realpathSync.native(root))].some((r) => norm(here).includes(r))).toBe(true)
     expect(here.replace(/\\/g, '/')).not.toMatch(/\/sub\s*$/)
@@ -158,10 +154,8 @@ describe('the shell keeps its folder between commands', () => {
     const { asked, svc } = approvals('deny')
     const t = tools(root, s, { approvals: svc, manual: true })
     const del = win ? 'Remove-Item -Recurse -Force ../x' : 'rm -rf ../x'
-    // From the root, ../x is outside the workspace: it asks (and is declined).
     expect(await run(t, SHELL, { command: del })).toContain('declined')
     expect(asked).toHaveLength(1)
-    // From sub, ../x is the workspace's own x: no question, and it is gone.
     await run(t, SHELL, { command: 'cd sub' })
     await run(t, SHELL, { command: del })
     expect(asked).toHaveLength(1)
@@ -185,7 +179,6 @@ describe('background commands', () => {
     const id = /bg_[0-9a-f]+/.exec(started)?.[0]
     expect(id).toBeTruthy()
     expect(bg.list(s)).toEqual([expect.objectContaining({ id, status: 'running', cwd: '.' })])
-    // Until its first line (a slow machine, like the Pi's CI runner, takes a while to start the shell).
     let first = ''
     for (const end = Date.now() + 10_000; Date.now() < end && !first.includes('tick'); ) {
       await wait(200)
@@ -193,7 +186,6 @@ describe('background commands', () => {
     }
     expect(first).toContain('still running')
     expect(first).toContain('tick')
-    // Only lines that match, and only what is new since the last read.
     await wait(400)
     expect(await run(t, 'shell_output', { id, filter: '^nothing$' })).toContain('no new lines match')
 
@@ -201,7 +193,6 @@ describe('background commands', () => {
     expect(bg.list(s)[0].status).toBe('stopped')
     expect(await run(t, 'shell_output', { id: 'bg_nope' })).toContain('No background command')
 
-    // Stopping the chat stops what is still running; deleting it forgets the list.
     await run(t, SHELL, { command: long, run_in_background: true })
     expect(bg.list(s).filter((c) => c.status === 'running')).toHaveLength(1)
     await bg.stopSession(s)
@@ -225,20 +216,16 @@ describe('background commands', () => {
     const [tab] = terminals.list(s)
     expect(tab).toMatchObject({ background: true, command: long, cwd: 'sub', running: true })
     expect(events.some((e) => e.type === 'opened' && e.terminal.id === tab.id)).toBe(true)
-    await wait(600)
-    // Output reaches the tab as terminal lines, after a header naming the command.
+    for (let i = 0; i < 75 && !terminals.buffer(tab.id).includes('tick\r\n'); i++) await wait(200)
     const shown = terminals.buffer(tab.id)
     expect(shown).toContain(`$ ${long}`)
     expect(shown).toContain('tick\r\n')
-    // Typing into it does nothing: there is no shell behind it.
     terminals.write(tab.id, 'exit\r')
-    // Stop from the tab: the command ends, the agent sees it stopped, and the tab stays with its output.
     terminals.stop(tab.id)
     for (let i = 0; i < 100 && terminals.list(s)[0].running; i++) await wait(50)
     expect(terminals.list(s)[0]).toMatchObject({ running: false })
     expect(bg.list(s)[0].status).toBe('stopped')
     expect(await run(t, 'shell_output', { id: bg.list(s)[0].id })).toContain('was stopped')
-    // Closing a running one's tab stops it too.
     await run(t, SHELL, { command: long, run_in_background: true })
     const second = terminals.list(s).find((x) => x.running)!
     terminals.kill(second.id)
@@ -252,14 +239,12 @@ describe('background commands', () => {
     const root = folder()
     const bg = new BackgroundShells()
     const s = `ses_bgfail_${Date.now()}`
-    // A shell can take a while to start on a busy machine: the look waits for the command to end, up to this long.
     const was = BACKGROUND_FIRST_LOOK.ms
     BACKGROUND_FIRST_LOOK.ms = 20_000
     try {
       const started = Date.now()
       const out = await run(tools(root, s, { background: bg }), SHELL, { command: 'exit 2', run_in_background: true })
       expect(out).toContain('already ended (failed, exit code 2)')
-      // It returned when the command ended, not after the whole window.
       expect(Date.now() - started).toBeLessThan(20_000)
     } finally {
       BACKGROUND_FIRST_LOOK.ms = was
@@ -279,7 +264,6 @@ describe('background commands', () => {
 
   it('has no background tools without a chat', () => {
     const t = tools(folder(), '', { background: new BackgroundShells() })
-    // sessionId '' counts as no chat.
     expect(t.map((x) => x.name)).not.toContain('shell_output')
   })
 })

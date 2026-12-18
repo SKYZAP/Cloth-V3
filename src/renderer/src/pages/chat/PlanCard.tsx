@@ -6,20 +6,12 @@ import type { PlanFileChange, PlanProposal, UiMessage } from '@shared/types'
 import { Markdown } from '@/components/Markdown'
 import { openPlan } from './setupNav'
 
-/**
- * A plan the agent presented in Plan mode, drawn as a document with a folded corner: its title, its goal, how many steps
- * and files it has, and the files it will change. Clicking it opens the saved plan (~/.cloth/plans) in the side panel's
- * Documents tab; the buttons to approve it sit under it while it is the latest word. A plan from before plans were
- * saved opens its steps here instead.
- */
-
 const MARK: Record<PlanFileChange['change'], { sign: string; cls: string; word: string }> = {
   add: { sign: '+', cls: 'text-ok', word: 'Adds' },
   change: { sign: '~', cls: 'text-warn', word: 'Changes' },
   remove: { sign: '−', cls: 'text-danger-hi', word: 'Removes' }
 }
 
-/** How many files the card lists before "and N more". */
 const FILES_SHOWN = 6
 
 const isTest = (path: string) => /(^|[/._-])(tests?|specs?|__tests__)([/._-]|$)/i.test(path)
@@ -55,7 +47,6 @@ export function PlanCard({ plan, actionable, onApprove, onRevise }: { plan: Plan
         className={clsx(
           'relative grid w-full gap-x-[22px] gap-y-4 rounded-[12px_26px_12px_12px] border border-line bg-[linear-gradient(#17171c,#121216)] px-[22px] py-5 text-left outline-none transition-colors hover:border-[#5a5a62] focus-visible:ring-2 focus-visible:ring-crimson-text focus-visible:ring-offset-2 focus-visible:ring-offset-bg motion-reduce:transition-none',
           files.length > 0 && '@[34rem]:grid-cols-[minmax(0,1fr)_180px]',
-          // The folded corner.
           "before:absolute before:-right-px before:-top-px before:h-[26px] before:w-[26px] before:rounded-[0_26px_0_8px] before:bg-[linear-gradient(225deg,var(--color-bg)_50%,#2a2a30_50%)] before:content-['']"
         )}
       >
@@ -80,7 +71,6 @@ export function PlanCard({ plan, actionable, onApprove, onRevise }: { plan: Plan
                     {m.sign}
                   </span>
                   <span className="sr-only">{m.word}</span>
-                  {/* The file's name matters most: cut the start of the path, not its end. */}
                   <span className="truncate [direction:rtl] [text-align:left]">
                     <bdi>{f.path}</bdi>
                   </span>
@@ -133,7 +123,6 @@ export function PlanCard({ plan, actionable, onApprove, onRevise }: { plan: Plan
   )
 }
 
-/** The user line that approved a plan, kept small: it is a button press, not something typed. */
 export function PlanApprovalLine({ message, fresh }: { message: UiMessage; fresh: boolean }) {
   return (
     <motion.div initial={fresh ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} className="mb-7 flex justify-end">

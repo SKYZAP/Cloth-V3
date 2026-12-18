@@ -8,16 +8,11 @@ import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 
 export type ExtensionsView = 'servers' | 'tools' | 'activity'
 
-/** Which part of the MCP page is open (servers or the call log): kept here so the Tools page can open Activity too. */
 export const useMcpSection = create<{ section: 'servers' | 'activity'; setSection(s: 'servers' | 'activity'): void }>((set) => ({
   section: 'servers',
   setSection: (section) => set({ section })
 }))
 
-/**
- * The Extensions section's header: its title, a switch between MCP servers, Tools and Activity with how many
- * servers and tools you made, and the open view's own button (Add server, Add tool).
- */
 export function ExtensionsHeader({ view, action }: { view: ExtensionsView; action?: ReactNode }) {
   const setPage = useApp((s) => s.setPage)
   const setSection = useMcpSection((s) => s.setSection)

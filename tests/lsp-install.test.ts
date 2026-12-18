@@ -24,7 +24,6 @@ describe('installing language servers', () => {
     expect(clangdAsset(clangdRelease, 'win32', 'x64')?.name).toBe('clangd-windows-19.1.2.zip')
     expect(clangdAsset(clangdRelease, 'darwin', 'arm64')?.name).toBe('clangd-mac-19.1.2.zip')
     expect(clangdAsset(clangdRelease, 'linux', 'x64')?.name).toBe('clangd-linux-19.1.2.zip')
-    // No Linux build for ARM: the person installs it from their package manager.
     expect(clangdAsset(clangdRelease, 'linux', 'arm64')).toBeNull()
     expect(jdtlsConfigName('win32', 'x64')).toBe('config_win')
     expect(jdtlsConfigName('darwin', 'arm64')).toBe('config_mac_arm')
@@ -49,7 +48,6 @@ describe('installing language servers', () => {
     expect(readFileSync(program)).toEqual(binary)
     expect(steps).toContain('Downloading rust-analyzer')
     expect(steps.at(-1)).toBe('Installed')
-    // Only the finished copy is left: no download, no staging folder.
     expect(existsSync(join(servers, 'rust.new'))).toBe(false)
     expect(existsSync(join(servers, 'rust', 'rust-analyzer-x86_64-unknown-linux-gnu.gz'))).toBe(false)
     await uninstallServer(servers, 'rust')
@@ -106,10 +104,8 @@ describe('installing language servers', () => {
     expect(byId.python).toMatchObject({ status: 'bundled' })
     expect(byId.rust).toMatchObject({ status: 'installed', version: '2026-11-10', installable: true })
     expect(byId.ruby).toMatchObject({ status: 'none' })
-    // Not on this PC in the test environment: installable, and jdtls says it needs Java.
     if (byId.cpp.status === 'missing') expect(byId.cpp).toMatchObject({ installable: true, needs: null })
     if (byId.java.status === 'missing') expect(byId.java).toMatchObject({ installable: true, needs: { name: 'Java 21 or newer' } })
-    // Without Cloth's folder (older callers), nothing is offered for install.
     expect(languageServers(['cpp'], undefined, noJava)[0].installable ?? false).toBe(false)
   })
 })

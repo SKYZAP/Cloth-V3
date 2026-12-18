@@ -12,18 +12,11 @@ import { missingPrerequisite, PREREQUISITE, readManifest, type InstallableServer
 import { parseSkillMd, slugify } from './skills/skills'
 import type { Services } from './services'
 
-/*
- * First-run setup's main-process side: a quick look through the chosen folder, which language servers
- * can run, what other coding tools on this PC have that Cloth can copy, and the best-practice library.
- * MCP servers' environment values and headers never go to the renderer: it gets names, and imports by name.
- */
-
 const EXT_LANG: Record<string, LanguageId> = {
   '.ts': 'typescript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript',
   '.js': 'javascript', '.jsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript',
   '.py': 'python', '.go': 'go', '.rs': 'rust',
   '.c': 'cpp', '.h': 'cpp', '.cc': 'cpp', '.cpp': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp',
-  // No '.kt': Kotlin isn't Java to jdtls, so a Kotlin project shouldn't offer Java's server.
   '.java': 'java', '.cs': 'csharp', '.php': 'php', '.rb': 'ruby'
 }
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor', '.venv', 'venv', '__pycache__', '.next', '.nuxt', 'coverage', 'bin', 'obj', '.idea', '.vscode', 'release'])
@@ -31,11 +24,9 @@ const PROJECT_FILES = ['package.json', 'pyproject.toml', 'requirements.txt', 'go
 const MAX_FILES = 6000
 const MAX_DEPTH = 6
 
-/** The best-practice library's names: setup finds an earlier one by these when its saved ids are gone. */
 const BP_COLLECTION = 'Best practices'
 const BP_WORKFLOW = 'Refresh best practices'
 
-/** Words in a project file that name a framework the setup offers. */
 const FRAMEWORK_HINTS: [RegExp, string][] = [
   [/"react"\s*:/, 'React'], [/"next"\s*:/, 'Next.js'], [/"electron"\s*:/, 'Electron'], [/"vue"\s*:/, 'Vue'], [/"svelte"\s*:/, 'Svelte'],
   [/"@angular\/core"\s*:/, 'Angular'], [/"express"\s*:/, 'Express'], [/"@types\/node"\s*:/, 'Node.js'],
@@ -57,7 +48,6 @@ export async function scanFolder(path: string): Promise<FolderScan> {
       const text = await readFile(file, 'utf8')
       for (const [re, name] of FRAMEWORK_HINTS) if (re.test(text)) frameworks.add(name)
     } catch {
-      /* unreadable */
     }
   }
 
@@ -103,7 +93,6 @@ export async function scanFolder(path: string): Promise<FolderScan> {
     try {
       branch = /ref:\s*refs\/heads\/(.+)/.exec(readFileSync(join(root, '.git', 'HEAD'), 'utf8'))?.[1]?.trim() ?? null
     } catch {
-      /* a worktree's .git is a file; the branch stays unknown */
     }
     git = { branch }
   }
@@ -116,17 +105,11 @@ export async function scanFolder(path: string): Promise<FolderScan> {
       if (PROJECT_FILES.some((f) => existsSync(join(root, e.name, f)))) subprojects.push(e.name)
     }
   } catch {
-    /* unreadable */
   }
-  // Only offer frameworks of languages that are actually there.
   const offered = new Set(LANGUAGES.filter((l) => languages.some((x) => x.id === l.id)).flatMap((l) => l.frameworks))
   return { path: root, git, instructions, languages, frameworks: [...frameworks].filter((f) => offered.has(f)), subprojects: subprojects.slice(0, 12), partial }
 }
 
-/**
- * Each language's server and where it stands. `serversDir` is where Cloth installs its own copies
- * (LspManager.serversDir); without it only PATH is looked at.
- */
 export function languageServers(ids: LanguageId[], serversDir?: string, java: () => { major: number | null } | null = findJava): LanguageServerInfo[] {
   return ids.map((id) => {
     if (id === 'typescript' || id === 'javascript') return { id, status: 'bundled', program: 'tsc --lsp' }
@@ -134,7 +117,6 @@ export function languageServers(ids: LanguageId[], serversDir?: string, java: ()
     const key = (Object.keys(PATH_SERVERS) as InstallableServer[]).find((k) => PATH_SERVERS[k].language === id)
     if (!key) return { id, status: 'none', program: null }
     const server = PATH_SERVERS[key]
-    // jdtls runs on Java 21+, whichever copy it is.
     const javaVersion = key === 'java' ? java() : null
     const needs = key === 'java' && (!javaVersion || (javaVersion.major !== null && javaVersion.major < 21)) ? PREREQUISITE.java : missingPrerequisite(key, findOnPath)
     const manifest = serversDir ? readManifest(serversDir, key) : null
@@ -143,8 +125,6 @@ export function languageServers(ids: LanguageId[], serversDir?: string, java: ()
     return { id, status: 'missing', program: server.program, url: server.url, installable: !!serversDir && !(key === 'go' && needs), needs }
   })
 }
-
-// ─── Importing from other coding tools ────────────────────────────────────────
 
 interface RawMcp {
   name: string
@@ -163,7 +143,6 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 const stringMap = (v: unknown): Record<string, string> =>
   v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === 'string') as [string, string][]) : {}
 
-/** `mcpServers` in Claude Code, Claude Desktop and Cursor's JSON files. */
 function mcpFromJson(obj: Record<string, unknown> | null): RawMcp[] {
   const servers = obj?.mcpServers
   if (!servers || typeof servers !== 'object') return []
@@ -178,7 +157,6 @@ function mcpFromJson(obj: Record<string, unknown> | null): RawMcp[] {
   return out
 }
 
-/** `[mcp_servers.<name>]` tables in Codex's config.toml (strings, string arrays and an env table). */
 export function mcpFromCodexToml(text: string): RawMcp[] {
   const servers = new Map<string, RawMcp>()
   let current: { server: RawMcp; table: 'main' | 'env' | 'headers' } | null = null
@@ -221,19 +199,16 @@ export function mcpFromCodexToml(text: string): RawMcp[] {
   return [...servers.values()].filter((s) => s.config.command || s.config.url)
 }
 
-/** GitHub Copilot's home (CLI, and VS Code's "Copilot Global" settings): COPILOT_HOME, else ~/.copilot. */
 export function copilotHome(): string {
   return process.env.COPILOT_HOME || join(homedir(), '.copilot')
 }
 
-/** VS Code's user folders (stable and Insiders), where the editor keeps its own user-level mcp.json. */
 function vscodeUserDirs(): string[] {
   const home = homedir()
   const base = process.platform === 'win32' ? process.env.APPDATA ?? join(home, 'AppData', 'Roaming') : process.platform === 'darwin' ? join(home, 'Library', 'Application Support') : join(home, '.config')
   return ['Code', 'Code - Insiders'].map((app) => join(base, app, 'User'))
 }
 
-/** JSON with comments and trailing commas, as VS Code writes it. Null when the file is missing or unreadable. */
 export function readJsonc(file: string): Record<string, unknown> | null {
   let text: string
   try {
@@ -241,7 +216,6 @@ export function readJsonc(file: string): Record<string, unknown> | null {
   } catch {
     return null
   }
-  // Drop comments outside strings, then trailing commas.
   const stripped = text.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match, str: string | undefined) => str ?? '').replace(/,(\s*[}\]])/g, '$1')
   try {
     return JSON.parse(stripped) as Record<string, unknown>
@@ -250,17 +224,12 @@ export function readJsonc(file: string): Record<string, unknown> | null {
   }
 }
 
-/**
- * VS Code's `servers` (its user mcp.json). Servers that need a `${input:…}` value are left out: VS Code asks
- * the user for those when it starts the server, and there is nothing to ask here.
- */
 export function mcpFromVsCode(obj: Record<string, unknown> | null): RawMcp[] {
   const servers = obj?.servers
   if (!servers || typeof servers !== 'object') return []
   return mcpFromJson({ mcpServers: Object.fromEntries(Object.entries(servers).filter(([, raw]) => !JSON.stringify(raw ?? {}).includes('${input:'))) })
 }
 
-/** Copilot's MCP servers: the CLI's mcp-config.json (shared with VS Code), then VS Code's own user mcp.json. A name found in both keeps the first. */
 function copilotMcp(): RawMcp[] {
   const all = [mcpFromJson(readJsonc(join(copilotHome(), 'mcp-config.json'))), ...vscodeUserDirs().map((dir) => mcpFromVsCode(readJsonc(join(dir, 'mcp.json'))))].flat()
   const seen = new Set<string>()
@@ -276,7 +245,6 @@ function claudeDesktopConfig(): string {
 
 const summary = (m: RawMcp) => (m.config.transport === 'http' ? m.config.url ?? '' : [m.config.command, ...m.config.args].join(' ')).slice(0, 120)
 
-/** A saved agent found in another tool: a Markdown file whose frontmatter names it and whose body is its prompt. */
 interface AgentFile {
   source: ImportSourceId
   name: string
@@ -286,7 +254,6 @@ interface AgentFile {
   model: string | null
 }
 
-/** The agents in one folder. Copilot names its files `<name>.agent.md`; Claude Code uses `<name>.md`. */
 async function agentFiles(dir: string, source: ImportSourceId): Promise<AgentFile[]> {
   if (!existsSync(dir)) return []
   const out: AgentFile[] = []
@@ -298,7 +265,6 @@ async function agentFiles(dir: string, source: ImportSourceId): Promise<AgentFil
       if (!body.trim()) continue
       out.push({ source, name: String(frontmatter.name ?? basename(f).replace(/(\.agent)?\.md$/, '')), description: String(frontmatter.description ?? ''), file, body: body.trim(), model: typeof frontmatter.model === 'string' ? frontmatter.model : null })
     } catch {
-      /* unreadable */
     }
   }
   return out
@@ -307,7 +273,6 @@ async function agentFiles(dir: string, source: ImportSourceId): Promise<AgentFil
 export class OnboardingService {
   constructor(private s: Services) {}
 
-  /** Each tool's MCP servers, with their full configs (main process only). */
   private mcpBySource(): Map<ImportSourceId, RawMcp[]> {
     const home = homedir()
     const map = new Map<ImportSourceId, RawMcp[]>()
@@ -318,14 +283,12 @@ export class OnboardingService {
     try {
       codex = mcpFromCodexToml(readFileSync(join(home, '.codex', 'config.toml'), 'utf8'))
     } catch {
-      /* not there */
     }
     map.set('codex', codex)
     map.set('copilot', copilotMcp())
     return map
   }
 
-  /** Saved agents in Claude Code (~/.claude/agents) and GitHub Copilot (~/.copilot/agents, *.agent.md). */
   private async allAgents(): Promise<AgentFile[]> {
     return [...(await agentFiles(join(homedir(), '.claude', 'agents'), 'claude-code')), ...(await agentFiles(join(copilotHome(), 'agents'), 'copilot'))]
   }
@@ -369,7 +332,6 @@ export class OnboardingService {
     return order.map((id) => out.get(id)).filter((s): s is ImportSource => !!s && s.skills.length + s.agents.length + s.mcp.length > 0)
   }
 
-  /** Copies what was picked. Only items found by sources() can be imported, never arbitrary paths. */
   async importItems(sel: ImportSelection): Promise<ImportResult> {
     const result: ImportResult = { skills: [], agents: [], mcp: [], errors: [] }
     const known = await this.sources()
@@ -402,31 +364,23 @@ export class OnboardingService {
         const slug = slugify(name) || 'server'
         if (taken.has(slug)) continue
         taken.add(slug)
-        // On straight away, as they were in the tool they came from; every tool call asks first until that's changed.
         clients.push({ id: newId('mcp_'), name: slug, ...raw.config, enabled: true, defaultOn: false, approval: 'ask' })
         result.mcp.push(slug)
       }
       if (result.mcp.length) {
         const added = clients.slice(clients.length - result.mcp.length)
         this.s.settings.update({ mcpClients: clients })
-        // Start them now, so the MCP page shows each one running (or why not) instead of waiting for a chat.
         void this.s.mcpClients.ensure(added.map((c) => c.id))
       }
     }
     return result
   }
 
-  /**
-   * The best-practice library: a Knowledge collection and an automation that searches the web for current
-   * guidance on the languages and frameworks and saves it there. Running setup again updates both.
-   * Runs once straight away.
-   */
   async bestPractices(input: { languages: LanguageId[]; frameworks: string[]; cadence: BestPracticeCadence }): Promise<{ collectionId: string; workflowId: string }> {
     const settings = this.s.settings.get()
     if (!settings.defaultModel) throw new Error('Connect a model first: the library is written by your default model')
     const names = [...input.languages.map((id) => LANGUAGES.find((l) => l.id === id)?.name ?? id), ...input.frameworks]
     if (!names.length) throw new Error('Pick at least one language')
-    // Setup can run more than once (and the saved ids can be lost): reuse the library by id, then by name, never make a second one.
     const prev = settings.onboarding?.bestPractices
     const cols = this.s.rag.listCollections()
     const collection = (prev && cols.find((c) => c.id === prev.collectionId)) || cols.find((c) => c.name === BP_COLLECTION) || this.s.rag.createCollection({ name: BP_COLLECTION, description: `Current good practice for ${names.join(', ')}, kept up to date by an automation.` })

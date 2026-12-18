@@ -16,6 +16,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "lint": "node scripts/lint.mjs",
+    "verify": "node .claude/skills/verify-cloth/scripts/verify.mjs",
     "package": "npm run check-deps && npm run sidecars && npm run build:runner && electron-vite build && electron-builder --dir",
     "dist": "npm run check-deps && npm run sidecars && npm run build:runner && electron-vite build && electron-builder --publish never",
     "release": "node scripts/release.mjs",

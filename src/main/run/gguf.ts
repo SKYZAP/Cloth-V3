@@ -2,11 +2,6 @@ import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { REASONING_LEVELS, type ModelMeta, type ReasoningKind, type ReasoningLevel } from '@shared/types'
 import { isPrismTernaryRef } from '@shared/lemonade'
 
-/**
- * Reads a GGUF file's header (its key/value metadata) without loading the tensors: the trained
- * context, the layer shape the context cache depends on, and the chat template. Big arrays (the
- * tokenizer's vocabulary) are skipped, not kept.
- */
 export function readGgufMeta(path: string): Record<string, unknown> {
   const fd = openSync(path, 'r')
   try {
@@ -14,7 +9,7 @@ export function readGgufMeta(path: string): Record<string, unknown> {
     if (r.bytes(4).toString('latin1') !== 'GGUF') throw new Error("That isn't a GGUF file")
     const version = r.u32()
     if (version < 2) throw new Error(`GGUF version ${version} is too old`)
-    r.u64() // tensor count
+    r.u64()
     const kvCount = Number(r.u64())
     const out: Record<string, unknown> = {}
     for (let i = 0; i < kvCount; i++) {
@@ -27,7 +22,6 @@ export function readGgufMeta(path: string): Record<string, unknown> {
   }
 }
 
-/** Arrays longer than this aren't kept (the vocabulary); per-layer arrays are short and kept. */
 const KEEP_ARRAY = 1024
 
 class FileReader {
@@ -53,7 +47,6 @@ class FileReader {
     return b
   }
   skip(n: number): void {
-    // Large skips (a long string) go straight past the buffer.
     const inBuf = this.buf.length - this.bufPos
     if (n <= inBuf) this.bufPos += n
     else {
@@ -112,7 +105,6 @@ class FileReader {
   }
 }
 
-/** What a chat template lets you set: an effort level (gpt-oss), thinking on/off (Qwen3), or nothing. */
 export function reasoningKind(template: string | null | undefined): ReasoningKind {
   if (!template) return null
   if (/reasoning_effort/.test(template)) return 'levels'
@@ -120,13 +112,6 @@ export function reasoningKind(template: string | null | undefined): ReasoningKin
   return null
 }
 
-/**
- * What a chat template says about effort levels: the ones it accepts, its default, and whether thinking can be
- * turned off. Read from how it uses `reasoning_effort` (or a variable named after it, like
- * `resolved_reasoning_effort`): a list it checks against (`in ('xhigh', 'medium', 'low')`), values it compares
- * with (`== 'low'`), and its fallback (`|default('xhigh')`, `set reasoning_effort = 'medium'`). A template that
- * only prints the level (gpt-oss) gives no list.
- */
 export function reasoningOptions(template: string | null | undefined): { levels?: ReasoningLevel[]; default?: ReasoningLevel; thinkingOff: boolean } {
   if (!template) return { thinkingOff: false }
   const known = (w: string): w is ReasoningLevel => (REASONING_LEVELS as readonly string[]).includes(w)
@@ -148,11 +133,6 @@ export function reasoningOptions(template: string | null | undefined): { levels?
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : Array.isArray(v) && typeof v[0] === 'number' ? Math.max(...(v as number[])) : null)
 
-/**
- * The model's description from its header. The context cache per token, in f16:
- * attention layers × KV heads × (key + value head size) × 2 bytes. Hybrid models (Qwen3.5's linear
- * attention, for one) keep a cache only on every n-th layer.
- */
 export function modelMeta(path: string, projectorPath?: string | null): ModelMeta {
   const fileBytes = shardBytes(path)
   const projectorBytes = projectorPath ? safeSize(projectorPath) : 0
@@ -189,7 +169,6 @@ export function modelMeta(path: string, projectorPath?: string | null): ModelMet
   }
 }
 
-/** A split model's total size: every `-0000N-of-0000M` shard next to the first. */
 export function shardBytes(path: string): number {
   const m = /-(\d{5})-of-(\d{5})\.gguf$/i.exec(path)
   if (!m) return safeSize(path)
@@ -207,10 +186,6 @@ function safeSize(p: string): number {
   }
 }
 
-/**
- * Whether a local GGUF file uses PrismML's custom ternary quantization (`PTQ1_0` / `PQ2_0`) that requires
- * PrismML's llama.cpp fork rather than upstream llama.cpp / Lemonade.
- */
 export function isPrismTernaryGguf(path: string): boolean {
   if (isPrismTernaryRef(path)) return true
   try {
@@ -220,10 +195,9 @@ export function isPrismTernaryGguf(path: string): boolean {
     const quant = typeof meta['general.size_label'] === 'string' ? meta['general.size_label'] : ''
     const tags = Array.isArray(meta['general.tags']) ? meta['general.tags'].join(' ') : ''
     if (isPrismTernaryRef(`${name} ${baseName} ${quant} ${tags}`)) return true
-    // PrismML ternary GGUFs write custom file_type values (>= 200) or prism metadata keys.
     if (Object.keys(meta).some((k) => /prism|ptq1|ternary/i.test(k))) return true
   } catch {
-    /* unreadable header — fall back to filename check above */
+    // lint-allow errors/no-swallow: a file that is not a readable GGUF is not a ternary model
   }
   return false
 }

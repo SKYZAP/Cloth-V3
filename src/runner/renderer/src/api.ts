@@ -6,7 +6,6 @@ type Bridge = {
 }
 const bridge = (window as unknown as { runner: Bridge }).runner
 
-/** Typed calls into the runner's main process; failures reject with the main process's message. */
 export const runner = new Proxy({} as RunnerApi, {
   get: (_t, method: string) => async (...args: unknown[]) => {
     const res = await bridge.invoke(method, args)

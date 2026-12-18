@@ -7,15 +7,14 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { DockerRun } from '../src/main/agent/containers'
 import { createApi } from '../src/main/api'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
   faux?.unregister()
   faux = null
 })
 
-/** Stands in for the docker CLI: records calls, keeps container state, and acts out `exec` against the mounted copy. */
 function fakeDocker(opts: { installed?: boolean; running?: boolean } = {}) {
   const calls: string[][] = []
   const containers = new Map<string, { running: boolean; mount: string }>()
@@ -40,16 +39,11 @@ function fakeDocker(opts: { installed?: boolean; running?: boolean } = {}) {
         containers.delete(args.at(-1)!)
         return ok()
       case 'exec': {
-        // A stop: ['exec',name,'sh','-c',script,'sh',pidFile]
         if (args[1] !== '-i') return ok()
-        // ['exec','-i','-w',wd,name,'sh','-c',script,'sh',pidFile,command]
         const c = containers.get(args[4])!
-        // The command as the agent wrote it: the shell tool adds a tail that reports the folder it ended in. The call
-        // log keeps it that way too, so tests can look for the command they gave.
         const command = args.at(-1)!.split('\n__cloth_rc=')[0]
         args[args.length - 1] = command
         if (command === 'python -m http.server') {
-          // Runs until the docker client is killed.
           await new Promise((r) => (o?.signal?.aborted ? r(null) : o?.signal?.addEventListener('abort', r, { once: true })))
           return { code: null, stdout: '', stderr: '' }
         }
@@ -90,7 +84,6 @@ describe('container copies', () => {
     expect(existsSync(join(copy, 'node_modules'))).toBe(false)
     expect((await c.changes('ses_1')).changes).toEqual([])
 
-    // The agent works in the copy; the real folder is untouched.
     writeFileSync(join(copy, 'src', 'app.ts'), 'export const a = 2\n')
     writeFileSync(join(copy, 'src', 'new.ts'), 'export const b = 3\n')
     writeFileSync(join(copy, '.git', 'HEAD'), 'ref: refs/heads/agent\n')
@@ -107,7 +100,6 @@ describe('container copies', () => {
     expect(changes[0].diff).toContain('-export const a = 1')
     expect(changes[0].diff).toContain('+export const a = 2')
 
-    // The user edits the same file on their PC: applying it would overwrite that.
     writeFileSync(join(folder, 'src', 'app.ts'), 'export const a = 10\n')
     expect((await c.changes('ses_1')).changes[0].conflict).toBe(true)
 
@@ -116,7 +108,6 @@ describe('container copies', () => {
     expect(existsSync(join(folder, 'src', 'old.ts'))).toBe(false)
     expect(left.changes.map((x) => x.path)).toEqual(['src/app.ts'])
 
-    // Discarding brings the copy back to what the real folder has now.
     expect((await c.discard('ses_1')).changes).toEqual([])
     expect(readFileSync(join(copy, 'src', 'app.ts'), 'utf8')).toBe('export const a = 10\n')
   })
@@ -137,25 +128,21 @@ describe('container copies', () => {
     expect(existsSync(join(copy, 'src', 'secret.txt'))).toBe(false)
     expect(existsSync(join(copy, 'src', 'app.ts'))).toBe(true)
 
-    // Only files left alone for a moment are cached (a same-size edit in the same tick of the clock looks unchanged).
     const { utimesSync } = await import('node:fs')
     const old = new Date(Date.now() - 60_000)
     utimesSync(join(copy, 'README.md'), old, old)
 
-    // Build output the agent makes is ignored too; a real source change is not.
     mkdirSync(join(copy, 'dist'))
     writeFileSync(join(copy, 'dist', 'app.js'), 'console.log(1)')
     writeFileSync(join(copy, 'build.log'), 'ok')
     writeFileSync(join(copy, 'src', 'extra.ts'), 'export {}\n')
     expect((await c.changes('ses_g')).changes.map((x) => x.path)).toEqual(['src/extra.ts'])
 
-    // The cache is trusted while size and time match (a wrong hash in it shows up as a change)…
     const cacheFile = join(copy, '..', 'stat-cache.json')
     const cache = JSON.parse(readFileSync(cacheFile, 'utf8'))
     cache['README.md'][2] = 'not-the-real-hash'
     writeFileSync(cacheFile, JSON.stringify(cache))
     expect((await c.changes('ses_g')).changes.map((x) => x.path)).toEqual(['README.md', 'src/extra.ts'])
-    // …and a file whose time changed is read again.
     utimesSync(join(copy, 'README.md'), new Date(), new Date(Date.now() + 5000))
     expect((await c.changes('ses_g')).changes.map((x) => x.path)).toEqual(['src/extra.ts'])
   })
@@ -271,14 +258,12 @@ describe('container copies', () => {
     const pidFile = pidFileOf('python -m http.server')
     expect(pidFile).toMatch(/^\/tmp\/\.cloth-cmd-[0-9a-f]+$/)
     expect(stops()).toHaveLength(1)
-    // The stop reads the pid the command recorded and kills its process group, then cleans up.
     const [stop] = stops()
     expect(stop.slice(0, 4)).toEqual(['exec', 'cloth-ses_k', 'sh', '-c'])
     expect(stop.at(-1)).toBe(pidFile)
     expect(stop[4]).toContain('kill -TERM "$x"')
     expect(stop[4]).toContain('kill -KILL "$x"')
     expect(stop[4]).toContain('rm -f "$1"')
-    // …and the command's wrapper records that pid in the same file.
     const run = docker.calls.find((a) => a[0] === 'exec' && a.at(-1) === 'python -m http.server')!
     expect(run[7]).toContain('echo $$ > "$1"')
 
@@ -319,7 +304,6 @@ describe('container copies', () => {
     expect((err as Error).message).toContain('run_in_background: true')
     expect((err as Error).message).toContain('pass a larger timeout')
 
-    // A timeout the model gives is kept.
     await bash.execute('call_2', { command: 'make', timeout: 1200 }).catch(() => undefined)
     expect(seen).toEqual([300, 1200])
   })
@@ -328,7 +312,6 @@ describe('container copies', () => {
 type Services = ReturnType<typeof makeServices>['services']
 type Reply = Parameters<ReturnType<typeof registerFauxProvider>['setResponses']>[0][number]
 
-/** A chat with scripted model replies, in a container or (container: null) on this PC. */
 function scriptedChat(services: Services, workspace: string | null, container: { image: string; network: boolean } | null, replies: Reply[]) {
   const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
   const chat = services.chat.create({
@@ -385,13 +368,11 @@ describe("a container chat's folder", () => {
     await api.chat.update(chat.id, { workspace: folder })
     const pending = await api.containers.changes(chat.id)
     expect(pending.folder).toBe(folder)
-    // Measured against the folder now: app.ts exists there, so it is a change to it.
     expect(kinds(pending)).toEqual([
       ['notes.md', 'create'],
       ['src/app.ts', 'modify']
     ])
     expect(pending.changes[1].diff).toContain('-export const a = 1')
-    // The copy holds the folder's files as well, for the agent's next turn.
     expect(readFileSync(join(services.containers.copyDir(chat.id), 'README.md'), 'utf8')).toBe('# App\n')
 
     await api.containers.apply(chat.id)
@@ -425,7 +406,6 @@ describe("a container chat's folder", () => {
     const moved = await api.containers.changes(chat.id)
     expect(moved.folder).toBe(second)
     expect(kinds(moved)).toEqual(all)
-    // Diffs are against the new folder, which nobody changed since: no conflicts.
     expect(moved.changes[1].diff).toContain('-export const a = 100')
     expect(moved.changes.some((c) => c.conflict)).toBe(false)
     expect(readFileSync(join(services.containers.copyDir(chat.id), 'README.md'), 'utf8')).toBe('# Second\n')
@@ -434,7 +414,6 @@ describe("a container chat's folder", () => {
     expect(readFileSync(join(second, 'src', 'app.ts'), 'utf8')).toBe('export const a = 2\n')
     expect(readFileSync(join(second, 'out.txt'), 'utf8')).toBe('built\n')
     expect(existsSync(join(second, 'src', 'old.ts'))).toBe(false)
-    // The folder the chat no longer uses is left alone.
     expect(readFileSync(join(first, 'src', 'app.ts'), 'utf8')).toBe('export const a = 1\n')
     expect(existsSync(join(first, 'src', 'new.ts'))).toBe(false)
     expect(existsSync(join(first, 'src', 'old.ts'))).toBe(true)
@@ -458,7 +437,6 @@ describe("a container chat's folder", () => {
     expect(kinds(await api.containers.changes(chat.id))).toEqual([])
     expect(readFileSync(join(copy, 'README.md'), 'utf8')).toBe('# Second\n')
     expect(existsSync(join(copy, 'first-only.md'))).toBe(false)
-    // Emptied and filled in place, not removed: the running container's mount still points at it.
     expect(statSync(copy).ino).toBe(mounted)
 
     await turn(services, chat.id, 'Edit the readme')
@@ -474,7 +452,6 @@ describe("a container chat's folder", () => {
     const second = project()
     const chat = scriptedChat(services, null, IMAGE, [writes({ 'plan.md': 'step 1\n' }), fauxAssistantMessage('Planned.'), writes({ 'src/app.ts': 'export const a = 3\n' }), fauxAssistantMessage('Done.')])
     await turn(services, chat.id, 'Plan')
-    // The folder is picked, then changed again, without the changes being looked at in between.
     services.chat.update(chat.id, { workspace: first })
     services.chat.update(chat.id, { workspace: second })
     await turn(services, chat.id, 'Do it')
@@ -513,12 +490,10 @@ describe("a container chat's folder", () => {
     const copy = await c.prepare('ses_halt', first)
     writeFileSync(join(copy, 'src', 'app.ts'), 'export const a = 6\n')
     writeFileSync(join(copy, 'src', 'new.ts'), 'export const n = 6\n')
-    // The second folder has a folder where the copy keeps a file: copying stops partway through.
     mkdirSync(join(second, 'src', 'new.ts'))
     writeFileSync(join(second, 'src', 'new.ts', 'inner.ts'), '')
     await expect(c.changes('ses_halt', second)).rejects.toThrow()
 
-    // Back to the first folder: the copy is whole again, with just the changes that were waiting.
     const back = await c.changes('ses_halt', first)
     expect(back.folder).toBe(first)
     expect(kinds(back)).toEqual([

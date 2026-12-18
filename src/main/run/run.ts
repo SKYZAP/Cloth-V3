@@ -50,8 +50,7 @@ import { groupFiles, listRepoFiles, searchHub, HF_BASE } from './hub'
 import { fromDevices, hardwareFrom, parseMacSysctl, parseNvidiaSmi, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
 import { assetPatterns, ENGINE_BACKENDS, ENGINE_REPOS, isNewer, newestRelease, type EngineAssets, type EngineTarget, type ReleaseJson as EngineReleaseJson } from './engines'
 import { BUILTIN_SPECS, builtinRequiresPrism, featuredLocalModels, loadBuiltinPreset, PINNED_BUILTINS, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
-
-// ─── Constants ────────────────────────────────────────────────────────────────
+import { absent, isMissing, warn, warned } from '@shared/failures'
 
 export const PRISM_RELEASES_LATEST = 'https://api.github.com/repos/PrismML-Eng/llama.cpp/releases/latest'
 export const BONSAI_REPO = BUILTIN_SPECS['bonsai-2-27b'].repo
@@ -62,7 +61,6 @@ export const RUNTIME_BACKENDS: RuntimeBackend[] = ['hip-radeon', 'vulkan', 'cuda
 const LOG_LINES = 2000
 const HEALTH_TIMEOUT_MS = 10 * 60_000
 const HEALTH_INTERVAL_MS = 500
-/** Provider ids for runners exposed to chats. */
 const PROVIDER_PREFIX = 'run-'
 
 export const FORMAT_ERROR = "This llama.cpp can't read this model's format. Use the build it needs (e.g. PrismML's for Bonsai)."
@@ -78,7 +76,6 @@ const DEFAULTS: RunnerConfig = {
   mmprojPath: null,
   device: null,
   gpuLayers: 99,
-  // 32K: Cloth's chat prompt (instructions and tools) alone is ~13K tokens, so 8K can't hold a single turn.
   contextSize: 32768,
   port: 8091,
   flashAttention: true,
@@ -90,9 +87,6 @@ const DEFAULTS: RunnerConfig = {
   source: null
 }
 
-// ─── Pure helpers (exported for tests) ───────────────────────────────────────
-
-/** Split a command line into arguments; "double" and 'single' quotes group words. Backslashes are literal (Windows paths). */
 export function splitArgs(line: string): string[] {
   const out: string[] = []
   let cur = ''
@@ -120,7 +114,6 @@ export function splitArgs(line: string): string[] {
 
 const exeName = (platform: NodeJS.Platform) => (platform === 'win32' ? 'llama-server.exe' : 'llama-server')
 
-/** The llama-server executable for a configured path (the file itself, or a folder holding it), or null. */
 export function resolveServer(serverPath: string | null, platform: NodeJS.Platform = process.platform): string | null {
   if (!serverPath?.trim()) return null
   const p = serverPath.trim()
@@ -133,22 +126,16 @@ export function resolveServer(serverPath: string | null, platform: NodeJS.Platfo
         if (existsSync(f) && statSync(f).isFile()) return f
       }
     }
-  } catch {
-    /* missing */
+  } catch (err) {
+    if (!isMissing(err)) warn('checking the llama-server path', err)
   }
   return null
 }
 
-/**
- * llama-server arguments for a runner's reasoning setting, given what its chat template allows:
- * an effort level goes to the template; turning thinking off sets a zero reasoning budget.
- */
 export function reasoningArgs(reasoning: RunnerReasoning | undefined, kind: ReasoningKind, model: Pick<ModelMeta, 'reasoningLevels' | 'thinkingOff'> = {}): string[] {
   if (!reasoning || reasoning === 'default' || !kind) return []
-  // Thinking off: llama.cpp turns a zero budget into enable_thinking=false for the template.
   if (reasoning === 'off') return kind === 'toggle' || model.thinkingOff ? ['--reasoning-budget', '0'] : []
   if (kind === 'levels' && reasoning !== 'on') {
-    // A level the template doesn't take (it would stop with an error) goes as the nearest one it does, rounding up.
     const allowed = model.reasoningLevels
     const level = allowed?.length && !allowed.includes(reasoning) ? (REASONING_LEVELS.slice(REASONING_LEVELS.indexOf(reasoning)).find((l) => allowed.includes(l)) ?? allowed[allowed.length - 1]) : reasoning
     return ['--chat-template-kwargs', JSON.stringify({ reasoning_effort: level })]
@@ -156,10 +143,8 @@ export function reasoningArgs(reasoning: RunnerReasoning | undefined, kind: Reas
   return []
 }
 
-/** What the runner knows about a model's reasoning: just its kind, or the kind with its levels and off switch. */
 type ReasoningInfo = ReasoningKind | Pick<ModelMeta, 'reasoning' | 'reasoningLevels' | 'thinkingOff'>
 
-/** The command that starts a runner: always the full path, run from its own folder. */
 export function buildCommand(runner: Runner, server: string, info: ReasoningInfo = null): { file: string; args: string[]; cwd: string } {
   const meta = info && typeof info === 'object' ? info : { reasoning: info }
   const kind = meta.reasoning
@@ -186,20 +171,16 @@ export function buildCommand(runner: Runner, server: string, info: ReasoningInfo
   if (s.minP !== undefined && s.minP !== null) args.push('--min-p', String(s.minP))
   if (runner.threads && runner.threads > 0) args.push('-t', String(runner.threads))
   if (runner.batchSize && runner.batchSize > 0) args.push('-b', String(runner.batchSize))
-  // Off already sends a budget of 0; a set budget only applies while thinking is on.
   if (runner.reasoning !== 'off' && runner.reasoningBudget !== undefined && runner.reasoningBudget !== null && runner.reasoningBudget >= 0) args.push('--reasoning-budget', String(runner.reasoningBudget))
-  // A built-in with its own levels takes an effort level whatever its header says.
   const builtinLevels = runner.builtin ? RUNNER_LEVELS[runner.builtin] : undefined
   args.push(...reasoningArgs(runner.reasoning, builtinLevels ? 'levels' : kind, builtinLevels ? { reasoningLevels: [...builtinLevels], thinkingOff: meta.thinkingOff } : meta))
   let extra = splitArgs(runner.extraArgs ?? '')
-  // If a built-in preset includes MTP drafting for `-mtp.gguf` files, omit those flags when a non-MTP file is loaded.
   const mtpPattern = runner.builtin ? BUILTIN_SPECS[runner.builtin]?.mtpFilePattern : undefined
   if (mtpPattern && !mtpPattern.test(runner.modelPath)) extra = stripMtpArgs(extra)
   args.push(...extra)
   return { file: server, args, cwd: dirname(server) }
 }
 
-/** Generation speed from a llama-server log line, or null. */
 export function parseTokensPerSecond(line: string): number | null {
   const m =
     /\btg\s*=\s*([\d.]+)\s*t\/s/i.exec(line) ??
@@ -210,7 +191,6 @@ export function parseTokensPerSecond(line: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-/** A plain-language reason a llama-server run failed, from its last log lines. */
 export function explainFailure(lines: string[], code: number | null, port?: number): string {
   const text = lines.join('\n')
   if (/invalid ggml type|unknown ggml type|ggml type \d+ .*invalid|unsupported (?:ggml )?type/i.test(text)) return FORMAT_ERROR
@@ -223,7 +203,6 @@ export function explainFailure(lines: string[], code: number | null, port?: numb
   return `llama-server stopped${code !== null ? ` (exit code ${code})` : ''}${tail.length ? `: ${tail.join(' | ')}` : ''}`
 }
 
-/** `llama-server --list-devices` output → devices. */
 export function parseDevices(text: string): RunDevice[] {
   const out: RunDevice[] = []
   for (const line of text.split(/\r?\n/)) {
@@ -239,7 +218,6 @@ interface ReleaseJson {
   assets?: { name: string; size: number; browser_download_url: string }[]
 }
 
-/** The Windows build per backend in a PrismML release (`llama-prism-<tag>-bin-win-<backend>-x64.zip`). */
 export function pickRuntimeAssets(release: ReleaseJson): RuntimeOptions {
   const tag = release.tag_name ?? ''
   if (!tag) throw new Error('The release has no tag')
@@ -253,16 +231,12 @@ export function pickRuntimeAssets(release: ReleaseJson): RuntimeOptions {
   return { tag, source: release.html_url ?? `https://github.com/PrismML-Eng/llama.cpp/releases/tag/${tag}`, assets }
 }
 
-/** Hugging Face hub cache folder: HF_HUB_CACHE, else HF_HOME/hub, else ~/.cache/huggingface/hub. */
 export function hfHubCache(env: NodeJS.ProcessEnv, home: string): string {
   if (env.HF_HUB_CACHE?.trim()) return env.HF_HUB_CACHE.trim()
   if (env.HF_HOME?.trim()) return join(env.HF_HOME.trim(), 'hub')
   return join(home, '.cache', 'huggingface', 'hub')
 }
 
-// ─── Process plumbing ────────────────────────────────────────────────────────
-
-/** What RunService needs from a spawned process (a ChildProcess fits). */
 export interface RunChild {
   pid?: number
   stdout: Readable | null
@@ -276,20 +250,15 @@ export type RunSpawn = (file: string, args: string[], opts: { cwd: string }) => 
 
 export interface RunDeps {
   spawn: RunSpawn
-  /** Kill a process tree. */
   kill: (child: RunChild) => Promise<void>
   fetch: Fetch
-  /** Runs `<server> --list-devices`. */
   exec: (file: string, args: string[], cwd: string) => Promise<{ stdout: string; stderr: string; code: number }>
-  /** Whether nothing listens on 127.0.0.1:port. */
   portFree: (port: number) => Promise<boolean>
   platform: NodeJS.Platform
-  /** CPU architecture ('arm64' on Apple silicon), to pick the right download. */
   arch: string
   home: string
   env: NodeJS.ProcessEnv
   releasesUrl: string
-  /** Base for model files: `<base>/<repo>/resolve/main/<file>`. */
   hfBase: string
   healthTimeoutMs: number
   healthIntervalMs: number
@@ -341,13 +310,9 @@ interface RunnerRow {
   updated_at: number
 }
 
-// ─── Service ─────────────────────────────────────────────────────────────────
-
-/** Runs local models with llama.cpp's llama-server ("Run" page). */
 export class RunService {
   private deps: RunDeps
   private live = new Map<string, Live>()
-  /** Last status of runners that aren't running (errors stay visible). */
   private last = new Map<string, RunnerStatus>()
   private logs = new Map<string, string[]>()
   private downloads = new Map<string, AbortController>()
@@ -360,12 +325,9 @@ export class RunService {
     private providers: ProviderService,
     deps: Partial<RunDeps> = {}
   ) {
-    // Leave out undefined overrides so they fall back to the defaults.
     this.deps = { ...defaultRunDeps(), ...(Object.fromEntries(Object.entries(deps).filter(([, v]) => v !== undefined)) as Partial<RunDeps>) }
     providers.missingHint = (id) => this.missingHint(id)
   }
-
-  // ── Runners ──
 
   list(): Runner[] {
     this.seed()
@@ -401,7 +363,6 @@ export class RunService {
     const name = patch.name?.trim() || cur.name
     this.ctx.db.prepare('UPDATE runners SET name = ?, config = ?, updated_at = ? WHERE id = ?').run(name, JSON.stringify(next), Date.now(), id)
     const runner = this.get(id)
-    // Name, alias or chat use apply to the picker at once; server settings on the next start.
     if (this.live.get(id)?.status.state === 'running') this.expose(runner)
     this.emitStatus(id)
     return runner
@@ -417,8 +378,6 @@ export class RunService {
     this.logs.delete(id)
   }
 
-  // ── Status / logs ──
-
   status(): RunnerStatus[] {
     return this.list().map((r) => this.statusOf(r.id))
   }
@@ -430,8 +389,6 @@ export class RunService {
   logsOf(id: string): string[] {
     return [...(this.logs.get(id) ?? [])]
   }
-
-  // ── Process ──
 
   async start(id: string): Promise<RunnerStatus> {
     const runner = this.get(id)
@@ -457,8 +414,8 @@ export class RunService {
       const meta = modelMeta(runner.modelPath)
       if (isImageArch(meta.architecture)) return this.fail(id, `${IMAGE_MODEL_HINT} Open ${runner.name} and choose Set up as an image model.`)
       info = meta
-    } catch {
-      /* unreadable header: no reasoning flags */
+    } catch (err) {
+      warn(`reading the metadata of ${runner.name}`, err)
     }
     const { file, args, cwd } = buildCommand(runner, server, info)
     this.logs.set(id, [])
@@ -486,7 +443,6 @@ export class RunService {
     let spawnError: string | null = null
     child.on('error', (err) => {
       spawnError = (err as NodeJS.ErrnoException).code === 'ENOENT' ? `llama-server not found at ${file}` : `Couldn't start llama-server: ${err.message}`
-      // A process that never started emits no exit.
       if (!child.pid) this.onExit(id, live, null, spawnError)
     })
     child.on('exit', (code) => this.onExit(id, live, code, spawnError))
@@ -501,7 +457,6 @@ export class RunService {
     if (!live) return this.statusOf(id)
     live.stopping = true
     await this.deps.kill(live.child)
-    // The exit handler settles the state; make sure it's settled even if no exit arrives.
     if (this.live.get(id) === live) this.onExit(id, live, null, null)
     return this.statusOf(id)
   }
@@ -515,18 +470,16 @@ export class RunService {
     await Promise.allSettled([...this.live.keys()].map((id) => this.stop(id)))
   }
 
-  /** Record activity on a runner so idle VRAM eviction resets its timer. */
   touch(id: string, at = Date.now()): void {
     this.lastUsed.set(id, at)
   }
 
   private ensureReaper(): void {
     if (this.reaper) return
-    this.reaper = setInterval(() => void this.reapIdle().catch(() => undefined), 60_000)
+    this.reaper = setInterval(() => void this.reapIdle().catch(warned('stopping idle runners')), 60_000)
     this.reaper.unref()
   }
 
-  /** Stop any running runners whose `idleMinutes` threshold has elapsed, reclaiming GPU VRAM. */
   async reapIdle(now = Date.now()): Promise<string[]> {
     const evicted: string[] = []
     for (const [id, live] of [...this.live.entries()]) {
@@ -549,10 +502,6 @@ export class RunService {
     return evicted
   }
 
-  /**
-   * Ensure a runner is started on demand. When `exclusiveVram` is true, stops any other running
-   * chat runners first so the incoming model fits cleanly in GPU VRAM.
-   */
   async ensureRunning(id: string, opts: { exclusiveVram?: boolean } = {}): Promise<RunnerStatus> {
     this.touch(id)
     const cur = this.live.get(id)
@@ -563,15 +512,14 @@ export class RunService {
         if (otherId === id) continue
         try {
           if ((this.get(otherId).mode ?? 'chat') === 'chat') await this.stop(otherId)
-        } catch {
-          /* ignore */
+        } catch (err) {
+          warn(`stopping ${otherId}`, err)
         }
       }
     }
     return this.start(id)
   }
 
-  /** Devices this runner's llama-server can use. */
   async devices(id: string): Promise<RunDevice[]> {
     const runner = this.get(id)
     const server = resolveServer(runner.serverPath, this.deps.platform)
@@ -617,7 +565,7 @@ export class RunService {
       try {
         port = this.get(id).port
       } catch {
-        /* removed */
+        // lint-allow errors/no-swallow: a runner removed while starting has no port to report
       }
       this.last.set(id, { ...base, state: 'error', error: spawnError ?? explainFailure((this.logs.get(id) ?? []).slice(-40), code, port) })
     }
@@ -632,22 +580,22 @@ export class RunService {
       try {
         const res = await this.deps.fetch(`${url}/health`, { signal: AbortSignal.timeout(3000) })
         if (res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { status?: string }
+          const body = (await res.json().catch(() => ({}))) as { status?: string } // lint-allow errors/no-swallow: a reply that is not JSON yet means still loading, and the loop asks again
           if (body.status === 'ok') {
             if (this.live.get(id) !== live) return
             live.status.state = 'running'
             this.ctx.log('run', `${id} ready on ${url}`)
             try {
               this.expose(this.get(id))
-            } catch {
-              /* removed meanwhile */
+            } catch (err) {
+              warn(`adding ${id} to the providers`, err)
             }
             this.emitStatus(id)
             return
           }
         } else await res.body?.cancel()
       } catch {
-        /* not listening yet */
+        // lint-allow errors/no-swallow: the server is not up yet, and the loop asks again
       }
       await new Promise((r) => setTimeout(r, this.deps.healthIntervalMs))
     }
@@ -670,8 +618,6 @@ export class RunService {
     this.ctx.emit('runs', { type: 'status', status: this.statusOf(id) } satisfies RunEvent)
   }
 
-  // ── Chats ──
-
   static providerId(runnerId: string): string {
     return PROVIDER_PREFIX + runnerId
   }
@@ -688,7 +634,6 @@ export class RunService {
       vision: !!runner.mmprojPath,
       embedding: runner.mode === 'embedding',
       contextSource: 'server',
-      // A model that takes only some levels (Bonsai 2 and 2.5): chats offer just those.
       ...((): Pick<ModelInfo, 'efforts'> => {
         const levels = runner.builtin && RUNNER_LEVELS[runner.builtin] ? RUNNER_LEVELS[runner.builtin] : this.metaOf(runner)?.reasoningLevels
         return levels && levels.length < REASONING_LEVELS.length ? { efforts: [...levels] } : {}
@@ -714,7 +659,6 @@ export class RunService {
     this.providers.removeTransient(RunService.providerId(runnerId))
   }
 
-  /** Running local cross-encoder reranker endpoint (llama-server --reranking), if one is active. */
   rerankEndpoint(): { url: string; model: string } | null {
     for (const [id, entry] of this.live) {
       if (entry.status.state !== 'running') continue
@@ -722,7 +666,7 @@ export class RunService {
         const r = this.get(id)
         if (r.mode === 'reranking') return { url: `http://127.0.0.1:${r.port}/v1/rerank`, model: r.alias }
       } catch {
-        /* removed */
+        // lint-allow errors/no-swallow: a runner removed since it started is skipped
       }
     }
     return null
@@ -738,8 +682,6 @@ export class RunService {
     }
   }
 
-  // ── Detection ──
-
   detect(): RunDetection {
     return { runtime: this.detectRuntime(), model: this.detectModel() }
   }
@@ -754,7 +696,6 @@ export class RunService {
 
   private detectRuntime(): RunDetection['runtime'] {
     const exe = exeName(this.deps.platform)
-    // Cloth's own downloads, newest first.
     const root = this.runtimesDir()
     const tags = safeReaddir(root)
       .filter((t) => isDir(join(root, t)))
@@ -800,10 +741,6 @@ export class RunService {
     return this.currentBuild()?.path ?? this.detectRuntime().path
   }
 
-  /**
-   * Fill built-in runners' empty paths from what's on disk, and self-heal stale missing
-   * model/projector/server paths (e.g. when a Hugging Face cache snapshot was deleted).
-   */
   private autofill(): void {
     const rows = this.ctx.db.prepare('SELECT * FROM runners WHERE builtin IS NOT NULL').all() as unknown as RunnerRow[]
     for (const row of rows) {
@@ -843,7 +780,6 @@ export class RunService {
     if (this.seeded) return
     this.seeded = true
     const existingRows = this.ctx.db.prepare('SELECT id, builtin, config FROM runners').all() as unknown as { id: string; builtin: string | null; config: string }[]
-    // Clean up legacy un-downloaded Qwen 4 placeholder rows: Qwen 4 now lives in Add local model › Featured (via Lemonade).
     for (const row of existingRows) {
       if (row.builtin === 'qwen4-35b-a3b') {
         const cfg = json<Partial<RunnerConfig>>(row.config, {})
@@ -868,12 +804,10 @@ export class RunService {
     }
   }
 
-  /** Curated local models for Add local model › Featured (Bonsai 2/2.5 on PrismML, Qwen 4 on Lemonade). */
   featuredModels(): FeaturedLocalModel[] {
     return featuredLocalModels()
   }
 
-  /** Re-apply Cloth's packaged optimized llama.cpp preset (.ini) to a built-in runner without losing paths/device/port. */
   applyPreset(id: string): Runner {
     const cur = this.get(id)
     if (!cur.builtin || !BUILTIN_SPECS[cur.builtin]) throw new Error(`${cur.name} does not have a packaged Cloth preset`)
@@ -892,8 +826,6 @@ export class RunService {
       source: preset.source
     })
   }
-
-  // ── Downloads ──
 
   async runtimeOptions(): Promise<RuntimeOptions> {
     this.requireWindows()
@@ -970,13 +902,12 @@ export class RunService {
     const r = this.get(id)
     const builtin = this.builtinFor(id)
     const spec = BUILTIN_SPECS[builtin]
-    // Best-effort: if this is a PrismML ternary preset and no PrismML runtime is installed yet, fetch it automatically.
     if (builtinRequiresPrism(builtin) && !resolveServer(r.serverPath, this.deps.platform)) {
       const existing = this.bestEngineFor(builtin)
       if (existing) {
         this.update(r.id, { serverPath: existing })
       } else if (Object.keys(assetPatterns(this.target())).length > 0) {
-        const hw = await this.hardware().catch(() => null)
+        const hw = await this.hardware().catch(warned('detecting the GPU', null))
         const backend = hw?.recommendedBackend ?? (this.deps.platform === 'darwin' ? 'metal' : 'vulkan')
         await this.installEngine('prism', backend).catch((err) => this.ctx.log('run', `auto-install PrismML runtime skipped: ${errorMessage(err)}`))
       }
@@ -1013,11 +944,8 @@ export class RunService {
     this.downloads.get(id)?.abort()
   }
 
-  // ── Model file details ──
-
   private metaCache = new Map<string, { key: string; meta: ModelMeta }>()
 
-  /** What a runner's model file says about itself (cached until the file changes). */
   modelMeta(id: string): ModelMeta | null {
     const r = this.get(id)
     if (!r.modelPath || !existsSync(r.modelPath)) return null
@@ -1041,58 +969,33 @@ export class RunService {
     return this.metaOf(r)?.reasoning ?? null
   }
 
-  // ── Hardware ──
-
   private hw: Hardware | null = null
 
-  /** This PC's GPUs and memory: from the current llama.cpp's device list, else from Windows. */
   async hardware(refresh = false): Promise<Hardware> {
     if (this.hw && !refresh) return this.hw
+    const { platform, home } = this.deps
+    const probe = (what: string, bin: string, args: string[], cwd = home) => this.deps.exec(bin, args, cwd).catch(absent(null, what))
     const build = this.currentBuild()
-    if (build) {
-      try {
-        const { stdout, stderr } = await this.deps.exec(build.path, ['--list-devices'], dirname(build.path))
-        const gpus = fromDevices(parseDevices(`${stdout}\n${stderr}`))
-        if (gpus.length) return (this.hw = hardwareFrom(gpus, 'llama', undefined, this.deps.platform))
-      } catch {
-        /* fall back to the system's view */
-      }
+    const devices = build ? await probe('listing GPUs with llama-server', build.path, ['--list-devices'], dirname(build.path)) : null
+    const listed = devices ? fromDevices(parseDevices(`${devices.stdout}\n${devices.stderr}`)) : []
+    if (listed.length) return (this.hw = hardwareFrom(listed, 'llama', undefined, platform))
+    if (platform === 'win32') {
+      const r = await probe('reading the GPUs with PowerShell', 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_GPU_SCRIPT])
+      if (r) return (this.hw = hardwareFrom(parseWindowsGpus(r.stdout), 'system'))
     }
-    if (this.deps.platform === 'win32') {
-      try {
-        const { stdout } = await this.deps.exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_GPU_SCRIPT], this.deps.home)
-        return (this.hw = hardwareFrom(parseWindowsGpus(stdout), 'system'))
-      } catch {
-        /* none found */
-      }
+    if (platform === 'darwin') {
+      const r = await probe('reading the Mac hardware', 'sysctl', ['-n', 'hw.memsize', 'machdep.cpu.brand_string'])
+      if (r) return (this.hw = hardwareFrom(parseMacSysctl(r.stdout), 'system', undefined, 'darwin'))
     }
-    if (this.deps.platform === 'darwin') {
-      try {
-        const { stdout } = await this.deps.exec('sysctl', ['-n', 'hw.memsize', 'machdep.cpu.brand_string'], this.deps.home)
-        return (this.hw = hardwareFrom(parseMacSysctl(stdout), 'system', undefined, 'darwin'))
-      } catch {
-        /* none found */
-      }
-    }
-    if (this.deps.platform === 'linux') {
-      try {
-        const { stdout } = await this.deps.exec('nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits'], this.deps.home)
-        const gpus = parseNvidiaSmi(stdout)
-        if (gpus.length) return (this.hw = hardwareFrom(gpus, 'system', undefined, 'linux'))
-      } catch {
-        /* no NVIDIA GPU or nvidia-smi */
-      }
-    }
-    return (this.hw = hardwareFrom([], 'none', undefined, this.deps.platform))
+    const smi = platform === 'linux' ? await probe('running nvidia-smi', 'nvidia-smi', ['--query-gpu=name,memory.total,memory.free', '--format=csv,noheader,nounits']) : null
+    const gpus = smi ? parseNvidiaSmi(smi.stdout) : []
+    return (this.hw = hardwareFrom(gpus, gpus.length ? 'system' : 'none', undefined, platform))
   }
-
-  // ── Engines (llama.cpp builds) ──
 
   private enginesDir(flavour: EngineFlavour): string {
     return join(this.ctx.dataDir, 'runtimes', flavour)
   }
 
-  /** Every llama.cpp build Cloth installed, plus older PrismML downloads and ~/llama-prism. */
   installedEngines(): EngineBuild[] {
     const exe = exeName(this.deps.platform)
     const out: EngineBuild[] = []
@@ -1104,7 +1007,6 @@ export class RunService {
         if (m && path) out.push({ flavour, tag: m[1], backend: m[2] as EngineBackend, path, installedAt: statSync(path).mtimeMs })
       }
     }
-    // Builds from before engines were tracked: PrismML's, backend unknown (assume Vulkan).
     const legacy = join(this.ctx.dataDir, 'runtimes', 'prism-llama')
     for (const tag of safeReaddir(legacy)) {
       const path = findFile(join(legacy, tag), exe, 2)
@@ -1115,7 +1017,6 @@ export class RunService {
     return out.sort((a, b) => b.installedAt - a.installedAt)
   }
 
-  /** The build new models use: the one last installed or chosen. */
   currentBuild(): EngineBuild | null {
     const all = this.installedEngines()
     const cur = this.ctx.kv.get<{ flavour: EngineFlavour; backend: EngineBackend } | null>('run.engine', null)
@@ -1150,7 +1051,6 @@ export class RunService {
     return newestRelease(flavour, (await res.json()) as EngineReleaseJson[], this.target())
   }
 
-  /** Look up the newest build of each llama.cpp (GitHub). */
   async checkEngines(): Promise<EnginesState> {
     const latest: NonNullable<EnginesState['latest']> = {}
     let error: string | null = null
@@ -1161,15 +1061,10 @@ export class RunService {
       })
       if (a) latest[flavour] = a.release
     }
-    // Keep the reason when a check finds nothing (GitHub's hourly limit, offline), so the dialog can say so.
     this.ctx.kv.set('run.engineLatest', { latest, checkedAt: Date.now(), error: Object.keys(latest).length ? null : error })
     return this.engines()
   }
 
-  /**
-   * Download and unpack the newest build of a llama.cpp for a backend, make it the one new models use,
-   * and move runners on an older build of the same kind to it (they pick it up on their next start).
-   */
   async installEngine(flavour: EngineFlavour, backend: EngineBackend): Promise<EnginesState> {
     if (!Object.keys(assetPatterns(this.target())).length) throw new Error('Installing llama.cpp is supported on Windows and macOS. Build it yourself and choose llama-server under Advanced.')
     if (!ENGINE_BACKENDS.includes(backend) || !assetPatterns(this.target())[backend]) throw new Error(`There's no ${backend} build of llama.cpp for this computer`)
@@ -1185,7 +1080,6 @@ export class RunService {
         const zip = join(this.enginesDir(flavour), part.name)
         await downloadFile(part.url, zip, { fetch: this.deps.fetch, signal, expectedSize: part.size, onProgress: (r) => progress({ file: part.name, received: before + r, total, state: 'downloading' }) })
         progress({ file: part.name, received: before + part.size, total, state: 'extracting' })
-        // macOS builds come as .tar.gz (keeping the executable bit and library links), Windows ones as .zip.
         if (isTarGz(part.name)) await untarGz(zip, dir, { signal })
         else await unzip(zip, dir, { signal })
         await rm(zip, { force: true })
@@ -1206,15 +1100,10 @@ export class RunService {
     return this.engines()
   }
 
-  /** This computer, for picking downloads. */
   private target(): EngineTarget {
     return { platform: this.deps.platform, arch: this.deps.arch }
   }
 
-  /**
-   * Delete a build Cloth downloaded: its whole `<tag>-<backend>` folder. Refused for the build in use, for one a
-   * running model uses, and for anything outside Cloth's runtimes folder (your own builds stay yours).
-   */
   async removeEngine(path: string): Promise<EnginesState> {
     const build = this.installedEngines().find((b) => b.path === path)
     if (!build) throw new Error('That llama.cpp build is not installed')
@@ -1226,7 +1115,6 @@ export class RunService {
     const top = path.slice(root.length).split(/[\\/]/).filter(Boolean)[0]
     if (!top) throw new Error('Could not find the build folder')
     await rm(join(root, top), { recursive: true, force: true })
-    // Models that pointed at it move to the build in use.
     const next = this.currentBuild()?.path ?? null
     for (const r of this.list()) if (r.serverPath === path) this.update(r.id, { serverPath: next })
     return this.engines()
@@ -1234,7 +1122,6 @@ export class RunService {
 
   private cpuSample: { idle: number; total: number } | null = null
 
-  /** CPU load since the last call, memory in use, and about how much GPU memory the running models take. */
   async usage(): Promise<SystemUsage> {
     const all = cpus()
     const idle = all.reduce((n, c) => n + c.times.idle, 0)
@@ -1261,7 +1148,6 @@ export class RunService {
     }
   }
 
-  /** A runner's output so far, written to `<data>/logs/llama-<name>.log`. */
   async saveLog(id: string): Promise<string> {
     const r = this.get(id)
     const dir = join(this.ctx.dataDir, 'logs')
@@ -1271,7 +1157,6 @@ export class RunService {
     return file
   }
 
-  /** .gguf files under Cloth's models folder, by name, a few folders deep. */
   localModelFiles(): LocalModelFile[] {
     const out: LocalModelFile[] = []
     const walk = (dir: string, depth: number) => {
@@ -1286,7 +1171,6 @@ export class RunService {
         if (st.isDirectory()) {
           if (depth > 0) walk(path, depth - 1)
         } else if (/\.gguf$/i.test(name) && !/\.part$/i.test(name)) {
-          // Only the first shard of a split model is opened.
           if (/-0*(?:[2-9]|\d{2,})-of-\d+\.gguf$/i.test(name)) continue
           out.push({ path, name, size: st.size, projector: /mmproj/i.test(name) })
         }
@@ -1296,14 +1180,11 @@ export class RunService {
     return out.sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  /** Make an installed build the one new models use. */
   useEngine(flavour: EngineFlavour, backend: EngineBackend): EnginesState {
     this.ctx.kv.set('run.engine', { flavour, backend })
     this.hw = null
     return this.engines()
   }
-
-  // ── Hugging Face ──
 
   private hfToken(): string | undefined {
     return this.deps.env.HF_TOKEN?.trim() || this.deps.env.HUGGING_FACE_HUB_TOKEN?.trim() || undefined
@@ -1318,10 +1199,6 @@ export class RunService {
     return groupFiles(repo, entries, hw, params)
   }
 
-  /**
-   * Add a model from Hugging Face: a runner appears at once (on the current llama.cpp build) and its
-   * files download in the background; progress arrives as 'model' events for the runner.
-   */
   async addHubModel(input: { repo: string; quant: string; projector?: string | null; name?: string; params?: number | null }): Promise<Runner> {
     if (diffusionKit(input.repo)) throw new Error(`${IMAGE_MODEL_HINT} Add it from Models › Local with Lemonade running.`)
     const files = await this.hubFiles(input.repo, input.params ?? null)
@@ -1357,10 +1234,8 @@ export class RunService {
     return runner
   }
 
-  /** Registers an image model's files in Lemonade (set by the services wiring; absent without Lemonade). */
   imageRegistrar: ((def: { name: string; main: string; textEncoder: string; vae: string; options: Record<string, string | number> }) => Promise<string>) | null = null
 
-  /** Registers a standard local GGUF file in Lemonade via `source: 'local_path'` (set by services wiring). */
   localGgufRegistrar:
     | ((def: {
         path: string
@@ -1375,10 +1250,6 @@ export class RunService {
 
   private migrating = false
 
-  /**
-   * Automatically registers existing downloaded non-PrismML `llama.cpp` runners into Lemonade Server
-   * (`source: 'local_path'`, keeping model files in place) and cleans up their legacy runner rows.
-   */
   async migrateStandardRunnersToLemonade(): Promise<LemonadeMigrationResult> {
     if (!this.localGgufRegistrar || this.migrating) return { migrated: [], skipped: 0 }
     this.migrating = true
@@ -1449,7 +1320,6 @@ export class RunService {
     }
   }
 
-  /** Models recently auto-migrated from legacy llama.cpp runners to Lemonade (for the dismissible notice). */
   migratedNotice(): { runnerName: string; lemonadeName: string }[] {
     return this.ctx.kv.get<{ runnerName: string; lemonadeName: string }[]>('run.lemonadeMigrated', [])
   }
@@ -1458,12 +1328,6 @@ export class RunService {
     this.ctx.kv.set('run.lemonadeMigrated', [])
   }
 
-  /**
-   * Smart disk import: inspects the `.gguf` header and routes it automatically:
-   * - PrismML ternary (`PTQ1_0` / `PQ2_0`) → managed PrismML runner
-   * - Diffusion / image GGUF → Lemonade `sd-cpp` (downloads text encoder & VAE if kit is known)
-   * - Standard LLM / embedding / reranker GGUF → Lemonade `llamacpp` (`source: 'local_path'`, zero copy)
-   */
   async addLocalFile(input: { path: string; mmprojPath?: string | null; name?: string }): Promise<LocalImportResult> {
     const filePath = input.path.trim()
     if (!filePath || !existsSync(filePath)) throw new Error(`Model file not found: ${filePath || '(none chosen)'}`)
@@ -1495,7 +1359,7 @@ export class RunService {
         const name = await this.setUpImageModel(runner.id)
         return { backend: 'lemonade', name }
       } catch (err) {
-        await this.remove(runner.id).catch(() => undefined)
+        await this.remove(runner.id).catch(warned('removing a runner that failed to start'))
         throw err
       }
     }
@@ -1518,11 +1382,6 @@ export class RunService {
     return { backend: 'lemonade', name }
   }
 
-  /**
-   * An image model that was added as a llama.cpp runner (which can't run it): downloads the text encoder
-   * and VAE it needs beside it, registers all three in Lemonade from disk, then removes the runner. The
-   * model file stays where it is. Progress arrives as the runner's 'model' download. Returns the Lemonade name.
-   */
   async setUpImageModel(id: string): Promise<string> {
     const runner = this.get(id)
     if (!this.imageRegistrar) throw new Error('Lemonade isn’t available here, and it runs image models.')
@@ -1592,13 +1451,10 @@ export class RunService {
   }
 }
 
-// ─── Row mapping & utils ─────────────────────────────────────────────────────
-
 function toRunner(r: RunnerRow): Runner {
   const builtin = (r.builtin as RunnerBuiltin | null) ?? null
   const base = builtin && BUILTIN_SPECS[builtin] ? builtinPreset(builtin).config : DEFAULTS
   const config = { ...base, ...json<Partial<RunnerConfig>>(r.config, {}) }
-  // Saved before the model's levels were known (Bonsai's was 'default'): it starts on its top level.
   const levels = builtin ? RUNNER_LEVELS[builtin] : undefined
   if (levels && !(levels as RunnerReasoning[]).includes(config.reasoning)) config.reasoning = levels[levels.length - 1]
   return { id: r.id, name: r.name, builtin, ...config, sampling: { ...(config.sampling ?? {}) }, createdAt: r.created_at, updatedAt: r.updated_at }
@@ -1688,7 +1544,6 @@ function isDir(p: string): boolean {
   }
 }
 
-/** A file by name in a folder or its subfolders (up to `depth` levels). */
 function findFile(dir: string, name: string, depth: number): string | null {
   const direct = join(dir, name)
   if (existsSync(direct)) return direct

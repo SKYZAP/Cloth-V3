@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut } from '@phosphor-icons/react'
@@ -19,10 +20,6 @@ const HINT: Record<EngineBackend, (gpu: string | null, recommended: boolean) => 
   metal: () => 'Apple silicon and Mac GPUs.'
 }
 
-/**
- * Move every model that runs on one of Cloth's llama.cpp builds to `path`, and restart the running ones on it.
- * Models on your own llama-server keep it; Bonsai stays on a PrismML build.
- */
 async function moveModels(path: string, flavour: EngineFlavour | null, engines: EnginesState): Promise<string[]> {
   const ours = new Set(engines.installed.map((b) => b.path))
   const { runners, statuses } = useLocal.getState()
@@ -35,7 +32,7 @@ async function moveModels(path: string, flavour: EngineFlavour | null, engines: 
     if (!next) continue
     useLocal.getState().replace(next)
     if (was) {
-      await api.runs.stop(r.id).catch(() => undefined)
+      await api.runs.stop(r.id).catch(warned('stopping the runner'))
       await api.runs.start(r.id).catch((err) => useApp.getState().toast(`${r.name} didn't start again: ${message(err)}`, 'error'))
       restarted.push(r.name)
     }
@@ -43,7 +40,6 @@ async function moveModels(path: string, flavour: EngineFlavour | null, engines: 
   return restarted
 }
 
-/** Which llama.cpp runs local models: update it, pick the build for this PC, switch or remove versions. */
 export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   const engines = useLocal((s) => s.engines)
   const hardware = useLocal((s) => s.hardware)
@@ -59,16 +55,15 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
     if (!open || !engines) return
     setFlavour(engines.current?.flavour ?? 'prism')
     setBackend(engines.current?.backend ?? hardware?.recommendedBackend ?? PLATFORM_BACKENDS[0])
-    // A path none of Cloth's builds have, shared by the models: your own llama-server.
     const ours = new Set(engines.installed.map((b) => b.path))
     const custom = [...new Set((runners ?? []).filter((r) => r.serverPath && !ours.has(r.serverPath)).map((r) => r.serverPath!))]
     setOwn(custom.length === 1 ? custom[0] : '')
     if (!engines.latest) void check(false)
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
 
   const check = async (loud: boolean) => {
     setChecking(true)
-    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(() => undefined)
+    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(warned('checking engines'))
     if (e) setEngines(e)
     setChecking(false)
   }

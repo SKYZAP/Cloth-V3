@@ -15,7 +15,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, openSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
 import { homedir } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Cdp, findTarget, sleep } from './cdp.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -34,6 +34,21 @@ const load = () => (existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, '
 const save = (s) => writeFileSync(stateFile, JSON.stringify(s, null, 2))
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const log = (...a) => console.log('[control-cloth]', ...a)
+const WIN = process.platform === 'win32'
+
+export function listeningPids(port) {
+  if (WIN) {
+    const out = spawnSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8' }).stdout ?? ''
+    const rows = out.split(/\r?\n/).map((l) => l.trim().split(/\s+/))
+    return [...new Set(rows.filter((c) => c[3] === 'LISTENING' && c[1]?.endsWith(':' + port)).map((c) => c[4]))]
+  }
+  return (spawnSync('lsof', ['-iTCP:' + port, '-sTCP:LISTEN', '-t'], { encoding: 'utf8' }).stdout ?? '').trim().split('\n').filter(Boolean)
+}
+
+function stopTree(pid) {
+  if (WIN) return spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+  try { process.kill(-pid, 'SIGTERM') } catch { try { process.kill(pid, 'SIGTERM') } catch {} }
+}
 
 async function portUp(port) {
   try { await fetch(`http://127.0.0.1:${port}/json/version`); return true } catch { return false }
@@ -65,7 +80,7 @@ async function up() {
   const prev = load()
   if (prev && alive(prev.pids?.electron)) throw new Error(`run ${prev.run} is still up (electron pid ${prev.pids.electron}); run \`down\` first`)
   for (const p of [PORTS.cdpDesktop, PORTS.mcp, PORTS.remote, PORTS.mock]) {
-    const busy = spawnSync('lsof', ['-iTCP:' + p, '-sTCP:LISTEN', '-t']).stdout.toString().trim()
+    const busy = listeningPids(p).join(',')
     if (busy) throw new Error(`port ${p} is already in use by pid ${busy}; refusing to share it`)
   }
   const run = process.env.VERIFY_RUN ?? new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -78,11 +93,11 @@ async function up() {
     mcpPort: PORTS.mcp, remotePort: PORTS.remote, remoteEnabled: true, remoteKeepAwake: false, swatchPort: PORTS.swatch,
     examplesLoaded: true
   }, null, 2))
-  if (!existsSync(join(root, 'out/main/index.js'))) spawnSync('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' })
+  if (!existsSync(join(root, 'out/main/index.js'))) spawnSync('npm', ['run', 'build'], { cwd: root, stdio: 'inherit', shell: WIN })
 
+  const electron = (await import(pathToFileURL(join(root, 'node_modules/electron/index.js')).href)).default
   const mockLog = openSync(join(dir, 'mock-llm.log'), 'a')
-  const mock = spawn(process.execPath, [join(root, 'scripts/mock-llm.mjs'), String(PORTS.mock)], { stdio: ['ignore', mockLog, mockLog], detached: true })
-  const electron = (await import(join(root, 'node_modules/electron/index.js'))).default
+  const mock = spawn(process.execPath, [join(root, 'scripts/mock-llm.mjs'), String(PORTS.mock)], { stdio: ['ignore', mockLog, mockLog], detached: true, windowsHide: true })
   const appLog = openSync(join(dir, 'electron.log'), 'a')
   // macOS marks a window behind others as hidden; Chromium then pauses animation frames and enter animations
   // (dialogs, confirms) stay at opacity 0 and block clicks. These switches keep the window rendering like a visible one.
@@ -123,8 +138,8 @@ async function doctor() {
   try {
     const r = await fetch(`http://127.0.0.1:${PORTS.mock}/v1/models`); ok('mock-llm answers', r.ok, `:${PORTS.mock}`)
   } catch (e) { ok('mock-llm answers', false, e.message) }
-  const owner = spawnSync('lsof', ['-iTCP:' + PORTS.cdpDesktop, '-sTCP:LISTEN', '-t']).stdout.toString().trim().split('\n')
-  ok('CDP port owned by our electron tree', owner.length > 0 && owner[0] !== '', `pids ${owner.join(',')}`)
+  const owner = listeningPids(PORTS.cdpDesktop)
+  ok('CDP port owned by our electron tree', owner.length > 0, `pids ${owner.join(',')}`)
   try {
     const c = await connect('desktop')
     const info = await c.eval(`window.cloth.invoke('settings.get', []).then(({ value: s }) => ({ mcpPort: s.mcpPort, remotePort: s.remotePort, url: location.href, title: document.title }))`)
@@ -275,7 +290,7 @@ async function down() {
   for (const [name, pid] of Object.entries(st.pids)) {
     if (!pid || !alive(pid)) continue
     if (name.startsWith('emulator-') && process.env.KEEP_EMULATORS) continue
-    try { process.kill(-pid, 'SIGTERM') } catch { try { process.kill(pid, 'SIGTERM') } catch {} }
+    stopTree(pid)
     log(`stopped ${name} (pid ${pid})`)
   }
   save({ ...st, stoppedAt: Date.now(), pids: {} })

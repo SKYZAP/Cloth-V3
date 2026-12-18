@@ -8,14 +8,12 @@ import { trustedCertificates, webCaBundlePath } from '../src/main/web/transport'
 import { makeServices } from './helpers'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'cloth-mcp-trust-'))
-// Any PEM block stands in for a private CA here: these checks only look at what is passed along.
 const FAKE_CA = `-----BEGIN CERTIFICATE-----\nMIIBfakeprivateca\n-----END CERTIFICATE-----\n`
 
 describe('MCP servers list', () => {
   it('tells pages when servers are added anywhere, not only from the MCP page', () => {
     const { services, events } = makeServices()
     const server: McpClientConfig = { id: 'mcp_x', name: 'x', transport: 'stdio', command: 'npx', args: [], env: {}, enabled: false, defaultOn: false, approval: 'ask' }
-    // Switched off, so adding it starts nothing (a start would report its own changes).
     const changed = () => events.filter((e) => e.channel === 'mcpClients').length
     services.settings.update({ mcpClients: [server] })
     expect(changed()).toBe(1)
@@ -43,7 +41,6 @@ describe('certificate trust', () => {
     const dir = tmp()
     const ca = join(dir, 'corp.pem')
     writeFileSync(ca, FAKE_CA)
-    // A "server" that only writes down the trust settings it was started with, then exits.
     const out = join(dir, 'env.json')
     const script = join(dir, 'server.cjs')
     writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify({ node: process.env.NODE_EXTRA_CA_CERTS, ssl: process.env.SSL_CERT_FILE, own: process.env.OWN }))`)

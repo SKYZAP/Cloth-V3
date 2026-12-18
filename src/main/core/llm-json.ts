@@ -1,4 +1,3 @@
-/** Pull the first JSON object/array out of a model reply (tolerates fences and chatter). */
 export function parseJsonLoose<T>(text: string): T | null {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text)
   const candidates = [fenced?.[1], text]
@@ -13,7 +12,6 @@ export function parseJsonLoose<T>(text: string): T | null {
     try {
       return JSON.parse(c.slice(start, end + 1)) as T
     } catch {
-      /* try next */
     }
   }
   return null

@@ -1,5 +1,5 @@
 import { savePlan } from './plans'
-import type { AutoApprove, FileAccess, FileChange, Permissions, PlanFileChange, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem, ReviewFinding } from '@shared/types'
+import type { AutoApprove, FileAccess, FileChange, Permissions, PlanFileChange, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem } from '@shared/types'
 import type { SettingsService } from '../core/settings'
 import type { LspManager } from './lsp'
 import { asksBeforeRisky } from '@shared/permissions'
@@ -15,8 +15,10 @@ import { join, relative, sep } from 'node:path'
 import { searchCodeIndex } from './repomap'
 import type { McpClientService } from '../mcp/client'
 import type { SwarmBlackboard } from './blackboard'
-import type { MemoryScopeKind, MemoryScopeRef, MemoryStore, SessionSearchIndex } from './memory-store'
+import type { MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
+import type { MemoryStore, SessionSearchIndex } from './memory-store'
 import { SCULTA_TOPICS, SCULTA_TX_ACTIONS, SCULTA_UNITS, SCULTA_VIEWS, scultaManager, type ScultaIoOpts } from './sculta'
+import { absent, isMissing, warn, warned } from '@shared/failures'
 
 const execFileAsync = promisify(execFile)
 let rgBin: string | null | undefined
@@ -40,8 +42,8 @@ import type { SkillService } from '../skills/skills'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { createSkill, createTool, indexKnowledge, RAG_INDEX_DESCRIPTION, SKILL_CREATE_DESCRIPTION, TOOL_CREATE_DESCRIPTION } from './hub'
-import { docsOnly, openTickets } from './workflow'
-import { git, repoRoot } from '../panel/git'
+import { docsOnly } from './workflow'
+import { finishStage } from './finish-stage'
 import type { HubAdmin } from './admin'
 import { pausesBeforeApply, runOpenSpec } from './openspec'
 import { memoryForPrompt, memoryLine } from '@shared/memory'
@@ -53,7 +55,8 @@ export interface ToolDetails {
   changes?: FileChange[]
   subagent?: JsonValue
   image?: JsonValue
-  [key: string]: JsonValue | RagHit[] | FileChange[] | undefined
+  stageGate?: StageGate
+  [key: string]: JsonValue | RagHit[] | FileChange[] | StageGate | undefined
 }
 
 export interface ToolDeps {
@@ -65,29 +68,17 @@ export interface ToolDeps {
   approvals?: ApprovalService
   checkpoints?: CheckpointStore
   lsp?: LspManager
-  /** The global coding rules folder (rules.ts). */
   rulesDir?: string
-  /** Where present_plan saves plans (plans.ts). */
   plansDir?: string
-  /** Where Cloth installs formatters and linters (formatter-install.ts). */
   formattersDir?: string
-  /** For the formatting and linting settings. */
   settings?: SettingsService
-  /** Commands chats run with run_in_background (shell.ts). */
   background?: BackgroundShells
-  /** The chats' terminals (the Terminal panel), for terminal_read. */
   terminals?: ChatTerminals
-  /** Cloth itself: other chats, and setting up agents, automations, MCP servers and providers (admin.ts). */
   hub?: HubAdmin
-  /** Saved agents: the memory of the one this is (`remember`). */
   agents?: { find(id: string | null | undefined): { memory: boolean } | null; readMemory(id: string): string; writeMemory(id: string, text: string): string }
-  /** Connected external MCP servers (discovery, resources, prompts). */
   mcp?: McpClientService
-  /** Session-scoped swarm blackboard for multi-agent coordination. */
   blackboard?: SwarmBlackboard
-  /** Scoped durable memory store (global / project / repo / agent). */
   memories?: MemoryStore
-  /** FTS5 cross-chat search index across past sessions. */
   sessionSearch?: SessionSearchIndex
 }
 
@@ -98,107 +89,68 @@ export interface ToolScope {
   webEnabled?: boolean
   customTools?: boolean
   workspace: string | null
-  /** Secondary read-only workspace roots for cross-repo inspection (multi-root workspaces). */
   extraWorkspaces?: string[]
-  /** Default read-only. Write access needs a session to ask for approvals. */
   fileAccess?: FileAccess
   shell?: boolean
   sessionId?: string
-  /** Chat project id, used for project-scoped semantic memories. */
   projectId?: string | null
   autoApprove?: () => AutoApprove
   onAlways?: (scope: 'edits' | 'all') => void
-  /**
-   * The chat's permission mode, live (none outside chats: flows and automations count as manual).
-   * fileAccess / shell / autoApprove above are derived from it (permissionCaps).
-   */
   permissions?: () => Permissions
-  /** Offer the `task` tool (top-level chat agents only). */
   subagents?: boolean
-  /** 0 for the chat agent, 1 inside a subagent. */
   depth?: number
-  /** Language-server tools and post-edit type checks (default on). */
   codeIntel?: boolean
-  /** Offer generate_image (chat agents, when an image model is configured). */
   images?: boolean
-  /** Offer the computer tool (top-level agents on a model that sees images). */
   computerUse?: boolean
-  /** Whether the active model accepts image blocks in tool results (e.g. inline 3D PNG renders). */
   vision?: boolean
-  /** The chat behind computer use: its consent, and stopping its run. Without it the tool refuses to start. */
   computer?: { granted(): boolean; grant(): void; stop(): void }
-  /** Who holds the computer during this run (defaults to the chat). */
   computerOwner?: string
-  /** Only these custom tools (by name); null/undefined = every enabled one. */
   toolNames?: string[] | null
-  /** Only these skills (by name); null/undefined = all. */
   skillNames?: string[] | null
-  /** Skills left out of the list and skill_use (a chat's Off skills). */
   skillsOff?: string[]
-  /** Skills whose instructions are in the system prompt (a chat's Always skills). */
   skillsAlways?: string[]
-  /** Tools switched off by name. */
   disabledTools?: string[]
-  /** Commands may run without asking, but only these (an automation's allowlist; anything else is refused). */
   commandAllow?: string[] | null
-  /** Only these tools, by name (an automation's exact list); null/undefined = no such limit. */
   onlyTools?: string[] | null
-  /** The saved agent this agent is (it doesn't delegate to itself). */
   agentId?: string | null
-  /** A file was written in the workspace by a custom tool (absolute path). */
   onFile?: (abs: string) => void
-  /** External MCP servers (by id) whose tools this agent gets. */
   mcpServers?: string[]
-  /** External MCP servers whose full tool schemas have been explicitly loaded into this chat via `mcp_discover`. */
   mcpLoaded?: Set<string>
-  /** Signals the active agent loop to hot-reload its toolset on the next turn (after `tool_create` or `mcp_discover`). */
   onToolsChanged?: () => void
-  /** The workspace is a container copy: commands run there with bash. */
   container?: { image: string; folder: string | null; exec: NonNullable<WorkspaceOptions['shellExec']> }
-  /** The agent picks a tier for each job it hands to `task` (a chat's autoTiers). */
   autoTiers?: boolean
-  /** The chat's current todo list (from its latest todo_write), for `task`'s step. */
   todos?: () => TodoItem[]
-  /** The chat's Spec → Ship workflow, live (none outside such chats). */
   workflow?: () => SpecWorkflow | null
-  /** Record the feature's docs folder name once the spec stage picks it. */
   setWorkflowSlug?: (slug: string) => void
-  /** A stage of the workflow was just finished with `finish_stage` (the chat may move on by itself). */
   stageFinished?: (gate: StageGate) => void
-  /** The chat's OpenSpec run, live (none outside OpenSpec mode). */
+  refused?: () => number
   openspec?: () => OpenSpecRun | null
-  /** Record where the OpenSpec run is. */
   setOpenSpec?: (patch: Partial<OpenSpecRun>) => void
 }
 
-/** The chat is in OpenSpec mode and isn't finished. */
 export function inOpenSpec(scope: ToolScope): boolean {
   const r = scope.openspec?.()
   return !!r && r.step !== 'done'
 }
 
-/** The chat is running Spec → Ship and isn't finished. */
 export function inWorkflow(scope: ToolScope): boolean {
   const w = scope.workflow?.()
   return !!w && w.stage !== 'done'
 }
 
-/** The agent is in Plan mode now: read-only until the user approves a plan. */
 export function inPlanMode(scope: ToolScope): boolean {
   return scope.permissions?.() === 'plan'
 }
 
-/** Skills an agent with this scope may see and load. */
 export function allowedSkill(scope: ToolScope, name: string): boolean {
   return (!scope.skillNames || scope.skillNames.includes(name)) && !scope.skillsOff?.includes(name)
 }
 
-interface Ctx {
+export interface Ctx {
   deps: ToolDeps
   scope: ToolScope
 }
 
-/** Declarative built-in tool: listed read-only on the Tools page, instantiated per chat by scope. */
 interface BuiltinSpec<P extends TSchema = TSchema> {
   name: string
   label: string
@@ -234,10 +186,6 @@ export function webToHits(results: WebResult[]): RagHit[] {
   }))
 }
 
-/**
- * A change to Cloth's own setup (an agent, an automation, a server, a provider) runs at once in Auto and
- * after the user's OK otherwise; declined, the tool fails with that reason.
- */
 async function confirmHub(ctx: Ctx, signal: AbortSignal | undefined, toolCallId: string, what: string, detail: string): Promise<void> {
   if (ctx.scope.permissions?.() === 'auto' || !ctx.deps.approvals || !ctx.scope.sessionId) return
   const decision = await ctx.deps.approvals.request({ sessionId: ctx.scope.sessionId, toolCallId, kind: 'tool', tool: { server: 'Cloth', name: what }, command: detail.length > 4000 ? `${detail.slice(0, 4000)}…` : detail, risk: "Changes Cloth's setup for every chat" }, signal)
@@ -328,12 +276,11 @@ export const BUILTINS: BuiltinSpec[] = [
         ...(p.notes?.trim() ? { notes: p.notes.trim() } : {}),
         ...(diagram ? { diagram } : {})
       }
-      // Kept as a Markdown file beside settings; a plan that can't be saved is still shown.
       if (ctx.deps.plansDir) {
         try {
           plan.file = savePlan(ctx.deps.plansDir, plan, { chatId: ctx.scope.sessionId ?? null })
-        } catch {
-          /* the folder isn't writable: the plan still shows in the chat */
+        } catch (err) {
+          warn('saving the plan', err)
         }
       }
       return {
@@ -407,61 +354,7 @@ export const BUILTINS: BuiltinSpec[] = [
     description: () =>
       "Finish the workflow's current stage: show the person what it produced and stop. Cloth starts the next stage by itself when nothing needs the person, and otherwise waits for their OK; if they ask for changes, make them and call this again.",
     when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && inWorkflow(ctx.scope),
-    async run(p, ctx) {
-      const w = ctx.scope.workflow?.()
-      if (!w || w.stage === 'done') throw new Error('This chat is not running a workflow stage')
-      const summary = (p.summary ?? []).map((x) => String(x).trim()).filter(Boolean)
-      if (!summary.length) throw new Error('Say what the stage produced')
-      const slug = p.slug?.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-      // A finished spec is listed in docs/specs/README.md: a new feature never takes its folder, or it would overwrite it.
-      if (slug && slug !== w.slug && ctx.scope.workspace && (await earlierSpec(ctx.scope.workspace, slug)))
-        throw new Error(`docs/specs/${slug} is an earlier, finished spec. Give this feature its own new slug; if it changes that feature, name the earlier spec and its criteria under "Changes to earlier specs".`)
-      if (slug) ctx.scope.setWorkflowSlug?.(slug)
-      if ((w.stage === 'grill' || w.stage === 'spec' || w.stage === 'tickets') && !(slug || w.slug)) throw new Error('Grill ends with the spec written: give its slug (the folder under docs/specs/)')
-      // A built ticket is ticked off in its file, which is what the board shows; one left partly done is named.
-      if (w.stage === 'build' && w.slug && ctx.scope.workspace) {
-        const unfinished = new Set((p.unfinished ?? []).map((n) => String(n).replace(/\D/g, '').padStart(2, '0')))
-        const open = (await openTickets(join(ctx.scope.workspace, 'docs', 'specs', w.slug, 'tickets'))).filter((n) => !unfinished.has(n))
-        if (open.length)
-          throw new Error(
-            `${open.length === 1 ? 'Ticket' : 'Tickets'} ${open.join(', ')} still ${open.length === 1 ? 'has' : 'have'} unticked criteria. Tick each criterion that is met in its ticket file (- [x]); list a ticket left partly done in \`unfinished\` and say what is left in the summary.`
-          )
-      }
-      const files = [...new Set((p.files ?? []).map((f) => String(f).trim().replace(/\\/g, '/')).filter(Boolean))]
-      const axes: ReviewFinding['axis'][] = ['spec', 'break', 'safety', 'standards']
-      const findings: ReviewFinding[] =
-        w.stage === 'review'
-          ? (p.findings ?? [])
-              .map((f): ReviewFinding => {
-                const proof = f.proof && String(f.proof.command ?? '').trim() && String(f.proof.observed ?? '').trim() ? f.proof : null
-                return {
-                  axis: axes.includes(f.axis) ? f.axis : 'spec',
-                  fix: !!f.fix,
-                  title: String(f.title ?? '').trim(),
-                  ...(f.where?.trim() ? { where: f.where.trim() } : {}),
-                  ...(proof ? { proof: { command: proof.command.trim(), observed: proof.observed.trim(), ...(proof.expected?.trim() ? { expected: proof.expected.trim() } : {}) } } : {}),
-                  ...(f.status === 'fixed' ? { status: 'fixed' as const } : f.fix ? { status: 'open' as const } : {})
-                }
-              })
-              .filter((f) => f.title)
-          : []
-      const attention = w.stage === 'review' ? (p.attention ?? []).map((a) => String(a).trim()).filter((a) => a && !/^(none|nothing)\.?$/i.test(a)) : []
-      const rounds = w.stage === 'review' && typeof p.rounds === 'number' && p.rounds > 0 ? Math.floor(p.rounds) : 0
-      const gate: StageGate = {
-        stage: w.stage,
-        summary,
-        ...(files.length ? { files } : {}),
-        ...(findings.length ? { findings } : {}),
-        ...(rounds ? { rounds } : {}),
-        ...(attention.length ? { attention } : {})
-      }
-      ctx.scope.stageFinished?.(gate)
-      return {
-        text: 'Shown to the person. Stop here: they approve it (the next stage starts) or ask for changes.',
-        details: { stageGate: gate as unknown as ToolDetails[string] },
-        terminate: true
-      }
-    }
+    run: (p, ctx) => finishStage(p, ctx)
   }),
   spec({
     name: 'ask_user',
@@ -603,7 +496,7 @@ export const BUILTINS: BuiltinSpec[] = [
       } catch (err) {
         const code = (err as NodeJS.ErrnoException)?.code
         if (code === 'ENOENT') {
-          const available = (await ctx.deps.skills.list().catch(() => []))
+          const available = (await ctx.deps.skills.list().catch(warned('listing skills', [])))
             .filter((s) => allowedSkill(ctx.scope, s.name))
             .map((s) => s.name)
           const q = p.name.toLowerCase()
@@ -670,7 +563,6 @@ export const BUILTINS: BuiltinSpec[] = [
     description: () => TOOL_CREATE_DESCRIPTION,
     when: (ctx) => ctx.scope.customTools !== false && !!ctx.scope.sessionId && !ctx.scope.depth,
     async run(p, ctx) {
-      // On as soon as it's made, in this chat and every other.
       const made = createTool(ctx.deps.custom, p, 'chat')
       ctx.scope.onToolsChanged?.()
       return { text: `${made.text.replace(/\.$/, '')}, in this chat and any other. It is ready to call on your next step.`, details: { toolId: made.tool.id, enabled: true } }
@@ -735,8 +627,6 @@ export const BUILTINS: BuiltinSpec[] = [
     description: () => "List the user's other Cloth chats (id, title, project, last activity, last line), newest first. Use it when the user refers to another conversation, or earlier work may already be in one; then read it with session_read.",
     when: (ctx) => !!ctx.deps.hub && !!ctx.scope.sessionId,
     async run(p, ctx) {
-      // The chat's own agent already has this chat in context, so it is left out; a subagent, which can't see the
-      // conversation, still gets it, marked "(this chat)".
       return { text: ctx.deps.hub!.listChats(p.query ?? '', p.limit ?? 30, ctx.scope.sessionId ?? null, !ctx.scope.depth) }
     }
   }),
@@ -877,7 +767,6 @@ export const BUILTINS: BuiltinSpec[] = [
       const outside = relative(base, root).startsWith('..')
       const shown = (full: string) => (outside ? join(p.path || '.', relative(root, full)) : relative(base, full)).split(sep).join('/')
 
-      // Fast path: ripgrep (50-100x faster + respects .gitignore natively).
       const rg = await resolveRg()
       if (rg && !outside) {
         try {
@@ -909,7 +798,7 @@ export const BUILTINS: BuiltinSpec[] = [
             targetRel
           ]
           const { stdout } = await execFileAsync(rg, args, { cwd: base, maxBuffer: 4 * 1024 * 1024, signal, windowsHide: true }).catch((err: unknown) => {
-            if (err && typeof err === 'object' && 'code' in err && Number((err as { code?: unknown }).code) === 1) return { stdout: '' } // ripgrep exit 1 = no matches
+            if (err && typeof err === 'object' && 'code' in err && Number((err as { code?: unknown }).code) === 1) return { stdout: '' }
             throw err
           })
           const lines = stdout
@@ -922,8 +811,8 @@ export const BUILTINS: BuiltinSpec[] = [
               return `${m[1].replace(/\\/g, '/')}:${m[2]}: ${m[3].trim().slice(0, 200)}`
             })
           return { text: lines.join('\n') || 'No matches.' }
-        } catch {
-          // Fall back cleanly to JS search if pattern uses JS-only syntax or rg fails.
+        } catch (err) {
+          if (!isMissing(err)) warn('searching with ripgrep', err)
         }
       }
 
@@ -942,9 +831,9 @@ export const BUILTINS: BuiltinSpec[] = [
       }
       const searchFile = async (full: string) => {
         if (hits.length >= max || signal?.aborted) return
-        const st = await stat(full).catch(() => null)
+        const st = await stat(full).catch(absent(null))
         if (!st || st.size > 1_000_000) return
-        const text = await readFile(full, 'utf8').catch(() => '')
+        const text = await readFile(full, 'utf8').catch(absent(''))
         if (!text || text.includes('\u0000')) return
         const lines = text.split('\n')
         for (let i = 0; i < lines.length && hits.length < max; i++) {
@@ -1414,11 +1303,6 @@ export const BUILTINS: BuiltinSpec[] = [
 export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'look_at_swatch', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree']
 
 const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): ToolWhere => ({ chats, subagents, flows, apps })
-/**
- * Where each built-in can be called. Follows each tool's `when`: subagents run at depth 1 in their chat's
- * session; flow Agent steps have no session, no shell, no code intelligence and no subagents; apps get
- * what Cloth's MCP server shares (MCP_SHARED_TOOLS).
- */
 const WHERE: Record<string, ToolWhere> = {
   code_search: W(true, true, true, true),
   mcp_discover: W(true, true, false, false),
@@ -1543,7 +1427,6 @@ function instantiate(b: BuiltinSpec, ctx: Ctx): AgentTool<TSchema, ToolDetails> 
 export function buildTools(deps: ToolDeps, scope: ToolScope): AgentTool<any, ToolDetails>[] {
   const ctx: Ctx = { deps, scope }
   const tools: AgentTool<any, ToolDetails>[] = BUILTINS.filter((b) => b.when(ctx)).map((b) => instantiate(b, ctx))
-  // Writes need someone to approve them (a chat), or a policy that approves them up front (flows).
   const autoEdits = !!scope.autoApprove && scope.autoApprove() !== 'none'
   if (scope.workspace) {
     const writable = scope.fileAccess === 'write' && (!!scope.sessionId || autoEdits)
@@ -1553,7 +1436,6 @@ export function buildTools(deps: ToolDeps, scope: ToolScope): AgentTool<any, Too
         extraRoots: scope.extraWorkspaces,
         sessionId: scope.sessionId ?? null,
         access: writable ? 'write' : 'read',
-        // Commands need someone to approve them, an allowlist, or a container to run in.
         shell: !!scope.shell && (!!scope.sessionId || !!scope.commandAllow?.length || !!scope.container),
         commandAllow: scope.commandAllow ?? null,
         approvals: deps.approvals ?? null,
@@ -1562,24 +1444,18 @@ export function buildTools(deps: ToolDeps, scope: ToolScope): AgentTool<any, Too
         onAlways: scope.onAlways,
         lsp: scope.codeIntel !== false ? (deps.lsp ?? null) : null,
         rulesDir: deps.rulesDir ?? null,
-        // A container works on its own copy of the folder, with its own tools: Cloth's checks run only on this PC.
         codeChecks: !scope.container && deps.settings ? () => ({ checks: deps.settings!.get().codeChecks, toolsDir: deps.formattersDir ?? null }) : null,
         shellExec: scope.container?.exec,
-        // Background commands belong to a chat; unattended runs and subagents of automations get none.
         background: scope.sessionId ? (deps.background ?? null) : null,
-        // A container's changes are reviewed with Apply / Discard, so nothing in it counts as risky.
         checkRisk: !scope.container,
-        // A chat in Auto takes risky actions without asking; unattended runs keep refusing them.
         asksBeforeRisky: () => asksBeforeRisky(scope.permissions?.(), !!scope.sessionId),
         readOnly: () => inPlanMode(scope),
         docsOnly: () => docsOnly(scope.workflow?.())
       })
     )
   }
-  // The user's terminals in this chat: reading them needs a chat, and nothing else (it never types into them).
   if (scope.sessionId && deps.terminals) tools.push(terminalReadTool(deps.terminals, scope.sessionId))
   if (scope.customTools !== false) {
-    // Custom code may only write where file edits are already allowed without asking; Plan mode runs no custom commands.
     const env = scope.workspace ? { workspace: { root: scope.workspace, writable: scope.fileAccess === 'write' && autoEdits, onWrite: scope.onFile } } : {}
     const plan = inPlanMode(scope) || docsOnly(scope.workflow?.())
     for (const t of deps.custom.list()) if (t.enabled && (!scope.toolNames || scope.toolNames.includes(t.name)) && !(plan && t.kind === 'command')) tools.push(deps.custom.toAgentTool(t, env))
@@ -1588,7 +1464,6 @@ export function buildTools(deps: ToolDeps, scope: ToolScope): AgentTool<any, Too
   return usage ? tools.map((t) => withUsage(t, BUILTIN_NAMES.includes(t.name) ? 'builtin' : 'custom', usage)) : tools
 }
 
-/** Record every call of a tool (and skills loaded through skill_use) in the usage log. */
 function withUsage<T extends AgentTool<any, ToolDetails>>(tool: T, kind: string, usage: UsageService): T {
   return {
     ...tool,
@@ -1607,18 +1482,4 @@ function withUsage<T extends AgentTool<any, ToolDetails>>(tool: T, kind: string,
       }
     }
   }
-}
-
-/**
- * Whether docs/specs/<slug> is an earlier feature's spec: listed in docs/specs/README.md and, in a git folder, already
- * committed. The spec this workflow is writing is neither committed nor (normally) listed yet, so it never counts,
- * even when the agent has added its own line to the index.
- */
-export async function earlierSpec(workspace: string, slug: string): Promise<boolean> {
-  const index = await readFile(join(workspace, 'docs', 'specs', 'README.md'), 'utf8').catch(() => '')
-  if (!index.includes(`(${slug}/`) && !index.includes(`${slug}/spec.md`)) return false
-  const root = await repoRoot(workspace).catch(() => null)
-  if (!root) return true
-  const r = await git(workspace, ['ls-files', '--', `docs/specs/${slug}/spec.md`]).catch(() => null)
-  return !!r && r.code === 0 && !!r.stdout.trim()
 }

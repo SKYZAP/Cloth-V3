@@ -4,8 +4,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, ToolTrace } from '../src/shared/types'
 import { budget, findCut } from '../src/main/agent/compaction'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -66,18 +65,17 @@ describe('conversation summarising', () => {
   })
 
   it('summarises automatically near the context limit and keeps the old turns visible', async () => {
-    const env = setup(6000)
+    const env = setup(18_000)
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     let summaryPrompt = ''
     faux.setResponses([
-      fauxAssistantMessage(long(700, 'alpha')),
-      fauxAssistantMessage(long(700, 'beta')),
+      fauxAssistantMessage(long(1200, 'alpha')),
+      fauxAssistantMessage(long(1200, 'beta')),
       (ctx: TranscriptContext) => {
         summaryPrompt = JSON.stringify(ctx.messages)
         return fauxAssistantMessage('## Goal\n- Discuss alpha and beta\n\n## Next Steps\n1. Continue with gamma')
       },
       (ctx: TranscriptContext) => {
-        // The model sees the summary on the first message it receives.
         expect(JSON.stringify(ctx.messages.filter((m) => m.role === 'user')[0])).toContain('conversation-summary')
         return fauxAssistantMessage('gamma answer')
       }
@@ -116,7 +114,6 @@ describe('conversation summarising', () => {
     const after = await env.services.chat.compact(env.session.id, { instructions: 'focus on tests' })
     const carrier = after.find((m) => m.summary)!
     expect(carrier.summary).toContain('manual compaction')
-    // Regenerate the answer to the message that carries the summary.
     env.services.chat.rewind(env.session.id, carrier.id)
     await send(env, 'second')
     const last = env.services.chat.messages(env.session.id).at(-1)!

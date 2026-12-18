@@ -1,83 +1,52 @@
 import { DEFAULT_KIT, KIT, KIT_NAMES, kitCss, kitMarkdown, kitSpecimen, sanitizeKit, type KitSettings } from './kit'
-/**
- * Design systems: a handful of choices (seed colours, fonts, shape) expanded into full colour
- * scales, light/dark roles, a type scale and spacing — and written out as DESIGN.md (for people and
- * coding agents), tokens.css, a Tailwind v4 theme and W3C-style tokens.json. Pure functions, used by
- * the editor's live preview and by the exporter.
- */
 import { shadcnFiles, shadcnMarkdown } from './shadcn'
 
 export type DesignMode = 'dark' | 'light' | 'both'
 export type Density = 'compact' | 'comfortable' | 'spacious'
 export type ShadowStyle = 'none' | 'soft' | 'strong'
-/** Which family the greys come from: the brand's hue, or a classic grey. */
 export type NeutralFamily = 'brand' | 'slate' | 'zinc' | 'gray' | 'stone' | 'sand' | 'olive' | 'custom'
 
 export interface DesignInput {
   brand: string
-  /** Optional second colour for highlights; null = brand only. */
   accent: string | null
   success: string
   warning: string
   danger: string
-  /** Use the brand colour exactly for buttons and links (otherwise Cloth picks the most readable shade). */
   pinBrand: boolean
-  /** Where the greys get their hue. */
   neutral: NeutralFamily
-  /** How strongly the greys show that hue (0 = none, 1 = clearly tinted). */
   neutralTint: number
-  /** For the "custom" grey family: the colour whose hue the greys take (usually a near-grey from a palette). */
   neutralSeed: string | null
-  /** The palette this system was built from (e.g. imported from Coolors), kept for reference and re-assigning. */
   palette: string[]
-  /** Dark theme background: 0 = near black, 1 = soft charcoal. */
   darkDepth: number
-  /** Which themes the system defines (the first listed is the default). */
   mode: DesignMode
   fontSans: string
   fontHeading: string
   fontMono: string
-  /** Body text size in px. */
   baseSize: number
-  /** Type scale ratio (1.125 … 1.5). */
   scale: number
-  /** Weight of the largest headings (smaller ones step down). */
   headingWeight: number
-  /** Letter-spacing of the largest headings, in em (negative = tighter). */
   headingTracking: number
-  /** Line height of body text. */
   bodyLeading: number
-  /** Base corner radius in px. */
   radius: number
   density: Density
   shadow: ShadowStyle
-  /** Short rules in the system's voice ("Calm, dense, keyboard-first"). */
   principles: string[]
-  /** Hand-picked colours for single roles, per theme; they win over the generated ones. */
   overrides: { light: Partial<Roles>; dark: Partial<Roles> }
-  /** Settings of the built-in components (button, input, card …). */
   kit: KitSettings
-  /** What the editor's sample screen shows: content written for this product, or null for the generic screen. */
   sample: SampleContent | null
 }
 
-/** Words for the sample screen, so a design is judged on its own product rather than a stand-in. */
 export interface SampleContent {
-  /** The product's name in the header. */
   app: string
-  /** Links in the header. */
   nav: string[]
   title: string
   subtitle: string
-  /** A search or sign-up field in the hero: its label and example text. */
   field: string
   placeholder: string
   primary: string
   secondary: string
-  /** The section heading above the cards. */
   section: string
   items: { title: string; meta: string; tag: string }[]
-  /** A confirmation message. */
   done: string
 }
 
@@ -99,7 +68,6 @@ export const DEFAULT_SAMPLE: SampleContent = {
   done: 'Saved. Everyone on the team can see it now.'
 }
 
-/** Cleans up sample-screen words from a model: short strings, three cards. Null when there's nothing usable. */
 export function sanitizeSample(raw: unknown): SampleContent | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -128,29 +96,24 @@ export function sanitizeSample(raw: unknown): SampleContent | null {
   }
 }
 
-/** A design as edited or proposed, before it has an id. */
 export interface DesignDraft {
   name: string
   description: string
   input: DesignInput
 }
 
-/** Looks proposed for a description by the guided setup, with the words for its sample screen. */
 export interface DesignLooks {
   sample: SampleContent | null
   looks: (DesignDraft & { why: string })[]
 }
 
-/** A file of the system in a project's design/ folder, compared with what the system would write now. */
 export type DesignFileState = 'missing' | 'current' | 'outdated' | 'edited'
 
-/** A project's copy of a design system's files. */
 export interface DesignProjectSync {
   projectId: string
   name: string
   color: string
   folder: string | null
-  /** The project follows this system (its chats get DESIGN.md). */
   linked: boolean
   files: { path: string; state: DesignFileState }[]
 }
@@ -194,7 +157,6 @@ export const DEFAULT_DESIGN: DesignInput = {
   sample: null
 }
 
-/** Grey families: a hue and how much colour they carry at full tint (null hue = the brand's). */
 export const NEUTRALS: Record<NeutralFamily, { label: string; hue: number | null; chroma: number }> = {
   brand: { label: 'Brand', hue: null, chroma: 0.014 },
   slate: { label: 'Slate', hue: 255, chroma: 0.03 },
@@ -219,8 +181,6 @@ export const SCALES: { value: number; label: string; hint: string }[] = [
   { value: 1.333, label: 'Expressive', hint: 'Content sites, docs' },
   { value: 1.5, label: 'Dramatic', hint: 'Marketing pages, big headlines' }
 ]
-
-// ─── Colour maths (OKLCH) ─────────────────────────────────────────────────────
 
 export type Lch = { l: number; c: number; h: number }
 
@@ -278,7 +238,6 @@ function oklchToLinear({ l, c, h }: Lch): [number, number, number] {
 
 const inGamut = (rgb: number[]) => rgb.every((v) => v >= -0.0005 && v <= 1.0005)
 
-/** OKLCH → hex, reducing chroma until the colour fits in sRGB. */
 export function oklchToHex(lch: Lch): string {
   let { c } = lch
   let rgb = oklchToLinear({ ...lch, c })
@@ -301,20 +260,16 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/** WCAG 2 contrast ratio between two colours (1 … 21). */
 export function contrast(a: string, b: string): number {
   const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
   return (x + 0.05) / (y + 0.05)
 }
-
-// ─── Scales and roles ─────────────────────────────────────────────────────────
 
 export const STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const
 export type Step = (typeof STEPS)[number]
 export type Scale = Record<Step, string>
 const LIGHTNESS: Record<Step, number> = { 50: 0.975, 100: 0.94, 200: 0.885, 300: 0.81, 400: 0.72, 500: 0.635, 600: 0.555, 700: 0.475, 800: 0.395, 900: 0.31, 950: 0.225 }
 
-/** A tonal scale around a seed colour: hue kept, chroma eased off towards the light and dark ends. */
 export function scaleFrom(hex: string, chromaOverride?: number, hueOverride?: number): Scale {
   const seed = hexToOklch(hex)
   const out = {} as Scale
@@ -378,13 +333,11 @@ export const ROLE_INFO: Record<RoleName, string> = {
   focus: 'Focus rings'
 }
 
-/** The step of `scale` that reads best as text/icons on `bg` while staying as close as possible to `prefer`. */
 function legibleStep(scale: Scale, bg: string, prefer: Step, min: number): string {
   const order = [...STEPS].sort((a, b) => Math.abs(a - prefer) - Math.abs(b - prefer))
   return scale[order.find((s) => contrast(scale[s], bg) >= min) ?? prefer]
 }
 
-/** The scale step `by` steps darker (+) or lighter (−) than `hex`, which is one of its steps. */
 function shifted(scale: Scale, hex: string, by: number): string {
   const i = STEPS.findIndex((s) => scale[s] === hex)
   return scale[STEPS[clamp((i < 0 ? 6 : i) + by, 0, STEPS.length - 1)]]
@@ -395,7 +348,6 @@ const onColor = (bg: string, light: string, dark: string) => (contrast(bg, light
 export interface BuiltDesign {
   scales: { brand: Scale; neutral: Scale; accent: Scale | null; success: Scale; warning: Scale; danger: Scale }
   roles: { light: Roles; dark: Roles }
-  /** The roles before hand-picked overrides (what "reset" returns to). */
   generated: { light: Roles; dark: Roles }
   type: { name: string; size: number; lineHeight: number; weight: number; tracking: number; font: 'heading' | 'sans' }[]
   radii: Record<'sm' | 'md' | 'lg' | 'xl' | 'full', number>
@@ -409,20 +361,16 @@ export function buildDesign(input: DesignInput): BuiltDesign {
   const brandHex = normalizeHex(input.brand)
   const brandSeed = hexToOklch(brandHex)
   const brand = scaleFrom(brandHex)
-  // A pinned brand colour is one of its own scale's steps (the one closest in lightness).
   if (input.pinBrand) {
     const nearest = STEPS.reduce((best, s) => (Math.abs(LIGHTNESS[s] - brandSeed.l) < Math.abs(LIGHTNESS[best] - brandSeed.l) ? s : best), 500 as Step)
     brand[nearest] = brandHex
   }
   const family = NEUTRALS[input.neutral] ?? NEUTRALS.brand
   const seed = input.neutral === 'custom' && input.neutralSeed ? hexToOklch(input.neutralSeed) : null
-  // A seed with no measurable hue (pure grey) falls back to the brand's.
   const greyHue = family.hue ?? (seed && seed.c > 0.002 ? seed.h : brandSeed.h)
   const greyChroma = family.chroma * clamp(input.neutralTint, 0, 1) * 2
-  // Hue passed directly: a near-grey seed colour would lose it to 8-bit rounding.
   const neutral = scaleFrom(brandHex, greyChroma, greyHue)
   const accent = input.accent ? scaleFrom(input.accent) : null
-  // The accent marks highlights, not text: keep the shade closest to the chosen colour.
   const accentL = input.accent ? hexToOklch(input.accent).l : 0
   const accentTone = accent ? accent[STEPS.reduce((best, s) => (Math.abs(LIGHTNESS[s] - accentL) < Math.abs(LIGHTNESS[best] - accentL) ? s : best), 500 as Step)] : null
   const success = scaleFrom(input.success)
@@ -458,7 +406,6 @@ export function buildDesign(input: DesignInput): BuiltDesign {
     focus: brand[500]
   }
 
-  // Dark surfaces step up from a background whose depth is chosen (near black … soft charcoal).
   const depth = 0.15 + clamp(input.darkDepth, 0, 1) * 0.11
   const darkTone = (l: number) => oklchToHex({ l, c: greyChroma * 0.9, h: greyHue })
   const darkBg = darkTone(depth)
@@ -488,7 +435,6 @@ export function buildDesign(input: DesignInput): BuiltDesign {
     focus: brand[400]
   }
 
-  // Hand-picked roles win; text on a hand-picked fill stays readable unless that was picked too.
   const withOverrides = (roles: Roles, picked: Partial<Roles> = {}): Roles => {
     const out = { ...roles }
     for (const [k, v] of Object.entries(picked)) if (k in out && typeof v === 'string' && isHex(v)) out[k as RoleName] = normalizeHex(v)
@@ -563,8 +509,6 @@ export function buildDesign(input: DesignInput): BuiltDesign {
   }
 }
 
-// ─── Exports ──────────────────────────────────────────────────────────────────
-
 const kebab = (s: string) => s.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
 const stack = (font: string, kind: 'sans' | 'mono' | 'serif') => {
   const fallback = kind === 'mono' ? "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" : kind === 'serif' ? "Georgia, 'Times New Roman', serif" : "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
@@ -579,7 +523,6 @@ function roleVars(roles: Roles, indent: string): string {
   return (Object.keys(roles) as RoleName[]).map((k) => `${indent}--color-${kebab(k)}: ${roles[k]};`).join('\n')
 }
 
-/** CSS custom properties: scales and shared tokens on :root, roles per theme. */
 export function toCss(input: DesignInput, d = buildDesign(input), selector = ':root'): string {
   const lines: string[] = [`${selector} {`]
   for (const [name, scale] of Object.entries(d.scales)) {
@@ -603,7 +546,6 @@ export function toCss(input: DesignInput, d = buildDesign(input), selector = ':r
   return lines.join('\n') + '\n'
 }
 
-/** Tailwind v4: theme variables, so classes like bg-primary, text-muted and rounded-md use the system. */
 export function toTailwind(input: DesignInput, d = buildDesign(input)): string {
   const lines = ["@import 'tailwindcss';", "@import './tokens.css';", '', '@theme inline {']
   for (const k of Object.keys(d.roles.dark) as RoleName[]) lines.push(`  --color-${kebab(k)}: var(--color-${kebab(k)});`)
@@ -617,7 +559,6 @@ export function toTailwind(input: DesignInput, d = buildDesign(input)): string {
   return lines.join('\n') + '\n'
 }
 
-/** Design tokens in the W3C draft format. */
 export function toTokensJson(input: DesignInput, d = buildDesign(input)): string {
   const color = (v: string) => ({ $type: 'color', $value: v })
   const dim = (v: number) => ({ $type: 'dimension', $value: `${v}px` })
@@ -639,7 +580,6 @@ export function toTokensJson(input: DesignInput, d = buildDesign(input)): string
   )
 }
 
-/** DESIGN.md: the system written for people and coding agents building UI with it. */
 export function toDesignMd(system: Pick<DesignSystem, 'name' | 'description' | 'input'>, d = buildDesign(system.input)): string {
   const i = system.input
   const modes = i.mode === 'both' ? ['dark', 'light'] : [i.mode]
@@ -699,7 +639,6 @@ export function toDesignMd(system: Pick<DesignSystem, 'name' | 'description' | '
   return lines.join('\n')
 }
 
-/** Every export file, by name (each built-in component gets a page under components/). */
 export function designFiles(system: Pick<DesignSystem, 'name' | 'description' | 'input'>): Record<string, string> {
   const d = buildDesign(system.input)
   const files: Record<string, string> = { 'DESIGN.md': toDesignMd(system, d), 'tokens.css': toCss(system.input, d), 'tailwind.css': toTailwind(system.input, d), 'tokens.json': toTokensJson(system.input, d) }
@@ -710,9 +649,6 @@ export function designFiles(system: Pick<DesignSystem, 'name' | 'description' | 
   return files
 }
 
-// ─── Component pages ──────────────────────────────────────────────────────────
-
-/** Markup from a model: no scripts, embeds, event handlers or javascript: links (components are HTML and CSS only). */
 export function sanitizeComponentHtml(html: string): string {
   return html
     .replace(/<\s*(script|iframe|object|embed|link|meta|base|style|template)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
@@ -722,7 +658,6 @@ export function sanitizeComponentHtml(html: string): string {
     .trim()
 }
 
-/** Styles from a model: no imports, external URLs or attempts to close the style element. */
 export function sanitizeComponentCss(css: string): string {
   return css
     .replace(/@import[^;]*;?/gi, '')
@@ -731,11 +666,9 @@ export function sanitizeComponentCss(css: string): string {
     .trim()
 }
 
-/** Colours written as literals instead of tokens (the component would ignore theme and system changes). */
 export function componentLint(css: string, html: string): string[] {
   const found = new Set<string>()
   const scan = (text: string) => {
-    // Fallbacks inside var(--x, …) are fine; strip them before looking.
     const body = text.replace(/var\([^()]*(\([^()]*\))?[^()]*\)/g, '')
     for (const m of body.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\([^)]*\)/gi)) found.add(m[0])
   }
@@ -752,10 +685,6 @@ body{padding:28px;background:var(--color-background);color:var(--color-text);fon
 .specimen-label{font-size:var(--text-caption);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-text-subtle)}
 .specimen-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}`
 
-/**
- * A full HTML page showing a component: tokens, specimen layout, the component's styles and markup.
- * For the live preview the stylesheets are inlined; exported pages link to tokens.css / components.css.
- */
 export function componentDocument(
   input: DesignInput,
   comp: { html: string; css: string },
@@ -774,7 +703,6 @@ export function componentDocument(
   return `<!doctype html>\n<html data-theme="${theme}">\n<head>\n${head.filter(Boolean).join('\n')}\n</head>\n<body>\n${sanitizeComponentHtml(comp.html)}\n</body>\n</html>\n`
 }
 
-/** Cleans up a design from a model or an import: valid colours, numbers in range, known options. */
 export function sanitizeDesign(raw: Partial<Record<keyof DesignInput, unknown>>, base: DesignInput = DEFAULT_DESIGN): DesignInput {
   const hex = (v: unknown, fallback: string) => (typeof v === 'string' && isHex(v) ? normalizeHex(v) : fallback)
   const num = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fallback)
@@ -823,7 +751,6 @@ function cleanOverrides(v: unknown, fallback: DesignInput['overrides'] | undefin
   return { light: side(o.light), dark: side(o.dark) }
 }
 
-/** Starting points: each a complete look to adjust from. */
 export const PRESETS: { id: string; name: string; blurb: string; input: Partial<DesignInput> }[] = [
   {
     id: 'precise',
@@ -875,21 +802,14 @@ export const PRESETS: { id: string; name: string; blurb: string; input: Partial<
   }
 ]
 
-// ─── Palettes (Coolors and friends) ───────────────────────────────────────────
-
 export const MAX_PALETTE = 10
 
-/**
- * Colours from pasted text: a Coolors link (coolors.co/54494b-f1f7ed-b33951), a Coolors export
- * (CSS variables, JSON, arrays, SCSS) or any list of hex / rgb() colours. Order kept, duplicates dropped.
- */
 export function parsePalette(text: string): string[] {
   const out: string[] = []
   const add = (hex: string) => {
     const h = normalizeHex(hex.slice(0, hex.startsWith('#') ? 7 : 6))
     if (!out.includes(h)) out.push(h)
   }
-  // Coolors links carry the palette in the path: /54494b-f1f7ed-b33951 or /palette/54494b-…
   const link = /coolors\.co\/(?:palette\/)?([0-9a-f]{6}(?:-[0-9a-f]{6})+)/i.exec(text)
   if (link) {
     link[1].split('-').forEach(add)
@@ -899,28 +819,23 @@ export function parsePalette(text: string): string[] {
   for (const m of text.matchAll(re)) {
     if (m[1]) add(m[1].length === 3 ? normalizeHex(m[1]) : `#${m[1]}`)
     else if (m[2]) {
-      // A bare six-letter word could be English ("decade", "facade"); only count it with a digit in it.
       if (/\d/.test(m[2])) add(m[2])
     } else add(rgbToHex([Number(m[3]) / 255, Number(m[4]) / 255, Number(m[5]) / 255]))
   }
   return out.slice(0, MAX_PALETTE)
 }
 
-/** A Coolors link for a palette, to keep generating there. */
 export function coolorsUrl(colors: string[]): string {
   return `https://coolors.co/${colors.map((c) => normalizeHex(c).slice(1)).join('-')}`
 }
 
-/** The palette to send to Coolors: the imported one, or the system's own key colours. */
 export function systemPalette(input: DesignInput, d = buildDesign(input)): string[] {
   if (input.palette.length) return input.palette
   return [d.scales.neutral[900], input.brand, ...(input.accent ? [input.accent] : []), d.scales.neutral[100], input.success]
 }
 
-/** What a palette colour can be used as in the system. */
 export type PaletteUse = 'brand' | 'accent' | 'greys' | 'lightBackground' | 'darkBackground' | 'lightText'
 
-/** Apply one palette colour to a role (keeping the rest of the system). */
 export function applyPaletteColor(input: DesignInput, color: string, use: PaletteUse): Partial<DesignInput> {
   const hex = normalizeHex(color)
   switch (use) {
@@ -941,17 +856,10 @@ export function applyPaletteColor(input: DesignInput, color: string, use: Palett
   }
 }
 
-/**
- * Turn a palette into colour settings: the most vivid colour becomes the brand, a second vivid colour
- * with a different hue the accent. Near-whites and near-blacks become the theme backgrounds, and the
- * greys take their hue from the light background (else the most tinted near-grey), so surfaces match it.
- * Hand-picked role colours are cleared, since they were chosen for the old colours.
- */
 export function paletteToDesign(colors: string[], input: DesignInput): Partial<DesignInput> {
   const palette = [...new Set(colors.map(normalizeHex))].slice(0, MAX_PALETTE)
   if (!palette.length) return {}
   const info = palette.map((hex) => ({ hex, ...hexToOklch(hex) }))
-  // Vivid colours, best first: chroma, nudged towards a usable mid lightness.
   const score = (c: (typeof info)[number]) => c.c - Math.abs(c.l - 0.55) * 0.08
   const vivid = info.filter((c) => c.c >= 0.05).sort((a, b) => score(b) - score(a))
   const brand = vivid[0] ?? [...info].sort((a, b) => b.c - a.c || Math.abs(a.l - 0.5) - Math.abs(b.l - 0.5))[0]
@@ -968,7 +876,6 @@ export function paletteToDesign(colors: string[], input: DesignInput): Partial<D
   if (lightBg) next.overrides = { ...next.overrides, light: { background: lightBg.hex } }
   if (darkBg) next.overrides = { ...next.overrides, dark: { background: darkBg.hex } }
   out.overrides = next.overrides
-  // Use the brand colour exactly wherever it stays readable as a link; elsewhere Cloth picks the shade.
   const pinned = buildDesign({ ...next, pinBrand: true })
   out.pinBrand = !pinned.checks.some((c) => c.fg === brand.hex && c.ratio < c.need)
   if (!out.pinBrand) {

@@ -6,8 +6,7 @@ import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from '@ear
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, ToolTrace } from '../src/shared/types'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -44,7 +43,6 @@ async function send(env: ReturnType<typeof setup>, text: string) {
 }
 
 const isChild = (ctx: TranscriptContext) => JSON.stringify(ctx.messages[0] ?? '').includes('You are a subagent')
-// Tool declarations travel in the transcript's system messages.
 const toolNames = (ctx: TranscriptContext) =>
   (ctx.messages as unknown as { role: string; toolsAdded?: { name: string }[] }[]).filter((m) => m.role === 'system').flatMap((m) => (m.toolsAdded ?? []).map((t) => t.name))
 
@@ -94,7 +92,6 @@ describe('subagent access levels', () => {
     expect(t.status).toBe('error')
     expect(t.result).toMatch(/at most a Writer \(Settings → Subagents/)
     expect(t.result).toContain('Ask for "writer" or less')
-    // Within the limit it runs as asked.
     const writer = await childToolsFor(env, { access: 'writer' })
     expect(writer.run).toMatchObject({ access: 'writer' })
     expect(writer.tools.some((t) => shellTools.includes(t))).toBe(false)
@@ -225,7 +222,6 @@ describe('subagents', () => {
   it('runs a plain job with no saved agent: the chat model, Settings → Subagents instructions, never an old Worker row', async () => {
     const env = setup({ fileAccess: 'write' })
     const provider = env.services.providers.list()[0]
-    // A Worker agent left over from before scout and worker became plain access modes.
     env.services.ctx.db
       .prepare("INSERT INTO agents (id, name, builtin, config, created_at, updated_at) VALUES ('agt_old', 'Worker', 'worker', ?, 1, 1)")
       .run(JSON.stringify({ instructions: 'OLD-WORKER-RULES', model: { providerId: provider.id, modelId: 'faux-big' }, thinking: 'high' }))
@@ -251,7 +247,6 @@ describe('subagents', () => {
     expect(childPrompt).toContain('You are a worker')
     expect(childPrompt).toContain('PLAIN-RULES')
     expect(childPrompt).not.toContain('OLD-WORKER-RULES')
-    // A plain job is no saved agent's activity.
     expect(env.services.agents.activity()).toEqual({})
   })
 })

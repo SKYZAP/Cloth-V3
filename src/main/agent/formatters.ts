@@ -1,7 +1,3 @@
-// Formatters and linters for the files an agent changed: which ones a folder uses, where each program is, the command
-// that runs it, and running them after a change (Settings → Chat → Formatting and linting, "Cloth runs them").
-// A folder's own config and copy always come first; Cloth's copies (bundled Prettier, installed Ruff, …) stand in only
-// where a folder has none, and only when the user asked for that.
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -10,15 +6,13 @@ import { dirname, extname, join, relative, sep } from 'node:path'
 import type { CodeChecks, FormatToolId } from '@shared/formatters'
 import { installedFormatter } from './formatter-install'
 import { findOnPath } from './lsp'
+import { absent } from '@shared/failures'
 
-/** How to start a program: a command and the arguments that come before the tool's own. */
 export interface Launch {
   cmd: string
   pre: string[]
   env?: NodeJS.ProcessEnv
-  /** Shown to the agent: how to run it in a terminal. */
   display: string
-  /** Where it came from: the folder's own copy, Cloth's, or this PC's. */
   from: 'folder' | 'cloth' | 'pc'
 }
 
@@ -26,16 +20,11 @@ interface ToolDef {
   id: FormatToolId
   name: string
   exts: string[]
-  /** The folder is set up for it (config file, or listed in its project file). */
   configured(root: string): boolean
-  /** Works sensibly without a config of the folder's own (noSetup: defaults). */
   worksWithoutConfig: boolean
-  /** The folder must have it set up, whatever noSetup says (ESLint's rules are the project's). */
   needsConfig?: boolean
   launch(root: string, toolsDir: string | null): Launch | null
-  /** Arguments for the files (relative to root): fixing or only checking. Null when it runs once for the folder. */
   args(files: string[], fix: boolean, root: string): string[][]
-  /** Seconds before it's stopped. */
   timeout?: number
 }
 
@@ -63,11 +52,9 @@ const dependsOn = (root: string, pkg: string) => {
 const pyproject = (root: string, table: string) => new RegExp(`^\\[tool\\.${table}(\\.|\\])`, 'm').test(readText(join(root, 'pyproject.toml')))
 const exe = (name: string) => (process.platform === 'win32' ? `${name}.exe` : name)
 
-/** Electron runs a Node script as Node with this set. */
 const NODE_ENV = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
 const node = (script: string, display: string, from: Launch['from']): Launch => ({ cmd: process.execPath, pre: [script], env: NODE_ENV, display, from })
 
-/** A Node package's command from the folder's node_modules (its package.json `bin`), run with Cloth's own Node. */
 function folderNodeBin(root: string, pkg: string, bin: string): Launch | null {
   const dir = join(root, 'node_modules', pkg)
   try {
@@ -80,7 +67,6 @@ function folderNodeBin(root: string, pkg: string, bin: string): Launch | null {
   }
 }
 
-/** A program from the folder's Python virtual environment. */
 function venvProgram(root: string, program: string): Launch | null {
   for (const env of ['.venv', 'venv', 'env']) {
     const p = process.platform === 'win32' ? join(root, env, 'Scripts', exe(program)) : join(root, env, 'bin', program)
@@ -109,7 +95,6 @@ let bundledPrettier: string | null | undefined
 function prettierScript(): string | null {
   if (bundledPrettier !== undefined) return bundledPrettier
   try {
-    // Paths inside app.asar can't be run; electron-builder unpacks Prettier next to it (package.json asarUnpack).
     const req = createRequire(import.meta.url)
     bundledPrettier = join(dirname(req.resolve('prettier/package.json')), 'bin', 'prettier.cjs').replace(`app.asar${sep}`, `app.asar.unpacked${sep}`)
     if (!existsSync(bundledPrettier)) bundledPrettier = null
@@ -174,7 +159,6 @@ export const TOOLS: ToolDef[] = [
     configured: (root) => has(root, 'ruff.toml', '.ruff.toml') || pyproject(root, 'ruff'),
     worksWithoutConfig: true,
     launch: (root, dir) => venvProgram(root, 'ruff') ?? cloths(dir, 'ruff') ?? onPath('ruff'),
-    // Formatting is left to Black where the folder uses Black (see plan()); the format step is dropped there.
     args: (files, fix) => [['format', ...(fix ? [] : ['--check']), ...files], ['check', ...(fix ? ['--fix'] : []), '--output-format', 'concise', ...files]]
   },
   {
@@ -193,7 +177,6 @@ export const TOOLS: ToolDef[] = [
     configured: (root) => has(root, '.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json'),
     worksWithoutConfig: true,
     launch: (root, dir) => cloths(dir, 'golangci-lint') ?? onPath('golangci-lint'),
-    // It works on packages: the folders the changed files are in.
     args: (files, fix) => [['run', ...(fix ? ['--fix'] : []), ...[...new Set(files.map((f) => `./${dirname(f).split(sep).join('/')}/`.replace('/./', '/')))]]],
     timeout: 120
   },
@@ -244,21 +227,14 @@ export interface PlannedRun {
   tool: ToolDef
   files: string[]
   launch: Launch
-  /** Argument lists, one run each. */
   runs: string[][]
 }
 
-/** A tool the folder is set up for that isn't there to run (e.g. Prettier in package.json before npm install). */
 export interface MissingTool {
   name: string
   files: string[]
 }
 
-/**
- * Which tools to run on these files (relative to root) under these settings: the folder's own setup first, then,
- * when noSetup is "defaults", Cloth's copies for files nothing else covers. Biome stands in for Prettier and ESLint
- * where the folder uses it, and Black for Ruff's formatter.
- */
 export function plan(root: string, files: string[], checks: CodeChecks, toolsDir: string | null): { runs: PlannedRun[]; missing: MissingTool[] } {
   const runs: PlannedRun[] = []
   const missing: MissingTool[] = []
@@ -278,7 +254,6 @@ export function plan(root: string, files: string[], checks: CodeChecks, toolsDir
       if (isSet) missing.push({ name: tool.name, files: mine })
       continue
     }
-    // A folder without its own setup gets only Cloth's or this PC's copy when asked for defaults; its own copy counts as setup.
     let toolRuns = tool.args(mine, checks.fix, root)
     if (tool.id === 'ruff' && black) toolRuns = toolRuns.filter((a) => a[0] !== 'format')
     runs.push({ tool, files: mine, launch, runs: toolRuns })
@@ -303,60 +278,81 @@ export const runTool: Runner = (launch, args, cwd, timeoutSec, signal) =>
     })
   })
 
-/** Output trimmed for a note: the first lines, with paths made relative to the folder. */
 function brief(output: string, root: string, max = 12): string {
   const lines = output.split(/\r?\n/).map((l) => l.split(root + sep).join('').split(root.split(sep).join('/') + '/').join('')).filter((l) => l.trim())
   return lines.length > max ? [...lines.slice(0, max), `… ${lines.length - max} more lines`].join('\n') : lines.join('\n')
 }
 
-/**
- * Run the folder's formatters and linters on files that just changed (absolute paths) and say what happened, for the
- * agent: what got reformatted (read it again before editing it), and what's left to fix. Never throws.
- */
-export async function checkChanged(
-  root: string,
-  absFiles: string[],
-  checks: CodeChecks,
-  opts: { toolsDir: string | null; run?: Runner; signal?: AbortSignal } = { toolsDir: null }
-): Promise<string[]> {
-  const rel = absFiles.map((f) => relative(root, f).split(sep).join('/')).filter((f) => f && !f.startsWith('..'))
-  if (!rel.length || checks.when !== 'cloth') return []
+interface CheckOpts {
+  toolsDir: string | null
+  run?: Runner
+  signal?: AbortSignal
+}
+
+interface ToolOutcome {
+  name: string
+  files: string[]
+  failed: boolean
+  output: string
+  fixed: string[]
+  timedOut: boolean
+}
+
+async function runChecks(root: string, rel: string[], checks: CodeChecks, opts: CheckOpts): Promise<{ outcomes: ToolOutcome[]; missing: string[] }> {
   const { runs, missing } = plan(root, rel, checks, opts.toolsDir)
   const run = opts.run ?? runTool
-  const notes: string[] = missing.map((m) => `${m.name} is set up in this folder but isn't installed, so ${m.files.join(', ')} weren't checked with it. Install the folder's dependencies to use it.`)
+  const outcomes: ToolOutcome[] = []
   for (const r of runs) {
     const before = new Map<string, string>()
-    if (checks.fix) for (const f of r.files) before.set(f, await readFile(join(root, f), 'utf8').catch(() => ''))
+    if (checks.fix) for (const f of r.files) before.set(f, await readFile(join(root, f), 'utf8').catch(absent('')))
     const outputs: string[] = []
     let failed = false
-    let stopped = false
+    let timedOut = false
     for (const args of r.runs) {
       const res = await run(r.launch, args, root, r.tool.timeout ?? 30, opts.signal)
       if (res.timedOut) {
-        notes.push(`${r.tool.name} took too long and was stopped.`)
-        stopped = true
+        timedOut = true
         break
       }
-      // gofmt -l lists the files that need formatting and still exits 0.
       if (!res.ok || (r.tool.id === 'gofmt' && !checks.fix && res.output)) failed = true
       if (res.output) outputs.push(res.output)
     }
-    if (stopped) continue
-    let changed: string[] = []
-    if (checks.fix) {
-      for (const f of r.files) if ((await readFile(join(root, f), 'utf8').catch(() => '')) !== before.get(f)) changed.push(f)
-      if (changed.length) notes.push(`${r.tool.name} fixed ${changed.join(', ')}. Read ${changed.length === 1 ? 'it' : 'them'} again before editing ${changed.length === 1 ? 'it' : 'them'} further.`)
+    const fixed: string[] = []
+    if (checks.fix && !timedOut) for (const f of r.files) if ((await readFile(join(root, f), 'utf8').catch(absent(''))) !== before.get(f)) fixed.push(f)
+    outcomes.push({ name: r.tool.name, files: r.files, failed, output: brief(outputs.join('\n'), root) || '(no details)', fixed, timedOut })
+  }
+  return { outcomes, missing: missing.map((m) => `${m.name} is set up in this folder but isn't installed, so ${m.files.join(', ')} weren't checked with it. Install the folder's dependencies to use it.`) }
+}
+
+const relFiles = (root: string, absFiles: string[]) => absFiles.map((f) => relative(root, f).split(sep).join('/')).filter((f) => f && !f.startsWith('..'))
+
+export async function checkChanged(root: string, absFiles: string[], checks: CodeChecks, opts: CheckOpts = { toolsDir: null }): Promise<string[]> {
+  const rel = relFiles(root, absFiles)
+  if (!rel.length || checks.when !== 'cloth') return []
+  const { outcomes, missing } = await runChecks(root, rel, checks, opts)
+  const notes = [...missing]
+  for (const o of outcomes) {
+    if (o.timedOut) {
+      notes.push(`${o.name} took too long and was stopped.`)
+      continue
     }
-    if (failed) notes.push(`${r.tool.name} found problems${checks.fix ? ' it couldn’t fix' : ''}:\n${brief(outputs.join('\n'), root) || '(no details)'}`)
-    else if (!changed.length) notes.push(`✓ ${r.tool.name}: ${r.files.join(', ')} ${r.files.length === 1 ? 'is' : 'are'} ${checks.fix ? 'already formatted' : 'clean'}`)
+    if (o.fixed.length) notes.push(`${o.name} fixed ${o.fixed.join(', ')}. Read ${o.fixed.length === 1 ? 'it' : 'them'} again before editing ${o.fixed.length === 1 ? 'it' : 'them'} further.`)
+    if (o.failed) notes.push(`${o.name} found problems${checks.fix ? ' it couldn’t fix' : ''}:\n${o.output}`)
+    else if (!o.fixed.length) notes.push(`✓ ${o.name}: ${o.files.join(', ')} ${o.files.length === 1 ? 'is' : 'are'} ${checks.fix ? 'already formatted' : 'clean'}`)
   }
   return notes
 }
 
-/**
- * The instruction for "the agent runs them": the commands this folder uses, so the agent doesn't have to look for them.
- * Null when nothing applies (a folder with no setup, and Cloth's defaults not wanted).
- */
+export async function checkProblems(root: string, absFiles: string[], checks: CodeChecks, opts: CheckOpts = { toolsDir: null }): Promise<{ problems: string[]; notes: string[] }> {
+  const rel = relFiles(root, absFiles)
+  if (!rel.length) return { problems: [], notes: [] }
+  const { outcomes, missing } = await runChecks(root, rel, { ...checks, fix: false }, opts)
+  return {
+    problems: outcomes.filter((o) => o.failed && !o.timedOut).map((o) => `${o.name} found problems:\n${o.output}`),
+    notes: [...missing, ...outcomes.filter((o) => o.timedOut).map((o) => `${o.name} took too long and was stopped, so it was not checked.`)]
+  }
+}
+
 export function agentInstruction(root: string, checks: CodeChecks, toolsDir: string | null): string | null {
   if (checks.when !== 'agent') return null
   const on = (id: FormatToolId) => !checks.off.includes(id)

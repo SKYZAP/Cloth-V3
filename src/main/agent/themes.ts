@@ -3,11 +3,9 @@ import type { SettingsService } from '../core/settings'
 
 export type ThemeInput = Partial<Omit<ChatTheme, 'id' | 'builtin'>>
 
-/** Chat themes kept in Settings: shared by the Settings page and the chat agent's chat_theme tool. */
 export class ChatThemes {
   constructor(private settings: SettingsService) {}
 
-  /** How much of the background shows (the same for every theme). */
   setStrength(n: number): number {
     const strength = clampStrength(n)
     this.settings.update({ chatThemeStrength: strength })
@@ -25,7 +23,6 @@ export class ChatThemes {
     return t
   }
 
-  /** A new theme, starting from `from` (a theme id; default the active one) with `input` changed. */
   create(input: ThemeInput & { name: string }, from?: string | null, apply = false): ChatTheme {
     const s = this.settings.get()
     const base = from ? this.find(from) : (activeTheme(s.chatTheme, s.chatThemes) ?? BUILTIN_THEMES[0])
@@ -36,7 +33,6 @@ export class ChatThemes {
     return theme
   }
 
-  /** Change a saved theme. A built-in one can't change: a copy with the changes is made instead. */
   update(id: string, input: ThemeInput, apply = false): ChatTheme {
     const t = this.find(id)
     if (t.builtin) return this.create({ ...input, name: input.name ?? `${t.name} (custom)` }, t.id, apply || this.settings.get().chatTheme === t.id)

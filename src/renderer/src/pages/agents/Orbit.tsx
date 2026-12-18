@@ -7,18 +7,12 @@ import { Tile } from './Tile'
 import { AgentFace } from '@/components/AgentFace'
 import { CLOTH_LOOK } from '@shared/agent-look'
 
-/** What an agent is doing right now, from the jobs Cloth hands it. */
 export type Live = { state: 'working' | 'done' | 'failed'; text: string; at: number }
 type Pulse = { key: number; agentId: string; dir: 'out' | 'back'; ok: boolean }
 
 const EASE = [0.65, 0, 0.35, 1] as const
-/** How long "Done just now" stays before the agent reads as idle again. */
 const SETTLE_MS = 8000
 
-/**
- * Live job state for the team: who is working on what, plus the dots that travel between Cloth and an
- * agent as work goes out and results come back. Seeded from the jobs already running when the page opens.
- */
 export function useTeamLive(activity: Record<string, AgentActivity>) {
   const reduce = useReducedMotion() ?? false
   const [live, setLive] = useState<Record<string, Live>>({})
@@ -70,10 +64,6 @@ export function useTeamLive(activity: Record<string, AgentActivity>) {
 
 const CY = 136
 
-/**
- * Cloth in the middle with the team around it. Each line is the path Cloth hands work along: a crimson dot
- * travels out when a job starts and a green one comes back when it ends. Nothing moves while nothing runs.
- */
 export function TeamOrbit({
   agents,
   activity,
@@ -92,7 +82,6 @@ export function TeamOrbit({
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<string | null>(null)
-  // Each arrival rings the tile it reached once.
   const [rings, setRings] = useState<Record<string, number>>({})
   useLayoutEffect(() => {
     const el = box.current
@@ -105,12 +94,9 @@ export function TeamOrbit({
 
   const n = agents.length
   const cx = width / 2
-  // The ring widens and deepens as the team grows, so names don't collide.
   const rx = Math.min(width * 0.4, 300 + n * 28)
-  // Tall enough that an agent straight below Cloth clears its name and line.
   const ry = 108 + Math.min(48, Math.max(0, n - 6) * 8)
   const height = CY + ry + 72
-  // Spread around the ring, starting so that nobody sits right on top of Cloth.
   const pos = agents.map((_, i) => {
     const t = -Math.PI / 2 + Math.PI / Math.max(n, 1) + (i * 2 * Math.PI) / Math.max(n, 1)
     return { x: cx + rx * Math.cos(t), y: CY + ry * Math.sin(t) }
@@ -231,7 +217,6 @@ export function TeamOrbit({
   )
 }
 
-/** One ring that grows and fades from a tile, each time `n` goes up. */
 function Ring({ n, tone }: { n?: number; tone: 'crimson' | 'ok' }) {
   if (!n) return null
   return (

@@ -13,7 +13,6 @@ describe('lemonadeRole', () => {
     expect(lemonadeRole(m('SD-Turbo-GGUF', ['image'], 'sd-cpp'))).toBe('image')
     expect(lemonadeRole(m('RealESRGAN-x4plus-anime', ['upscaling', 'on-demand', 'image'], 'sd-cpp'))).toBe('other')
     expect(lemonadeRole(m('Whisper-Tiny', ['transcription', 'realtime-transcription'], 'whispercpp'))).toBe('other')
-    // A text-to-video model runs on sd-cpp too, but it makes videos, not pictures.
     expect(lemonadeRole(m('Wan2.1-T2V-1.3B', ['video'], 'sd-cpp'))).toBe('other')
     expect(lemonadeRole(m('Phishing-Email-Detection-ONNX', ['classification'], 'onnxruntime'))).toBe('other')
   })

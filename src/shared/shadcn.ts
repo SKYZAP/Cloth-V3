@@ -1,11 +1,5 @@
-// A design system as a shadcn/ui theme: CSS variables for :root and .dark, the Tailwind v4 mapping,
-// components.json, and a few components/ui files that use them.
 import { buildDesign, fontStack, type BuiltDesign, type DesignInput, type Roles } from './design'
 
-/**
- * shadcn's variables from the system's roles. shadcn's `accent` is the hover/selected surface (menus,
- * ghost buttons), not a brand colour, so the system's accent goes to `highlight` instead.
- */
 export function shadcnVars(r: Roles, d: BuiltDesign, theme: 'light' | 'dark'): Record<string, string> {
   const s = d.scales
   return {
@@ -48,7 +42,6 @@ export function shadcnVars(r: Roles, d: BuiltDesign, theme: 'light' | 'dark'): R
 
 const block = (selector: string, vars: Record<string, string>, extra: string[] = []) => [`${selector} {`, ...extra.map((l) => `  ${l}`), ...Object.entries(vars).map(([k, v]) => `  --${k}: ${v};`), '}'].join('\n')
 
-/** app/globals.css for a shadcn/ui project on Tailwind v4. */
 export function toShadcnCss(input: DesignInput, d = buildDesign(input)): string {
   const light = input.mode !== 'dark'
   const dark = input.mode !== 'light'
@@ -225,7 +218,6 @@ function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
 export { Input }
 `
 
-/** The shadcn files, by path relative to a project root. */
 export function shadcnFiles(input: DesignInput, d = buildDesign(input)): Record<string, string> {
   return {
     'app/globals.css': toShadcnCss(input, d),
@@ -238,7 +230,6 @@ export function shadcnFiles(input: DesignInput, d = buildDesign(input)): Record<
   }
 }
 
-/** DESIGN.md's shadcn section: how the system maps onto shadcn's names. */
 export function shadcnMarkdown(): string[] {
   return [
     '## shadcn/ui',

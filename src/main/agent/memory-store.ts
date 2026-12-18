@@ -1,24 +1,8 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { newId, type Ctx } from '../core/context'
 import { json } from '../core/db'
-
-export type MemoryScopeKind = 'global' | 'project' | 'repo' | 'agent'
-
-export interface MemoryScopeRef {
-  scope: MemoryScopeKind
-  scopeId: string
-}
-
-export interface MemoryRecord {
-  id: string
-  scope: MemoryScopeKind
-  scopeId: string
-  content: string
-  tags: string[]
-  sourceSession: string | null
-  createdAt: number
-  updatedAt: number
-}
+import type { MemoryRecord, MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
+import { warn } from '@shared/failures'
 
 export interface SessionSearchHit {
   sessionId: string
@@ -30,7 +14,6 @@ export interface SessionSearchHit {
 const MAX_MEMORY_CHARS = 2400
 const MAX_SESSION_BODY_CHARS = 40_000
 
-/** Trim over-long memory content cleanly at a sentence or word boundary instead of mid-word. */
 function trimMemoryContent(raw: string): string {
   const clean = raw.trim()
   if (clean.length <= MAX_MEMORY_CHARS) return clean
@@ -41,12 +24,9 @@ function trimMemoryContent(raw: string): string {
   return (lastSpace > 0 ? slice.slice(0, lastSpace) : slice).trimEnd() + '…'
 }
 
-/** True when a candidate distilled line is just a meta-command pointing at prior chat context rather than a self-contained fact. */
 function isMetaMemoryCommand(fact: string): boolean {
   const lower = fact.toLowerCase().trim()
-  // Explicit meta-commands talking about memory storage itself ("remember ... in memory", "save ... to memory")
   if (/\b(?:in|to|into)\s+(?:your\s+)?memory\b/.test(lower)) return true
-  // "remember ..." without a self-contained "remember that <clause>" or "remember to <action>"
   if (/\bremember\b/.test(lower)) {
     const hasConcreteThat = /\bremember\s+that\s+(?!(?:for\s+later|please|this|these|those)\b)\S+\s+\S+/.test(lower)
     const hasConcreteTo = /\bremember\s+to\s+(?!(?:save|store|keep|remember)\s+(?:this|that|these|those|it|all|everything)\b)\S+\s+\S+/.test(lower)
@@ -55,7 +35,6 @@ function isMetaMemoryCommand(fact: string): boolean {
   return false
 }
 
-/** True if the assistant already saved a memory explicitly during the latest turn. */
 function turnAlreadySavedMemory(messages: AgentMessage[], afterUserIndex: number): boolean {
   for (let i = afterUserIndex + 1; i < messages.length; i++) {
     const m = messages[i] as { role?: string; toolName?: string; content?: unknown }
@@ -71,7 +50,6 @@ function turnAlreadySavedMemory(messages: AgentMessage[], afterUserIndex: number
   return false
 }
 
-/** Sanitize user/model query into a safe FTS5 MATCH query (OR-joined quoted tokens). */
 function ftsQuery(raw: string): string {
   const terms = raw
     .toLowerCase()
@@ -98,7 +76,6 @@ function extractMessageText(m: AgentMessage): string {
   const parts: string[] = []
   for (const b of c) {
     if (b && typeof b === 'object' && b.type === 'text' && typeof b.text === 'string') {
-      // Skip large injected XML/attachment blocks to keep the FTS index crisp.
       if (b.text.startsWith('<cloth-')) continue
       parts.push(b.text)
     }
@@ -106,9 +83,6 @@ function extractMessageText(m: AgentMessage): string {
   return parts.join('\n')
 }
 
-/**
- * Scoped durable memory store (global / project / repo / agent) backed by SQLite + FTS5.
- */
 export class MemoryStore {
   constructor(private ctx: Ctx) {}
 
@@ -119,7 +93,6 @@ export class MemoryStore {
     const tags = [...new Set((input.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 10)
     const now = Date.now()
 
-    // Deduplicate exact matches within the same scope.
     const existing = this.ctx.db
       .prepare('SELECT id, created_at FROM memories WHERE scope = ? AND scope_id = ? AND lower(content) = lower(?) LIMIT 1')
       .get(input.scope, scopeId, content) as { id: string; created_at: number } | undefined
@@ -159,11 +132,6 @@ export class MemoryStore {
     return rows.map(toMemoryRecord)
   }
 
-  /**
-   * Recall memories across a hierarchy of scopes (e.g. agent + repo + project + global),
-   * or across all memories when `scopes` is omitted (optionally narrowed by `scope`).
-   * Uses FTS5 BM25 ranking when `query` is provided, falling back to most-recent items.
-   */
   search(opts: { query?: string; scopes?: MemoryScopeRef[]; scope?: MemoryScopeKind; limit?: number }): MemoryRecord[] {
     const limit = Math.max(1, Math.min(opts.limit ?? 12, 100))
     const hasScopes = opts.scopes !== undefined
@@ -194,7 +162,7 @@ export class MemoryStore {
           .all(q, ...scopeParams, limit) as Record<string, unknown>[]
         if (rows.length || !hasScopes) return rows.map(toMemoryRecord)
       } catch {
-        /* fallback to recency if FTS query fails */
+        // lint-allow errors/no-swallow: a query full-text search cannot parse falls back to the plain search below
       }
     }
 
@@ -210,7 +178,6 @@ export class MemoryStore {
     return rows.map(toMemoryRecord)
   }
 
-  /** Build a compact prompt digest of active scoped memories for the volatile session context tail. */
   forPrompt(scopes: MemoryScopeRef[], maxChars = 1800): string {
     const items = this.search({ scopes, limit: 16 })
     if (!items.length) return ''
@@ -225,11 +192,6 @@ export class MemoryStore {
     return lines.join('\n')
   }
 
-  /**
-   * Zero-cost background memory distillation: scans the latest user turn for explicit,
-   * self-contained durable directives ("always ...", "prefer ...", "never ...", "remember that ...")
-   * unless the assistant already called `memory_save` during this turn.
-   */
   distillFromMessages(sessionId: string, messages: AgentMessage[], target: MemoryScopeRef): MemoryRecord[] {
     let lastUserIdx = -1
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -239,7 +201,6 @@ export class MemoryStore {
       }
     }
     if (lastUserIdx < 0) return []
-    // If the assistant already explicitly called memory_save for this turn, don't duplicate the raw user prompt.
     if (turnAlreadySavedMemory(messages, lastUserIdx)) return []
 
     const text = extractMessageText(messages[lastUserIdx])
@@ -271,9 +232,6 @@ function toMemoryRecord(r: Record<string, unknown>): MemoryRecord {
   }
 }
 
-/**
- * FTS5 full-text cross-chat search index over `sessions` titles and conversation transcripts.
- */
 export class SessionSearchIndex {
   private backfilled = false
 
@@ -296,20 +254,19 @@ export class SessionSearchIndex {
       if (title.trim() || body.trim()) {
         this.ctx.db.prepare('INSERT INTO session_search_fts (session_id, title, body) VALUES (?, ?, ?)').run(sessionId, title, body)
       }
-    } catch {
-      /* never fail chat persistence because of FTS */
+    } catch (err) {
+      warn('indexing the chat for search', err)
     }
   }
 
   removeSession(sessionId: string): void {
     try {
       this.ctx.db.prepare('DELETE FROM session_search_fts WHERE session_id = ?').run(sessionId)
-    } catch {
-      /* ignore */
+    } catch (err) {
+      warn('removing the chat from search', err)
     }
   }
 
-  /** Lazily backfill existing sessions once if the FTS table is empty. */
   ensureIndexed(): void {
     if (this.backfilled) return
     this.backfilled = true
@@ -320,8 +277,8 @@ export class SessionSearchIndex {
       for (const r of rows) {
         this.indexSession(r.id, r.title, json<AgentMessage[]>(r.messages, []))
       }
-    } catch {
-      /* ignore */
+    } catch (err) {
+      warn('indexing chats for search', err)
     }
   }
 

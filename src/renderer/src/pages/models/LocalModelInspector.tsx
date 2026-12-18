@@ -1,8 +1,8 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { CaretDown, CaretRight, ChatCircleDots, DownloadSimple, Play, Stop, Trash, Warning } from '@phosphor-icons/react'
-import type { LemonadeModel, ModelDownloadInfo, ModelMeta, Runner, RunnerBuiltin, RunnerPatch, RunnerReasoning, RunnerSampling, RunnerStatus } from '@shared/types'
-import { REASONING_LEVELS, RUNNER_LEVELS } from '@shared/types'
+import { REASONING_LEVELS, RUNNER_LEVELS, type LemonadeModel, type ModelDownloadInfo, type ModelMeta, type Runner, type RunnerBuiltin, type RunnerPatch, type RunnerReasoning, type RunnerSampling, type RunnerStatus } from '@shared/types'
 import {
   buildLemonadeLlamaArgs,
   CHAT_MIN_CONTEXT,
@@ -94,11 +94,6 @@ export type LocalInspectorTarget =
   | { kind: 'lemonade'; model: LemonadeModel }
   | { kind: 'prism'; runner: Runner; status: RunnerStatus; download: Progress | null }
 
-/**
- * Single unified inspector for Models › Local: handles both Lemonade models (LLM, vision, embedding, image, NPU)
- * and managed PrismML ternary models (Bonsai 2 & Bonsai 2.5) with one consistent vocabulary (`Load` / `Unload`),
- * unified KV-aware memory breakdown, and shared context/KV/FlashAttention/sampling controls.
- */
 export function LocalModelInspector({ target }: { target: LocalInspectorTarget }) {
   return target.kind === 'lemonade' ? (
     <LemonadeModelPanel model={target.model} />
@@ -106,8 +101,6 @@ export function LocalModelInspector({ target }: { target: LocalInspectorTarget }
     <PrismModelPanel runner={target.runner} status={target.status} download={target.download} />
   )
 }
-
-// ─── Lemonade Model Panel (Unified Layout) ───────────────────────────────────
 
 interface ImageDraft {
   steps: string
@@ -239,7 +232,7 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
 
   const opts = (loaded?.recipe_options ?? model.recipeOptions ?? {}) as Record<string, unknown>
   const optsKey = JSON.stringify(opts)
-  const initial = useMemo(() => lemDraftFrom(opts, model, fallbackCtx), [optsKey, model.id, model.contextWindow, fallbackCtx]) // eslint-disable-line react-hooks/exhaustive-deps
+  const initial = useMemo(() => lemDraftFrom(opts, model, fallbackCtx), [optsKey, model.id, model.contextWindow, fallbackCtx])
   const [draft, setDraft] = useState<LemDraft>(initial)
   const [showAdvanced, setShowAdvanced] = useState(false)
   useEffect(() => setDraft(initial), [initial])
@@ -262,7 +255,6 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
   const gpuGB = hardware?.gpus[0] ? hardware.gpus[0].totalMiB / 1024 : 0
   const gpuName = hardware?.gpus[0]?.name ?? 'GPU'
 
-  // Estimate KV cache alongside weights for Lemonade GGUFs so memory breakdown matches PrismML models.
   const mem = useMemo(() => {
     const weightsGB = model.sizeGB ?? 0
     if (!isLlamaCpp || !weightsGB) return { weightsGB, kvGB: 0, bufGB: 0, totalGB: weightsGB, fits: gpuGB ? weightsGB <= gpuGB * 0.92 : true, spillGB: Math.max(0, weightsGB - gpuGB) }
@@ -333,7 +325,7 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
   const openChat = async () => {
     const s = await attempt(() => api.chat.create({ model: { providerId: LEMONADE_PROVIDER, modelId: model.id } }))
     if (!s) return
-    await loadProviders().catch(() => undefined)
+    await loadProviders().catch(warned('loading the providers'))
     useApp.getState().openChatById(s.id)
   }
 
@@ -702,8 +694,6 @@ function ImageOptions({ id, draft, saved, error, onChange }: { id: string; draft
   )
 }
 
-// ─── PrismML / Runner Model Panel (Unified Layout & Vocabulary) ──────────────
-
 interface PrismDraft {
   contextSize: number
   kvQuant: 'f16' | 'q8_0' | 'q4_0'
@@ -881,7 +871,7 @@ function PrismModelPanel({ runner, status, download }: { runner: Runner; status:
   const openChat = async () => {
     const s = await attempt(() => api.chat.create({ model: { providerId: `run-${runner.id}`, modelId: runner.alias } }))
     if (!s) return
-    await loadProviders().catch(() => undefined)
+    await loadProviders().catch(warned('loading the providers'))
     useApp.getState().openChatById(s.id)
   }
 
@@ -936,7 +926,7 @@ function PrismModelPanel({ runner, status, download }: { runner: Runner; status:
     if (updated) {
       useLocal.getState().replace(updated)
       if (isLive) {
-        await api.runs.stop(updated.id).catch(() => undefined)
+        await api.runs.stop(updated.id).catch(warned('stopping the runner'))
         await api.runs.start(updated.id).catch((err) => useApp.getState().toast(message(err), 'error'))
         useApp.getState().toast(`Saved and reloaded ${updated.name}`, 'ok')
       } else {
@@ -964,7 +954,7 @@ function PrismModelPanel({ runner, status, download }: { runner: Runner; status:
     setMovingImage(false)
     if (!name) return
     useLocal.getState().removed(runner.id)
-    await useLemonade.getState().refresh().catch(() => undefined)
+    await useLemonade.getState().refresh().catch(warned('refreshing Lemonade'))
     useModelsUi.getState().select(`l:${lemonadeListId(name)}`)
   }
 

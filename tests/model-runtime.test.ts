@@ -27,7 +27,6 @@ describe('ModelRuntime direct adoption', () => {
     const { services } = makeServices()
     const store = services.providers.modelRuntime.credentials
 
-    // Concurrent serialized read-modify-write should never lose increments.
     await Promise.all([
       store.modify('test-p', async (cur) => ({ type: 'api_key', key: `${cur?.type === 'api_key' ? cur.key : ''}A` })),
       store.modify('test-p', async (cur) => ({ type: 'api_key', key: `${cur?.type === 'api_key' ? cur.key : ''}B` }))
@@ -106,7 +105,6 @@ describe('ModelRuntime direct adoption', () => {
     expect(res.text).toBe('pong')
     expect(calls).toBe(2)
 
-    // Verify UsageService persists reasoning_tokens, cache_write_1h, cost_from_provider, and message.durationMs.
     const rich = fauxAssistantMessage('done')
     rich.usage = {
       input: 100,

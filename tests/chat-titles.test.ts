@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { fauxAssistantMessage, type TranscriptContext } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent } from '../src/shared/types'
-import { cleanTitle } from '../src/main/agent/chat'
+import { cleanTitle } from '../src/main/agent/chat-text'
 import { fuzzyBest, fuzzyMatch } from '../src/renderer/src/lib/fuzzy'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
   faux?.unregister()
@@ -21,7 +21,6 @@ function setup() {
   return { ...env, session }
 }
 
-/** Title requests are one-shot calls with the title system prompt; everything else is the chat. */
 const isTitleCall = (ctx: TranscriptContext) => JSON.stringify(ctx.messages).includes('You name chat conversations')
 
 async function turn(env: ReturnType<typeof setup>, text: string) {
@@ -53,12 +52,11 @@ describe('AI chat titles', () => {
     expect(s.title).toBe('Hilti IT presentation deck')
     expect(s.titleSource).toBe('ai')
     const events = env.events.filter((e) => e.channel === 'chat' && (e.payload as ChatEvent).type === 'title').map((e) => (e.payload as { title: string }).title)
-    expect(events[0]).toMatch(/^Make me a 12-slide deck/) // the first message, straight away
+    expect(events[0]).toMatch(/^Make me a 12-slide deck/)
     expect(events.at(-1)).toBe('Hilti IT presentation deck')
     expect(prompts[0]).toContain('Hilti IT in Asia')
     expect(prompts[0]).toContain('Sure — here is a draft.')
 
-    // Turns 2 and 3 keep the title; turn 4 refreshes it once.
     await turn(env, 'Add speaker notes')
     await turn(env, 'Make slide 3 shorter')
     expect(prompts).toHaveLength(1)
@@ -69,7 +67,6 @@ describe('AI chat titles', () => {
     await turn(env, 'Thanks')
     expect(prompts).toHaveLength(2)
 
-    // A name the user types is theirs, until they ask for a new one.
     env.services.chat.update(env.session.id, { title: 'My deck' })
     expect(env.services.chat.get(env.session.id).titleSource).toBe('user')
     titles = ['Regenerated deck title']
@@ -108,7 +105,6 @@ describe('picker matching', () => {
     const loose = fuzzyMatch('nano', 'gpt-4.1-mini-nanobanana')!.score
     expect(exact).toBeGreaterThan(fuzzyMatch('n', 'x n')!.score - 1000 + 0)
     expect(exact).toBeGreaterThan(loose - 20)
-    // Matching the id or provider still finds the model, without highlighting the name.
     expect(fuzzyBest('qwen/qwen3.8', ['Qwen 3.8 27B', 'qwen/qwen3.8-27b', 'LM Studio'])).toMatchObject({ hits: [] })
     expect(fuzzyBest('lm studio', ['Qwen 3.8 27B', 'qwen/qwen3.8-27b', 'LM Studio'])).not.toBeNull()
   })

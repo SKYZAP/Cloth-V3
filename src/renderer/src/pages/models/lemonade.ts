@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { create } from 'zustand'
 import type { LemonadeConfig, LemonadeModel, LemonadeStatus } from '@shared/types'
 import { api, onEvent } from '@/lib/api'
@@ -6,19 +7,12 @@ import type { Progress } from '../run/shared'
 
 const MAX_LOG = 2000
 
-/**
- * Lemonade Server: its status and settings, its model catalog (downloaded and not), its log and its
- * downloads. One copy for Models › Local's table, settings panel, engine chip and log, kept current by the
- * main process's 'lemonade' events.
- */
 interface LemonadeState {
   status: LemonadeStatus | null
   config: LemonadeConfig | null
-  /** Every model Lemonade knows: its catalog plus what is downloaded. Empty while it isn't running. */
   models: LemonadeModel[]
   logs: string[]
   installProgress: Progress | null
-  /** Downloads in progress, by model name. */
   pulls: Record<string, Progress>
   refresh(): Promise<void>
   loadModels(): Promise<void>
@@ -40,13 +34,12 @@ export const useLemonade = create<LemonadeState>((set, get) => ({
     else set({ models: [] })
   },
   loadModels: async () => {
-    const models = await api.lemonade.models(true).catch(() => null)
+    const models = await api.lemonade.models(true).catch(warned('listing the Lemonade models', null))
     if (models) set({ models })
   }
 }))
 
 let started = false
-/** Load once and follow the main process's events. Safe to call from anywhere, any number of times. */
 export function ensureLemonade(): void {
   if (started) return
   started = true
@@ -57,10 +50,9 @@ export function ensureLemonade(): void {
       const was = isUp(s.status)
       const now = isUp(e.status)
       useLemonade.setState({ status: e.status, ...(now ? {} : { models: [] }) })
-      // Loaded models change what the chat model picker offers.
       const loadedChanged = (s.status?.loadedModels.map((m) => m.model_name).join() ?? '') !== e.status.loadedModels.map((m) => m.model_name).join()
       if (was !== now || loadedChanged) {
-        void useApp.getState().loadProviders().catch(() => undefined)
+        void useApp.getState().loadProviders().catch(warned('loading the providers'))
         if (now) void s.loadModels()
       }
     } else if (e.type === 'log') {
@@ -78,7 +70,7 @@ export function ensureLemonade(): void {
         useLemonade.setState({ pulls })
         if (e.state === 'done') {
           void s.loadModels()
-          void useApp.getState().loadProviders().catch(() => undefined)
+          void useApp.getState().loadProviders().catch(warned('loading the providers'))
         }
       }
     }

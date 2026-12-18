@@ -39,7 +39,6 @@ describe('secret fields', () => {
     expect(masked.env.API_KEY).toBe(SECRET_MASK)
     expect(new URL(masked.url!).searchParams.get('userToken')).toBe(SECRET_MASK)
     expect(restoreClient(masked, [server()])).toEqual(server())
-    // A changed value is kept; a mask with nothing behind it is cleared rather than saved.
     expect(restoreClient({ ...masked, env: { API_KEY: 'new-key' } }, [server()]).env.API_KEY).toBe('new-key')
     expect(restoreClient(masked, []).headers?.Authorization).toBe('')
   })
@@ -57,14 +56,12 @@ describe('settings and providers keep secrets to the main process', () => {
     const { services } = makeServices()
     const api = createApi(services)
     services.settings.update({ mcpClients: [server()] })
-    // At rest: sealed. Inside the main process: the real values.
     expect(readFileSync(services.settings.files.path('mcp.json'), 'utf8')).not.toMatch(/tok-(url|header|env)/)
     expect(JSON.stringify(services.ctx.kv.get('mcp.secrets', {}))).not.toMatch(/tok-(url|header|env)/)
     expect(services.settings.get().mcpClients[0]).toEqual(server())
 
     const shown = await api.settings.get()
     expect(JSON.stringify(shown)).not.toMatch(/tok-(url|header|env)/)
-    // The app sends the masked list back with one change: the secrets survive.
     await api.settings.update({ mcpClients: shown.mcpClients.map((c) => ({ ...c, approval: 'auto' as const })) })
     expect(services.settings.get().mcpClients[0]).toEqual(server({ approval: 'auto' }))
   })

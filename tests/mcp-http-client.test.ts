@@ -4,7 +4,6 @@ import { makeServices } from './helpers'
 const PORT = 18000 + Math.floor(Math.random() * 1000)
 
 describe('MCP servers over HTTP', () => {
-  // Cloth's own MCP server speaks Streamable HTTP, so it stands in for a remote server.
   const { services } = makeServices()
   afterAll(async () => {
     await services.mcpClients.stopAll()

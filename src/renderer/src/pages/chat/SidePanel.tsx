@@ -1,3 +1,5 @@
+import { recall, remember } from '@/lib/prefs'
+import { warn } from '@shared/failures'
 import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import {
@@ -21,13 +23,14 @@ import {
   X
 } from '@phosphor-icons/react'
 import type { ChatSession, UiMessage, WorkspaceFile } from '@shared/types'
-import { api, useEvent } from '@/lib/api'
-import { lruSet } from '@/lib/cache'
+import { api } from '@/lib/api'
 import { resolveSidebarToggle, useHarness } from '@/lib/harness'
 import { chatAgents } from '@/lib/workbar'
 import { shownTabs, type PanelStack, type PanelTab } from '@shared/panel-stack'
 import { isMobile } from '@/lib/platform'
 import { openAgentRun, openPlan, openSwatchesTab, openWorkspaceFile, useSetupNav } from './setupNav'
+
+export { useSessionGitInfo } from '@/lib/gitInfo'
 
 const PANEL_LOADERS = {
   overview: () => import('./ThreadOverview'),
@@ -44,7 +47,10 @@ const preloadedTabs = new Set<PanelTab>()
 export function preloadPanelTab(tab: PanelTab): void {
   if (preloadedTabs.has(tab)) return
   preloadedTabs.add(tab)
-  void PANEL_LOADERS[tab]().catch(() => preloadedTabs.delete(tab))
+  void PANEL_LOADERS[tab]().catch((err) => {
+    warn(`preloading ${tab} panel`, err)
+    preloadedTabs.delete(tab)
+  })
 }
 
 const ThreadOverview = lazy(() => PANEL_LOADERS.overview().then((m) => ({ default: m.ThreadOverview })))
@@ -56,17 +62,13 @@ const AgentsPanel = lazy(() => PANEL_LOADERS.agents().then((m) => ({ default: m.
 const SpecTab = lazy(() => PANEL_LOADERS.spec().then((m) => ({ default: m.SpecTab })))
 const SwatchesPanel = lazy(() => PANEL_LOADERS.swatches().then((m) => ({ default: m.SwatchesPanel })))
 
-const gitInfoCache = new Map<string, { changes: number; branch: string | null; repo: boolean }>()
-
 export type { PanelTab } from '@shared/panel-stack'
 const KEY = 'cloth.chat.panel'
 
 export interface PanelState extends PanelStack {
   open: boolean
   width: number
-  /** Tabs currently open in the right sidebar strip (defaults to ['setup']). */
   tabs: PanelTab[]
-  /** Whether the '+' launcher view is open inside the sidebar body. */
   picker?: boolean
 }
 
@@ -106,13 +108,13 @@ function normalizeDesktopPanel(raw: Partial<PanelState>): PanelState {
   }
 }
 
-/** Whether the on-demand Right Inspector Drawer is open, which tab is active, and its tabs/width. */
 export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] {
   const [state, setState] = useState<PanelState>(() => {
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PanelState>
+      const raw = JSON.parse(recall(KEY) ?? '{}') as Partial<PanelState>
       return normalizeDesktopPanel(raw)
-    } catch {
+    } catch (err) {
+      warn('reading saved side panel layout', err)
       return { open: false, width: 480, tabs: ['setup'], stack: ['setup'], sizes: [1], focus: 0, picker: false }
     }
   })
@@ -120,11 +122,7 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
   const write = (fn: (cur: PanelState) => PanelState) =>
     setState((cur) => {
       const next = fn(cur)
-      try {
-        localStorage.setItem(KEY, JSON.stringify(next))
-      } catch {
-        /* storage unavailable */
-      }
+      remember(KEY, JSON.stringify(next))
       return next
     })
 
@@ -153,7 +151,6 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
     })
   }
 
-  // Deep links from composer / messages / file links / swatches / plans open the drawer directly on that tab.
   const navSeq = useSetupNav((s) => s.seq)
   const handledSeq = useRef(navSeq)
   useEffect(() => {
@@ -178,7 +175,6 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
     })
   }, [navSeq])
 
-  // Global ⌘⇧D shortcut from App.tsx toggles the Right Inspector Drawer cleanly (auto-pinning floating Overview if open).
   const toggleSeq = useHarness((s) => s.inspectorToggleSeq)
   const handledToggle = useRef(toggleSeq)
   useEffect(() => {
@@ -218,61 +214,6 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
   return [state, set]
 }
 
-/** Tracks uncommitted git change count + branch for the active session and syncs to the sidebar & ReviewStrip. */
-export function useSessionGitInfo(session: ChatSession): { changes: number; branch: string | null; repo: boolean; refresh: () => void } {
-  const cached = gitInfoCache.get(session.id)
-  const [info, setInfo] = useState<{ changes: number; branch: string | null; repo: boolean }>(() => cached ?? { changes: 0, branch: session.worktree?.branch ?? null, repo: !!session.worktree })
-  const hasFolder = !!session.workspace || !!session.container
-  const loadGit = useRef<() => void>(() => undefined)
-
-  useEffect(() => {
-    const initial = hasFolder ? (gitInfoCache.get(session.id) ?? { changes: 0, branch: session.worktree?.branch ?? null, repo: !!session.worktree }) : { changes: 0, branch: null, repo: false }
-    setInfo(initial)
-    if (!hasFolder) {
-      useHarness.getState().setGitChanges(session.id, 0)
-      return
-    }
-    let live = true
-    loadGit.current = () => {
-      if (document.hidden) return
-      void api.panel.gitStatus(session.id).then(
-        (s) => {
-          const next = { changes: s?.repo ? s.files.length : 0, branch: s?.repo ? (s.branch ?? session.worktree?.branch ?? null) : (session.worktree?.branch ?? null), repo: !!s?.repo || !!session.worktree }
-          lruSet(gitInfoCache, session.id, next, 30)
-          useHarness.getState().setGitChanges(session.id, next.changes)
-          if (live) setInfo(next)
-        },
-        () => {
-          if (live) setInfo({ changes: 0, branch: session.worktree?.branch ?? null, repo: !!session.worktree })
-        }
-      )
-    }
-    loadGit.current()
-    const onFocus = () => loadGit.current()
-    window.addEventListener('focus', onFocus)
-    const t = setInterval(() => loadGit.current(), 30_000)
-    return () => {
-      live = false
-      window.removeEventListener('focus', onFocus)
-      clearInterval(t)
-      loadGit.current = () => undefined
-    }
-  }, [session.id, session.workspace, session.container, session.worktree, hasFolder])
-
-  useEvent('chat', (e) => {
-    if (e.sessionId === session.id && (e.type === 'end' || e.type === 'setup')) loadGit.current()
-  })
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
-  useEvent('panel', (e) => {
-    if (e.sessionId !== session.id || e.type !== 'files-changed') return
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => loadGit.current(), 450)
-  })
-
-  return { ...info, refresh: () => loadGit.current() }
-}
-
 const TAB_META: Record<PanelTab, { id: PanelTab; label: string; icon: typeof TerminalWindow }> = {
   overview: { id: 'overview', label: 'Overview', icon: ListBullets },
   setup: { id: 'setup', label: 'Setup', icon: SlidersHorizontal },
@@ -296,7 +237,6 @@ const LAUNCHER_VIEWS: { id: PanelTab | 'side-chat'; label: string; keywords: str
   { id: 'setup', label: 'Setup', keywords: 'tools mcp skills knowledge instructions', icon: SlidersHorizontal }
 ]
 
-/** In-panel Antigravity-style '+' launcher: quick views, workspace file search, and thread artifacts/runs. */
 function PanelLauncher({
   session,
   messages,
@@ -332,7 +272,10 @@ function PanelLauncher({
     void api.panel
       .searchFiles(session.id, q, false)
       .then((res) => !cancelled && setFiles(res.slice(0, 6)))
-      .catch(() => !cancelled && setFiles([]))
+      .catch((err) => {
+        warn('searching workspace files', err)
+        if (!cancelled) setFiles([])
+      })
     return () => {
       cancelled = true
     }
@@ -423,7 +366,6 @@ function PanelLauncher({
         )}
       </div>
 
-      {/* Quick-open views */}
       <div className="mt-3 space-y-0.5">
         {filteredViews.map((v) => {
           const Icon = v.icon
@@ -447,7 +389,6 @@ function PanelLauncher({
         })}
       </div>
 
-      {/* Matching workspace files */}
       {files.length > 0 && (
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
@@ -470,7 +411,6 @@ function PanelLauncher({
         </div>
       )}
 
-      {/* Artifacts (Swatches & Plans) */}
       {artifacts.length > 0 && (
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
@@ -502,7 +442,6 @@ function PanelLauncher({
         </div>
       )}
 
-      {/* Subagents */}
       {runs.length > 0 && (
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
@@ -531,7 +470,6 @@ function PanelLauncher({
         </div>
       )}
 
-      {/* Recent tasks / tool runs */}
       {tasks.length > 0 && (
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
@@ -562,10 +500,6 @@ function PanelLauncher({
   )
 }
 
-/**
- * On-Demand Right Contextual Inspector Drawer.
- * Starts minimal with only Setup open in the header strip; users click '+' to launch Changes, Files, Terminal, Preview, Plan, or Agents.
- */
 export const SidePanel = memo(function SidePanel({
   session,
   messages,
@@ -639,7 +573,6 @@ export const SidePanel = memo(function SidePanel({
       )}
       style={isMobile ? undefined : { width: Math.min(state.width, max()) }}
     >
-      {/* Left drag-resize handle */}
       {!isMobile && (
         <div
           role="separator"
@@ -659,7 +592,6 @@ export const SidePanel = memo(function SidePanel({
         />
       )}
 
-      {/* Minimal dynamic tab header + '+' launcher (48px — aligns flush with ThreadHeader) */}
       <div className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-line px-2">
         <div role="tablist" aria-label="Inspector views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {openTabs.map((tabId) => {
@@ -754,7 +686,6 @@ export const SidePanel = memo(function SidePanel({
         </div>
       </div>
 
-      {/* Persistent tab bodies + '+' launcher */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {picker && (
           <div className="absolute inset-0 z-10 bg-elev">

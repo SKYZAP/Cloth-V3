@@ -26,7 +26,6 @@ describe('knowledge sources', () => {
     expect(r.removed).toBe(1)
     await until(() => titles().join() === 'a.md,c.md')
     expect(titles()).toEqual(['a.md', 'c.md'])
-    // Another folder's documents are left alone.
     expect(await services.rag.syncSource(col.id, join(dir, 'elsewhere'))).toEqual({ removed: 0, queued: 0 })
   })
 })

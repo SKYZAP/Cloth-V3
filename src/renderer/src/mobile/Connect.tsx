@@ -8,7 +8,6 @@ import { canScan, scanQr } from './native'
 
 const ENTER = { type: 'spring', stiffness: 260, damping: 28 } as const
 
-/** First run (or after being unpaired): pair with the desktop by scanning its QR code or pasting the code. */
 export function Connect() {
   const unpaired = useConnection((s) => s.state === 'unpaired')
   const reason = useConnection((s) => s.info?.error)

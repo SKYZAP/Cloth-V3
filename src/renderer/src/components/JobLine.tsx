@@ -7,13 +7,8 @@ import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { confirmAction } from '@/components/ui'
 import { runAbout, runCardId, runName } from '@/lib/workbar'
+import { plural } from '@shared/text'
 
-/*
- * Background jobs: a job an agent started with `task` (background) runs as a chat of its own. Its call shows as one line
- * that opens that chat; its report comes back as a line in the chat that started it.
- */
-
-/** Whether a chat is working now, kept up to date. */
 function useChatRunning(id: string): boolean {
   const [running, setRunning] = useState(false)
   useEffect(() => {
@@ -31,7 +26,6 @@ function useChatRunning(id: string): boolean {
   return running
 }
 
-/** A chat's title, for naming the chat a job came from. */
 function useChatTitle(id: string): string | null {
   const [title, setTitle] = useState<string | null>(null)
   useEffect(() => {
@@ -55,7 +49,6 @@ function OpenChat({ id, label = 'Open its chat' }: { id: string; label?: string 
   )
 }
 
-/** The call that started a background job: who works on it, whether it still runs, and its chat. */
 export function BackgroundJobLine({ trace, fresh }: { trace: ToolTrace; fresh?: boolean }) {
   const run = trace.subagent!
   const id = run.chatId!
@@ -72,7 +65,6 @@ export function BackgroundJobLine({ trace, fresh }: { trace: ToolTrace; fresh?: 
       </span>
       <span className="min-w-[6rem] flex-1 truncate text-ui text-muted">{run.description}</span>
       {run.branch && (
-        // The job's name comes first: the branch gives way, and shows whole on hover.
         <span title={`Works on branch ${run.branch}`} className="flex min-w-0 max-w-[30%] shrink-[2] items-center gap-1 font-mono text-caption text-dim">
           <GitBranch size={12} aria-hidden className="shrink-0" />
           <span className="truncate">{run.branch}</span>
@@ -90,7 +82,6 @@ const STATUS: Record<JobReport['status'], { word: string; cls: string; Icon: typ
   stopped: { word: 'was stopped', cls: 'text-warn', Icon: MinusCircle }
 }
 
-/** Background jobs' reports, back in the chat that started them (their text went to the agent). */
 export function JobReportsLine({ message, fresh }: { message: UiMessage; fresh: boolean }) {
   const reports = message.jobReports ?? []
   const [open, setOpen] = useState<string | null>(null)
@@ -130,7 +121,6 @@ export function JobReportsLine({ message, fresh }: { message: UiMessage; fresh: 
   )
 }
 
-/** Above a background job's brief: the chat whose agent started it. */
 export function JobBriefNote({ from }: { from: string }) {
   const title = useChatTitle(from)
   return (
@@ -147,16 +137,8 @@ const MARK: Record<PlanFileChange['change'], { sign: string; cls: string; word: 
   remove: { sign: '−', cls: 'text-danger-hi', word: 'Removed' }
 }
 
-/** How many changed files the panel lists before "and N more". */
 const FILES_SHOWN = 8
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
-
-/**
- * A background job's branch, waiting to be merged: what it changes and the ways to end it. Shown at the end of the
- * job's chat, and under the job's report in the chat that started it. Merge brings the work into the branch the job
- * started from; Keep leaves it on its branch; Discard deletes it. All three remove the job's copy of the folder.
- */
 export function JobBranchPanel({ chatId, fresh }: { chatId: string; fresh?: boolean }) {
   const running = useChatRunning(chatId)
   const [status, setStatus] = useState<WorktreeStatus | null | undefined>(undefined)
@@ -169,7 +151,7 @@ export function JobBranchPanel({ chatId, fresh }: { chatId: string; fresh?: bool
     )
   useEffect(() => {
     void load()
-  }, [chatId, running]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chatId, running])
   useEvent('chat', (e) => {
     if (e.sessionId === chatId && e.type === 'setup') void load()
   })
@@ -181,7 +163,6 @@ export function JobBranchPanel({ chatId, fresh }: { chatId: string; fresh?: bool
     const r = await attempt(() => api.worktrees.finish(chatId, action))
     setBusy(null)
     if (!r) return
-    // A toast as well: in the job's own chat the panel goes once its branch does.
     useApp.getState().toast(r.message, r.ok ? 'ok' : 'error')
     if (r.ok) setDone(r)
     void load()
@@ -195,7 +176,6 @@ export function JobBranchPanel({ chatId, fresh }: { chatId: string; fresh?: bool
       </p>
     )
   if (status === undefined) return null
-  // Not on a branch any more: merged, kept or discarded already.
   if (!status)
     return (
       <p className="mb-6 rounded-[10px] border border-line bg-elev px-3 py-2 text-caption text-dim">

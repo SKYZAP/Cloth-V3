@@ -7,7 +7,7 @@ import { searchWorkspaceFiles } from '../src/main/panel/files'
 import { diffLineWords } from '../src/shared/word-diff'
 import { makeServices } from './helpers'
 
-describe('Phase 3 UX backend hooks', () => {
+describe('Chat backend hooks: forks, approvals, @ mentions, handoff, word diff', () => {
   it('forks a chat session at a specific turn or full history', () => {
     const { services } = makeServices()
     const chat = services.chat.create({ systemPrompt: 'Be concise.' })

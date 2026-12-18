@@ -1,64 +1,12 @@
+import type { ArenaComparison, EvalCase, EvalCaseReport, EvalModelResult, EvalSuiteReport } from '@shared/evals'
 import type { ModelRef } from '@shared/types'
 import { errorMessage, newId, type Ctx } from './core/context'
 import type { ProviderService } from './providers/providers'
 import { parseJsonLoose } from './core/llm-json'
 
-export interface EvalCase {
-  id: string
-  prompt: string
-  system?: string
-  /** Substrings that must appear in the output (case-insensitive). */
-  contains?: string[]
-  /** Substrings that must NOT appear in the output (case-insensitive). */
-  notContains?: string[]
-  /** Regex pattern that must match. */
-  regex?: string
-  /** Require valid JSON in the reply. */
-  jsonValid?: boolean
-  /** Optional rubric for LLM-as-judge grading (0–10). */
-  rubric?: string
-}
-
-export interface EvalModelResult {
-  model: ModelRef
-  output: string
-  error: string | null
-  durationMs: number
-  passed: boolean
-  score: number
-  failures: string[]
-  judgeNotes?: string
-}
-
-export interface EvalCaseReport {
-  caseId: string
-  prompt: string
-  results: EvalModelResult[]
-}
-
-export interface EvalSuiteReport {
-  id: string
-  name: string
-  startedAt: number
-  finishedAt: number
-  models: ModelRef[]
-  cases: EvalCaseReport[]
-  summary: { model: ModelRef; passed: number; total: number; avgScore: number; avgMs: number }[]
-}
-
-export interface ArenaComparison {
-  id: string
-  prompt: string
-  startedAt: number
-  finishedAt: number
-  entries: { model: ModelRef; output: string; error: string | null; durationMs: number; rank?: number; rationale?: string }[]
-  winner?: ModelRef | null
-}
-
 const HISTORY_KEY = 'evals.history'
 const MAX_HISTORY = 30
 
-/** Deterministic assertions over a model's response text. */
 export function gradeDeterministic(output: string, c: EvalCase): { passed: boolean; failures: string[]; score: number } {
   const failures: string[] = []
   const lower = output.toLowerCase()
@@ -81,10 +29,6 @@ export function gradeDeterministic(output: string, c: EvalCase): { passed: boole
   return { passed: failures.length === 0, failures, score }
 }
 
-/**
- * Built-in Eval Suite & Side-by-Side Model Arena Runner.
- * Evaluates prompts and assertions across multiple models concurrently with optional LLM-as-judge scoring.
- */
 export class EvalService {
   constructor(
     private ctx: Ctx,
@@ -161,7 +105,6 @@ export class EvalService {
     return report
   }
 
-  /** Run the exact same prompt across 2+ models side-by-side, with optional blind LLM judge ranking. */
   async compareModels(input: {
     prompt: string
     system?: string

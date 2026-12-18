@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut, ArrowUp, CheckCircle, Cpu, GearSix } from '@phosphor-icons/react'
@@ -28,34 +29,27 @@ const BACKEND_ABOUT: Record<EngineBackend, string> = {
   metal: 'Apple silicon and Mac GPUs'
 }
 
-/** The builds this computer can run: Metal on a Mac, the Windows builds elsewhere. */
 export const PLATFORM_BACKENDS: EngineBackend[] = window.cloth.platform === 'darwin' ? ['metal'] : ['vulkan', 'rocm', 'cuda', 'cpu']
 
 export const buildNumber = (tag: string) => Number(/b(\d+)/.exec(tag)?.[1] ?? 0)
-/** A tag as shown: "your own build" for one found on disk rather than installed by Cloth. */
 export const tagLabel = (tag: string) => (tag === 'local' ? 'your own build' : tag)
-/** "prism-b10787-73bfe6c" → "b10787", for buttons. */
 export const shortTag = (tag: string) => tag.replace(/^prism-/, '').replace(/-[0-9a-f]{7}$/, '')
 const DAY = 24 * 60 * 60 * 1000
 
-/** The installed build of a kind, newest first. */
 function installedOf(engines: EnginesState, flavour: EngineFlavour, backend: EngineBackend): EngineBuild | null {
   return engines.installed.filter((b) => b.flavour === flavour && b.backend === backend).sort((a, b) => buildNumber(b.tag) - buildNumber(a.tag))[0] ?? null
 }
 
-/** The build in use and a newer release of it, if there is one. */
 export function engineStatus(engines: EnginesState | null) {
   const cur = engines?.current ?? null
   const build = engines && cur ? installedOf(engines, cur.flavour, cur.backend) : null
   const latest = cur ? engines?.latest?.[cur.flavour] : undefined
-  // A build found in ~/llama-prism has no version to compare: the panel still offers installing one.
   const update = build && build.tag !== 'local' && latest && latest.sizes[build.backend] !== undefined && buildNumber(latest.tag) > buildNumber(build.tag) ? latest : null
   return { cur, build, update }
 }
 
 export const engineProgress = (progress: Record<string, Progress>, flavour: EngineFlavour) => active(progress[progressKey('engine', `engine-${flavour}`)])
 
-/** Install or update a build, keeping the page's engine state current. */
 export async function installEngine(flavour: EngineFlavour, backend: EngineBackend, onEngines: (e: EnginesState) => void) {
   try {
     onEngines(await api.runs.installEngine(flavour, backend))
@@ -65,7 +59,6 @@ export async function installEngine(flavour: EngineFlavour, backend: EngineBacke
   }
 }
 
-/** The thin bar above the runners: which llama.cpp is in use, and an update when one is out. */
 export function EngineStrip({ engines, progress, onManage, onEngines }: { engines: EnginesState; progress: Record<string, Progress>; onManage(): void; onEngines(e: EnginesState): void }) {
   const { cur, build, update } = engineStatus(engines)
   const downloading = cur ? engineProgress(progress, cur.flavour) : null
@@ -110,7 +103,6 @@ export function EngineStrip({ engines, progress, onManage, onEngines }: { engine
   )
 }
 
-/** Look for new builds when the page opens, at most once a day, if allowed. */
 export function useEngineAutoCheck(engines: EnginesState | null, onEngines: (e: EnginesState) => void) {
   const [done, setDone] = useState(false)
   useEffect(() => {
@@ -120,7 +112,6 @@ export function useEngineAutoCheck(engines: EnginesState | null, onEngines: (e: 
   }, [engines, done, onEngines])
 }
 
-/** Side panel: pick which llama.cpp and which build, install or update it, and switch between installed ones. */
 export function EnginePanel({
   engines,
   hardware,
@@ -140,23 +131,22 @@ export function EnginePanel({
 
   const check = async (loud: boolean) => {
     setChecking(true)
-    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(() => undefined)
+    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(warned('checking engines'))
     if (e) onEngines(e)
     setChecking(false)
   }
   useEffect(() => {
     if (!engines.latest) void check(false)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   const latest = engines.latest?.[flavour]
   const offered = PLATFORM_BACKENDS.filter((b) => !latest || latest.sizes[b] !== undefined)
-  // A release without this build (PrismML has no CUDA one): fall back to the first it has.
   useEffect(() => {
     if (latest && latest.sizes[backend] === undefined && offered.length) {
       const rec = hardware?.recommendedBackend ?? PLATFORM_BACKENDS[0]
       setBackend(offered.includes(rec) ? rec : offered[0])
     }
-  }, [flavour, latest]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [flavour, latest])
 
   const installed = installedOf(engines, flavour, backend)
   const inUse = engines.current?.flavour === flavour && engines.current.backend === backend

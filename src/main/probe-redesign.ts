@@ -1,12 +1,10 @@
-// Dev-only: screenshots of the redesigned card pages (Models, Automations, Agents) at desktop and phone widths.
 import type { McpClientConfig } from '@shared/types'
 import type { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Services } from './services'
 import { memoryLine } from '@shared/memory'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 async function shot(win: BrowserWindow): Promise<Buffer> {
   const dbg = win.webContents.debugger
@@ -15,7 +13,6 @@ async function shot(win: BrowserWindow): Promise<Buffer> {
   return Buffer.from(data, 'base64')
 }
 
-/** A Cloth board whose tickets show each card state: to do, building, in review, failing and done. */
 async function seedBoard(s: Services, outDir: string): Promise<void> {
   const { mkdirSync } = await import('node:fs')
   const repo = join(outDir, 'board-repo')
@@ -76,7 +73,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const pages = (process.env.CLOTH_PROBE_PAGES ?? 'Models').split(',')
   if (pages.includes('Boards')) {
-    // Setup first (no provider yet), then a Cloth board with tickets in every card state.
     await js(`[...document.querySelectorAll('nav button')].find(b => (b.getAttribute('aria-label') || b.textContent).trim() === 'Boards')?.click()`)
     await wait(1500)
     writeFileSync(join(outDir, 'boards-setup.png'), await shot(win))
@@ -84,7 +80,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await js(`localStorage.removeItem('cloth.boards.setup')`)
     win.webContents.reload()
     await wait(2500)
-    // A new project: the ticket key is suggested from the name as it's typed.
     await js(`document.querySelector('button[aria-label=Project]')?.click()`)
     await wait(400)
     await js(`[...document.querySelectorAll('[role=menu] button')].find(b => b.textContent.includes('New project'))?.click()`)
@@ -98,7 +93,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await wait(2500)
   }
   if (pages.includes('Knowledge')) {
-    // The bundled examples, and a memory of each kind, so both views have rows.
     await s.examples.load()
     s.memories.save({ scope: 'global', scopeId: 'global', content: 'Stage files by name, and commit only when asked.', tags: [] })
     s.memories.save({ scope: 'global', scopeId: 'global', content: 'Everything must work on macOS and Windows.', tags: ['auto-distilled'] })
@@ -113,7 +107,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await wait(1200)
     const slug = label.toLowerCase().replace(/\s+/g, '-')
     writeFileSync(join(outDir, `${slug}-desktop.png`), await shot(win))
-    // The window is at least 1024 wide; the phone layout is the Android client's (html.mobile), emulated here.
     const dbg = win.webContents.debugger
     await dbg.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1024, height: 800, deviceScaleFactor: 1, mobile: false })
     await wait(900)
@@ -158,7 +151,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await js(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Make a squad')?.click()`)
     await wait(800)
     writeFileSync(join(outDir, 'squads-make.png'), await shot(win))
-    // Escape closes only the dialog on top.
     await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
     await wait(400)
     note('dialogs open after one Escape: ' + (await js(`document.querySelectorAll('[aria-modal="true"]').length`)))
@@ -166,7 +158,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await wait(400)
   }
   if (pages.includes('Folder')) {
-    // A chat that can change files, in a git repository: its first run moves it onto a branch of its own.
     const { mkdirSync, rmSync } = await import('node:fs')
     const { execFileSync } = await import('node:child_process')
     const repo = join(outDir, 'folder-repo')
@@ -195,7 +186,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     writeFileSync(join(outDir, 'git-panel-branch.png'), await shot(win))
   }
   if (pages.includes('Setup')) {
-    // An agent with a long purpose: Setup must stay the panel's width, its switches in view.
     const bob = s.agents.create({ name: 'Bob', purpose: 'The board’s own agent: writes requirements for tickets, builds them, reviews the work and opens pull requests.' })
     const chat = s.chat.create({ model: { providerId: a.id, modelId: 'mock-chat' } })
     s.chat.useAgent(chat.id, bob.id)
@@ -217,7 +207,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await dbg.sendCommand('Emulation.clearDeviceMetricsOverride')
   }
   if (pages.includes('Extensions')) {
-    // Layout C: the starting page with no servers, then servers in each state with the sidebar, Tools and Activity.
     const click = (label: string, sel = 'nav button') => js(`[...document.querySelectorAll(${JSON.stringify(sel)})].find(b => (b.getAttribute('aria-label') || b.textContent).trim().startsWith(${JSON.stringify(label)}))?.click()`)
     const size = async (width: number, height: number) => {
       await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
@@ -275,7 +264,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await wait(1200)
     writeFileSync(join(outDir, 'extensions-activity.png'), await shot(win))
     note('activity: ' + (await js(`document.querySelector('#mcp-activity')?.textContent ?? 'no activity'`)))
-    // Ctrl+K reaches Activity too.
     await click('MCP servers', 'nav[aria-label=Extensions] button')
     await wait(800)
     await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`)
@@ -284,7 +272,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
   }
   if (pages.includes('Export')) {
-    // Both right-click menus offer an export: a chat's, and a project's (all its chats).
     const p = s.projects.create({ name: 'Shop' })
     for (const title of ['Fix the login bug', 'Price page copy']) s.chat.update(s.chat.create({ projectId: p.id }).id, { title })
     win.webContents.reload()
@@ -387,9 +374,8 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     note('squad room captured')
   }
   if (pages.includes('Jobs')) {
-    // A chat that started two background jobs: one reported back, one still has its own chat open.
     const { mkdirSync } = await import('node:fs')
-    const { jobReportMessage } = await import('./agent/chat')
+    const { jobReportMessage } = await import('./agent/chat-text')
     const jws = join(outDir, 'jobs-ws')
     mkdirSync(jws, { recursive: true })
     const t0 = Date.now() - 600_000
@@ -444,10 +430,9 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
     note('background jobs captured')
   }
   if (pages.includes('JobMerge')) {
-    // A background job that finished on a branch of its own: its report, with Merge…, and its chat, with the branch panel.
     const { mkdirSync, rmSync } = await import('node:fs')
     const { execFileSync } = await import('node:child_process')
-    const { jobReportMessage } = await import('./agent/chat')
+    const { jobReportMessage } = await import('./agent/chat-text')
     const ws = join(outDir, 'jobmerge-ws')
     rmSync(ws, { recursive: true, force: true })
     mkdirSync(join(ws, 'tests'), { recursive: true })
@@ -521,11 +506,6 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
   }
 }
 
-/**
- * Models › Library needs local models too: two runners (one with a model file in the models folder), a
- * llama.cpp build on disk and a newer release "found" by the weekly check, so the update banner, the rail's
- * dot and the notification all show.
- */
 async function seedLocalModels(s: Services): Promise<void> {
   const { mkdirSync } = await import('node:fs')
   const models = join(s.ctx.dataDir, 'models', 'unsloth__Qwen3-14B-GGUF')
@@ -544,7 +524,6 @@ async function seedLocalModels(s: Services): Promise<void> {
   s.runs.create({ name: 'Llama 3.3 8B', alias: 'llama-3.3-8b-instruct', modelPath: join(models, 'Llama-3.3-8B-Q4_K_M.gguf'), serverPath: exe, port: 8092, contextSize: 131072, gpuLayers: 99, useInChats: true })
 }
 
-/** The Library's selections and every dialog it opens, then Arena and Evals. */
 async function probeModels(win: BrowserWindow, outDir: string, note: (m: string) => void): Promise<void> {
   const js = (code: string) => win.webContents.executeJavaScript(code)
   const click = (selector: string, text: string) => js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find(b => b.textContent.trim().startsWith(${JSON.stringify(text)})); b?.click(); return !!b })()`)

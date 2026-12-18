@@ -7,7 +7,6 @@ const tags = { skills: new Set(['frontend-design']), agents: new Map([['code-rev
 describe('sent messages in Markdown', () => {
   it('turns invoked skills and known agents into tokens, outside code only', () => {
     expect(tagLinks('/frontend-design make the page, then @code-reviewer check it', tags)).toBe('[/frontend-design](#skill:frontend-design) make the page, then [@code-reviewer](#agent:code-reviewer) check it')
-    // Anything else, and anything in code, stays as written.
     expect(tagLinks('see /etc/hosts and @someone', tags)).toBe('see /etc/hosts and @someone')
     expect(tagLinks('run `/frontend-design` or\n```\n@code-reviewer\n```', tags)).toBe('run `/frontend-design` or\n```\n@code-reviewer\n```')
   })
@@ -16,9 +15,7 @@ describe('sent messages in Markdown', () => {
 describe('pasting formatted text', () => {
   let markdownFromPaste: (plain: string, html: string) => string | null
   beforeAll(async () => {
-    // The paste reads the clipboard's HTML with the browser's DOMParser.
     ;(globalThis as { DOMParser?: unknown }).DOMParser = DOMParser
-    // Loaded by path at run time: it's browser code, which the tests' typecheck (no DOM types) doesn't follow.
     const path = '../src/renderer/src/lib/copy'
     ;({ markdownFromPaste } = (await import(/* @vite-ignore */ path)) as { markdownFromPaste: typeof markdownFromPaste })
   })
@@ -31,9 +28,7 @@ describe('pasting formatted text', () => {
 
   it('leaves plain text, Markdown and code from an editor as they are', () => {
     expect(markdownFromPaste('just text', '')).toBeNull()
-    // Copied from a chat: the plain text is already Markdown.
     expect(markdownFromPaste('## Setup\n\n- one', '<h2>Setup</h2><ul><li>one</li></ul>')).toBeNull()
-    // An editor copies code as styled spans: no formatting to keep.
     expect(markdownFromPaste('const a = 1', '<div style="color:#ccc"><span style="color:#569cd6">const</span> a = 1</div>')).toBeNull()
   })
 

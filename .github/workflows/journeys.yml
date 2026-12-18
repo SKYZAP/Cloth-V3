@@ -1,0 +1,62 @@
+name: Journeys
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Feature ids to run, comma-separated (empty runs every default journey)
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      only:
+        description: Feature ids to run, comma-separated
+        type: string
+        required: true
+
+concurrency:
+  group: journeys-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop journeys (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Allow Electron's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb lsof libnss3 libatk-bridge2.0-0 libgtk-3-0 libgbm1 libasound2t64
+          npm ci --no-audit --no-fund
+      - name: Build
+        run: npm run build
+      - name: Journeys
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1440x900x24' npm run verify -- --no-build ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          f=$(ls -d .cloth-dev/verify/*/evidence/desktop/results.md 2>/dev/null | tail -1)
+          [ -n "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY" || echo "No results: see the run log and evidence." >> "$GITHUB_STEP_SUMMARY"
+      - name: Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journeys-evidence
+          path: |
+            .cloth-dev/verify/*/evidence
+            .cloth-dev/verify/*/*.log
+          retention-days: 14

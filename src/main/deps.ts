@@ -6,15 +6,8 @@ import { bundledOpenSpec } from './agent/openspec'
 import { run } from './web/process'
 import { serverCheck, type ResolvedRuntime } from './agent/runtime-cli'
 
-/*
- * Settings → Dependencies: what Cloth ships (from the VERSION files the staging scripts write) and which
- * programs it uses from this PC (each asked for its version). Checking runs a few short commands, so the
- * result is kept until the person checks again.
- */
-
 const TIMEOUT = 8000
 
-/** Run a program and return its output, or null when it isn't there or fails. */
 async function probe(file: string, args: string[]): Promise<string | null> {
   try {
     const r = await run(file, args, { timeoutMs: TIMEOUT })
@@ -24,7 +17,6 @@ async function probe(file: string, args: string[]): Promise<string | null> {
   }
 }
 
-/** The first x.y or x.y.z in a program's output. */
 export function versionIn(out: string | null): string | null {
   return out ? (/(\d+\.\d+(?:\.\d+)?)/.exec(out)?.[1] ?? null) : null
 }
@@ -43,11 +35,9 @@ export class DependencyService {
 
   constructor(
     private ctx: Ctx,
-    /** The container program Settings picks (Docker Desktop or Rancher Desktop), found where each app installs it. */
     private containerCli?: () => Promise<ResolvedRuntime>
   ) {}
 
-  /** The last check, or a first one. */
   async list(): Promise<DependencyReport> {
     return this.last ?? this.refresh()
   }
@@ -111,7 +101,6 @@ export class DependencyService {
       probe('bash', ['--version']),
       win ? probe('pwsh', ['--version']) : Promise.resolve(null)
     ])
-    // On Windows, `bash` can be WSL's launcher rather than a real bash (Git Bash prints "GNU bash").
     const realBash = bash && /GNU bash/i.test(bash) ? bash : null
     const system: Dependency[] = [
       {

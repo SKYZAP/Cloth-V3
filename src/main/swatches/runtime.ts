@@ -1,16 +1,9 @@
 import { transform } from 'sucrase'
 import type { SwatchPatch } from '@shared/swatches'
+import { escapeHtml } from '@shared/text'
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const safeScriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
 
-/**
- * Runtime bridge injected into HTML, React, and Mermaid swatches:
- * 1. Captures uncaught runtime errors & unhandled rejections and posts `cloth:swatch-error` to the parent frame.
- * 2. Exposes `window.clothStorage` (`get`, `set`, `remove`, `keys`, `clear`) backed by the swatch's own
- *    secret-keyed HTTP storage endpoint so interactive apps keep state inside sandboxed opaque-origin frames
- *    and across desktop/LAN devices.
- */
 export function swatchBridgeScript(swatchId: string, storageUrl: string | null): string {
   return `<script>(function(){
 var SID=${safeScriptJson(swatchId)};
@@ -44,7 +37,6 @@ if(STORE){
 })();</script>`
 }
 
-/** Inject the Cloth bridge script into an HTML document right after <head> (or at the start). */
 export function injectHtmlBridge(html: string, swatchId: string, storageUrl: string | null): string {
   const bridge = swatchBridgeScript(swatchId, storageUrl)
   if (/<head(\s[^>]*)?>/i.test(html)) return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}\n${bridge}`)
@@ -74,7 +66,6 @@ const IMPORT_MAP = {
   }
 }
 
-/** Rewrite bare npm specifiers not in IMPORT_MAP to esm.sh so arbitrary React/JS libraries work seamlessly. */
 function rewriteBareImports(code: string): string {
   const known = new Set(Object.keys(IMPORT_MAP.imports))
   return code.replace(/(from\s+|import\s*\(\s*)(['"])([^'"\s]+)\2/g, (full, prefix: string, quote: string, spec: string) => {
@@ -84,17 +75,12 @@ function rewriteBareImports(code: string): string {
   })
 }
 
-/**
- * Compile a JSX/TSX React swatch into a self-contained runnable HTML page using Sucrase + ESM importmap + Tailwind CSS.
- * Compile and runtime errors are both shown clearly and forwarded via `cloth:swatch-error` for 1-click "Fix in chat".
- */
 export function reactPage(title: string, source: string, swatchId: string, storageUrl: string | null): string {
   const bridge = swatchBridgeScript(swatchId, storageUrl)
   let compiled = ''
   let compileError: string | null = null
   try {
     let input = source
-    // If the snippet forgot `export default`, expose top-level App/Component automatically.
     if (!/\bexport\s+default\b/.test(input)) {
       if (/\b(?:function|const|let|var|class)\s+App\b/.test(input)) input = `${input}\nexport default App;\n`
       else if (/\b(?:function|const|let|var|class)\s+Component\b/.test(input)) input = `${input}\nexport default Component;\n`
@@ -118,7 +104,6 @@ h1{margin:0 0 8px;font-size:15px;color:#ff8ea0}pre{margin:0;white-space:pre-wrap
 <script>window.__clothReportError&&window.__clothReportError(${safeScriptJson(`JSX/TSX compile error: ${compileError}`)});</script></body></html>`
   }
 
-  // Load compiled user module via blob URL so syntax errors, top-level imports, and stack traces stay clean and isolated.
   const moduleSrc = safeScriptJson(compiled)
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 ${bridge}
@@ -170,7 +155,6 @@ try {
 </script></body></html>`
 }
 
-/** Render a Mermaid diagram swatch with pan/zoom controls, dark/light theme matching, SVG download, and error reporting. */
 export function mermaidPage(title: string, diagram: string, swatchId: string, storageUrl: string | null): string {
   const bridge = swatchBridgeScript(swatchId, storageUrl)
   const sourceJson = safeScriptJson(diagram.trim())
@@ -235,7 +219,6 @@ try {
 </script></body></html>`
 }
 
-/** Render an interactive Three.js OrbitControls 3D viewer backed by a Sculta-compiled .glb endpoint. */
 export function model3dPage(title: string, modelUrl: string, swatchId: string, storageUrl: string | null, compileError?: string | null): string {
   const bridge = swatchBridgeScript(swatchId, storageUrl)
   const fileBase = safeScriptJson(title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'model')
@@ -365,7 +348,6 @@ loop();
 </script></body></html>`
 }
 
-/** Apply targeted find-and-replace patches to an existing swatch's source. */
 export function applySwatchPatches(source: string, patches: SwatchPatch[]): string {
   if (!patches.length) throw new Error('Provide at least one patch ({ old, new }) or pass full content')
   let next = source

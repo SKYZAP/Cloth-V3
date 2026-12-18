@@ -8,7 +8,7 @@ import { registerFauxProvider, streamSimple } from '@earendil-works/pi-ai/compat
 import { chunkText, cleanHeading } from '../src/main/rag/chunker'
 import { executeGraph, renderTemplate, topoSort } from '../src/main/workflows/engine'
 import { parseSkillMd, serializeSkillMd } from '../src/main/skills/skills'
-import { toUiMessages } from '../src/main/agent/chat'
+import { toUiMessages } from '../src/main/agent/chat-messages'
 import { parseJsonLoose } from '../src/main/core/llm-json'
 import { extractHtml, loadUrl, needsRendering } from '../src/main/rag/extract'
 import type { WorkflowNode } from '../src/shared/types'
@@ -21,7 +21,7 @@ describe('chunker', () => {
     expect(chunks[0].headingPath).toBe('Guide')
     expect(chunks.some((c) => c.headingPath === 'Guide › Install')).toBe(true)
     const usage = chunks.find((c) => c.headingPath === 'Guide › Usage')!
-    expect(usage.text).toContain('const a = 1\n\nconst b = 2') // fence kept intact
+    expect(usage.text).toContain('const a = 1\n\nconst b = 2')
     expect(chunks.every((c) => c.text.length <= 600)).toBe(true)
   })
 
@@ -95,7 +95,6 @@ describe('js-rendered pages', () => {
     server.close()
     expect(calls).toHaveLength(1)
 
-    // Static pages with real content skip the headless browser renderer in auto mode.
     const staticServer = await import('node:http').then(({ createServer }) =>
       createServer((_req, res) =>
         res
@@ -189,7 +188,6 @@ describe('rag', () => {
     await services.rag.ingestText(col.id, 'Other', 'Unrelated content about cooking pasta.')
     const res = await services.rag.search({ query: 'how do guards handle requests', collectionIds: [col.id] })
     expect(res.hits[0].title).toBe('Guards')
-    // A short document is one chunk; its path names both of its sections.
     expect(res.hits[0].headingPath).toBe('Guards / Pipes')
     expect(res.notes.join()).toMatch(/keyword-only/)
     expect(services.rag.listCollections()[0]).toMatchObject({ docCount: 2 })

@@ -5,7 +5,6 @@ describe('Spec → Ship stage stops', () => {
   it('pulls the Assumed and Unverified lines out of the bullets', () => {
     expect(splitSummary(['4 criteria', 'Assumed: flags are stored upper case', 'unverified:  nothing '])).toEqual({ bullets: ['4 criteria'], assumed: 'flags are stored upper case', unverified: 'nothing' })
     expect(splitSummary(['Built 3 tickets'])).toEqual({ bullets: ['Built 3 tickets'], assumed: null, unverified: null })
-    // An empty line after the label still counts as "nothing".
     expect(splitSummary(['Assumed:']).assumed).toBe('nothing')
     expect(isNothing('Nothing.')).toBe(true)
     expect(isNothing('Redis was not running')).toBe(false)

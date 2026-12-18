@@ -23,14 +23,12 @@ interface ModelAgg {
   output: number
   cache: number
   stored_cost: number
-  /** Tokens of calls that were recorded without a cost (priced later from the current price list). */
   u_input: number
   u_output: number
   latency: number | null
   last: number
 }
 
-/** Aggregates the usage log and the rest of the app into the dashboard's numbers. */
 export class DashboardService {
   constructor(
     private ctx: Ctx,
@@ -52,14 +50,12 @@ export class DashboardService {
     const since = span ? now - span : first
     const from = since ?? now
     const bucketSize = range === '24h' ? HOUR : DAY
-    // Bucket in local time so days start at local midnight.
     const shift = -new Date().getTimezoneOffset() * 60_000
     const priceCache = new Map<string, Pricing | null>()
 
     const totals = this.totals(from, now + 1, priceCache)
     const previous = span ? this.totals(from - span, from, priceCache) : null
 
-    // Timeline
     const tl = this.q<ModelAgg & { b: number; source: UsageSource }>(
       `SELECT CAST((at + ?) / ? AS INTEGER) * ? - ? AS b, source, ${MODEL_COLS} FROM usage_events WHERE at >= ? AND kind IN ('llm','embed') GROUP BY b, source, provider_id, model_id, kind`,
       shift,
@@ -72,7 +68,6 @@ export class DashboardService {
     const buckets = new Map<number, DashboardStats['timeline'][number]>()
     for (let t = startBucket; t <= now; t += bucketSize) buckets.set(t, { t, input: 0, output: 0, calls: 0, errors: 0, cost: 0, bySource: {}, byModel: {} })
     if (buckets.size > 400) {
-      // "all" over a long history: keep the last ~400 buckets.
       for (const k of [...buckets.keys()].slice(0, buckets.size - 400)) buckets.delete(k)
     }
     for (const r of tl) {
@@ -80,7 +75,6 @@ export class DashboardService {
       if (!b) continue
       b.input += r.input + r.cache
       b.output += r.output
-      // The same tokens split by where they came from and which model ran them, for "stack by" on the chart.
       const tokens = r.input + r.cache + r.output
       b.bySource[r.source] = (b.bySource[r.source] ?? 0) + tokens
       if (r.kind === 'llm') {
@@ -94,7 +88,6 @@ export class DashboardService {
       b.cost += this.cost(r, priceCache).cost
     }
 
-    // Models
     const providers = this.deps.providers.list()
     const names = new Map(providers.map((p) => [p.id, p.name]))
     const models = this.q<ModelAgg>(`SELECT ${MODEL_COLS} FROM usage_events WHERE at >= ? AND kind = 'llm' GROUP BY provider_id, model_id ORDER BY calls DESC`, from).map((r) => {
@@ -114,7 +107,6 @@ export class DashboardService {
       }
     })
 
-    // Tools & skills
     const tools = this.q<{ name: string; kinds: string; calls: number; errors: number; avg: number | null; last: number }>(
       `SELECT name, GROUP_CONCAT(DISTINCT detail) AS kinds, COUNT(*) AS calls, SUM(1 - ok) AS errors, AVG(duration_ms) AS avg, MAX(at) AS last
        FROM usage_events WHERE at >= ? AND kind = 'tool' GROUP BY name ORDER BY calls DESC LIMIT 15`,
@@ -136,7 +128,6 @@ export class DashboardService {
     }
     const skills = [...skillMap.values()].sort((a, b) => b.uses - a.uses).slice(0, 15)
 
-    // Sources
     const srcRows = this.q<ModelAgg & { source: UsageSource }>(`SELECT source, ${MODEL_COLS} FROM usage_events WHERE at >= ? AND kind IN ('llm','embed') GROUP BY source, provider_id, model_id, kind`, from)
     const srcMap = new Map<UsageSource, DashboardStats['sources'][number]>()
     for (const r of srcRows) {
@@ -148,13 +139,11 @@ export class DashboardService {
     }
     const sources = [...srcMap.values()].sort((a, b) => b.tokens - a.tokens)
 
-    // Activity by local hour of day
     const hours = new Array<number>(24).fill(0)
     for (const r of this.q<{ h: number; n: number }>(`SELECT CAST((at + ?) / ? AS INTEGER) % 24 AS h, COUNT(*) AS n FROM usage_events WHERE at >= ? AND kind IN ('llm','tool') GROUP BY h`, shift, HOUR, from)) {
       hours[r.h] = r.n
     }
 
-    // Workflows
     const flows = this.deps.workflows.list()
     const flowNames = new Map(flows.map((w) => [w.id, w.name]))
     const runs = (this.ctx.db.prepare('SELECT data FROM workflow_runs WHERE started_at >= ?').all(from) as { data: string }[])
@@ -183,7 +172,6 @@ export class DashboardService {
         .slice(0, 6)
     }
 
-    // Inventory
     const collections = this.deps.rag.listCollections()
     const chatCount = (this.ctx.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n
     const customToolCount = (this.ctx.db.prepare('SELECT COUNT(*) AS n FROM tools').get() as { n: number }).n
@@ -199,7 +187,6 @@ export class DashboardService {
       chats: chatCount
     }
 
-    // Recent activity
     const recent = this.q<{ at: number; kind: 'llm' | 'embed' | 'tool' | 'skill'; source: UsageSource; model_id: string | null; name: string | null; detail: string | null; input_tokens: number; output_tokens: number; duration_ms: number | null; ok: number }>(
       `SELECT at, kind, source, model_id, name, detail, input_tokens, output_tokens, duration_ms, ok FROM usage_events WHERE kind IN ('llm','tool','skill') ORDER BY at DESC, id DESC LIMIT 14`
     ).map((r) => ({
@@ -253,7 +240,6 @@ export class DashboardService {
     return t
   }
 
-  /** Recorded cost, plus the current price for calls that were recorded without one. */
   private cost(r: ModelAgg, priceCache?: Map<string, Pricing | null>): { cost: number; priced: boolean } {
     let price: Pricing | null = null
     if (r.provider_id && r.model_id) {
@@ -269,7 +255,6 @@ export class DashboardService {
     return { cost: r.stored_cost + late, priced: !!price || r.stored_cost > 0 }
   }
 
-  /** Calls per tool over the last 30 days, with a 14-day daily series (local days, oldest first). */
   toolUsage(): Record<string, import('@shared/types').ToolUsage> {
     const DAY = 86_400_000
     const today = new Date()

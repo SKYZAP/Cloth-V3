@@ -51,7 +51,6 @@ describe('favourite models', () => {
     const { services } = makeServices()
     services.settings.update({ starredModels: [], defaultModel: { providerId: 'p1', modelId: 'old' } })
     expect(services.settings.update({ starredModels: ['p2::fast-model'] }).defaultModel).toEqual({ providerId: 'p2', modelId: 'fast-model' })
-    // Later stars leave the default alone.
     expect(services.settings.update({ starredModels: ['p2::fast-model', 'p1::other'] }).defaultModel).toEqual({ providerId: 'p2', modelId: 'fast-model' })
   })
 })

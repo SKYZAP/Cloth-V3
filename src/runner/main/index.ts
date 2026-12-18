@@ -9,16 +9,11 @@ import { createServices, type Services } from '../../main/services'
 import type { RunnerApi, RunnerState } from '../api'
 import { chatModels, inputFields, installBundle, readManifest } from './install'
 
-/**
- * Flow Runner: the app template every exported flow uses. Everything specific to a flow — its
- * graph, tools, skills, knowledge, name — comes from resources/bundle.
- */
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const resources = app.isPackaged ? process.resourcesPath : (process.env.CLOTH_RUNNER_RESOURCES ?? join(app.getAppPath(), 'build', 'runner-dev'))
 const bundleDir = join(resources, 'bundle')
 const manifest = readManifest(bundleDir)
 
-// Each exported app keeps its own settings, key and history.
 app.setName(manifest.name)
 app.setPath('userData', process.env.CLOTH_RUNNER_HOME ?? join(app.getPath('appData'), manifest.appId))
 
@@ -53,7 +48,6 @@ function state(): RunnerState {
   }
 }
 
-/** Where runs save files: the user's choice, else Documents/<app name> (created on the first run). */
 function workspace(): string {
   const saved = services.ctx.kv.get<string>('runner.workspace', '')
   if (saved && existsSync(saved)) return saved
@@ -155,7 +149,6 @@ else {
       sidecarsDir: resources,
       examplesDir: join(resources, 'examples'),
       secrets,
-      // The runner's one flow is the exported graph: it stays a graph.
       convertFlows: false,
       emit: (channel, payload) => {
         if (channel === 'workflow' && (payload as { type?: string }).type === 'run') win?.webContents.send('runner:event', payload)

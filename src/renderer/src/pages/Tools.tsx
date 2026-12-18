@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, ArrowLeft, BookOpen, Box, ChevronDown, ChevronUp, Code2, FileText, Globe, Link2, ListChecks, MessageSquareText, Play, Plug, Plus, Search, ShieldAlert, Sparkles, SquareTerminal, Trash2, Wrench, X } from 'lucide-react'
@@ -22,10 +24,8 @@ const KINDS: Record<CustomToolKind, { label: string; icon: Icon; blurb: string }
   prompt: { label: 'AI prompt', icon: MessageSquareText, blurb: 'Asks a model to do a small job and returns its answer.' }
 }
 
-/** What the kind's settings step is called. */
 const SETUP_TITLE: Record<CustomToolKind, string> = { http: 'Where does it call?', javascript: 'The script', command: 'Which program, with what?', prompt: 'What to ask the model' }
 
-/** Settings each kind starts with. */
 const STARTER: Record<CustomToolKind, Record<string, unknown>> = {
   http: { method: 'GET', url: '', headers: '{\n  "accept": "application/json"\n}', body: '', timeoutMs: 15000 },
   javascript: { code: 'return args', timeoutMs: 5000 },
@@ -57,7 +57,6 @@ type Show = 'all' | Source
 interface Item {
   key: string
   source: Source
-  /** The name the agent calls it by. */
   name: string
   label: string
   description: string
@@ -66,7 +65,6 @@ interface Item {
   builtin?: BuiltinToolInfo
   custom?: CustomTool
   server?: string
-  /** An external tool: its server's id, its own name, and its input schema. */
   serverId?: string
   rawName?: string
   schema?: Record<string, unknown>
@@ -83,14 +81,8 @@ const humanize = (name: string) => {
   return s ? s[0].toUpperCase() + s.slice(1) : name
 }
 
-/** A tool switched off (made before model-made tools were on at once, or before tools stopped having a switch). */
 const waiting = (t: CustomTool) => !t.enabled
 
-/**
- * What Cloth and its agents can do: every tool in one searchable list (built in, made by you, from MCP
- * servers), its details and a quick test beside it, and a step-by-step screen for making your own.
- * Which agent or automation may use a tool is chosen on those pages, not here.
- */
 export function ToolsPage() {
   const [builtins, setBuiltins] = useCachedState<BuiltinToolInfo[]>('tools:builtins', [])
   const [custom, setCustom] = useCachedState<CustomTool[]>('tools:custom', [])
@@ -106,7 +98,7 @@ export function ToolsPage() {
   const setPage = useApp((s) => s.setPage)
 
   const load = async () => {
-    const [b, c, u, m, by] = await Promise.all([api.tools.builtins(), api.tools.list(), api.tools.usage().catch(() => ({})), api.mcp.clients().catch(() => []), api.tools.usedBy().catch(() => ({}))])
+    const [b, c, u, m, by] = await Promise.all([api.tools.builtins(), api.tools.list(), api.tools.usage().catch(warned('loading tool usage', {})), api.mcp.clients().catch(warned('listing MCP clients', [])), api.tools.usedBy().catch(warned('loading where tools are used', {}))])
     setBuiltins(b)
     setCustom(c)
     setUsage(u)
@@ -117,16 +109,11 @@ export function ToolsPage() {
     void load()
     void api.agents.list().then((a) => setAgentNames(a.map((x) => x.name)), () => undefined)
   }, [])
-  // Tools made by a model (chat or MCP) appear without a reload.
   useEvent('tools', () => void load())
   useEvent('agents', (e) => e.type === 'changed' && void api.tools.usedBy().then(setUsedBy, () => undefined))
   useEvent('mcpClients', () => void api.mcp.clients().then(setServers, () => undefined))
   useEffect(() => {
-    try {
-      localStorage.setItem('cloth.tools.show', show)
-    } catch {
-      /* storage unavailable */
-    }
+    remember('cloth.tools.show', show)
   }, [show])
 
   const configs = settings?.mcpClients ?? []
@@ -176,7 +163,6 @@ export function ToolsPage() {
     setSelKey(null)
     refocus(key)
   }
-  // The tools on screen, in the order they're shown: previous and next step through these.
   const order = sections.flatMap((s) => s.items)
   const step = (d: 1 | -1) => {
     if (!order.length) return
@@ -191,9 +177,7 @@ export function ToolsPage() {
       if (making || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
       const el = e.target as HTMLElement | null
       if (el && (el.matches('input, textarea, select') || el.isContentEditable)) return
-      // A modal opened from the drawer handles its own keys.
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      // Not while the drawer is open: the search box is behind it.
       if (e.key === '/' && !sel) {
         e.preventDefault()
         document.getElementById('tools-search')?.focus()
@@ -270,7 +254,6 @@ export function ToolsPage() {
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Master Pane: Filter tabs + flat hairlined tool list */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-5 py-2">
             <div role="tablist" aria-label="Show" className="inline-flex flex-wrap items-center gap-1">
@@ -323,7 +306,6 @@ export function ToolsPage() {
           </div>
         </div>
 
-        {/* Right Detail Pane (Desktop Persistent) */}
         {side && sel && (
           <aside aria-label={sel.label} className="w-[380px] shrink-0 overflow-y-auto border-l border-line bg-panel/60">
             {details}
@@ -410,7 +392,6 @@ function ToolDetails({
   const params: Field[] = t ? t.params : fieldsOf(aiSchema as SchemaProps | undefined)
   const daily = usage?.daily ?? []
   const peak = Math.max(1, ...daily)
-  // Every agent having it reads better as one phrase than as a list of all of them.
   const everyAgent = agentNames.length > 1 && agentNames.every((n) => usedBy.includes(n))
   const users = everyAgent ? ['Every agent', ...usedBy.filter((n) => !agentNames.includes(n))] : usedBy
   const origin = t && t.createdBy !== 'user' ? (t.createdBy === 'chat' ? 'in a chat' : 'for an app connected over MCP') : null
@@ -572,7 +553,6 @@ function ToolDetails({
 
 type Field = Pick<ToolParam, 'name' | 'type' | 'required' | 'description'>
 
-/** A JSON schema's properties as plain inputs: text, number, yes or no, or JSON for lists and objects. */
 function fieldsOf(schema: SchemaProps | undefined): Field[] {
   return Object.entries(schema?.properties ?? {}).map(([name, p]) => ({
     name,
@@ -582,7 +562,6 @@ function fieldsOf(schema: SchemaProps | undefined): Field[] {
   }))
 }
 
-/** Fill in a tool's inputs and run it, without the JSON. File tools also get a folder to look in. */
 function TryIt({ fields, run: runTool, folder: needsFolder, title = 'Try it' }: { fields: Field[]; run(args: Record<string, unknown>, folder: string | null): Promise<ToolRunResult>; folder?: boolean; title?: string }) {
   const [values, setValues] = useState<Record<string, string>>({})
   const [result, setResult] = useState<ToolRunResult | null>(null)
@@ -666,9 +645,8 @@ const blankTool = (taken: string[]): CustomToolInput => {
   return { name, description: '', kind: 'http', params: [], config: { ...STARTER.http }, enabled: true }
 }
 
-/** Making or changing a tool, as numbered steps, with a test beside it. */
 function ToolMaker({ tool, taken, onBack, onSaved, onDeleted }: { tool: CustomTool | null; taken: string[]; onBack(): void; onSaved(t: CustomTool): void; onDeleted(): void }) {
-  const initial = useMemo<CustomToolInput>(() => (tool ? { name: tool.name, description: tool.description, kind: tool.kind, params: tool.params, config: tool.config, enabled: tool.enabled } : blankTool(taken)), [tool]) // eslint-disable-line react-hooks/exhaustive-deps
+  const initial = useMemo<CustomToolInput>(() => (tool ? { name: tool.name, description: tool.description, kind: tool.kind, params: tool.params, config: tool.config, enabled: tool.enabled } : blankTool(taken)), [tool])
   const [draft, setDraft] = useState<CustomToolInput>(initial)
   const [saving, setSaving] = useState(false)
   const [drafting, setDrafting] = useState(false)
@@ -680,7 +658,6 @@ function ToolMaker({ tool, taken, onBack, onSaved, onDeleted }: { tool: CustomTo
 
   const save = async () => {
     setSaving(true)
-    // Saving here is the user's OK: what they made or reviewed is allowed.
     const input = { ...draft, enabled: true }
     const t = await attempt(() => (tool ? api.tools.update(tool.id, input) : api.tools.create(input)), tool ? 'Tool saved' : 'Tool made')
     setSaving(false)
@@ -874,7 +851,6 @@ function ParamsEditor({ params, onChange }: { params: ToolParam[]; onChange(p: T
 
 function KindConfig({ kind, config, setConfig, params }: { kind: CustomToolKind; config: Record<string, any>; setConfig(p: Record<string, unknown>): void; params: ToolParam[] }) {
   const str = (k: string) => String(config[k] ?? '')
-  // Buttons that insert an input's {{placeholder}} at the end of a field.
   const inserts = (field: string) =>
     params.length > 0 && (
       <div className="flex flex-wrap items-center gap-1.5">

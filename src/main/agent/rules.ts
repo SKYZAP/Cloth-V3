@@ -1,24 +1,12 @@
+import type { Counts } from '@shared/limits'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { parse, type NapiConfig } from '@ast-grep/napi'
 import ignore, { type Ignore } from 'ignore'
 import { parseAllDocuments } from 'yaml'
 import { languageOf, resolveLanguage } from './ast'
+import { absent, warn, warned } from '@shared/failures'
 
-/**
- * Coding rules. Instructions: Cloth's built-in CODING_RULES and a folder's AGENTS.md / CLAUDE.md, in
- * the system prompt of every agent working in that folder. Checks: ast-grep rule files (the folder's
- * sgconfig.yml and the global rules folder, where Cloth adds its built-in rules once) run on each file
- * the agent changes, and the violations the change introduced are reported in the tool result so the
- * model fixes them in the same turn.
- */
-
-/**
- * How agents write code, in the system prompt of every agent that can change files in a folder.
- * Measured against the same tasks without it (a local 9B model): about 7x fewer restating comments and
- * fewer deeply nested functions; numbers and names improved a little. The built-in rule checks
- * (builtin-rules.ts) back up the parts ast-grep can see.
- */
 export const CODING_RULES = [
   '- Return early: handle errors and edge cases first with guard clauses instead of nesting if/else.',
   '- Name variables, functions and files in full words that say what they hold or do, not abbreviations.',
@@ -28,25 +16,21 @@ export const CODING_RULES = [
   '- Make code explain itself. Comment only why something is done, never what the code does.'
 ].join('\n')
 
-/** Files in a folder whose contents become part of the instructions of agents working there (the first one found). */
 export const NOTE_FILES = ['AGENTS.md', 'CLAUDE.md', '.github/copilot-instructions.md']
 const NOTE_LIMIT = 12_000
 
-/** ast-grep project configs, relative to the workspace root; their ruleDirs are relative to the config. */
 const RULE_CONFIGS = ['sgconfig.yml', join('.rules', 'ast-grep', 'sgconfig.yml')]
 const MAX_RULE_FILES = 200
 const MAX_CHECKED_FILES = 20
 const MAX_REPORTED = 8
 
-/** The global rules folder inside Cloth's data folder. */
 export function globalRulesDir(dataDir: string): string {
   return join(dataDir, 'rules')
 }
 
-/** The folder's AGENTS.md (else CLAUDE.md, else GitHub Copilot's .github/copilot-instructions.md) as a prompt section, or '' when it has none. */
 export async function folderNotes(folder: string): Promise<string> {
   for (const file of NOTE_FILES) {
-    const text = await readFile(join(folder, file), 'utf8').catch(() => null)
+    const text = await readFile(join(folder, file), 'utf8').catch(absent(null))
     if (text === null || !text.trim()) continue
     const body = text.length > NOTE_LIMIT ? `${text.slice(0, NOTE_LIMIT)}\n… (truncated)` : text
     return `Project notes from ${file}:\n\n${body.trim()}`
@@ -54,15 +38,12 @@ export async function folderNotes(folder: string): Promise<string> {
   return ''
 }
 
-/** One ast-grep rule, ready to match. */
 export interface CodeRule {
   id: string
-  /** ast-grep language name (as resolveLanguage returns it). */
   lang: string
   severity: string
   message: string
   config: NapiConfig
-  /** Only files matching these globs (relative to the workspace); null = all. */
   files: Ignore | null
   ignores: Ignore | null
 }
@@ -86,12 +67,10 @@ interface RuleDoc {
   ignores?: unknown
 }
 
-/** Parsed rule files by path, kept until the file changes. */
 const cache = new Map<string, { mtimeMs: number; rules: CodeRule[] }>()
 
 const globs = (value: unknown) => (Array.isArray(value) && value.length ? ignore().add(value.map(String)) : null)
 
-/** The rules in one YAML file (several rules may share it, separated by ---). Rules ast-grep would skip are skipped. */
 function parseRuleFile(text: string, source: string): CodeRule[] {
   const rules: CodeRule[] = []
   for (const doc of parseAllDocuments(text)) {
@@ -127,7 +106,7 @@ async function rulesIn(file: string): Promise<CodeRule[]> {
 }
 
 async function ruleFilesIn(dir: string, out: string[] = []): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const entries = await readdir(dir, { withFileTypes: true }).catch(absent([]))
   for (const e of entries) {
     if (out.length >= MAX_RULE_FILES) break
     const abs = join(dir, e.name)
@@ -137,12 +116,11 @@ async function ruleFilesIn(dir: string, out: string[] = []): Promise<string[]> {
   return out
 }
 
-/** The rule folders a workspace's ast-grep configs point at. */
 async function projectRuleDirs(root: string): Promise<string[]> {
   const dirs: string[] = []
   for (const name of RULE_CONFIGS) {
     const config = join(root, name)
-    const text = await readFile(config, 'utf8').catch(() => null)
+    const text = await readFile(config, 'utf8').catch(absent(null))
     if (text === null) continue
     const ruleDirs = (parseAllDocuments(text)[0]?.toJS() as { ruleDirs?: unknown } | null)?.ruleDirs
     if (Array.isArray(ruleDirs)) dirs.push(...ruleDirs.map((d) => join(dirname(config), String(d))))
@@ -150,20 +128,17 @@ async function projectRuleDirs(root: string): Promise<string[]> {
   return dirs
 }
 
-/** Every rule that applies in a workspace: its own (sgconfig.yml) and the global rules folder's. */
 export async function loadRules(root: string, globalDir: string | null): Promise<CodeRule[]> {
   const dirs = [...(globalDir ? [globalDir] : []), ...(await projectRuleDirs(root))]
   const files = (await Promise.all(dirs.map((d) => ruleFilesIn(d)))).flat()
-  const loaded = await Promise.all(files.map((f) => rulesIn(f).catch(() => [])))
+  const loaded = await Promise.all(files.map((f) => rulesIn(f).catch(warned('reading a rules file', []))))
   return loaded.flat()
 }
 
-/** What the rules find in one file's new contents. `rel` is relative to the workspace, with / separators. */
 export function checkRules(rel: string, source: string, rules: CodeRule[]): RuleViolation[] {
   return matchRules(rel, source, rules).map(({ violation }) => violation)
 }
 
-/** Each violation with the code it matched, so the same violation can be recognised after the code around it moved. */
 function matchRules(rel: string, source: string, rules: CodeRule[]): { violation: RuleViolation; text: string }[] {
   const lang = languageOf(rel)
   const applicable = rules.filter((r) => r.lang === lang && (!r.files || r.files.ignores(rel)) && !r.ignores?.ignores(rel))
@@ -173,14 +148,70 @@ function matchRules(rel: string, source: string, rules: CodeRule[]): { violation
   for (const r of applicable) {
     try {
       for (const node of root.findAll(r.config)) found.push({ violation: { rule: r.id, severity: r.severity, message: r.message, line: node.range().start.line + 1 }, text: node.text() })
-    } catch {
-      /* a rule the parser rejects is skipped, like an unknown language */
+    } catch (err) {
+      warn(`checking the rule ${r.id}`, err)
     }
   }
-  return found.sort((a, b) => a.violation.line - b.violation.line)
+  const lines = source.split(/\r?\n/)
+  return found.filter(({ violation: v }) => !ignored(lines[v.line - 2], v.rule) && !ignored(lines[v.line - 1], v.rule)).sort((a, b) => a.violation.line - b.violation.line)
 }
 
-/** The violations in `after` that `before` didn't have: what the change itself introduced. */
+const IGNORE = /ast-grep-ignore(?::\s*([\w\s,/-]+))?/
+
+function ignored(line: string | undefined, rule: string): boolean {
+  const m = line ? IGNORE.exec(line) : null
+  if (!m) return false
+  return !m[1] || m[1].split(',').map((r) => r.trim()).includes(rule)
+}
+
+export interface ChangedFile {
+  rel: string
+  before: string | null
+  after: string | null
+}
+
+export interface ChangeProblems {
+  added: { rel: string; violation: RuleViolation }[]
+  before: Counts
+  after: Counts
+  ignoresAdded: string[]
+}
+
+function tally(counts: Counts, rel: string, found: { violation: RuleViolation }[]): void {
+  for (const { violation } of found) {
+    counts[violation.rule] ??= {}
+    counts[violation.rule][rel] = (counts[violation.rule][rel] ?? 0) + 1
+  }
+}
+
+const ignoreLines = (text: string | null) => (text ?? '').split(/\r?\n/).map((l, i) => ({ line: i + 1, text: l.trim() })).filter((l) => IGNORE.test(l.text))
+
+export function changeProblems(files: ChangedFile[], rules: CodeRule[]): ChangeProblems {
+  const before: Counts = {}
+  const after: Counts = {}
+  const existing = new Map<string, number>()
+  const now: { rel: string; violation: RuleViolation; text: string }[] = []
+  const ignoresAdded: string[] = []
+  for (const f of files) {
+    const was = f.before === null ? [] : matchRules(f.rel, f.before, rules)
+    const is = f.after === null ? [] : matchRules(f.rel, f.after, rules)
+    tally(before, f.rel, was)
+    tally(after, f.rel, is)
+    for (const { violation, text } of was) existing.set(`${violation.rule}\0${text}`, (existing.get(`${violation.rule}\0${text}`) ?? 0) + 1)
+    now.push(...is.map((m) => ({ ...m, rel: f.rel })))
+    const old = new Set(ignoreLines(f.before).map((l) => l.text))
+    ignoresAdded.push(...ignoreLines(f.after).filter((l) => !old.has(l.text)).map((l) => `${f.rel}:${l.line}`))
+  }
+  const added: ChangeProblems['added'] = []
+  for (const { rel, violation, text } of now) {
+    const key = `${violation.rule}\0${text}`
+    const left = existing.get(key) ?? 0
+    if (left > 0) existing.set(key, left - 1)
+    else added.push({ rel, violation })
+  }
+  return { added, before, after, ignoresAdded }
+}
+
 export function newViolations(rel: string, before: string | null, after: string, rules: CodeRule[]): RuleViolation[] {
   const existing = new Map<string, number>()
   for (const { violation, text } of before === null ? [] : matchRules(rel, before, rules)) {
@@ -203,11 +234,6 @@ export function formatViolations(rel: string, items: RuleViolation[], max = MAX_
   return [`${rel}: ${items.length} coding rule ${items.length === 1 ? 'violation' : 'violations'}`, ...shown, ...more].join('\n')
 }
 
-/**
- * Notes for the tool result after a change: one per changed file where the change broke a rule.
- * Only violations the change introduced are reported, so an edit to old code isn't buried under
- * everything that was already there.
- */
 export async function ruleNotes(root: string, globalDir: string | null, files: { rel: string; before?: string | null; after: string }[]): Promise<string[]> {
   const rules = await loadRules(root, globalDir)
   if (!rules.length) return []

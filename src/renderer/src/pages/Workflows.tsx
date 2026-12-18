@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
 import { Play, Plus, Search } from 'lucide-react'
 import clsx from 'clsx'
@@ -14,15 +15,10 @@ import { AutomationDetail, FOCUS, useNow } from './automation/AutomationDetail'
 import { Compose } from './automation/Compose'
 import { relativeIn, runWhen, scheduleSentence, shortWhen } from './automation/schedule'
 
-/** On: its switch (`cronEnabled`) is on and it has a schedule or a watch to act on. */
 const isActive = (w: Workflow) => w.cronEnabled && (!!w.cron || !!w.automation?.watch)
 
 type StatusFilter = 'all' | 'active' | 'paused'
 
-/**
- * Antigravity-inspired Scheduled Tasks list: calm centered flat hairlined rows showing
- * cadence, status indicator, agent attribution, Run now button, and on/off switch.
- */
 export function WorkflowsPage() {
   const [flows, setFlows] = useCachedState<Workflow[]>('workflows:flows', [])
   const [overview, setOverview] = useCachedState<WorkflowOverview | null>('workflows:overview', null)
@@ -33,7 +29,6 @@ export function WorkflowsPage() {
   const [retired, setRetired] = useCachedState<string[]>('workflows:retired', [])
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  // The latest run status per automation, from run events (the overview is a snapshot).
   const [live, setLive] = useState<Record<string, WorkflowRun['status']>>({})
   const now = useNow(30_000)
   const [agents, setAgents] = useCachedState<Map<string, Agent>>('workflows:agents', () => new Map())
@@ -41,7 +36,7 @@ export function WorkflowsPage() {
 
   const refreshOverview = () => void api.workflows.overview().then(setOverview, () => undefined)
   useEffect(() => {
-    void Promise.all([api.workflows.list(), api.workflows.overview().catch(() => null)]).then(([list, o]) => {
+    void Promise.all([api.workflows.list(), api.workflows.overview().catch(warned('loading the workflow overview', null))]).then(([list, o]) => {
       setFlows(list.filter((f) => f.automation))
       setOverview(o)
       setLoaded(true)
@@ -56,7 +51,6 @@ export function WorkflowsPage() {
     }
   })
 
-  // Active automations first, newest within group.
   const ordered = useMemo(() => {
     const sorted = [...flows].sort((a, b) => b.createdAt - a.createdAt)
     return [...sorted.filter(isActive), ...sorted.filter((f) => !isActive(f))]
@@ -73,7 +67,6 @@ export function WorkflowsPage() {
       }),
     [ordered, statusFilter, q]
   )
-
   const info = new Map(overview?.flows.map((f) => [f.id, f]) ?? [])
   const lastStatus = (id: string) => live[id] ?? info.get(id)?.runs[0]?.status
   const current = flows.find((f) => f.id === selected) ?? null

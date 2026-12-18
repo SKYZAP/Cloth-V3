@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Lightning, Plus, Stop, TerminalWindow, X } from '@phosphor-icons/react'
@@ -41,12 +42,10 @@ function theme() {
   }
 }
 
-/** One live shell. The xterm stays mounted while hidden so nothing is lost when switching tabs. */
 function TerminalView({ info, active }: { info: TerminalInfo; active: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const term = useRef<Terminal | null>(null)
   const fit = useRef<FitAddon | null>(null)
-  // Output that arrives before the replayed scrollback is already part of it.
   const replayed = useRef(false)
 
   useEffect(() => {
@@ -54,7 +53,6 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
       fontFamily: "'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace",
       fontSize: 13,
       lineHeight: 1.2,
-      // A background command's tab only shows output: nothing to type into.
       cursorBlink: !info.background,
       disableStdin: !!info.background,
       cursorInactiveStyle: info.background ? 'none' : 'outline',
@@ -76,7 +74,7 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
       e.preventDefault()
       if (action === 'copy') {
         const text = t.getSelection()
-        if (text) void navigator.clipboard.writeText(text).catch(() => undefined)
+        if (text) void navigator.clipboard.writeText(text).catch(warned('copying to the clipboard'))
         t.clearSelection()
       } else if (action === 'paste') {
         if (!info.background) void navigator.clipboard.readText().then((text) => text && t.paste(text), () => undefined)
@@ -84,7 +82,6 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
       return false
     })
     const resize = t.onResize(({ cols, rows }) => void api.panel.resizeTerminal(info.id, cols, rows))
-    // A view torn down before its scrollback arrives (StrictMode remounts) leaves the replay to the next one.
     let live = true
     void api.panel.terminalBuffer(info.id).then((buf) => {
       if (!live) return
@@ -96,7 +93,7 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
         try {
           f.fit()
         } catch {
-          /* not laid out yet */
+          // lint-allow errors/no-swallow: fit throws while the terminal is hidden, and it fits again once shown
         }
       }
     })
@@ -117,7 +114,7 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
       try {
         fit.current?.fit()
       } catch {
-        /* hidden */
+        // lint-allow errors/no-swallow: fit throws while the terminal is hidden, and it fits again once shown
       }
       if (!info.background) term.current?.focus()
     })
@@ -133,7 +130,6 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
 }
 
 export function Terminals({ sessionId, visible, hasFolder, container, onPickFolder }: { sessionId: string; visible: boolean; hasFolder: boolean; container: boolean; onPickFolder(): void }) {
-  // Without a folder the tab waits to be asked: a shell would open in the home folder.
   const homeOnly = !hasFolder && !container
   const [list, setList] = useState<TerminalInfo[] | null>(null)
   const [active, setActive] = useState<string | null>(null)
@@ -156,7 +152,6 @@ export function Terminals({ sessionId, visible, hasFolder, container, onPickFold
     if (e.type !== 'data') setList((cur) => terminalsAfter(cur, sessionId, e))
   })
 
-  // One shell per click, however the clicks and the first-show start overlap.
   const pending = useRef(false)
   const open = async () => {
     if (pending.current) return
@@ -170,7 +165,6 @@ export function Terminals({ sessionId, visible, hasFolder, container, onPickFold
       setActive(t.id)
     }
   }
-  // The first time the tab is shown with a folder, start a shell if the chat has none (closing the last one doesn't start another).
   const decided = useRef(false)
   useEffect(() => {
     const next = autoStart(decided.current, visible && !homeOnly, list)
@@ -183,7 +177,6 @@ export function Terminals({ sessionId, visible, hasFolder, container, onPickFold
 
   const close = (id: string) => void api.panel.closeTerminal(id)
   const stop = (id: string) => void attempt(() => api.panel.stopTerminal(id))
-  // A background command the agent starts comes to the front, so it's easy to find.
   useEvent('terminal', (e) => {
     if (e.type === 'opened' && e.terminal.sessionId === sessionId && e.terminal.background) setActive(e.terminal.id)
   })

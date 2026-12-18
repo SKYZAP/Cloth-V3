@@ -22,11 +22,6 @@ function editorLang(format: Swatch['format']): 'tsx' | 'markdown' | 'json' | 'te
   return 'text'
 }
 
-/**
- * Shared Preview ↔ Code viewer for HTML, React, Mermaid, 3D, Markdown, and SVG swatches.
- * Supports version switching, syntax-highlighted editable source ("Save as vN+1"),
- * 1-click Copy & Export PNG, and iframe runtime/compile error capture with "Fix in chat".
- */
 export function SwatchViewer({
   swatch,
   preview,
@@ -41,9 +36,7 @@ export function SwatchViewer({
   preview: SwatchLink | undefined
   isMobile: boolean
   reload?: number
-  /** Active chat session to send "Fix in chat" prompts to (falls back to swatch.sessionId). */
   sessionId?: string | null
-  /** Switch to Chat page after sending a fix prompt (used from the Swatches library page). */
   navigateToChat?: boolean
   compact?: boolean
   onVersionChange?(v: number | null): void
@@ -61,16 +54,14 @@ export function SwatchViewer({
   const [runtimeErr, setRuntimeErr] = useState<RuntimeError | null>(null)
   const [fixing, setFixing] = useState(false)
 
-  // Reset version selection and edit state when switching to a different swatch.
   useEffect(() => {
     setVersion(null)
     onVersionChange?.(null)
     setMode('preview')
     setEditing(false)
     setRuntimeErr(null)
-  }, [swatch.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [swatch.id])
 
-  // Keep versions list fresh when swatch is republished.
   useEffect(() => {
     let live = true
     void api.swatches
@@ -82,12 +73,10 @@ export function SwatchViewer({
     }
   }, [swatch.id, swatch.version])
 
-  // Clear runtime error on reload, version change, or new version published.
   useEffect(() => {
     setRuntimeErr(null)
   }, [swatch.id, swatch.version, version, reload])
 
-  // Listen for runtime / compile errors forwarded by the swatch bridge script.
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       const d = ev.data as { type?: unknown; swatchId?: unknown; message?: unknown; stack?: unknown } | null
@@ -100,7 +89,6 @@ export function SwatchViewer({
     return () => window.removeEventListener('message', onMessage)
   }, [swatch.id])
 
-  // Load source text lazily when Code view is active (or when version changes while viewing code).
   useEffect(() => {
     if (mode !== 'code') return
     let live = true
@@ -184,7 +172,6 @@ export function SwatchViewer({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Toolbar: Preview / Code toggle + Version picker + Edit / Export PNG / Copy */}
       <div className={clsx('flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel', compact ? 'min-h-9 px-2.5 py-1' : 'min-h-10 px-3.5 py-1')}>
         <div role="tablist" aria-label="Swatch view" className="inline-flex rounded-lg border border-line bg-bg p-0.5">
           {(
@@ -269,7 +256,6 @@ export function SwatchViewer({
         </Button>
       </div>
 
-      {/* Captured runtime / compile error banner with 1-click Fix in chat */}
       <AnimatePresence initial={false}>
         {runtimeErr && (
           <motion.div
@@ -301,7 +287,6 @@ export function SwatchViewer({
         )}
       </AnimatePresence>
 
-      {/* Body: Live preview iframe or syntax-highlighted CodeMirror source */}
       <div className={clsx('min-h-0 flex-1', mode === 'code' || swatch.format === '3d' ? 'bg-bg' : 'bg-white')}>
         {mode === 'code' ? (
           codeError ? (

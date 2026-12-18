@@ -1,4 +1,3 @@
-// Real downloads from GitHub: run with CLOTH_NET_TESTS=1.
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -26,7 +25,6 @@ describe.skipIf(!net)('formatter installs (network)', () => {
       expect(program).toBeTruthy()
       let out: string
       if (program.endsWith('.jar')) {
-        // Formats a file in place, the way Cloth runs it (java -jar … --replace).
         const work = mkdtempSync(join(tmpdir(), 'cloth-gjf-'))
         writeFileSync(join(work, 'A.java'), 'class A{int x=1;}')
         execFileSync(findOnPath('java')!, ['-jar', program, ...args], { cwd: work, stdio: 'pipe' })

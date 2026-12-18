@@ -1,15 +1,13 @@
-import { useEffect, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
+import { warned } from '@shared/failures'
 import { api } from '@/lib/api'
 import { setCache, useCachedState } from '@/lib/cache'
+import { useSyncEffect } from '@/lib/hooks'
 import { preloadPage } from '@/lib/preload'
 import { useApp } from '@/lib/store'
 import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 import type { LibrarySubPage } from '@/lib/harness'
 
-/**
- * Unified Library hub header combining Agents & Squads, Knowledge Collections, Memories, Swatches, and Design Systems
- * under one clean horizontal tab strip.
- */
 export function LibraryHeader({
   page,
   actions,
@@ -28,7 +26,7 @@ export function LibraryHeader({
   const [swatchesCount, setSwatchesCount] = useCachedState<number | null>('swatches:count', null)
   const [designCount, setDesignCount] = useCachedState<number | null>('design:count', null)
 
-  useEffect(() => {
+  useSyncEffect(() => {
     if (count === null || count === undefined) return
     if (page === 'agents') {
       setCache('library:agentsCount', count)
@@ -42,7 +40,7 @@ export function LibraryHeader({
     }
   }, [page, count, setAgentsCount, setSwatchesCount, setDesignCount])
 
-  useEffect(() => {
+  useSyncEffect(() => {
     let live = true
     if (page !== 'agents') {
       void api.agents.list().then(
@@ -51,7 +49,7 @@ export function LibraryHeader({
           setCache('library:agentsCount', list.length)
           setAgentsCount(list.length)
         },
-        () => undefined
+        warned('counting agents')
       )
     }
     void api.memories.search({ limit: 1000 }).then(
@@ -60,7 +58,7 @@ export function LibraryHeader({
         setCache('knowledge:memoriesCount', m.length)
         setMemoriesCount(m.length)
       },
-      () => undefined
+      warned('counting memories')
     )
     if (page !== 'swatches') {
       void api.swatches.list().then(
@@ -69,7 +67,7 @@ export function LibraryHeader({
           setCache('swatches:count', list.length)
           setSwatchesCount(list.length)
         },
-        () => undefined
+        warned('counting swatches')
       )
     }
     if (page !== 'design') {
@@ -79,7 +77,7 @@ export function LibraryHeader({
           setCache('design:count', list.length)
           setDesignCount(list.length)
         },
-        () => undefined
+        warned('counting design systems')
       )
     }
     return () => {

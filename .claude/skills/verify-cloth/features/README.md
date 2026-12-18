@@ -27,6 +27,12 @@ driving the app. `scripts/journeys.mjs` implements every journey below; feature 
 - Every page ends with a layout check: no sideways scrolling; on phones, targets under 24 px; buttons without a name.
 - A SKIP is never reported as verified through another path.
 
+## Which code each feature covers
+
+`map.json` lists the source paths each feature verifies. `tests/feature-map.test.ts` fails when a page or phone
+screen belongs to no feature, and on pull requests `scripts/check-feature-map.mjs` warns when a mapped file
+changed but neither its feature file nor `journeys.mjs` did. Add a new page to `map.json` with its feature.
+
 ## Feature entry contract
 
 Each feature file: an H1 and one paragraph, then exactly `Sub-features`, `How to get to it (user POV)`,

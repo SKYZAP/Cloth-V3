@@ -20,7 +20,6 @@ const branches = async (root: string) => (await git(root, ['branch', '--format=%
 
 describe('worker worktrees', () => {
   it("works out the subfolder when the chat's folder is reached through a link", async () => {
-    // macOS's temp folder (/var) is a link to /private/var, and git reports the resolved path.
     const { root, g, trees } = await repo()
     mkdirSync(join(root, 'web'))
     writeFileSync(join(root, 'web', 'page.txt'), 'p\n')
@@ -41,7 +40,6 @@ describe('worker worktrees', () => {
     const b = (await createWorkerTree(root, trees, { slug: 'feat', label: 'Ticket 02', id: 'call_bbbbbb222222' }))!
     expect(a.branch).toBe('cloth/feat/ticket-01-111111')
     expect(a.base).toBe('main')
-    // Separate checkouts: neither sees the other's files, nor does the chat's folder.
     writeFileSync(join(a.workspace, 'a.txt'), 'A\n')
     writeFileSync(join(b.workspace, 'b.txt'), 'B\n')
     expect(existsSync(join(b.workspace, 'a.txt'))).toBe(false)
@@ -50,7 +48,6 @@ describe('worker worktrees', () => {
     expect(await finishWorkerTree(b, 'Ticket 02')).toEqual({ merged: true, files: ['b.txt'] })
     expect(readFileSync(join(root, 'a.txt'), 'utf8')).toBe('A\n')
     expect(readFileSync(join(root, 'b.txt'), 'utf8')).toBe('B\n')
-    // Checkouts and merged branches are gone.
     expect(existsSync(a.dir)).toBe(false)
     expect(await branches(root)).toEqual(['main'])
     expect((await git(root, ['worktree', 'list'])).stdout.trim().split('\n')).toHaveLength(1)
@@ -82,7 +79,6 @@ describe('worker worktrees', () => {
     const r = await finishWorkerTree(b, 'two')
     expect(r).toMatchObject({ merged: false, files: ['app.txt'], conflicts: ['app.txt'] })
     expect(r.error).toContain(b.branch)
-    // The chat's folder is left as it was after the first merge, not mid-merge.
     expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('one\nTWO by a\nthree\n')
     expect((await git(root, ['status', '--porcelain'])).stdout.trim()).toBe('')
     expect(await branches(root)).toContain(b.branch)
@@ -96,7 +92,6 @@ describe('worker worktrees', () => {
     writeFileSync(join(root, 'docs/specs/feat/tickets/01-x.md'), '# 01\n')
     writeFileSync(join(root, 'app.txt'), 'my own unfinished edit\n')
     const t = (await createWorkerTree(root, trees, { slug: 'feat', label: 'one', id: 'y1' }))!
-    // The worker sees the spec; the person's own edit stays uncommitted in their folder only.
     expect(readFileSync(join(t.workspace, 'docs/specs/feat/spec.md'), 'utf8')).toBe('# Spec\n')
     expect(readFileSync(join(t.workspace, 'app.txt'), 'utf8')).toBe('one\ntwo\nthree\n')
     expect((await log(root))[0]).toBe('Spec: feat (glossary, decisions, spec and tickets)')
@@ -127,7 +122,6 @@ describe('worker worktrees', () => {
     expect(readFileSync(join(root, 'part1.txt'), 'utf8')).toBe('one')
     expect(readFileSync(join(root, 'part2.txt'), 'utf8')).toBe('two')
     expect(await branches(root)).toEqual(['main'])
-    // A branch that isn't Cloth's, or is gone, starts fresh from the base in its own copy, saying so.
     const fresh = (await createWorkerTree(root, trees, { slug: 'feat', label: 'x', id: 'p3', from: 'main' }))!
     expect(fresh.missingFrom).toBe('main')
     expect(fresh.from).toBeUndefined()
@@ -170,13 +164,11 @@ describe('worker worktrees', () => {
     const first = (await createWorkerTree(root, trees, { slug: 'feat', label: 'old', id: 'c1' }))!
     writeFileSync(join(first.workspace, 'app.txt'), ['one', 'TWO from old work', 'three', ''].join(NL))
     const parked = (await parkWorkerTree(first, 'old'))!
-    // Meanwhile something else lands on main, changing the same line.
     writeFileSync(join(root, 'app.txt'), ['one', 'TWO on main', 'three', ''].join(NL))
     await g('commit', '-qam', 'main moves on')
     const next = (await createWorkerTree(root, trees, { slug: 'feat', label: 'new', id: 'c2', from: parked }))!
     expect(next.conflicts).toEqual(['app.txt'])
     expect(readFileSync(join(next.workspace, 'app.txt'), 'utf8')).toContain('<<<<<<<')
-    // The worker resolves it; finishing concludes the merge and lands cleanly on main.
     writeFileSync(join(next.workspace, 'app.txt'), ['one', 'TWO on main, with old work', 'three', ''].join(NL))
     expect((await finishWorkerTree(next, 'new')).merged).toBe(true)
     expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe(['one', 'TWO on main, with old work', 'three', ''].join(NL))
@@ -192,7 +184,6 @@ describe('worker worktrees', () => {
 describe('cleaning up when Spec → Ship is done', () => {
   it('removes every checkout and worker branch the feature left, and lists unmerged work', async () => {
     const { root, trees } = await repo()
-    // One worker merged (its branch is gone already), one parked with unfinished work, one still checked out.
     const merged = (await createWorkerTree(root, trees, { slug: 'feat', label: 'Ticket 01', id: 'call_merged000001' }))!
     writeFileSync(join(merged.workspace, 'a.txt'), 'a\n')
     await finishWorkerTree(merged, 'Ticket 01')
@@ -200,9 +191,7 @@ describe('cleaning up when Spec → Ship is done', () => {
     writeFileSync(join(parked.workspace, 'b.txt'), 'b\n')
     const kept = await parkWorkerTree(parked, 'Ticket 02')
     const open = (await createWorkerTree(root, trees, { slug: 'feat', label: 'Check', id: 'call_open00000003' }))!
-    // Another feature's branch and checkout stay.
     const other = (await createWorkerTree(root, trees, { slug: 'other', label: 'Ticket 01', id: 'call_other0000004' }))!
-    // A folder git has forgotten but that is still on disk (Windows couldn't delete it).
     const stray = join(trees, 'stray-folder')
     mkdirSync(stray)
     writeFileSync(join(stray, '.git'), `gitdir: ${join(root, '.git', 'worktrees', 'stray-folder')}\n`)

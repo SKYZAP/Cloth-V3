@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { parse } from '@ast-grep/napi'
 import { languageOf } from './ast'
+import { absent, warn } from '@shared/failures'
 
 export interface CodeSymbol {
   name: string
@@ -98,8 +99,8 @@ function extractSymbols(abs: string, text: string): { symbols: CodeSymbol[]; imp
       }
     }
     for (const child of root.children()) visit(child, false)
-  } catch {
-    /* skip unparseable file */
+  } catch (err) {
+    warn(`reading the symbols in ${abs}`, err)
   }
   return { symbols, imports }
 }
@@ -108,7 +109,7 @@ async function collectFiles(root: string): Promise<string[]> {
   const out: string[] = []
   const walk = async (dir: string) => {
     if (out.length >= MAX_INDEX_FILES) return
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    const entries = await readdir(dir, { withFileTypes: true }).catch(absent([]))
     for (const e of entries) {
       if (out.length >= MAX_INDEX_FILES) break
       if (IGNORED.has(e.name) || e.name.startsWith('.')) continue
@@ -121,7 +122,6 @@ async function collectFiles(root: string): Promise<string[]> {
   return out
 }
 
-/** Incrementally refresh the AST symbol index for `root` (re-parses only files whose mtime/size changed). */
 export async function getWorkspaceCodeIndex(root: string): Promise<Map<string, FileEntry>> {
   const existing = cache.get(root)
   if (existing && Date.now() - existing.checkedAt < REFRESH_TTL_MS) return existing.files
@@ -130,21 +130,19 @@ export async function getWorkspaceCodeIndex(root: string): Promise<Map<string, F
   const current = await collectFiles(root)
   const seen = new Set(current)
 
-  // Drop deleted files
   for (const abs of files.keys()) {
     if (!seen.has(abs)) files.delete(abs)
   }
 
-  // Batch stat & parse only changed files (concurrency 12)
   const BATCH = 12
   for (let i = 0; i < current.length; i += BATCH) {
     await Promise.all(
       current.slice(i, i + BATCH).map(async (abs) => {
-        const st = await stat(abs).catch(() => null)
+        const st = await stat(abs).catch(absent(null))
         if (!st || st.size > MAX_FILE_BYTES) return
         const prev = files.get(abs)
         if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) return
-        const text = await readFile(abs, 'utf8').catch(() => '')
+        const text = await readFile(abs, 'utf8').catch(absent(''))
         if (!text || text.includes('\u0000')) return
         const { symbols, imports } = extractSymbols(abs, text)
         files.set(abs, {
@@ -162,15 +160,10 @@ export async function getWorkspaceCodeIndex(root: string): Promise<Map<string, F
   return files
 }
 
-/**
- * Compact AST Repo Map ranked by inbound import references + exported symbol density.
- * Injected once into coding sessions so the agent immediately sees the project's key files & APIs.
- */
 export async function buildRepoMap(root: string, maxChars = 2600): Promise<string> {
   const index = await getWorkspaceCodeIndex(root)
   if (!index.size) return ''
 
-  // Count inbound import mentions by file basename stem (fast PageRank approximation).
   const inbound = new Map<string, number>()
   const stemOf = (p: string) => basename(p).replace(/\.[^.]+$/, '')
   for (const entry of index.values()) {
@@ -217,7 +210,6 @@ export interface CodeSearchHit {
   score: number
 }
 
-/** Search the incremental AST workspace symbol index by name, path, or signature keywords. */
 export async function searchCodeIndex(root: string, query: string, limit = 15): Promise<CodeSearchHit[]> {
   const index = await getWorkspaceCodeIndex(root)
   const terms = query

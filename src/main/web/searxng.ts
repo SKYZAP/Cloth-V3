@@ -10,10 +10,6 @@ import { killTree } from './process'
 
 const START_TIMEOUT_MS = 45_000
 
-/**
- * Manages the bundled SearXNG sidecar (standalone CPython + SearXNG source staged by
- * scripts/stage-searxng.mjs). Started lazily on first use and bound to 127.0.0.1 only.
- */
 export class SearxngSidecar {
   private child: ChildProcess | null = null
   private url: string | null = null
@@ -49,7 +45,6 @@ export class SearxngSidecar {
     return { running: !!this.child && !!this.url, starting: !!this.starting, url: this.url, error: this.lastError }
   }
 
-  /** Start the sidecar if needed and return its base URL. */
   ensure(caCertPath?: string): Promise<string> {
     const requestedCertPath = caCertPath?.trim() || null
     if (this.child && this.url && this.caCertPath === requestedCertPath) return Promise.resolve(this.url)
@@ -87,7 +82,6 @@ export class SearxngSidecar {
       cwd: src,
       env: {
         ...process.env,
-        // A key-log path set for another tool (often unwritable here) makes Python's ssl fail at start-up.
         SSLKEYLOGFILE: undefined,
         PYTHONPATH: src,
         SEARXNG_SETTINGS_PATH: settingsFile,
@@ -126,7 +120,6 @@ export class SearxngSidecar {
           return url
         }
       } catch {
-        /* not up yet */
       }
       await new Promise((r) => setTimeout(r, 400))
     }
@@ -170,11 +163,6 @@ export async function searxngSearch(baseUrl: string, query: string, k: number, s
 
 const STOP = new Set('the a an and or of to in for on with how what why is are do does can use using vs'.split(' '))
 
-/**
- * Metasearch engines sometimes return junk when an upstream engine serves bot-defence pages.
- * Keep results that share at least one query term (title, snippet or URL), ordered by overlap,
- * preserving SearXNG's order among ties.
- */
 export function rerankByOverlap(query: string, results: WebResult[]): WebResult[] {
   const terms = [...new Set((query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((t) => t.length > 1 && !STOP.has(t)))]
   if (!terms.length) return results

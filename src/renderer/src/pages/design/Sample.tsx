@@ -5,7 +5,6 @@ import { loadDesignFont } from '@/lib/designFonts'
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
 
-/** The design's tokens as CSS variables, so a preview is styled only by the design, never by Cloth's theme. */
 export function designVars(input: DesignInput, built: BuiltDesign, theme: 'light' | 'dark'): CSSProperties {
   const roles = built.roles[theme]
   const v: Record<string, string> = {}
@@ -59,10 +58,6 @@ const SAMPLE_CSS = `
 @container (max-width: 520px) { .dss-nav a { display: none; } .dss-cards { grid-template-columns: 1fr; } }
 `
 
-/**
- * A screen of the product built from the design: its colours, fonts, spacing and built-in components,
- * with the product's own words when the design has them.
- */
 export function SampleScreen({ input, theme, name }: { input: DesignInput; theme: 'light' | 'dark'; name?: string }) {
   const built = useMemo(() => buildDesign(input), [input])
   const vars = useMemo(() => designVars(input, built, theme), [input, built, theme])

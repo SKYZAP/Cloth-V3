@@ -4,11 +4,6 @@ import { AnimatePresence, motion } from 'motion/react'
 import { X } from '@phosphor-icons/react'
 import { isMobile } from '@/lib/platform'
 
-/**
- * A panel from the right over a page's overview (full screen on a phone): details open beside what you
- * were looking at instead of replacing it. Takes focus when it opens and closes on Escape or a click
- * outside; the page returns focus to whatever opened it.
- */
 export function Inspector({ open, label, onClose, width = 820, children }: { open: boolean; label: string; onClose(): void; width?: number; children: ReactNode }) {
   return (
     <AnimatePresence>
@@ -29,7 +24,6 @@ function Panel({ label, onClose, width, children }: { label: string; onClose(): 
   }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A modal opened from inside the panel handles its own Escape.
       if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) onClose()
     }
     window.addEventListener('keydown', onKey)
@@ -53,13 +47,11 @@ function Panel({ label, onClose, width, children }: { label: string; onClose(): 
   )
 }
 
-/** Returns focus to the element marked `data-focus-key={key}` after an inspector closes. */
 export function refocus(key: string | null): void {
   if (!key) return
   requestAnimationFrame(() => (document.querySelector(`[data-focus-key="${CSS.escape(key)}"]`) as HTMLElement | null)?.focus())
 }
 
-/** Title row of an inspector: a heading, optional actions, and Close. */
 export function InspectorHead({ title, sub, actions, onClose }: { title: React.ReactNode; sub?: React.ReactNode; actions?: React.ReactNode; onClose(): void }) {
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3">

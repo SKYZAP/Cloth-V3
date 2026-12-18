@@ -8,11 +8,7 @@ import { AgentFace } from '@/components/AgentFace'
 import { Button } from '@/components/ui'
 import { FOCUS } from './AutomationDetail'
 import { relativeIn, runWhen, scheduleSentence, shortWhen } from './schedule'
-
-/*
- * An automation as one line read left to right: when it starts, what it may use, who does the work, and where the
- * result goes. Run now and the on/off switch sit at the end; the name opens it in the inspector.
- */
+import { plural } from '@shared/text'
 
 type Tone = 'when' | 'step' | 'out' | 'bad'
 const TONE: Record<Tone, { box: string; label: string }> = {
@@ -31,9 +27,6 @@ function Node({ label, tone = 'step', children }: { label: string; tone?: Tone; 
   )
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-
-/** What the automation may use, in a few words (null when it uses nothing beyond its agent). */
 function usesLine(flow: Workflow): string | null {
   const a = flow.automation
   if (!a) return null

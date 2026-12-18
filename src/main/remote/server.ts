@@ -21,14 +21,12 @@ import { errorMessage, newId, type Ctx } from '../core/context'
 import { nodeSessionCipher } from './cipher'
 import type { SettingsService } from '../core/settings'
 
-/** Runs an API call by path, the same way the desktop window's IPC does. */
 export type Dispatch = (path: string, args: unknown[]) => Promise<unknown>
 
 interface StoredDevice {
   id: string
   name: string
   platform: string
-  /** Shared key, encrypted with the OS keychain (base64). */
   key: string
   createdAt: number
   lastSeenAt: number | null
@@ -40,7 +38,6 @@ interface Client {
   ws: WebSocket
   deviceId: string
   channel: SecureChannel
-  /** Latest streaming chat message per id, flushed together (phones don't need every token). */
   pending: Map<string, ServerFrame>
   flushTimer: NodeJS.Timeout | null
   sending: Promise<void>
@@ -51,10 +48,6 @@ const HANDSHAKE_TIMEOUT = 10_000
 const COALESCE_MS = 80
 const MAX_ENTRIES = 3000
 
-/**
- * The phone app's way in: a WebSocket server on the LAN / Tailscale interfaces. Off until enabled in
- * Settings. Only devices paired through a QR code (which carries their key) can talk to it.
- */
 export class RemoteHost {
   private server: Server | null = null
   private wss: WebSocketServer | null = null
@@ -62,7 +55,6 @@ export class RemoteHost {
   private clients = new Set<Client>()
   private dispatch: Dispatch | null = null
   private keepAwake: (on: boolean) => void = () => {}
-  /** Restarts run one at a time (settings changes and pairing can both trigger one). */
   private op: Promise<unknown> = Promise.resolve()
   private version = ''
 
@@ -76,8 +68,6 @@ export class RemoteHost {
     this.version = opts.version ?? ''
     if (opts.keepAwake) this.keepAwake = opts.keepAwake
   }
-
-  // ─── Devices ────────────────────────────────────────────────────────────────
 
   private devices(): StoredDevice[] {
     const now = Date.now()
@@ -116,9 +106,7 @@ export class RemoteHost {
     this.ctx.emit('remote', this.status())
   }
 
-  /** Creates a pending device and the link its QR code carries. Turns the server on if it's off. */
   async pair(): Promise<RemotePairing> {
-    // Enabling triggers a restart through the settings listener; wait for it rather than racing it.
     if (!this.settings.get().remoteEnabled) this.settings.update({ remoteEnabled: true })
     await this.op
     if (!this.server?.listening) await this.restart()
@@ -136,7 +124,6 @@ export class RemoteHost {
       pending: true,
       expiresAt
     }
-    // Only one QR code is live at a time.
     this.saveDevices([...this.devices().filter((d) => !d.pending), device])
     const hosts = hostAddresses()
     const link = encodePairing({ v: REMOTE_VERSION, id, k: b64url(key), port: this.settings.get().remotePort, h: hosts.map((h) => h.address), n: hostname() })
@@ -160,12 +147,9 @@ export class RemoteHost {
     return this.status()
   }
 
-  // ─── Phone-side helpers ─────────────────────────────────────────────────────
-
   async roots(): Promise<RemoteDirEntry[]> {
     const out: RemoteDirEntry[] = [{ name: 'Home', path: homedir(), dir: true }]
     if (process.platform === 'win32') {
-      // Async timed probe avoids 5-30s main-thread freezes on disconnected mapped network drives.
       const letters = [...'CDEFGHIJKLMNOPQRSTUVWXYZ']
       const found = await Promise.all(
         letters.map(async (l) => {
@@ -201,8 +185,6 @@ export class RemoteHost {
     if (!file) return null
     return { mime: file.mime, data: (await readFile(file.file)).toString('base64') }
   }
-
-  // ─── Server ─────────────────────────────────────────────────────────────────
 
   restart(): Promise<RemoteStatus> {
     const next = this.op.then(async () => {
@@ -241,7 +223,7 @@ export class RemoteHost {
       res.writeHead(404).end('Not found')
     })
     const wss = new WebSocketServer({ server: srv, path: '/remote', maxPayload: 64 * 1024 * 1024 })
-    wss.on('error', () => undefined) // listen errors surface through srv below
+    wss.on('error', () => undefined)
     wss.on('connection', (ws, req) => this.accept(ws, new URL(req.url ?? '/', 'http://x').searchParams.get('id') ?? ''))
     await new Promise<void>((resolve) => {
       srv.once('error', (err: NodeJS.ErrnoException) => {
@@ -268,14 +250,11 @@ export class RemoteHost {
     const timeout = setTimeout(() => !client && ws.close(4408, 'Handshake timed out'), HANDSHAKE_TIMEOUT)
     ws.send(JSON.stringify({ t: 'challenge', s: b64url(challenge), v: REMOTE_VERSION }))
 
-    // Frames are handled strictly one after another: the hello's key derivation is async, and the
-    // phone sends its auth frame right behind it.
     let queue: Promise<void> = Promise.resolve()
     ws.on('message', (data: RawData, isBinary: boolean) => {
       queue = queue.then(async () => {
         try {
           if (!channel) {
-            // Step 1: the phone's nonce (plain text). Both sides derive the session key from it.
             if (isBinary) throw new Error('Expected hello')
             const hello = JSON.parse(data.toString()) as { t: string; c?: string }
             if (hello.t !== 'hello' || typeof hello.c !== 'string') throw new Error('Expected hello')
@@ -285,7 +264,6 @@ export class RemoteHost {
           if (!isBinary) throw new Error('Expected an encrypted frame')
           const frame = await channel.open<ClientFrame>(toBytes(data))
           if (!client) {
-            // Step 2: the first encrypted frame proves the phone holds the key.
             if (frame.t !== 'auth') throw new Error('Expected auth')
             clearTimeout(timeout)
             client = { ws, deviceId, channel, pending: new Map(), flushTimer: null, sending: Promise.resolve() }
@@ -300,7 +278,6 @@ export class RemoteHost {
           if (frame.t === 'ping') return this.send(client, { t: 'pong' })
           if (frame.t === 'call') void this.call(client, frame)
         } catch (err) {
-          // Any failure before or during the session: drop the connection without detail.
           this.ctx.log('remote', `rejected frame from ${deviceId}: ${errorMessage(err)}`)
           ws.close(client ? 4400 : 4401, client ? 'Bad frame' : 'Authentication failed')
         }
@@ -346,12 +323,10 @@ export class RemoteHost {
     } catch (err) {
       reply = { t: 'result', id: frame.id, ok: false, error: errorMessage(err) }
     }
-    // Events emitted while the call ran must reach the phone before its result.
     this.flush(client)
     this.send(client, reply)
   }
 
-  /** Forwards a desktop event to every connected phone. High-frequency streams are coalesced with backpressure. */
   broadcast(channel: string, payload: unknown): void {
     if (!this.clients.size) return
     const frame: ServerFrame = { t: 'event', channel, payload }
@@ -363,7 +338,6 @@ export class RemoteHost {
 
     for (const c of this.clients) {
       if (coalesceKey) {
-        // Backpressure: drop coalescable streaming frames when the phone's socket queue is already full.
         if (c.ws.bufferedAmount > MAX_BUFFERED_DROP) continue
         if (channel === 'terminal' && typeof p.data === 'string') {
           const prev = c.pending.get(coalesceKey)
@@ -403,8 +377,6 @@ export class RemoteHost {
     try {
       sealed = c.channel.seal(frame)
     } catch (err) {
-      // Couldn't serialise (too large for one string, or not JSON): nothing was spent, so the stream is
-      // intact. A call still gets an answer; an event is dropped.
       this.ctx.log('remote', `can't send ${frame.t}: ${errorMessage(err)}`)
       if (frame.t === 'result') this.send(c, { t: 'result', id: frame.id, ok: false, error: `The reply could not be sent to the phone: ${errorMessage(err)}` })
       return
@@ -414,8 +386,6 @@ export class RemoteHost {
         const bytes = await sealed
         if (c.ws.readyState === c.ws.OPEN) c.ws.send(bytes)
       } catch (err) {
-        // A frame number was spent without a frame, so the phone would refuse everything after it.
-        // Drop the link; the phone reconnects with a fresh session.
         this.ctx.log('remote', `send failed: ${errorMessage(err)}`)
         c.ws.close(1011, 'Encryption failed')
       }
@@ -432,7 +402,6 @@ function toBytes(data: RawData): Uint8Array {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
 }
 
-/** IPv4 addresses a phone could reach, best first: Wi-Fi/Ethernet, then Tailscale, then the rest. */
 export function hostAddresses(): RemoteHostAddress[] {
   const out: RemoteHostAddress[] = []
   for (const [name, addrs] of Object.entries(networkInterfaces())) {

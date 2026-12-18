@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { CaretLeft, CaretRight, Check } from '@phosphor-icons/react'
 
-/** One line of a context menu: an action, a submenu, an action that asks first (inside the menu), or a divider. */
 export type MenuEntry =
   | { kind: 'item'; label: string; icon?: ReactNode; hint?: string; danger?: boolean; checked?: boolean; run(): void }
   | { kind: 'sub'; label: string; icon?: ReactNode; entries: MenuEntry[] }
@@ -14,15 +13,12 @@ type View = { title?: string; entries: MenuEntry[] } | { title?: string; confirm
 
 const ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-ui text-fg transition-colors hover:bg-elev-2 focus-visible:bg-elev-2 focus-visible:outline-none'
 
-/** A menu at a point (a right-click, or the row it was opened from by keyboard), kept inside the window.
- *  ↑↓ move, → opens a submenu, ← goes back, Esc closes. A `confirm` entry asks inside the menu, not in a dialog. */
 export function ContextMenu({ at, entries, onClose, label }: { at: { x: number; y: number }; entries: MenuEntry[]; onClose(): void; label?: string }) {
   const [stack, setStack] = useState<View[]>([{ entries }])
   const view = stack[stack.length - 1]
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState(at)
 
-  // Kept inside the window: opens up or left when there isn't room.
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return

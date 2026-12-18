@@ -7,19 +7,11 @@ import type { RequestInit as UndiciRequestInit, Response } from 'undici'
 
 const dispatchers = new Map<string, { modifiedAt: number; size: number; digest: string; agent: Agent }>()
 
-/**
- * What the computer already trusts, for a list the chosen certificate is added to: Node's roots, certificates from
- * NODE_EXTRA_CA_CERTS (antivirus and corporate proxies set it) and the operating system's store (where they install
- * theirs). Replacing the list with Node's roots alone broke HTTPS on computers whose traffic such software inspects.
- * Node's own list is read once, at startup: Settings → Network changes it later (trust.ts), and a certificate set then
- * and replaced since must not linger in it.
- */
 export function trustedCertificates(): string[] {
   const out = new Set<string>(STARTUP_DEFAULT)
   try {
     for (const c of getCACertificates('system')) out.add(c)
   } catch {
-    /* not available on this Node, or the store can't be read */
   }
   return [...out]
 }

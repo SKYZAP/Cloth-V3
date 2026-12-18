@@ -10,12 +10,6 @@ import { Button, Input, Spinner } from '@/components/ui'
 import { PageShell } from '@/components/Page'
 import { AgentFace } from '@/components/AgentFace'
 
-/*
- * Board setup: GitHub (the gh CLI), a ticket provider, the code folder, then Cloth Agent, the board's own agent:
- * you name it and pick its look. Cloth Agent has memory and the core tools, writes the requirements and builds
- * every ticket; pull requests are opened when GitHub is connected and kept mergeable.
- */
-
 export const CLOTHLING_INSTRUCTIONS = `You are the board's agent: you take tickets from idea to a pull request that is safe to merge.
 
 - Before writing requirements, read the ticket's details, earlier specs and the code they point at; ask nothing you can find out yourself.
@@ -25,7 +19,6 @@ export const CLOTHLING_INSTRUCTIONS = `You are the board's agent: you take ticke
 
 type Step = 'github' | 'tickets' | 'code' | 'clothling'
 
-/** One line of the setup checklist: a tick or its number, what it is, and a one-line summary. The current step opens its form underneath. */
 function Item({ n, title, summary, done, current, action, children }: { n: number; title: string; summary: ReactNode; done: boolean; current: boolean; action?: ReactNode; children?: ReactNode }) {
   return (
     <li aria-current={current ? 'step' : undefined} className={clsx('grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-x-3.5 border-b border-line px-[18px] py-4 last:border-b-0', current && 'bg-panel')}>
@@ -45,10 +38,6 @@ function Item({ n, title, summary, done, current, action, children }: { n: numbe
   )
 }
 
-/**
- * Shown until the board is set up. `connectForm` is the board's connect form (Cloth board, Plane or Jira);
- * `overview` is null until a provider is connected.
- */
 export function BoardSetup({ overview, connectForm, onSaveSettings, onDone }: { overview: BoardOverview | null; connectForm(onConnected: (o: BoardOverview) => void): ReactNode; onSaveSettings(patch: Partial<BoardProjectSettings>): Promise<void>; onDone(): void }) {
   const [gh, setGh] = useState<{ installed: boolean; user: string | null } | null>(null)
   const [ghSkipped, setGhSkipped] = useState(false)

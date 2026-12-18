@@ -24,29 +24,21 @@ import type { RagService } from '../rag/rag'
 import { planExport } from './plan'
 import { installerScript, pngToIco, safeFileName } from './nsis'
 
-/** The runner template's executable (renamed to the app's name on export). */
 export const RUNNER_EXE = 'FlowRunner.exe'
 
 export interface ExportToolchain {
-  /** Prebuilt Flow Runner (win-unpacked) folder. */
   runnerDir(): string | null
-  /** NSIS folder containing makensis.exe. */
   nsisDir(): string | null
-  /** Obscura sidecar folder. */
   obscuraDir(): string | null
-  /** 256×256 PNG for the installer icon. */
   iconPng(): Promise<Buffer | null>
-  /** Where installers go unless the user picks another folder. */
   defaultOutputDir?(): string
   clothVersion: string
 }
 
 class Cancelled extends Error {}
 
-/** An export event without the fields every event gets (distributes over the union). */
 type EventBody = ExportEvent extends infer E ? (E extends ExportEvent ? Omit<E, 'exportId' | 'at'> : never) : never
 
-/** Packages a flow as a standalone Windows app: the prebuilt runner + a bundle of the flow and what it uses. */
 export class FlowExporter {
   private active = new Map<string, AbortController>()
 
@@ -67,7 +59,6 @@ export class FlowExporter {
     return { plan, missing, defaultOutputDir: this.toolchain.defaultOutputDir?.() ?? join(homedir(), 'Downloads') }
   }
 
-  /** Start an export; progress arrives as 'export' events. Returns the export id. */
   start(input: ExportInput): string {
     const id = newId('exp_')
     const controller = new AbortController()
@@ -80,7 +71,6 @@ export class FlowExporter {
     this.active.get(id)?.abort()
   }
 
-  /** Run an export to completion (tests, and start()). Resolves with the output path. */
   async run(id: string, input: ExportInput, signal: AbortSignal = new AbortController().signal): Promise<string> {
     const started = Date.now()
     const emit = (e: EventBody) => this.ctx.emit('export', { ...e, exportId: id, at: Date.now() } as ExportEvent)
@@ -93,12 +83,10 @@ export class FlowExporter {
       emit({ type: 'step', step: ++step, steps: titles.length, title: titles[step - 1] })
     }
     const work = join(tmpdir(), `cloth-export-${id}`)
-    // Inside Electron, fs treats *.asar files as folders; the runner's app.asar must be copied as a plain file.
     const proc = process as NodeJS.Process & { noAsar?: boolean }
     const noAsar = proc.noAsar
     proc.noAsar = true
     try {
-      // 1 — what the flow needs
       next()
       const wf = await this.deps.workflows.withAgentsInlined(this.deps.workflows.get(input.workflowId))
       const name = input.name.trim() || wf.name
@@ -109,14 +97,12 @@ export class FlowExporter {
       if (plan.tools.length) log(`Tools: ${plan.tools.join(', ')}`)
       if (plan.skills.length) log(`Skills: ${plan.skills.join(', ')}`)
       for (const w of plan.warnings) log(w, 'warn')
-      // A folder export needs no installer builder, and isn't tied to Windows.
       const toolchainGaps = format === 'folder' ? preview.missing.filter((m) => !/NSIS|available on Windows/.test(m)) : preview.missing
       if (plan.errors.length || toolchainGaps.length) {
         for (const e of [...plan.errors, ...toolchainGaps]) log(e, 'error')
         throw new Error(plan.errors[0] ?? toolchainGaps[0])
       }
 
-      // 2 — the runner template
       next()
       const app = join(work, 'app')
       await rm(work, { recursive: true, force: true })
@@ -126,7 +112,6 @@ export class FlowExporter {
       await cp(runner, app, { recursive: true })
       log(`App template copied (${mb(await folderSize(app))})`)
 
-      // 3 — the bundle
       next()
       const bundle = join(app, 'resources', 'bundle')
       await mkdir(bundle, { recursive: true })
@@ -165,7 +150,6 @@ export class FlowExporter {
         log(`Knowledge "${snapshot.name}": ${snapshot.documents.length} documents, ${chunks} chunks (keyword search in the app)`)
       }
 
-      // 4 — Obscura
       next()
       if (plan.web) {
         const obscura = this.toolchain.obscuraDir()!
@@ -173,13 +157,11 @@ export class FlowExporter {
         log(`Obscura added (${mb(await folderSize(join(app, 'resources', 'obscura')))})`)
       } else log('Not needed: the flow does not use the web')
 
-      // 5 — the app's name
       next()
       const exe = `${safeFileName(name)}.exe`
       if (existsSync(join(app, RUNNER_EXE))) await rename(join(app, RUNNER_EXE), join(app, exe))
       log(`${exe} · id ${manifest.appId} · version ${version}`)
 
-      // 6 — installer (or folder)
       next()
       await mkdir(input.outputDir, { recursive: true })
       let out: string
@@ -227,7 +209,6 @@ export class FlowExporter {
     }
   }
 
-  /** Run makensis, streaming its warnings/errors into the log, with a heartbeat while it compresses. */
   private makensis(nsisDir: string, script: string, signal: AbortSignal, log: (m: string, level?: 'info' | 'warn' | 'error') => void): Promise<void> {
     return new Promise((resolve, reject) => {
       const exe = existsSync(join(nsisDir, 'Bin', 'makensis.exe')) ? join(nsisDir, 'Bin', 'makensis.exe') : join(nsisDir, 'makensis.exe')
@@ -256,7 +237,6 @@ export class FlowExporter {
   }
 }
 
-/** Nodes as the exported app sees them: every model is the app's OpenAI model; own folders don't travel. */
 function portableNode(n: WorkflowNode): WorkflowNode {
   const { model: _model, ...data } = n.data
   if (n.type === 'agent') delete data.workspace

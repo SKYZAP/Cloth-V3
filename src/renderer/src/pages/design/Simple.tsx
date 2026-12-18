@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { CaretDown, Check, FolderSimple, Shuffle } from '@phosphor-icons/react'
@@ -17,7 +18,6 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** Five plain controls; every other setting follows from them. */
 export function SimpleControls({ input, set }: { input: DesignInput; set(next: DesignInput): void }) {
   const feel = textFeelOf(input)
   const corners = cornersOf(input)
@@ -90,11 +90,6 @@ export function SimpleControls({ input, set }: { input: DesignInput; set(next: D
   )
 }
 
-/**
- * Pick the projects that use this design. Their chats follow it; a project with a folder also gets the
- * design files, except files someone edited by hand (those wait in the Projects tab). Opened for a
- * project (`forProjectId`), the list starts open with that project marked.
- */
 export function UseInProject({ designId, version, forProjectId = null }: { designId: string; version: number; forProjectId?: string | null }) {
   const [open, setOpen] = useState(() => !!forProjectId)
   const [projects, setProjects] = useState<Project[]>([])
@@ -108,8 +103,7 @@ export function UseInProject({ designId, version, forProjectId = null }: { desig
     setSync(s)
   }
   useEffect(() => {
-    if (open) void load().catch(() => undefined)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (open) void load().catch(warned('loading design projects'))
   }, [open, version])
   useEffect(() => {
     if (!open) return
@@ -140,13 +134,13 @@ export function UseInProject({ designId, version, forProjectId = null }: { desig
         if (p.folder) await write(p)
       }
     })
-    await load().catch(() => undefined)
+    await load().catch(warned('loading design projects'))
     setBusy(null)
   }
   const update = async (p: Project) => {
     setBusy(p.id)
     await attempt(() => write(p))
-    await load().catch(() => undefined)
+    await load().catch(warned('loading design projects'))
     setBusy(null)
   }
   const linked = projects.filter((p) => p.designId === designId).length

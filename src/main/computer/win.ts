@@ -1,7 +1,6 @@
 import koffi from 'koffi'
 import { EVENT_GAP_MS, parseCombo, sleep, type Button, type Input, type Modifier, type Point } from './input'
 
-// SendInput constants (winuser.h).
 const INPUT_MOUSE = 0
 const INPUT_KEYBOARD = 1
 const MOUSEEVENTF_MOVE = 0x0001
@@ -31,7 +30,6 @@ const BUTTON_FLAGS: Record<Button, [down: number, up: number]> = {
 }
 
 const MOD_VK: Record<Modifier, number> = { ctrl: 0x11, shift: 0x10, alt: 0x12, cmd: 0x5b }
-/** Virtual-key codes for named keys, and whether each is an extended key. */
 const NAMED_VK: Record<string, [vk: number, extended: boolean]> = {
   return: [0x0d, false],
   escape: [0x1b, false],
@@ -54,7 +52,6 @@ const EXTENDED_VK = new Set([0x5b, ...Object.values(NAMED_VK).filter(([, e]) => 
 
 type Raw = { type: number; u: { mi?: Record<string, number>; ki?: Record<string, number> } }
 
-/** Win32 calls through koffi (user32, __stdcall). */
 function bind() {
   const MOUSEINPUT = koffi.struct('CLOTH_MOUSEINPUT', { dx: 'long', dy: 'long', mouseData: 'uint32_t', dwFlags: 'uint32_t', time: 'uint32_t', dwExtraInfo: 'uintptr_t' })
   const KEYBDINPUT = koffi.struct('CLOTH_KEYBDINPUT', { wVk: 'uint16_t', wScan: 'uint16_t', dwFlags: 'uint32_t', time: 'uint32_t', dwExtraInfo: 'uintptr_t' })
@@ -97,7 +94,6 @@ export function createWindowsInput(): Input {
       }
     }
     await sleep(EVENT_GAP_MS)
-    // Windows refuses input aimed at a window running as administrator (UIPI).
     if (sent !== inputs.length) throw new Error('Windows blocked the input. The window in front may be running as administrator.')
   }
 
@@ -112,7 +108,6 @@ export function createWindowsInput(): Input {
     return { vk: scan & 0xff, shift: ((scan >> 8) & 1) === 1 }
   }
 
-  /** The key-down events of a combo (modifiers first) and its key-up events (in reverse). */
   const comboEvents = (combo: string): { downs: Raw[]; ups: Raw[] } => {
     const { mods, key } = parseCombo(combo)
     const vks = mods.map((m) => MOD_VK[m])
@@ -135,7 +130,6 @@ export function createWindowsInput(): Input {
   const move = async (x: number, y: number) => {
     const [nx, ny] = absolute(x, y)
     await send([mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny)])
-    // The normalised move can round a pixel off: land exactly.
     w.SetCursorPos(Math.round(x), Math.round(y))
   }
 
@@ -167,7 +161,6 @@ export function createWindowsInput(): Input {
     },
     scroll: async (dx, dy, at) => {
       if (at) await move(at.x, at.y)
-      // Wheel: positive is away from the user (up); horizontal: positive is right.
       if (dy) await send([mouse(MOUSEEVENTF_WHEEL, 0, 0, -dy * WHEEL_DELTA)])
       if (dx) await send([mouse(MOUSEEVENTF_HWHEEL, 0, 0, dx * WHEEL_DELTA)])
     },
@@ -178,10 +171,8 @@ export function createWindowsInput(): Input {
           units.push(keyEvent(NAMED_VK.return[0], false), keyEvent(NAMED_VK.return[0], true))
           continue
         }
-        // One down/up per UTF-16 unit (a surrogate pair is two units).
         for (let i = 0; i < ch.length; i++) units.push(unicode(ch.charCodeAt(i), false), unicode(ch.charCodeAt(i), true))
       }
-      // A few characters per call keeps each SendInput short.
       for (let i = 0; i < units.length; i += 16) await send(units.slice(i, i + 16))
     },
     key: async (combo, repeat) => {

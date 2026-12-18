@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, UsersThree, Wrench } from '@phosphor-icons/react'
@@ -22,19 +24,14 @@ import { useTeamLive, type Live } from './agents/Orbit'
 import { CompareTable, WeekStrip, alwaysSkills } from './agents/Compare'
 import { SquadsModal } from './agents/Squads'
 import { AgentHistory } from './agents/History'
+import { plural } from '@shared/text'
 
 export { initials } from './agents/Tile'
 
 type Activity = Record<string, AgentActivity>
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const NO_WEEK = [0, 0, 0, 0, 0, 0, 0]
 
-/**
- * The team, in the card layout of the other pages: Cloth in the middle of its team (who is working, and the work
- * travelling out and back), every agent as a card with its own face, and the team side by side. An agent opens in
- * the inspector.
- */
 export function AgentsPage() {
   const [agents, setAgents] = useCachedState<Agent[]>('agents:list', [])
   const [activity, setActivity] = useCachedState<Activity>('agents:activity', {})
@@ -47,7 +44,7 @@ export function AgentsPage() {
   const [squadsOpen, setSquadsOpen] = useState(false)
 
   const load = async () => {
-    const [list, act, chats] = await Promise.all([api.agents.list(), api.agents.activity().catch(() => ({})), api.chat.list().catch(() => [])])
+    const [list, act, chats] = await Promise.all([api.agents.list(), api.agents.activity().catch(warned('loading agent activity', {})), api.chat.list().catch(warned('listing chats', []))])
     setAgents(list)
     setActivity(act)
     const using: Record<string, number> = {}
@@ -58,7 +55,6 @@ export function AgentsPage() {
   useEffect(() => {
     void load()
   }, [])
-  // A finished job changes this week's counts; a started one only changes who is working.
   useEvent('agents', (e) => (e.type === 'changed' || (e.type === 'job' && e.state !== 'start')) && void load())
   const team = useTeamLive(activity)
 
@@ -180,7 +176,6 @@ export function AgentsPage() {
   )
 }
 
-/** What an agent is up to in a few words: working, just finished, or how much it's used. */
 function status(activity: AgentActivity | undefined, live: Live | undefined): { text: string; tone?: string } {
   if (live?.state === 'working') return { text: live.text ? `Working: ${live.text}` : 'Working', tone: 'text-info' }
   if (live?.state === 'done') return { text: 'Done just now', tone: 'text-ok' }
@@ -190,7 +185,6 @@ function status(activity: AgentActivity | undefined, live: Live | undefined): { 
 
 const DOT: Record<string, string> = { 'text-info': 'bg-info', 'text-ok': 'bg-ok', 'text-danger-hi': 'bg-danger' }
 
-/** Calm flat hairlined row for the Agents directory. */
 function AgentRow({ agent: a, activity, live, chats, selected, onOpen }: { agent: Agent; activity?: AgentActivity; live?: Live; chats: number; selected: boolean; onOpen(): void }) {
   const s = status(activity, live)
   const level = accessOf(a)
@@ -229,8 +223,6 @@ function AgentRow({ agent: a, activity, live, chats, selected, onOpen }: { agent
   )
 }
 
-// ─── One agent ───────────────────────────────────────────────────────────────
-
 const EFFORT: { value: Effort | 'chat'; label: string }[] = [...EFFORT_OPTIONS, { value: 'chat', label: 'As chat' }]
 const ACCESS_TONE = { reader: 'text-info', writer: 'text-warn', operator: 'text-danger-hi' } as const
 type Open = 'instructions' | 'memory' | 'skills' | 'servers' | 'tools' | 'knowledge' | null
@@ -260,9 +252,7 @@ function AgentDetail({
   const [open, setOpen] = useState<Open>(null)
   const setPage = useApp((s) => s.setPage)
   const tiers = useApp((s) => s.settings?.agentTiers) ?? []
-  // Agents set to a tier before Access and Reasoning: it shows as their own level until they are changed here.
   const tier = agent.tier ? (tiers.find((t) => t.id === agent.tier) ?? null) : null
-  // Researcher and Code reviewer are Readers by design.
   const fixedRead = agent.builtin === 'researcher' || agent.builtin === 'reviewer' || agent.builtin === 'merger'
   const settingsLoaded = useApp((s) => !!s.settings)
   useEffect(() => {
@@ -276,7 +266,7 @@ function AgentDetail({
     void api.agents.setup(agent.id).then(setSetup, () => undefined)
     void api.mcp.clients().then(setServers, () => undefined)
   }
-  useEffect(loadSetup, [agent.id, agent.updatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(loadSetup, [agent.id, agent.updatedAt])
   useEvent('mcpClients', loadSetup)
 
   const save = async (patch: AgentInput) => {
@@ -292,11 +282,7 @@ function AgentDetail({
       return api.chat.useAgent(chat.id, agent.id)
     })
     if (!s) return
-    try {
-      localStorage.setItem('cloth.chat', s.id)
-    } catch {
-      /* storage unavailable */
-    }
+    remember('cloth.chat', s.id)
     setPage('chat')
   }
   const duplicate = async () => {
@@ -504,7 +490,6 @@ function RowTile({ icon: Icon }: { icon: typeof Wrench }) {
   )
 }
 
-/** A row whose control sits in the row itself. */
 function FixedRow({ icon, label, children }: { icon: typeof Wrench; label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[28px_120px_minmax(0,1fr)] items-center gap-2.5 border-line px-3.5 py-2 @max-[620px]:grid-cols-[28px_minmax(0,1fr)] mobile:grid-cols-[28px_minmax(0,1fr)] [&+*]:border-t">
@@ -515,9 +500,6 @@ function FixedRow({ icon, label, children }: { icon: typeof Wrench; label: strin
   )
 }
 
-/** A row showing what's set, with Change (or Edit) opening its editor below; one at a time. */
-/** Memory on or off, and the notes the agent kept, which you can correct or clear. */
-/** Unsaved memory edits by agent, kept while the app runs so switching agents or closing the row loses nothing. */
 const memoryDrafts = new Map<string, string>()
 
 function MemoryEditor({ agent, onToggle }: { agent: Agent; onToggle(on: boolean): void }) {
@@ -646,7 +628,6 @@ function MemoryEditor({ agent, onToggle }: { agent: Agent; onToggle(on: boolean)
   )
 }
 
-/** Chat titles by id, loaded when some note came from a chat. */
 function useChatTitles(want: boolean): Map<string, string> {
   const [titles, setTitles] = useState<Map<string, string>>(new Map())
   useEffect(() => {
@@ -656,13 +637,8 @@ function useChatTitles(want: boolean): Map<string, string> {
   return titles
 }
 
-/** Opens a chat on the Chat page. */
 function openChat(id: string): void {
-  try {
-    localStorage.setItem('cloth.chat', id)
-  } catch {
-    /* storage unavailable */
-  }
+  remember('cloth.chat', id)
   useApp.getState().setPage('chat')
 }
 
@@ -712,7 +688,6 @@ function FooterButton({ danger, icon: Icon, onClick, children }: { danger?: bool
   )
 }
 
-/** The agent's instructions, with a way to have AI apply a change to them. */
 function InstructionsEditor({ agent, value, onChange, onSave }: { agent: Agent; value: string; onChange(v: string): void; onSave(v: string): void }) {
   const settings = useApp((s) => s.settings)
   const [asking, setAsking] = useState(false)
@@ -764,7 +739,6 @@ function InstructionsEditor({ agent, value, onChange, onSave }: { agent: Agent; 
   )
 }
 
-/** Describe → check the drafted name and purpose → Generate writes the agent and opens it. */
 function NewAgentDialog({ open, onClose, onCreated }: { open: boolean; onClose(): void; onCreated(a: Agent): void }) {
   const settings = useApp((s) => s.settings)
   const [description, setDescription] = useState('')
@@ -779,7 +753,7 @@ function NewAgentDialog({ open, onClose, onCreated }: { open: boolean; onClose()
       setLook(randomLook())
       setModel(settings?.defaultModel ?? null)
     }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   const step = useMemo(() => (draft ? 2 : 1), [draft])
 
   const makeDraft = async () => {

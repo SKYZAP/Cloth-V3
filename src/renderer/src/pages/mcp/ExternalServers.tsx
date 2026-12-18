@@ -17,9 +17,7 @@ export const STATE: Record<McpClientStatus['state'], { label: string; dot: strin
 }
 
 const quote = (w: string) => (/\s/.test(w) ? `"${w}"` : w)
-/** What a server is: its command line, or its address for a server reached over HTTP. */
 const SECRET = /token|key|secret|password|auth/i
-/** An address with token-like query values hidden (Penpot's key travels in the address). */
 function maskUrl(url: string): string {
   try {
     const u = new URL(url)
@@ -29,7 +27,6 @@ function maskUrl(url: string): string {
     return url
   }
 }
-/** How a server is started, for display: secrets in addresses and after --token-like flags are hidden. */
 export const commandLine = (c: Pick<McpClientConfig, 'command' | 'args' | 'transport' | 'url'>) => {
   if (c.transport === 'http') return maskUrl(c.url ?? '')
   const args = c.args.map((a, i) => {
@@ -41,7 +38,6 @@ export const commandLine = (c: Pick<McpClientConfig, 'command' | 'args' | 'trans
   return [c.command, ...args].map(quote).join(' ')
 }
 
-/** One line on what a server is: its preset's description, else where it lives or what it runs. */
 export function aboutOf(c: Pick<McpClientConfig, 'name' | 'transport' | 'url' | 'command' | 'args'>, presets: McpPreset[]): string {
   const known = presets.find((p) => p.name === c.name)?.about
   if (known) return known
@@ -56,7 +52,6 @@ export function aboutOf(c: Pick<McpClientConfig, 'name' | 'transport' | 'url' | 
   return pkg ? `Runs ${pkg} on this computer` : `Runs ${c.command} on this computer`
 }
 
-/** External MCP servers Cloth connects to (configs live in settings), with their live status. */
 export function useExternalServers() {
   const settings = useApp((s) => s.settings)
   const updateSettings = useApp((s) => s.updateSettings)
@@ -66,13 +61,10 @@ export function useExternalServers() {
   useEffect(() => {
     load()
     void api.mcp.clientPresets().then(setPresets)
-    // Servers may have been added while this page was closed.
     void api.settings.get().then((fresh) => useApp.setState({ settings: fresh }))
   }, [])
-  // The list itself comes from the settings (refreshed app-wide on 'mcpClients'); this reloads the live status.
   useEvent('mcpClients', load)
   const configs = settings?.mcpClients ?? []
-  /** The server list as it is now: several adds in a row (a pasted config) each build on the last. */
   const current = () => useApp.getState().settings?.mcpClients ?? []
 
   const save = async (next: McpClientConfig[]) => {
@@ -80,7 +72,6 @@ export function useExternalServers() {
     load()
   }
   const patch = (id: string, p: Partial<McpClientConfig>) => void save(current().map((c) => (c.id === id ? { ...c, ...p } : c)))
-  /** Adds a server and starts it right away, so problems show up here rather than in a chat. Returns its id. */
   const add = async (c: Omit<McpClientConfig, 'id'>) => {
     const id = newId()
     await save([...current(), { ...c, id }])
@@ -93,7 +84,6 @@ export function useExternalServers() {
     return true
   }
   const restart = (id: string) => void attempt(() => api.mcp.stopClient(id).then(() => api.mcp.startClient(id))).then(load)
-  /** Opens the server's sign-in in the browser; it connects once the user is back. */
   const signIn = (id: string) => void attempt(() => api.mcp.signInClient(id)).then(load)
   const signOut = (id: string) => void attempt(() => api.mcp.signOutClient(id)).then(load)
   const stateOf = (c: McpClientConfig): McpClientStatus['state'] => (c.enabled ? (status.find((s) => s.id === c.id)?.state ?? 'off') : 'off')
@@ -111,15 +101,9 @@ const EXAMPLE = `{
   }
 }`
 
-/**
- * A server as standard JSON, the way Claude Desktop, Cursor and VS Code write it: a program
- * (`"type": "stdio"`, command, args, env) or a web address (`"type": "http"`, url, headers).
- * Adding takes one server or several pasted at once, including a whole "mcpServers" block.
- */
 export function ServerForm({ initial, taken, onSave, onCancel }: { initial?: McpClientConfig; taken: string[]; onSave(servers: McpServerEntry[]): void; onCancel?(): void }) {
   const saved = initial ? mcpServerJson(initial) : ''
   const [text, setText] = useState(saved)
-  // Follow changes made elsewhere (another window, the phone, an import).
   useEffect(() => setText(saved), [saved])
   const parsed = parseMcpServers(text)
   const clash = parsed.servers.find((x) => taken.includes(x.name))
@@ -131,7 +115,7 @@ export function ServerForm({ initial, taken, onSave, onCancel }: { initial?: Mcp
       const src = text.trim().startsWith('"') ? `{${text.trim().replace(/,\s*$/, '')}}` : text
       setText(JSON.stringify(JSON.parse(src), null, 2))
     } catch {
-      /* not JSON yet: leave it as written */
+      useApp.getState().toast("This isn't valid JSON yet.", 'error')
     }
   }
   const kinds = parsed.servers.map((x) => `${x.name} (${x.transport === 'http' ? 'web address' : 'program'})`)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { CheckCircle, Play, Plus, Trash, WarningCircle } from '@phosphor-icons/react'
-import type { ArenaComparison, EvalCase, EvalSuiteReport } from '../../../main/evals'
+import type { ArenaComparison, EvalCase, EvalSuiteReport } from '@shared/evals'
 import { api } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
@@ -18,7 +18,6 @@ export const DEFAULT_CASES: EvalCase[] = [
   { id: 'complexity', prompt: 'In 2 sentences, state the time complexity of finding the top-k elements of N vectors using a min-heap.', contains: ['log'] }
 ]
 
-/** Models › Arena (`view` 'arena') and Models › Evals ('suite'). */
 export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   const providers = useApp((s) => s.providers)
   const settings = useApp((s) => s.settings)
@@ -42,9 +41,7 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   }, [providers])
 
   const tab = view
-  /** Box A to D: a model key, or null for an empty box. */
   const [slots, setSlots] = useState<(string | null)[]>([])
-  /** Which box the picker is choosing for, or the judge. */
   const [picking, setPicking] = useState<number | 'judge' | null>(null)
   const [judgeKey, setJudgeKey] = useState<string>('')
   const [prompt, setPrompt] = useState('Write a concise TypeScript helper that deduplicates an array of objects by a key selector while preserving original order, and state its Big-O complexity.')
@@ -61,7 +58,6 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
     void api.evals.history().then(setHistory, () => undefined)
   }, [])
 
-  // Compare in Arena (the Library) hands over the models to start with, once.
   useEffect(() => {
     const seed = useModelsUi.getState().arenaSeed
     if (!seed || !models.length) return

@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, type TranscriptContext } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
   faux?.unregister()
@@ -23,9 +23,7 @@ describe('projects', () => {
     expect(p.color).toMatch(/^#/)
 
     const chat = services.chat.create({ projectId: p.id })
-    // The project's old switches (edit + shell, asking first) become Manual mode.
     expect(chat).toMatchObject({ projectId: p.id, workspace: folder, model, permissions: 'manual', fileAccess: 'write', shell: true, webEnabled: true })
-    // What the caller passes still wins over the project's defaults.
     expect(services.chat.create({ projectId: p.id, permissions: 'plan' })).toMatchObject({ permissions: 'plan', fileAccess: 'read', shell: false })
 
     const loose = services.projects.create({ name: 'Ideas' })

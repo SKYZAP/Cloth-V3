@@ -7,11 +7,6 @@ export interface InspectorSection {
   label: string
 }
 
-/**
- * Models › Local's settings panel: a header, a row of section tabs that jump to a section and follow the
- * scroll, the sections, and a footer pinned under them. In a wide window the sections scroll inside the
- * panel; stacked (narrow window, phone) the page scrolls and the tabs still follow.
- */
 export function InspectorFrame({
   label,
   head,
@@ -47,7 +42,6 @@ export function InspectorFrame({
           const node = document.getElementById(`${prefix}${s.id}`)
           if (node && node.getBoundingClientRect().top <= line) cur = s.id
         }
-        // Scrolled to the end: the last section is the one being read, however short it is.
         if (el.scrollHeight > el.clientHeight && el.scrollTop + el.clientHeight >= el.scrollHeight - 4) cur = sections[sections.length - 1]?.id
         setCurrent(cur)
       })
@@ -57,7 +51,7 @@ export function InspectorFrame({
       document.removeEventListener('scroll', spy, true)
       cancelAnimationFrame(frame)
     }
-  }, [prefix, sectionKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [prefix, sectionKey])
 
   const jump = (id: string) => {
     const node = document.getElementById(`${prefix}${id}`)
@@ -104,7 +98,6 @@ export function InspectorFrame({
 
 const SectionPrefix = createContext('')
 
-/** One section of the settings panel; `id` matches its tab in InspectorFrame's `sections`. */
 export function Sec({ id, title, aside, children }: { id: string; title: string; aside?: ReactNode; children: ReactNode }) {
   const prefix = useContext(SectionPrefix)
   return (
@@ -118,7 +111,6 @@ export function Sec({ id, title, aside, children }: { id: string; title: string;
   )
 }
 
-/** A command-line flag, shown small and grey beside the plain name of the setting it sets. */
 export function Flag({ children }: { children: ReactNode }) {
   return (
     <code className="ml-1 font-mono text-micro font-normal text-dim" translate="no">
@@ -127,7 +119,6 @@ export function Flag({ children }: { children: ReactNode }) {
   )
 }
 
-/** A labelled control with an optional hint under it. Pass `htmlFor` when the control is a single input. */
 export function Field({
   label,
   flag,
@@ -167,7 +158,6 @@ export function Field({
   )
 }
 
-/** An on/off setting: its name, flag and hint on the left, the switch on the right. */
 export function ToggleRow({
   title,
   flag,
@@ -197,12 +187,10 @@ export function ToggleRow({
   )
 }
 
-/** Two columns of fields, one on a narrow panel. */
 export function Pair({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 @[400px]:grid-cols-2">{children}</div>
 }
 
-/** Choices shown as a row of pressed/unpressed buttons, named as a group. */
 export function Choice<T extends string | number>({
   label,
   value,
@@ -237,7 +225,6 @@ export function Choice<T extends string | number>({
   )
 }
 
-/** A stacked memory bar with a legend under it. */
 export function MemoryMeter({
   label,
   cap,

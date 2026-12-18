@@ -35,7 +35,6 @@ export function compact(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`
 }
 
-/** Token counts for reply footers: 950, 1.2k, 48k, 1.3M. */
 export function formatTokens(n: number): string {
   if (n < 1000) return String(n)
   if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
@@ -43,7 +42,6 @@ export function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`
 }
 
-/** USD: four decimals under a cent, so tiny local-ish costs don't read as $0.00. */
 export function formatCost(usd: number): string {
   return `$${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}`
 }

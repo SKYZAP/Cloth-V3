@@ -1,4 +1,4 @@
-# Typecheck and run the test suite on every push to master and every pull request, on GitHub's own runners.
+# Typecheck, lint and run the test suite on every push to master and every pull request, on GitHub's own runners.
 name: Tests
 
 on:
@@ -17,7 +17,7 @@ permissions:
 jobs:
   test:
     # Cloth ships for Windows and macOS: every change is tested on both, and on Linux (the benchmark runner).
-    name: Typecheck and tests (${{ matrix.os }})
+    name: Typecheck, lint and tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +37,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Lint
+        run: npm run lint
       - name: Tests
         run: npx vitest run --testTimeout=60000 --reporter=default --reporter=json --outputFile.json=test-results.json
       - name: Summary
@@ -51,3 +53,53 @@ jobs:
             const lines = [`## Tests on ${process.env.RUNNER_OS}: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests + r.numTodoTests} skipped`, "", ...failed]
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n")
           '
+
+  feature-map:
+    name: Feature map
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      features: ${{ steps.map.outputs.features }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Warn when a page changed but its journey did not
+        id: map
+        run: node scripts/check-feature-map.mjs origin/${{ github.base_ref }}
+
+  fix-tests:
+    name: Fixes come with tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fail a fix commit that changes no test
+        run: node scripts/check-fix-tests.mjs origin/${{ github.base_ref }}
+
+  journeys:
+    name: Journeys of the features this changes
+    needs: feature-map
+    if: needs.feature-map.outputs.features != ''
+    uses: ./.github/workflows/journeys.yml
+    with:
+      only: ${{ needs.feature-map.outputs.features }}
+
+  gate:
+    name: Pull request checks
+    if: always() && github.event_name == 'pull_request'
+    needs: [feature-map, fix-tests, journeys]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when a fix lacks its test or a touched journey failed
+        run: |
+          echo 'feature map: ${{ needs.feature-map.result }}, fix tests: ${{ needs.fix-tests.result }}, journeys: ${{ needs.journeys.result }}'
+          test '${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}' = 'false'

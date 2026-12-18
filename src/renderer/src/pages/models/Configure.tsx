@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ModelMeta, Runner, RunnerPatch, RunnerReasoning } from '@shared/types'
@@ -12,15 +13,9 @@ import { Devices, GB, live, message, tokens } from '../run/shared'
 import { useLocal } from './local'
 import { useModelsUi } from './ui'
 
-/** A number box's text: blank for unset. */
 const numText = (n: number | undefined | null) => (n === undefined || n === null ? '' : String(n))
-/** Blank → undefined, a number → it, anything else → NaN (refused). */
 const parseNum = (s: string) => (s.trim() === '' ? undefined : Number(s))
 
-/**
- * How llama.cpp runs one local model: context (a slider, with the memory it needs and whether it fits on the
- * GPU), thinking, and llama-server's other options. Saving restarts it when it's running.
- */
 export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; open: boolean; onClose(): void }) {
   const hardware = useLocal((s) => s.hardware)
   const engines = useLocal((s) => s.engines)
@@ -49,7 +44,7 @@ export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; ope
     })
     setMeta(null)
     if (runner.modelPath) void api.runs.modelMeta(runner.id).then(setMeta, () => undefined)
-  }, [open, runner.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, runner.id])
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }))
   const gpuLayers = f.gpuLayers?.trim() ? Number(f.gpuLayers) : 99
@@ -91,7 +86,7 @@ export function ConfigureDialog({ runner, open, onClose }: { runner: Runner; ope
     if (r) {
       useLocal.getState().replace(r)
       if (running) {
-        await api.runs.stop(r.id).catch(() => undefined)
+        await api.runs.stop(r.id).catch(warned('stopping the runner'))
         await api.runs.start(r.id).catch((err) => useApp.getState().toast(message(err), 'error'))
       }
       onClose()

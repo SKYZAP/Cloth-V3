@@ -53,7 +53,6 @@ describe('runName', () => {
     expect(runName({ role: 'scout' })).toBe('Reader')
     expect(runName({ role: 'worker', access: 'writer' })).toBe('Writer')
     expect(runName({ role: 'worker', access: 'operator' })).toBe('Operator')
-    // Runs from before access levels: a worker could edit and run commands.
     expect(runName({ role: 'worker' })).toBe('Operator')
     expect(runName({ role: 'verifier', access: 'operator' })).toBe('Verifier')
   })

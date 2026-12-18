@@ -43,7 +43,6 @@ describe('automations', () => {
     const changed = services.workflows.saveAutomation(wf.id, { automation: { ...base, prompt: 'Something else' } })
     expect(changed.nodes[1].data.prompt).toBe('Something else')
     expect(() => services.workflows.saveAutomation(wf.id, { automation: { ...base, prompt: ' ' } })).toThrow(/what the automation should do/)
-    // The old delivery choice still reads, but no longer needs (or checks) anything.
     expect(services.workflows.saveAutomation(wf.id, { automation: { ...base, deliver: 'knowledge' } }).automation?.deliver).toBe('knowledge')
 
     const paused = services.workflows.saveAutomation(wf.id, { cronEnabled: false })
@@ -78,7 +77,6 @@ describe('automations', () => {
     expect(system).toContain('Decide how to report: open a chat with the result when there')
     expect(system).toContain('report nothing if there')
 
-    // It reported nothing: the run keeps its result, but no chat is made and nobody is notified.
     expect(automationEvents(events)).toEqual([expect.objectContaining({ ok: true, notify: false, chatId: null, summary: 'Three things to do today.' })])
     expect(services.chat.list().length).toBe(chats)
     expect(services.workflows.runs(wf.id)[0]).toMatchObject({ status: 'ok', output: 'Three things to do today.' })
@@ -107,7 +105,6 @@ describe('automations', () => {
     expect(done[0]).toMatchObject({ ok: true, notify: false })
     const chatId = done[0].chatId!
     expect(chatId).toMatch(/^ses_/)
-    // The tool said which chat; the second call added to the same one.
     expect(seen[0].join()).toContain(`Opened the chat ${chatId}`)
     expect(seen[1].join()).toContain(`Added to the chat ${chatId}`)
     expect(services.chat.list().filter((c) => c.title === 'Your morning')).toHaveLength(1)
@@ -117,7 +114,6 @@ describe('automations', () => {
     expect(text).toContain('## Your morning')
     expect(text).toContain('**Standup** at 9')
     expect(text).toContain('Also: lunch at 12.')
-    // The run record says how it reported, for its run history.
     expect(services.workflows.runs(wf.id)[0].reports).toEqual([{ kind: 'chat', chatId, title: 'Your morning' }])
     services.workflows.stopScheduler()
   })
@@ -177,7 +173,6 @@ describe('automations', () => {
       { kind: 'knowledge', collection: 'Notes', title: 'By id' }
     ])
 
-    // Without collections of its own it isn't offered at all.
     let tools: string[] = []
     faux!.setResponses([
       (ctx) => {
@@ -189,7 +184,6 @@ describe('automations', () => {
     await services.workflows.run(wf.id, undefined)
     expect(tools).toEqual(expect.arrayContaining(['report_in_chat', 'notify']))
     expect(tools).not.toContain('save_to_knowledge')
-    // Nothing reported: an empty list (the run history says "nothing to report").
     expect(services.workflows.runs(wf.id)[0].reports).toEqual([])
     services.workflows.stopScheduler()
   })
@@ -213,7 +207,6 @@ describe('the Automation project', () => {
     expect(project).toMatchObject({ name: 'Automation', folder: null })
     expect(chat.workspace).toBe(dataDir)
     expect(chat.origin).toEqual({ kind: 'automation', workflowId: wf.id })
-    // The next run adds to the same chat, in the same project; no second project is made.
     const next = await reportedChat(services, events, wf.id)
     expect(next.id).toBe(chat.id)
     expect(next.projectId).toBe(project.id)
@@ -231,7 +224,6 @@ describe('the Automation project', () => {
     expect(services.projects.get(first.projectId!).name).toBe('Bots')
 
     expect(() => services.projects.remove(first.projectId!)).toThrow(/built in/)
-    // One deleted before it was built in is made again.
     ;(services.projects as unknown as { ctx: { db: { prepare(sql: string): { run(id: string): void } } } }).ctx.db.prepare('DELETE FROM projects WHERE id = ?').run(first.projectId!)
     const again = await reportedChat(services, events, wf.id)
     expect(again.projectId).not.toBe(first.projectId)
@@ -250,18 +242,15 @@ describe('the Automation project', () => {
     const mine = before.chat.create({})
     const run = { id: 'wfr_old', workflowId: wf.id, status: 'ok', startedAt: 1, reports: [{ kind: 'chat', chatId: old.id, title: 'Old' }, { kind: 'chat', chatId: elsewhere.id, title: 'Moved' }] }
     before.ctx.db.prepare('INSERT INTO workflow_runs (id, workflow_id, data, started_at) VALUES (?, ?, ?, ?)').run(run.id, wf.id, JSON.stringify(run), 1)
-    // The first startup had nothing to move; pretend this database predates the project.
     before.ctx.kv.set('automation.chatsMigrated', false)
     before.workflows.stopScheduler()
 
     const after = open()
     const project = after.projects.list().find((p) => p.name === 'Automation')!
     expect(after.chat.get(old.id).projectId).toBe(project.id)
-    // A chat the user had already filed elsewhere, and the user's own chats, stay put.
     expect(after.chat.get(elsewhere.id).projectId).toBe(filed.id)
     expect(after.chat.get(mine.id).projectId).toBeNull()
 
-    // Only once: a chat moved out afterwards isn't pulled back in.
     after.chat.update(old.id, { projectId: null })
     after.workflows.stopScheduler()
     const later = open()

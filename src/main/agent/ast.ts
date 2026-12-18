@@ -2,16 +2,10 @@ import { createRequire } from 'node:module'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { Lang, parse, registerDynamicLanguage, type SgNode } from '@ast-grep/napi'
-
-/**
- * Structural (AST) search and rewrite with ast-grep. Patterns are code with metavariables:
- * `$NAME` matches one node, `$$$ARGS` matches a list, e.g. `console.log($$$ARGS)` or
- * `useState($INIT)`. Rewrites reuse the captured metavariables.
- */
+import { warn } from '@shared/failures'
 
 const require = createRequire(import.meta.url)
 
-/** Extra tree-sitter grammars shipped as prebuilt parsers. */
 const DYNAMIC: Record<string, string> = { python: '@ast-grep/lang-python', go: '@ast-grep/lang-go', rust: '@ast-grep/lang-rust', java: '@ast-grep/lang-java' }
 
 const BUILTIN_EXT: Record<string, string> = {
@@ -52,18 +46,16 @@ const MAX_BYTES = 1_000_000
 
 let dynamicLoaded: Set<string> | null = null
 
-/** Register the bundled grammars once; a grammar that fails to load is skipped, not fatal. */
 function loadDynamic(): Set<string> {
   if (dynamicLoaded) return dynamicLoaded
   const regs: Parameters<typeof registerDynamicLanguage>[0] = {}
   for (const [name, pkg] of Object.entries(DYNAMIC)) {
     try {
       const mod = require(pkg) as { libraryPath: string; extensions: string[]; languageSymbol?: string; expandoChar?: string }
-      // Native libraries can't be loaded from inside app.asar; electron-builder unpacks them next to it.
       const libraryPath = mod.libraryPath.replace(`app.asar${sep}`, `app.asar.unpacked${sep}`)
       regs[name] = { libraryPath, extensions: mod.extensions, languageSymbol: mod.languageSymbol, expandoChar: mod.expandoChar }
-    } catch {
-      /* grammar not available on this platform */
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'MODULE_NOT_FOUND') warn(`loading the ${name} grammar`, err)
     }
   }
   try {
@@ -148,7 +140,6 @@ export async function astSearch(root: string, target: string, opts: { pattern: s
   return { matches, files }
 }
 
-/** Fill `$NAME` and `$$$NAME` in the rewrite template from a match's captures. */
 export function renderRewrite(node: SgNode, template: string, source: string): string {
   return template.replace(/\$\$\$([A-Z_][A-Z0-9_]*)|\$([A-Z_][A-Z0-9_]*)/g, (whole, multi: string | undefined, single: string | undefined) => {
     if (multi) {
@@ -180,7 +171,6 @@ export async function astRewrite(target: string, opts: { pattern: string; rewrit
     } catch (err) {
       throw new Error(`Invalid ${f.lang} pattern: ${err instanceof Error ? err.message : err}`)
     }
-    // Nested matches (e.g. a call inside a matching call) would produce overlapping edits: keep the outermost.
     nodes = nodes.filter((n, i) => {
       const r = n.range()
       return !nodes.some((o, j) => j !== i && o.range().start.index <= r.start.index && o.range().end.index >= r.end.index && (o.range().start.index !== r.start.index || o.range().end.index !== r.end.index))

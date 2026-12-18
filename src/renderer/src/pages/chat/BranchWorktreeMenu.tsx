@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Check, FolderSimple, GitBranch, GitFork, Plus } from '@phosphor-icons/react'
+import { warned } from '@shared/failures'
 import type { ChatSession, GitBranch as Branch, GitWorktree } from '@shared/types'
 import { api } from '@/lib/api'
+import { useFocusOnOpen, useSyncEffect } from '@/lib/hooks'
 import { isMobile } from '@/lib/platform'
 import { attempt, useApp } from '@/lib/store'
 import { Segmented } from './StatusLine'
 import { WorktreeOptions } from './Worktree'
 
-/**
- * Popover content for the composer Tier 1 branch pill: switch or create git branches,
- * move between existing repository worktrees, or isolate/finish a chat worktree.
- */
 export function BranchWorktreeMenu({
   session,
   currentBranch,
@@ -35,11 +33,11 @@ export function BranchWorktreeMenu({
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
+  useSyncEffect(() => {
     let live = true
     void Promise.all([
-      api.panel.gitBranches(session.id).catch(() => [] as Branch[]),
-      api.panel.gitWorktrees(session.id).catch(() => [] as GitWorktree[])
+      api.panel.gitBranches(session.id).catch(warned('listing branches', [] as Branch[])),
+      api.panel.gitWorktrees(session.id).catch(warned('listing worktrees', [] as GitWorktree[]))
     ]).then(([bs, ws]) => {
       if (!live) return
       setBranches(bs)
@@ -50,9 +48,7 @@ export function BranchWorktreeMenu({
     }
   }, [session.id, session.workspace, session.worktree?.branch])
 
-  useEffect(() => {
-    if (tab === 'branches' && !isMobile) requestAnimationFrame(() => inputRef.current?.focus())
-  }, [tab])
+  useFocusOnOpen(tab === 'branches' && !isMobile, inputRef, [tab])
 
   const q = query.trim()
   const shown = (branches ?? []).filter((b) => !q || b.name.toLowerCase().includes(q.toLowerCase()))

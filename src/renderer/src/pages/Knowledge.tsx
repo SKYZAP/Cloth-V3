@@ -11,13 +11,11 @@ import { ModelPicker } from '@/components/ModelPicker'
 import { Markdown } from '@/components/Markdown'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
 import { KnowledgeHeader } from '@/components/KnowledgeHeader'
+import { plural } from '@shared/text'
 
 type Open = { kind: 'add' } | { kind: 'doc'; id: string } | { kind: 'settings' } | null
 type Source = { key: string; label: string; kind: 'folder' | 'site' | 'text'; docs: RagDocument[] }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-
-/** What a collection needs, in words (null when it's fine). */
 function attention(docs: RagDocument[] | undefined, c: Collection): string | null {
   if (!docs) return null
   const indexing = docs.filter((d) => d.status === 'indexing' || d.status === 'pending').length
@@ -28,7 +26,6 @@ function attention(docs: RagDocument[] | undefined, c: Collection): string | nul
   return missing ? `${missing} to embed` : null
 }
 
-/** Documents grouped by where they came from: top folders, sites, pasted text. */
 function sourcesOf(docs: RagDocument[]): Source[] {
   const out = new Map<string, Source>()
   const add = (key: string, label: string, kind: 'folder' | 'site' | 'text', d: RagDocument) => {
@@ -38,7 +35,6 @@ function sourcesOf(docs: RagDocument[]): Source[] {
   }
   const dir = (p: string) => p.replace(/[\\/][^\\/]*$/, '')
   const files = docs.filter((d) => d.sourceType === 'file')
-  // Sub-folders fold into the top-most folder that has documents.
   const roots: string[] = []
   for (const d of [...new Set(files.map((f) => dir(f.source)))].sort((a, b) => a.length - b.length)) if (!roots.some((r) => d.startsWith(r + '\\') || d.startsWith(r + '/'))) roots.push(d)
   for (const f of files) {
@@ -46,12 +42,7 @@ function sourcesOf(docs: RagDocument[]): Source[] {
     add(root, root, 'folder', f)
   }
   for (const d of docs.filter((x) => x.sourceType === 'url')) {
-    let origin = d.source
-    try {
-      origin = new URL(d.source).origin
-    } catch {
-      /* not a URL */
-    }
+    const origin = URL.canParse(d.source) ? new URL(d.source).origin : d.source
     add(origin, origin.replace(/^https?:\/\//, ''), 'site', d)
   }
   for (const d of docs.filter((x) => x.sourceType === 'text')) add('text', 'Pasted text', 'text', d)
@@ -62,11 +53,6 @@ const shortLabel = (s: Source) => (s.kind === 'folder' ? s.label.split(/[\\/]/).
 
 const needsAttention = (d: RagDocument, c: Collection) => d.status !== 'ready' || (!!c.embedding && !d.embedded)
 
-/**
- * What Cloth knows, and whether it finds the right passage: an overview of every collection with a search
- * across all of them, and a page per collection with its health, sources, documents and search.
- * Adding sources and reading a document happen in a panel.
- */
 export function KnowledgePage() {
   const collections = useApp((s) => s.collections)
   const loadCollections = useApp((s) => s.loadCollections)
@@ -99,7 +85,6 @@ export function KnowledgePage() {
     for (const id of loadedCols.current) if (!ids.has(id)) loadedCols.current.delete(id)
     const missing = collections.map((c) => c.id).filter((id) => !loadedCols.current.has(id))
     if (missing.length) void loadDocs(missing)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collections])
   useEvent('ingest', (p) => {
     setLog((l) => [p, ...l].slice(0, 200))
@@ -235,7 +220,6 @@ export function KnowledgePage() {
 const COLLECTION_COLS =
   'grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_80px_80px_150px_90px] items-center gap-3.5 px-4 @max-[52rem]:grid-cols-[minmax(0,1fr)_80px_80px_150px_90px] mobile:grid-cols-[minmax(0,1fr)_80px]'
 
-/** Every collection, one row each: what it holds, where from, how it's searched and when it last changed. */
 function CollectionTable({ collections, docsBy, onOpen }: { collections: Collection[]; docsBy: Record<string, RagDocument[]>; onOpen(id: string): void }) {
   return (
     <section aria-label="Collections" className="@container overflow-hidden rounded-[12px] border border-line bg-panel">
@@ -424,7 +408,6 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
   const [view, setView] = useState<'all' | 'attention'>('all')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'updated', desc: true })
   const sourceOf = useMemo(() => new Map(sources.flatMap((s) => s.docs.map((d) => [d.id, s] as const))), [sources])
-  // Sites often give every page the same title; then the page's path tells them apart.
   const name = useMemo(() => {
     const seen = new Map<string, number>()
     for (const d of docs ?? []) seen.set(d.title, (seen.get(d.title) ?? 0) + 1)
@@ -521,7 +504,6 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
   )
 }
 
-/** The words of a query worth highlighting in a passage. */
 const terms = (q: string) => [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].filter((w) => !['the', 'and', 'for', 'with', 'how', 'what', 'does', 'but', 'you', 'your', 'are', 'can', 'when', 'should'].includes(w))
 
 function Highlight({ text, words }: { text: string; words: string[] }) {
@@ -574,7 +556,6 @@ function Passage({ hit, n, best, words, collection }: { hit: RagHit; n: number; 
   )
 }
 
-/** Search the collections, or ask them a question and get an answer that cites the passages it used. */
 function SearchPanel({ collections, placeholder, suggest, names }: { collections: Collection[]; placeholder: string; suggest?: boolean; names?: Record<string, string> }) {
   const settings = useApp((s) => s.settings)
   const [query, setQuery] = useState('')
@@ -741,7 +722,7 @@ function DocView({ doc, onClose, reload }: { doc?: RagDocument; onClose(): void;
   const [chunks, setChunks] = useState<Awaited<ReturnType<typeof api.rag.chunks>>>([])
   useEffect(() => {
     if (doc) void api.rag.chunks(doc.id).then(setChunks)
-  }, [doc?.id, doc?.updatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc?.id, doc?.updatedAt])
   if (!doc) return <InspectorHead title="Document removed" onClose={onClose} />
   return (
     <>

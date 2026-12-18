@@ -1,5 +1,3 @@
-// The plain choices behind the guided setup and the Simple editor. Each one writes several of a design's
-// settings at once, so someone who isn't a designer picks a feel instead of a type scale.
 import { DEFAULT_KIT, type KitSettings } from './kit'
 import { hexToOklch, oklchToHex, type DesignInput } from './design'
 
@@ -28,7 +26,6 @@ export const TEXT_FEELS: Record<TextFeel, { label: string; hint: string; fontHea
 }
 export const TEXT_FEEL_IDS = Object.keys(TEXT_FEELS) as TextFeel[]
 
-/** The feel whose fonts the design uses, or null when its fonts were picked by hand. */
 export function textFeelOf(input: DesignInput): TextFeel | null {
   return TEXT_FEEL_IDS.find((id) => TEXT_FEELS[id].fontHeading === input.fontHeading && TEXT_FEELS[id].fontSans === input.fontSans) ?? null
 }
@@ -55,7 +52,6 @@ export function cornersOf(input: DesignInput): Corners {
 
 export function withCorners(input: DesignInput, id: Corners): DesignInput {
   const pill = id === 'pill'
-  // Buttons follow the base radius unless they're pills; a pill system also rounds its badges.
   const button: KitSettings['button'] = { ...input.kit.button, radius: pill ? 'full' : input.kit.button.radius === 'full' ? DEFAULT_KIT.button.radius : input.kit.button.radius }
   const badge: KitSettings['badge'] = { ...input.kit.badge, radius: pill ? 'full' : input.kit.badge.radius }
   return { ...input, radius: CORNERS[id].radius, kit: { ...input.kit, button, badge } }
@@ -69,7 +65,6 @@ export const MODES: Record<DesignInput['mode'], { label: string; hint: string }>
   both: { label: 'Both', hint: "Follows each person's device setting" }
 }
 
-/** The same design with a nearby colour, the next text feel and different corners: "try a variation". */
 export function variation(input: DesignInput, seed = Math.random()): DesignInput {
   const lch = hexToOklch(input.brand)
   const shift = (seed < 0.5 ? -1 : 1) * (18 + Math.round(seed * 20))

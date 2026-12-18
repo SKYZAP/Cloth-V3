@@ -1,15 +1,8 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-/*
- * Once, when Cloth starts with the config folder for the first time: the global rules and the skills an older
- * Cloth kept in its data folder move to ~/.cloth/rules and ~/.agents/skills. The old folders stay behind,
- * renamed `<name>.moved`, as a backup.
- */
-
 const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
 
-/** Moves the global rule files; a file already in the new folder wins. */
 export function moveRules(from: string, to: string): number {
   if (!existsSync(from) || same(from, to)) return 0
   mkdirSync(to, { recursive: true })
@@ -23,10 +16,6 @@ export function moveRules(from: string, to: string): number {
   return moved
 }
 
-/**
- * Moves each skill folder. A skill already in the shared folder with the same SKILL.md is left as it is; one with
- * a different SKILL.md comes over as `<name>-cloth` (`renamed` hears about it, so its history follows).
- */
 export function moveSkills(from: string, to: string, renamed: (from: string, to: string) => void = () => {}): { moved: string[]; kept: string[] } {
   const out = { moved: [] as string[], kept: [] as string[] }
   if (!existsSync(from) || same(from, to)) return out
@@ -64,6 +53,5 @@ function retire(dir: string): void {
   try {
     renameSync(dir, target)
   } catch {
-    /* in use: it stays, and the next start tries again (files already moved are skipped) */
   }
 }

@@ -7,8 +7,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, PendingApproval, ToolTrace } from '../src/shared/types'
 import { buildWorkspaceTools, confine, makeDiff, type ApprovalService } from '../src/main/agent/workspace'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 function setup(access: 'read' | 'write', opts: { shell?: boolean; autoApprove?: 'none' | 'edits' | 'all' } = {}) {
   const env = makeServices()
@@ -153,7 +152,6 @@ describe('workspace file tools', () => {
     writeFileSync(join(base, 'secrets', 'key.txt'), 'secret\n')
     mkdirSync(worker)
     writeFileSync(join(worker, 'app.ts'), 'export {}\n')
-    // The same link worktrees.ts makes: a junction on Windows, a symlink elsewhere.
     const kind = process.platform === 'win32' ? 'junction' : 'dir'
     symlinkSync(join(main, 'node_modules'), join(worker, 'node_modules'), kind)
     symlinkSync(join(base, 'secrets'), join(worker, 'secrets'), kind)

@@ -301,12 +301,18 @@ After that the app quits. Docker containers are stopped by name, never pruned.
 
 ## Conventions worth knowing
 
-- **One feature, one service class** in `src/main/<area>`, with its types in `src/shared/types.ts` and its API
+- **One feature, one service class** in `src/main/<area>`, with its types in `src/shared/types/<area>.ts` (all re-exported by `src/shared/types.ts`) and its API
   in `shared/api.ts`.
 - **Pure logic goes in `src/shared/`** so both sides and the tests can import it without Electron. For example
   `chat-order.ts`, `permissions.ts`, `panel-stack.ts`.
 - **Errors cross the bridge as strings** (`errorMessage(err)`), which also handles errors from another realm,
   such as a vm sandbox.
+- **No error is dropped silently** (`npm run lint` counts them). Code that carries on after a failure
+  uses `@shared/failures`: `.catch(absent(fallback))` for a file that may not exist (other errors are logged)
+  and `.catch(warned('what it was doing'))` for cleanup and background work, which logs `[cloth] … failed`.
+  Where dropping is right, a `// lint-allow errors/no-swallow: <why>` line inside the catch says why.
+  In the renderer, a failure of something the user clicked goes through `attempt()` (a toast), and saved
+  view state goes through `remember`/`recall` in `lib/prefs.ts`, which log when storage is full or blocked.
 - **IDs** are `prefix + 16 hex chars` (`newId('ses_')`).
 - **Tests** build real services against a temp folder and stand-ins for Docker, the PTY, the network and model
   calls (`scripts/mock-llm.mjs` serves a fake OpenAI-compatible model).

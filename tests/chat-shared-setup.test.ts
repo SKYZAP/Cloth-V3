@@ -10,11 +10,9 @@ describe('shared chat setup', () => {
     services.chat.update(a.id, { webEnabled: true, skillsOff: ['noisy'], contextLimit: 65_536 }, { share: true })
     const other = services.chat.get(b.id)
     expect(other).toMatchObject({ webEnabled: true, skillsOff: ['noisy'], contextLimit: 65_536 })
-    // Spreading the setup doesn't move the other chat up the list.
     expect(other.updatedAt).toBe(before)
     expect(events.some((e) => e.channel === 'chat' && (e.payload as { type: string }).type === 'setup')).toBe(true)
     expect(services.chat.create({})).toMatchObject({ webEnabled: true, skillsOff: ['noisy'], contextLimit: 65_536 })
-    // What a new chat is asked to have still wins.
     expect(services.chat.create({ webEnabled: false }).webEnabled).toBe(false)
   })
 
@@ -29,10 +27,8 @@ describe('shared chat setup', () => {
 
     services.chat.update(plain.id, { webEnabled: true, codeIntel: false }, { share: true })
     expect(services.chat.get(agentChat.id).webEnabled).toBe(false)
-    // The project decides web for its chats; the rest of the setup is shared.
     expect(services.chat.get(projectChat.id)).toMatchObject({ webEnabled: false, codeIntel: false })
 
-    // Without `share` (Cloth's own changes, like a skill try-out chat) nothing spreads.
     services.chat.update(plain.id, { skillsAlways: ['only-here'] })
     expect(services.chat.get(projectChat.id).skillsAlways).toEqual([])
   })
@@ -56,7 +52,6 @@ describe('shared chat setup', () => {
     services.chat.setSharedSkills(['a', 'b'], 'off')
     services.chat.setSharedSkills(['c'], 'always')
     expect(services.chat.get(chat.id)).toMatchObject({ skillsOff: ['a', 'b'], skillsAlways: ['c'] })
-    // Back on: out of Off, and Always is left as it was for the others.
     expect(services.chat.setSharedSkills(['a', 'c'], 'auto')).toEqual({ enabled: true, off: ['b'], always: [] })
     expect(services.chat.create({})).toMatchObject({ skillsOff: ['b'], skillsAlways: [] })
   })

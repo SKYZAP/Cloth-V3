@@ -25,7 +25,6 @@ describe('plans', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cloth-plans-'))
     const a = savePlan(dir, plan, { chatId: 'chat_1', at })
     expect(a).toBe('2026-12-05-add-order-states.md')
-    // Revised in the same chat: same file. The same title from another chat: a file of its own.
     expect(savePlan(dir, { ...plan, steps: ['Only one step'] }, { chatId: 'chat_1', at })).toBe(a)
     expect(savePlan(dir, plan, { chatId: 'chat_2', at: at + 1000 })).toBe('2026-12-05-add-order-states-2.md')
     expect(readdirSync(dir)).toHaveLength(2)

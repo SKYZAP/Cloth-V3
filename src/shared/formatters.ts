@@ -1,4 +1,3 @@
-// Formatters and linters agents can run on the code they change (Settings → Chat → Formatting and linting).
 import type { LanguageId } from './onboarding'
 
 export type FormatToolId = 'prettier' | 'eslint' | 'biome' | 'ruff' | 'black' | 'gofmt' | 'golangci-lint' | 'rustfmt' | 'clippy' | 'clang-format' | 'google-java-format'
@@ -7,7 +6,6 @@ export interface FormatToolInfo {
   id: FormatToolId
   name: string
   kind: 'Formatter' | 'Linter' | 'Formatter and linter'
-  /** The Languages setting that shows it. */
   languages: LanguageId[]
   hint: string
 }
@@ -26,10 +24,6 @@ export const FORMAT_TOOLS: FormatToolInfo[] = [
   { id: 'google-java-format', name: 'google-java-format', kind: 'Formatter', languages: ['java'], hint: 'Formats to the Google Java style.' }
 ]
 
-/**
- * bundled: ships with Cloth · installed: Cloth's own copy · found: on this PC's PATH · project: only a folder's own copy is used ·
- * missing: Cloth can install it (installable) or the url says how · toolchain: comes with a toolchain that isn't installed (needs).
- */
 export interface FormatToolStatus {
   id: FormatToolId
   status: 'bundled' | 'installed' | 'found' | 'project' | 'missing' | 'toolchain'
@@ -41,13 +35,9 @@ export interface FormatToolStatus {
 }
 
 export interface CodeChecks {
-  /** agent: the agent is told to run them before it finishes · cloth: Cloth runs them after every write or edit · off. */
   when: 'agent' | 'cloth' | 'off'
-  /** Formatters rewrite and linters apply safe fixes; off, they only report. */
   fix: boolean
-  /** A folder with no config or copy of its own: leave it, or use Cloth's copies with their defaults. */
   noSetup: 'skip' | 'defaults'
-  /** Tools switched off. */
   off: FormatToolId[]
 }
 

@@ -12,7 +12,7 @@ network, through a link nobody can guess. This is the Swatches page and the chat
 | `src/main/swatches/mockups.ts` | Mockup boards: validation, merging updates, the page for each board, the overview canvas page |
 | `src/main/swatches/render.ts` | Render a page in a hidden sandboxed window to PNG (`renderPage`), `shrinkPng` |
 | `src/shared/swatches.ts` | Types: `Swatch`, `SwatchFormat`, `SwatchLink`, `SwatchTrace`, mockup types |
-| `src/main/agent/chat.ts` | `publish_swatch`, `publish_mockup`, `look_at_mockup` tools |
+| `src/main/agent/runtime.ts` | `publish_swatch`, `publish_mockup`, `look_at_mockup` tools |
 | `src/renderer/src/pages/Swatches.tsx`, `pages/chat/SwatchesPanel.tsx`, `lib/swatchNav.ts` | Gallery, viewer, the chat's panel |
 
 ## Storage

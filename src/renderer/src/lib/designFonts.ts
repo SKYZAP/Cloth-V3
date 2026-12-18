@@ -1,4 +1,3 @@
-// Open fonts the Design preview can show exactly (Latin subset only, loaded the first time a design uses them).
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'
 import geist from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import geistMono from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url'
@@ -29,7 +28,6 @@ import plexMono500 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500
 import plexMono600 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2?url'
 import plexMono700 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-700-normal.woff2?url'
 
-/** One variable file (all weights), or one file per weight. */
 type Faces = string | Record<number, string>
 
 const FONTS: Record<string, Faces> = {
@@ -55,10 +53,8 @@ const FONTS: Record<string, Faces> = {
   'IBM Plex Mono': { 400: plexMono400, 500: plexMono500, 600: plexMono600, 700: plexMono700 }
 }
 
-/** Fonts the preview can show exactly; anything else shows only if installed on this computer. */
 export const BUNDLED_FONTS = new Set(Object.keys(FONTS))
 
-/** @font-face rules for bundled fonts, for documents that can't see this window's fonts (preview frames). */
 export function fontFaceCss(names: string[]): string {
   const abs = (u: string) => new URL(u, window.location.href).href
   return [...new Set(names)]
@@ -73,7 +69,6 @@ export function fontFaceCss(names: string[]): string {
 
 const loading = new Map<string, Promise<void>>()
 
-/** Register a bundled font under its own name (so `'Fraunces', serif` stacks pick it up). */
 export function loadDesignFont(name: string): Promise<void> {
   const faces = FONTS[name]
   if (!faces) return Promise.resolve()

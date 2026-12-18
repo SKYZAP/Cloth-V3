@@ -7,8 +7,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ToolTrace } from '../src/shared/types'
 import { LspManager, findOnPath, findPosition, locations, describeLocations, hoverText, javaMajor, jdtlsDataDir, lspLanguage } from '../src/main/agent/lsp'
 import { makeServices } from './helpers'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 function tsProject() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cloth-lsp-')))
@@ -33,7 +32,6 @@ describe('language servers', () => {
     const root = tsProject()
     const main = join(root, 'src', 'main.ts')
     const server = await manager.server(root, main)
-    // A cold TypeScript server takes a while on a slow machine (the Pi's CI runner).
     const diags = await server.diagnostics(main, 60_000)
     expect(diags.some((d) => d.severity === 1 && /not assignable to type 'number'/.test(d.message))).toBe(true)
 
@@ -52,7 +50,6 @@ describe('language servers', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'cloth-py-')))
     writeFileSync(join(root, 'm.py'), 'def add(a: int, b: int) -> int:\n    return a + b\n\nx: str = add(1, 2)\n')
     const server = await manager.server(root, join(root, 'm.py'))
-    // Pyright's first (cold) analysis can take well over the default 10s on a busy machine or CI runner.
     const diags = await server.diagnostics(join(root, 'm.py'), 60_000)
     expect(diags.some((d) => d.severity === 1 && /not assignable/.test(d.message))).toBe(true)
   })
@@ -96,7 +93,6 @@ describe('language servers', () => {
     expect(rename.result).toMatch(/Renamed greet → welcome in 2 files/)
     expect(readFileSync(join(root, 'src', 'main.ts'), 'utf8')).toContain("import { welcome } from './greet'")
     expect(readFileSync(join(root, 'src', 'main.ts'), 'utf8')).toContain("welcome('grace')")
-    // The edit makes welcome() return a number while it is declared to return string.
     const edit = traces.find((t) => t.id === 'ed')!
     expect(edit.result).toMatch(/Type errors after this change/)
     expect(edit.result).toMatch(/not assignable to type 'string'/)

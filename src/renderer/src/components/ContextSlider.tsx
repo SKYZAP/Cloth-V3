@@ -4,17 +4,11 @@ import { Input } from '@/components/ui'
 
 const STOPS = [4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576]
 
-/** 131072 → "128K", 1048576 → "1M". */
 export function tokenLabel(n: number): string {
   if (n >= 1_000_000) return `${Math.round(n / 104_857.6) / 10}M`
   return n >= 1000 ? `${Math.round(n / 1024)}K` : String(n)
 }
 
-/**
- * A context window picker: a slider over the usual sizes (up to `max`, the most the model takes),
- * with a box for an exact number of tokens. The slider moves `value` while dragging (`onDraft`) and
- * saves on release (`onCommit`); the box saves on Enter or when it loses focus.
- */
 export function ContextSlider({
   id,
   label = 'Context window',
@@ -30,22 +24,17 @@ export function ContextSlider({
   id: string
   label?: ReactNode
   hint?: ReactNode
-  /** What the slider shows now (follows dragging). */
   value: number
-  /** The saved value, to go back to when a save is refused. */
   saved: number
-  /** The most the model takes; the slider ends there. */
   max: number | null
   disabled?: boolean
   onDraft(n: number): void
   onCommit(n: number): Promise<boolean> | void
-  /** Notes under the slider. */
   children?: ReactNode
 }) {
   const stops = STOPS.filter((s) => !max || s <= max)
   if (max && !stops.includes(max) && max > (stops.at(-1) ?? 0)) stops.push(max)
   const index = stops.reduce((best, s, i) => (Math.abs(s - value) < Math.abs(stops[best] - value) ? i : best), 0)
-  // The box shows the value in play: the draft when there is one (drag, typed number), else the saved value.
   const [box, setBox] = useState(String(value))
   useEffect(() => setBox(String(value)), [value])
 
@@ -57,7 +46,6 @@ export function ContextSlider({
   const commitBox = () => {
     const n = Math.round(Number(box.replace(/[,_\s]/g, '')))
     if (!Number.isFinite(n) || n < 512) return setBox(String(value))
-    // Typing the saved size back undoes a draft: the draft follows, with nothing to save.
     if (n === saved) return onDraft(n)
     onDraft(n)
     save(n)

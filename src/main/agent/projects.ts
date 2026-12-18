@@ -16,7 +16,6 @@ interface ProjectRow {
   updated_at: number
 }
 
-/** kv key holding the Automation project's id (its stable marker: the name may change). */
 const AUTOMATION_KEY = 'automation.projectId'
 const AUTOMATION_MIGRATED_KEY = 'automation.chatsMigrated'
 const AUTOMATION_COLOR = PROJECT_COLORS[6]
@@ -34,7 +33,6 @@ const toProject = (r: ProjectRow, automationId: string | null): Project => ({
   updatedAt: r.updated_at
 })
 
-/** Projects group chats under a shared folder, instructions and starting settings. */
 export class ProjectService {
   constructor(
     private ctx: Ctx,
@@ -83,14 +81,12 @@ export class ProjectService {
     this.ctx.db
       .prepare('UPDATE projects SET name = ?, folder = ?, color = ?, instructions = ?, defaults = ?, design_id = ?, updated_at = ? WHERE id = ?')
       .run(name, folder, patch.color ?? cur.color, patch.instructions ?? cur.instructions, JSON.stringify(patch.defaults ?? cur.defaults), patch.designId === undefined ? cur.designId : patch.designId, Date.now(), id)
-    // Chats still working in the old folder follow the project to the new one.
     if (folder !== cur.folder) {
       for (const c of this.chatsIn(id)) if (c.workspace === cur.folder) this.chats().update(c.id, { workspace: folder })
     }
     return this.get(id)
   }
 
-  /** Deletes the project; its chats are kept (moved out of it) unless `deleteChats`. */
   remove(id: string, opts: { deleteChats?: boolean } = {}): void {
     const p = this.get(id)
     if (p.builtin) throw new Error(`${p.name} is built in: automations file their chats there, so it can be edited but not deleted`)
@@ -101,10 +97,6 @@ export class ProjectService {
     this.ctx.db.prepare('DELETE FROM projects WHERE id = ?').run(id)
   }
 
-  /**
-   * The project automation chats are filed under, made on first use. Found by the id kept in kv, so a
-   * rename keeps it. It is built in and cannot be deleted (one deleted before that rule is made again).
-   */
   automationProject(): Project {
     const known = this.find(this.automationId())
     if (known) return known
@@ -117,10 +109,6 @@ export class ProjectService {
     return this.ctx.kv.get<string | null>(AUTOMATION_KEY, null)
   }
 
-  /**
-   * Once: files chats automations made before they had a project (given by id, plus any marked with an
-   * automation origin) under the Automation project. Chats already in a project stay where they are.
-   */
   migrateAutomationChats(chatIds: Iterable<string>): number {
     if (this.ctx.kv.get(AUTOMATION_MIGRATED_KEY, false)) return 0
     const ids = new Set(chatIds)
@@ -135,13 +123,11 @@ export class ProjectService {
     return loose.length
   }
 
-  /** Settings for a new chat in this project: its defaults, plus the folder as the workspace. */
   chatConfig(id: string): Partial<ChatSession> {
     const p = this.get(id)
     return { ...p.defaults, projectId: p.id, ...(p.folder ? { workspace: p.folder } : {}) }
   }
 
-  /** The project's part of a chat's system prompt: its instructions and design system (the folder's AGENTS.md comes with the workspace, rules.ts). */
   async instructions(id: string | null): Promise<string> {
     const p = this.find(id)
     if (!p) return ''

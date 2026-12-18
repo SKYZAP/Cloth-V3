@@ -1,5 +1,3 @@
-// Adapted from beui.dev/components/agents/image-generation (Saurabh) — themed for Cloth:
-// Cloth colour tokens, clsx instead of tailwind-merge, Phosphor icons.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -9,16 +7,13 @@ import { ArrowCounterClockwise, Check, WarningCircle } from '@phosphor-icons/rea
 export type ImageGenerationStatus = 'queued' | 'generating' | 'refining' | 'complete' | 'error'
 
 export interface ImageGenerationProps {
-  /** The completed media (img, canvas, video…). */
   children?: ReactNode
   status?: ImageGenerationStatus
   label?: string
   prompt?: string
   resolution?: string
-  /** CSS aspect ratio reserved before the media is available. */
   aspectRatio?: CSSProperties['aspectRatio']
   size?: 'compact' | 'fluid'
-  /** Lets the active dither cluster follow the pointer. */
   interactive?: boolean
   statusText?: string
   showStatus?: boolean
@@ -26,7 +21,6 @@ export interface ImageGenerationProps {
   className?: string
   mediaClassName?: string
   statusClassName?: string
-  /** Extra controls shown on the status row (e.g. Open / Save). */
   actions?: ReactNode
 }
 
@@ -185,7 +179,6 @@ function DitherField({ interactive, reduce, status }: { interactive: boolean; re
       transition={{ duration: reduce ? 0 : 0.4, ease: EASE_OUT }}
       className="absolute inset-0 overflow-hidden bg-elev-2"
     >
-      {/* Crimson dots on the dark field, in Cloth's accent. */}
       <canvas ref={canvasRef} className="absolute inset-0 size-full text-muted" />
     </motion.div>
   )
@@ -286,7 +279,6 @@ export function ImageGeneration({
   )
 }
 
-/** Plays the component's "refining" step for a moment when a result arrives, so the reveal animates. */
 export function useRevealStatus(status: ImageGenerationStatus): ImageGenerationStatus {
   const [shown, setShown] = useState(status)
   const prev = useRef(status)

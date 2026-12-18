@@ -3,13 +3,11 @@ import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import ignore, { type Ignore } from 'ignore'
 import type { WorkspaceEntry, WorkspaceFile } from '@shared/types'
 
-/** Folders that are always noise in a tree (still listed, but dimmed and never searched). */
 const NOISE = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.turbo', '.venv', 'venv', '__pycache__', 'target', '.cache', 'coverage'])
 const TEXT_LIMIT = 1024 * 1024
 const IMAGE_LIMIT = 5 * 1024 * 1024
 const IMAGES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.bmp': 'image/bmp' }
 
-/** A path inside `root` (relative, '/'-separated); refuses anything that escapes it. */
 export function inside(root: string, rel: string): string {
   const full = resolve(root, ...rel.split('/').filter(Boolean))
   const back = relative(resolve(root), full)
@@ -19,7 +17,6 @@ export function inside(root: string, rel: string): string {
 
 const ignoreCache = new Map<string, { at: number; ig: Ignore }>()
 
-/** The root .gitignore's rules (refreshed every few seconds). */
 async function rootIgnore(root: string): Promise<Ignore> {
   const hit = ignoreCache.get(root)
   if (hit && Date.now() - hit.at < 5000) return hit.ig
@@ -30,7 +27,6 @@ async function rootIgnore(root: string): Promise<Ignore> {
   return ig
 }
 
-/** One folder of the tree: folders first, then files, alphabetically. */
 export async function listDir(root: string, rel: string): Promise<WorkspaceEntry[]> {
   const dir = inside(root, rel)
   const ig = await rootIgnore(root)
@@ -63,7 +59,6 @@ function looksBinary(bytes: Buffer): boolean {
   return head.length > 0 && odd / head.length > 0.1
 }
 
-/** A file for the preview: text (first MB), an image (as data), or just its size. */
 export async function readWorkspaceFile(root: string, rel: string): Promise<WorkspaceFile> {
   const full = inside(root, rel)
   const s = await stat(full)
@@ -87,13 +82,11 @@ export async function readWorkspaceFile(root: string, rel: string): Promise<Work
 const indexCache = new Map<string, { at: number; files: string[]; dirs: string[] }>()
 const MAX_INDEX_FILES = 5000
 
-/** Drop cached directory index and .gitignore rules when files under `root` change on disk. */
 export function invalidateWorkspaceIndex(root: string): void {
   indexCache.delete(root)
   ignoreCache.delete(root)
 }
 
-/** Fast cached relative file (and optional directory) list inside `root` (respects NOISE and root .gitignore), for composer `@file`/`@folder` mentions. */
 export async function searchWorkspaceFiles(root: string, query: string, limit = 20, includeDirs = false): Promise<string[]> {
   let entry = indexCache.get(root)
   if (!entry || Date.now() - entry.at > 15_000) {
@@ -112,7 +105,6 @@ export async function searchWorkspaceFiles(root: string, query: string, limit = 
         try {
           if (ig.ignores(isDir ? `${p}/` : p)) continue
         } catch {
-          /* ignore malformed pattern */
         }
         if (isDir) {
           dirs.push(`${p}/`)

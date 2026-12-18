@@ -4,7 +4,6 @@ import { createPortal } from 'react-dom'
 import { X } from '@phosphor-icons/react'
 import { useBackHandler } from '@/lib/back'
 
-/** Vaul-style glide: a long, fully damped tween (same curve as beui's bottom sheet). */
 export const EASE_DRAWER = [0.32, 0.72, 0, 1] as const
 const GLIDE = { duration: 0.5, ease: EASE_DRAWER }
 const SHEET_HEIGHT = 0.92
@@ -12,11 +11,6 @@ const FLING_DOWN = 600
 const FLING_UP = -500
 const DISMISS_OFFSET = 120
 
-/**
- * Draggable bottom sheet scoped to its positioned parent (not the whole window): snap points as
- * fractions of the parent's height, elastic drag, fling to switch snaps or dismiss, blurred backdrop.
- * portal lifts it over the whole screen instead, for sheets opened from small controls (a header pill).
- */
 export function BottomSheet({
   open,
   onClose,
@@ -33,9 +27,7 @@ export function BottomSheet({
   description?: ReactNode
   children: ReactNode
   snapPoints?: number[]
-  /** Element id inside the sheet to scroll to and flash when opened. */
   scrollTo?: string | null
-  /** Cover the whole screen (rendered into document.body) rather than the positioned parent. */
   portal?: boolean
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -47,8 +39,6 @@ export function BottomSheet({
   const drag = useRef<{ startY: number; startSheetY: number; samples: { t: number; y: number }[] } | null>(null)
   useBackHandler(open, onClose)
 
-  // The sheet is as tall as its highest snap, so fully open shows all of it: a taller sheet pushed down to a lower
-  // snap would leave its bottom (and the end of its scroll area) below the screen, out of reach.
   const top = Math.min(SHEET_HEIGHT, Math.max(...snapPoints))
   const yFor = useCallback((snap: number) => height * (top - snap), [height, top])
   const closedY = height * top + 40
@@ -76,12 +66,10 @@ export function BottomSheet({
     if (open) {
       setVisible(true)
       if (y.get() > closedY - 1) y.set(closedY)
-      // Open fully; dragging down still stops at the lower snap points before dismissing.
       glide(yFor(snapPoints[snapPoints.length - 1]))
     } else if (visible) {
       glide(closedY, () => setVisible(false))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, height])
 
   useEffect(() => {
@@ -115,8 +103,8 @@ export function BottomSheet({
     let next = d.startSheetY + (e.clientY - d.startY)
     const top = yFor(snapPoints[snapPoints.length - 1])
     const low = yFor(snapPoints[0])
-    if (next < top) next = top + (next - top) * 0.02 // stiff above the highest snap
-    if (next > low) next = low + (next - low) * 0.6 // softer pull below the lowest
+    if (next < top) next = top + (next - top) * 0.02
+    if (next > low) next = low + (next - low) * 0.6
     y.set(next)
     d.samples.push({ t: e.timeStamp, y: e.clientY })
     if (d.samples.length > 6) d.samples.shift()

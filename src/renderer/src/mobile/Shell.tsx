@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react'
@@ -28,7 +29,6 @@ const TABS: { page: Page; label: string; icon: Icon }[] = [
 ]
 const MORE = PAGE_NAV.filter((n) => !TABS.some((t) => t.page === n.page))
 
-/** The phone's frame around the shared pages: bottom tabs, Attention Inbox, "More" sheet, and non-destructive reconnects. */
 export function MobileShell() {
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
@@ -47,7 +47,6 @@ export function MobileShell() {
   const questions = useChatRuntime((s) => s.questions)
   const attention = attentionCountFor(approvals, questions)
   useChatRuntimeBridge(generation)
-  // Trigger local phone alerts when backgrounded and an approval, question, report, or automation needs attention.
   useEvent('chat', (e) => {
     if (document.visibilityState === 'visible') return
     if (e.type === 'approval') void notifyLocal('Cloth needs your approval', e.approval.command || `${e.approval.kind} ${e.approval.path}`)
@@ -63,12 +62,11 @@ export function MobileShell() {
     if (page === 'chat') setChatMounted(true)
   }, [page])
 
-  // Reload shared data on start and quietly after every reconnect (never remounting Chat or losing drafts).
   const firstGen = useRef(true)
   useEffect(() => {
-    void loadProviders().catch(() => undefined)
-    void loadCollections().catch(() => undefined)
-    void loadSettings().catch(() => undefined)
+    void loadProviders().catch(warned('loading the providers'))
+    void loadCollections().catch(warned('loading the collections'))
+    void loadSettings().catch(warned('loading the settings'))
     if (firstGen.current) {
       firstGen.current = false
     } else {
@@ -100,8 +98,6 @@ export function MobileShell() {
     <MotionConfig reducedMotion="user">
       <div className="relative flex h-full flex-col bg-bg pt-[var(--safe-top)]">
         <ConnectionBanner />
-        {/* Wide screens (an unfolded foldable, a tablet) get a side rail with every page instead of tabs.
-            Chat stays mounted so switching tabs or reconnecting never discards unsent drafts. */}
         <div className="flex min-h-0 flex-1">
           {wide && <Rail page={page} attention={attention} onGo={go} onInbox={() => setInbox(true)} onPc={() => setMore(true)} />}
           <main className="relative min-w-0 flex-1">
@@ -114,7 +110,6 @@ export function MobileShell() {
           </main>
         </div>
 
-        {/* Steps aside while typing and inside a chat, flow or other detail screen. */}
         <motion.nav
           initial={false}
           animate={{ height: inDetail || wide ? 0 : 'auto', opacity: inDetail || wide ? 0 : 1 }}
@@ -146,7 +141,6 @@ export function MobileShell() {
   )
 }
 
-/** Side navigation for wide screens: every page, plus the Inbox & PC connection at the bottom. */
 function Rail({ page, attention, onGo, onInbox, onPc }: { page: Page; attention: number; onGo(p: Page): void; onInbox(): void; onPc(): void }) {
   const state = useConnection((s) => s.state)
   return (
@@ -197,7 +191,6 @@ function Tab({ icon: I, label, badge = 0, active, onClick }: { icon: Icon; label
   )
 }
 
-/** Pending approvals, questions, failing Board tickets, running automations, and Desktop session handoff. */
 function AttentionInbox({ onClose }: { onClose(): void }) {
   const approvals = useChatRuntime((s) => s.approvals)
   const questions = useChatRuntime((s) => s.questions)
@@ -211,18 +204,18 @@ function AttentionInbox({ onClose }: { onClose(): void }) {
     void api.chat
       .list()
       .then((list) => live && setTitles(new Map(list.map((c) => [c.id, c.title]))))
-      .catch(() => undefined)
+      .catch(warned('listing chats'))
     void api.chat
       .active()
       .then((active) => live && setDesktopChat(active))
-      .catch(() => undefined)
+      .catch(warned('reading the desktop chat'))
     void api.boards
       .overview()
       .then((ov) => {
         if (!live) return
         setTickets(ov.tickets.filter((t) => cardState(t) === 'failing' || t.pipeline?.status === 'needsYou').slice(0, 6))
       })
-      .catch(() => undefined)
+      .catch(warned('loading boards'))
     void Promise.all([api.workflows.list(), api.workflows.overview()])
       .then(([wfs, ov]) => {
         if (!live) return
@@ -234,7 +227,7 @@ function AttentionInbox({ onClose }: { onClose(): void }) {
             .map((run) => ({ run, name: byId.get(run.workflowId) ?? 'Automation' }))
         )
       })
-      .catch(() => undefined)
+      .catch(warned('loading automations'))
     return () => {
       live = false
     }
@@ -518,12 +511,10 @@ function MoreSheet({ page, onGo, pages }: { page: Page; onGo(p: Page): void; pag
   )
 }
 
-/** Slides in under the status bar while the PC is unreachable. */
 function ConnectionBanner() {
   const state = useConnection((s) => s.state)
   const info = useConnection((s) => s.info)
   const [shown, setShown] = useState(false)
-  // Ignore blips: only show after a second of not being online.
   useEffect(() => {
     if (state === 'online') return setShown(false)
     const t = setTimeout(() => setShown(true), 1000)

@@ -4,26 +4,18 @@ import type { ToolDetails } from '../agent/tools'
 import type { RagService } from '../rag/rag'
 import { newId } from '../core/context'
 
-/** What an automation's run chose to report with its reporting tools. */
 export interface RunReport {
-  /** The chat its report goes to: picked when it first reports in a chat (up front for a container run). */
   chatId: string | null
   chat: { title: string; markdown: string }[]
   notes: { title: string; body: string }[]
-  /** Notes it saved to Knowledge: the collection's name and the note's title. */
   saved: { collection: string; title: string }[]
 }
 
-/** Added to an automation's system prompt: it decides how (and whether) to report. */
 export const REPORT_GUIDANCE =
   "Decide how to report: open a chat with the result when there's something to read or act on, notify for short alerts, save to knowledge for reference notes worth keeping; report nothing if there's nothing new."
 
 const done = (text: string, details: ToolDetails = {}) => ({ content: [{ type: 'text' as const, text }], details })
 
-/**
- * The tools an automation's agent reports with: a chat (one per run; later calls add to it), a desktop
- * notification, and a note in one of the automation's own Knowledge collections.
- */
 export function reportTools(report: RunReport, deps: { rag: RagService; collectionIds: string[] }): AgentTool<any, ToolDetails>[] {
   const tools: AgentTool<any, ToolDetails>[] = [
     {
@@ -79,7 +71,6 @@ export function reportTools(report: RunReport, deps: { rag: RagService; collecti
         const allowed = collections()
         const col = allowed.find((c) => c.id === want) ?? allowed.find((c) => c.name.toLowerCase() === want.toLowerCase())
         if (!col) throw new Error(`"${want}" is not one of this automation's collections. Use one of: ${allowed.map((c) => c.name).join(', ') || '(none)'}`)
-        // A note with the same title replaces the older one: automations refresh notes, they don't pile them up.
         const doc = await deps.rag.ingestText(col.id, String(p.title ?? '').trim() || 'Note', String(p.text ?? ''), { replace: true })
         report.saved.push({ collection: col.name, title: doc.title })
         return done(`Saved "${doc.title}" to ${col.name}.`, { collection: col.name })
@@ -89,7 +80,6 @@ export function reportTools(report: RunReport, deps: { rag: RagService; collecti
   return tools
 }
 
-/** The run's transcript followed by what it reported, one assistant message per report: what its chat shows. */
 export function reportTranscript(transcript: AgentMessage[], report: RunReport): AgentMessage[] {
   const last = [...transcript].reverse().find((m) => (m as { role?: string }).role === 'assistant') as { api?: string; provider?: string; model?: string } | undefined
   const now = Date.now()

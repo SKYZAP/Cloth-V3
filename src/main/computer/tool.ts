@@ -64,7 +64,6 @@ export const computerParameters = Type.Object({
 })
 export type ComputerParams = Omit<Static<typeof computerParameters>, 'action'> & { action: ComputerAction }
 
-/** Limits on what one run may do. */
 export const LIMITS = {
   minGapMs: 150,
   perMinute: 60,
@@ -80,19 +79,12 @@ export const DECLINED = 'The user declined computer use.'
 export const MOVED = 'The user moved the mouse; computer use paused.'
 export const STOPPED = 'The user stopped computer use.'
 
-/** Everything outside this module computer use needs: the screen, Cloth's windows and the OS. */
 export interface ComputerHost {
-  /** Missing OS permissions as a message for the model (null when all is well). */
   permissions(): Promise<string | null>
-  /** Step aside: minimise Cloth, show the banner on the display, listen for the stop shortcut. */
   begin(display: ScreenDisplay, onStop: () => void): Promise<void>
-  /** Bring Cloth back, hide the banner and stop listening for the shortcut. */
   end(): void
-  /** A visible Cloth window (not the banner) covers this input-space point. */
   clothWindowAt(p: Point): boolean
-  /** A Cloth window has the keyboard focus. */
   clothFocused(): boolean
-  /** The stop shortcut as the user sees it ("Ctrl+Alt+Esc"). */
   stopKeys(): string
 }
 
@@ -102,20 +94,15 @@ export interface ComputerDeps {
   displays(): ScreenDisplay[]
   capture(display: ScreenDisplay): Promise<Shot>
   zoom(display: ScreenDisplay, region: readonly number[]): Promise<Shot>
-  /** Optional accessibility UI tree inspector for grounded element lookup. */
   uiTree?(display: ScreenDisplay, query?: string): Promise<UiElement[]>
   host: ComputerHost
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
 }
 
-/** Who is using the computer and how they agreed to it. */
 export interface ComputerUser {
-  /** The chat (or run) — one at a time controls the computer. */
   owner: string
-  /** Null when there's nobody to ask (an unattended run). */
   consent: { granted(): boolean; ask(toolCallId: string, text: string, signal?: AbortSignal): Promise<boolean> } | null
-  /** Stop the whole run (the stop shortcut). */
   onStop?: () => void
 }
 
@@ -128,7 +115,6 @@ export interface ComputerDetails {
   height?: number
 }
 
-/** Actions that change the screen: a fresh screenshot follows them. */
 const CHANGES = new Set<ComputerAction>(['mouse_move', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'scroll', 'type', 'key', 'hold_key', 'wait', 'batch'])
 const POINTER = new Set<ComputerAction>(['mouse_move', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'scroll'])
 const KEYBOARD = new Set<ComputerAction>(['type', 'key', 'hold_key'])
@@ -142,10 +128,6 @@ const CLICKS: Partial<Record<ComputerAction, { button: 'left' | 'right' | 'middl
 
 class Refusal extends Error {}
 
-/**
- * Runs computer use for every chat: one owner at a time, its display, and the stop shortcut.
- * Each run gets its own `tool()` (its own action budget and failsafe).
- */
 export class ComputerController {
   private active: { owner: string; stop: () => void } | null = null
   private displayOf = new Map<string, number>()
@@ -158,7 +140,6 @@ export class ComputerController {
     this.sleep = deps.sleep ?? realSleep
   }
 
-  /** The OS name and the displays, for the tool's description. */
   describe(owner?: string): string {
     const mac = this.deps.platform === 'darwin'
     const list = this.deps.displays()
@@ -180,17 +161,14 @@ export class ComputerController {
     return Math.max(0, list.findIndex((d) => d.primary))
   }
 
-  /** Someone is using the computer now (its owner). */
   get current(): string | null {
     return this.active?.owner ?? null
   }
 
-  /** The stop shortcut: end the action under way and the run. */
   stop(): void {
     this.active?.stop()
   }
 
-  /** The run is over (or waits for the user): give the computer back. */
   async release(owner?: string): Promise<void> {
     if (!this.active || (owner && this.active.owner !== owner)) return
     this.active = null
@@ -223,7 +201,6 @@ export class ComputerController {
       if (run.recent.length >= LIMITS.perMinute) await this.sleep(run.recent[0] + 60_000 - this.now(), signal)
       run.recent = run.recent.filter((t) => this.now() - t < 60_000)
     }
-    /** The user took the mouse back: the cursor isn't where the agent left it. */
     const checkFailsafe = async (input: Input) => {
       if (!run.cursor) return
       const now = await input.cursor()
@@ -250,7 +227,6 @@ export class ComputerController {
         if (this.active && this.active.owner !== user.owner) throw new Refusal('Another chat is using the computer right now. Try again when it has finished.')
         if (run.actions >= LIMITS.perRun) throw new Refusal(`This run has used all ${LIMITS.perRun} computer actions. Tell the user where you got to.`)
 
-        // One consent per chat, on its first action.
         if (!user.consent) throw new Refusal('Computer use needs someone to allow it in a chat; it can’t start in an unattended run.')
         if (!user.consent.granted()) {
           const keys = deps.host.stopKeys()
@@ -276,7 +252,6 @@ export class ComputerController {
           if (typeof os === 'string') throw new Refusal(os)
           return os
         }
-        // Check the arguments before touching anything.
         if (p.action === 'type') {
           if (!p.text) throw new Refusal('type needs text.')
           if (p.text.length > LIMITS.typeChars) throw new Refusal(`type takes at most ${LIMITS.typeChars} characters at a time; split the text.`)
@@ -331,7 +306,6 @@ export class ComputerController {
           return { content: [{ type: 'text', text: summary }], details: details() }
         }
 
-        // Step aside (once per stretch of work), then act.
         if (!this.active) {
           this.active = { owner: user.owner, stop }
           run.cursor = null
@@ -487,7 +461,6 @@ function result(text: string, shot: Shot, details: ComputerDetails): AgentToolRe
   return { content, details }
 }
 
-/** Offer `computer` only to a top-level agent whose chat switched it on, on a model that can see images. */
 export function computerOffered(scope: { computerUse?: boolean; depth?: number }, modelInput: readonly string[] | undefined, supported: boolean): boolean {
   return supported && !!scope.computerUse && !scope.depth && !!modelInput?.includes('image')
 }

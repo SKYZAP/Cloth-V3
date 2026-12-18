@@ -1,14 +1,10 @@
-// Dev-only probe (CLOTH_PROBE=specship): runs a whole Spec → Ship feature on a small fixture project with a real model,
-// accepting every recommendation and approving every stage, and writes what it cost and produced to report.json.
-// Model: CLOTH_PROBE_MODEL (a model id, or part of one), from the providers already set up in CLOTH_HOME.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Services } from './services'
 import type { QuestionRound, SubagentRun, UiBlock, UiMessage } from '@shared/types'
 import { openFix } from '@shared/types'
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+import { wait } from '@shared/time'
 
 export const PROBE_IDEA = [
   'Add due dates to todos.',
@@ -103,7 +99,6 @@ test('format shows the box, id and text', () => {
 
 type Stage = string
 interface StageStats {
-  /** Replies (turns), not single model calls. */
   calls: number
   tokens: number
   cachedTokens: number
@@ -132,7 +127,6 @@ function stats(messages: UiMessage[]) {
     if (m.workflowStage) stage = m.workflowStage
     if (m.role !== 'assistant') continue
     const s = at(stage)
-    // One reply (a turn may hold several model calls; its usage is their sum).
     s.calls++
     s.tokens += (m.usage?.input ?? 0) + (m.usage?.cached ?? 0) + (m.usage?.output ?? 0)
     s.cachedTokens += m.usage?.cached ?? 0
@@ -154,7 +148,6 @@ function sh(cwd: string, cmd: string, args: string[]): { code: number; out: stri
   }
 }
 
-/** What the review's checks did: verifier runs by verdict, and the findings by kind, proof and whether they were fixed. */
 export function reviewStats(messages: UiMessage[]) {
   const runs: SubagentRun[] = []
   const walk = (blocks: UiBlock[]) => {
@@ -203,7 +196,6 @@ export async function probeSpecShip(s: Services, outDir: string, note: (m: strin
   const model = { providerId: provider.id, modelId: provider.models.find((m) => m.id === want || m.id.includes(want))!.id }
   note(`model ${model.modelId} via ${provider.name}`)
 
-  // The fixture project, in git.
   const ws = join(outDir, 'project')
   mkdirSync(ws, { recursive: true })
   for (const [path, text] of Object.entries(FIXTURE)) {
@@ -231,7 +223,6 @@ export async function probeSpecShip(s: Services, outDir: string, note: (m: strin
   const deadline = t0 + Number(process.env.CLOTH_PROBE_MINUTES ?? 90) * 60_000
   let nudges = 0
   let idle = 0
-  // The stages that stopped for the person (the rest went on by themselves).
   const stops: string[] = []
   while (Date.now() < deadline) {
     await wait(1500)
@@ -244,7 +235,6 @@ export async function probeSpecShip(s: Services, outDir: string, note: (m: strin
       idle = 0
       continue
     }
-    // A finished build or a clean review may go on by itself a moment after the turn ends.
     if (++idle < 3) continue
     const w = s.chat.get(id).workflow
     if (!w) break
@@ -272,7 +262,6 @@ export async function probeSpecShip(s: Services, outDir: string, note: (m: strin
     }
     idle = 0
   }
-  // Let the final commit land.
   for (let i = 0; i < 40 && s.chat.isRunning(id); i++) await wait(1500)
   await wait(3000)
 
@@ -289,7 +278,6 @@ export async function probeSpecShip(s: Services, outDir: string, note: (m: strin
     total,
     perStage,
     events,
-    // How much the person had to do, and what the review proved and fixed on its own.
     stops,
     review: reviewStats(messages),
     gates,

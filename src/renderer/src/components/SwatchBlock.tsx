@@ -22,10 +22,6 @@ const KIND: Record<SwatchTrace["format"], string> = {
   mockup: "Mockup",
 };
 
-/**
- * A swatch the agent published, shown in the conversation by its name and kind, with buttons to show it in the
- * side panel or open it on the Swatches page. The page itself shows there, not in the chat.
- */
 export function SwatchBlock({ swatch }: { swatch: SwatchTrace }) {
   if (swatch.format === "mockup") return <MockupCard swatch={swatch} />;
   return <PageBlock swatch={swatch} />;
@@ -33,14 +29,12 @@ export function SwatchBlock({ swatch }: { swatch: SwatchTrace }) {
 
 function PageBlock({ swatch }: { swatch: SwatchTrace }) {
   const showing = useSwatchNav((s) => s.panelVisible && s.panel === swatch.id);
-  // undefined while loading; null once it's gone (deleted).
   const [links, setLinks] = useState<SwatchLink[] | null | undefined>(
     undefined,
   );
   const load = () =>
     void api.swatches.links(swatch.id).then(setLinks, () => setLinks(null));
-  useEffect(load, [swatch.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Deleted (or brought back) since: the bar says so.
+  useEffect(load, [swatch.id]);
   useEvent("swatches", (e) => {
     if (e.type === "changed" && e.id === swatch.id) load();
   });
@@ -109,10 +103,6 @@ function PageBlock({ swatch }: { swatch: SwatchTrace }) {
   );
 }
 
-/**
- * A mockup the agent published: its boards as thumbnails (made in the background), and buttons to open its canvas
- * in the side panel or on the Swatches page. A card from an earlier version shows that version's boards.
- */
 function MockupCard({ swatch }: { swatch: SwatchTrace }) {
   const showing = useSwatchNav((s) => s.panelVisible && s.panel === swatch.id);
   const thumbs = useThumbs(swatch.id, swatch.version);
@@ -122,7 +112,7 @@ function MockupCard({ swatch }: { swatch: SwatchTrace }) {
       () => setGone(false),
       () => setGone(true),
     );
-  useEffect(check, [swatch.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(check, [swatch.id]);
   useEvent("swatches", (e) => {
     if (e.type === "changed" && e.id === swatch.id) check();
   });

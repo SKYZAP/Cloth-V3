@@ -43,7 +43,6 @@ const PAGES: { page: Page; label: string; sub: string; icon: ReactNode; section?
   { page: 'settings', label: 'Settings · Preferences', sub: 'Models, chat, code checks, phone & data', icon: <GearSix size={15} /> }
 ]
 
-/** Global Ctrl+K command palette — styled identically to ModelPicker in Cloth's dark theme. */
 export function CommandPalette() {
   const open = useApp((s) => s.paletteOpen)
   const seed = useApp((s) => s.paletteSeed)
@@ -113,7 +112,6 @@ export function CommandPalette() {
     const runSet = new Set(runningIds)
     const out: PaletteItem[] = []
 
-    // Chats waiting for approval / question jump straight to the top.
     for (const c of chats) {
       if (c.archivedAt) continue
       const att = attentionCountFor(approvals, questions, c.id)
@@ -133,7 +131,6 @@ export function CommandPalette() {
       })
     }
 
-    // Quick actions
     out.push(
       {
         id: 'act:new-chat',
@@ -231,7 +228,6 @@ export function CommandPalette() {
       }
     )
 
-    // Pages
     for (const p of PAGES) {
       out.push({
         id: `page:${p.page}${p.section === 'activity' ? ':activity' : ''}`,
@@ -247,7 +243,6 @@ export function CommandPalette() {
       })
     }
 
-    // Chats across all projects
     for (const c of chats) {
       if (c.archivedAt) continue
       const isRun = runSet.has(c.id)
@@ -266,7 +261,6 @@ export function CommandPalette() {
       })
     }
 
-    // Knowledge collections
     for (const col of collections) {
       out.push({
         id: `col:${col.id}`,
@@ -281,7 +275,6 @@ export function CommandPalette() {
       })
     }
 
-    // Board tickets
     for (const t of tickets.slice(0, 30)) {
       const st = cardState(t)
       out.push({
@@ -299,7 +292,6 @@ export function CommandPalette() {
       })
     }
 
-    // Models (switch active chat model, or default model if no chat open)
     for (const p of providers) {
       if (!p.enabled) continue
       for (const m of p.models) {
@@ -329,7 +321,6 @@ export function CommandPalette() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) {
-      // Unfiltered: show Attention + Actions + top 8 Chats + core Pages.
       const att = items.filter((i) => i.group === 'Attention')
       const acts = items.filter((i) => i.group === 'Actions')
       const recentChats = items.filter((i) => i.group === 'Chats').slice(0, 6)
@@ -523,7 +514,6 @@ const SHORTCUT_GROUPS: { title: string; rows: [string, string][] }[] = [
   }
 ]
 
-/** Keyboard shortcuts reference sheet (Ctrl+/). */
 export function ShortcutsModal() {
   const open = useApp((s) => s.shortcutsOpen)
   const setOpen = useApp((s) => s.setShortcutsOpen)
@@ -548,7 +538,6 @@ export function ShortcutsModal() {
   )
 }
 
-/** Persistent notification & error log so transient toasts are never lost. */
 export function NotificationLogModal() {
   const open = useApp((s) => s.notificationsOpen)
   const setOpen = useApp((s) => s.setNotificationsOpen)

@@ -55,7 +55,6 @@ describe('flow workspace', () => {
     expect(run.files).toEqual([join(ws, 'out', 'board.pptx')])
     expect(readFileSync(join(ws, 'out', 'board.pptx')).subarray(0, 2).toString()).toBe('PK')
 
-    // A run can use another workspace, and paths cannot escape it.
     const other = mkdtempSync(join(tmpdir(), 'cloth-flowws-'))
     const escaped = await services.workflows.run(wf.id, { name: '../../evil' }, 'manual', { workspace: other })
     expect(escaped.status).toBe('error')
@@ -83,7 +82,7 @@ describe('flow workspace', () => {
     const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
     for (const name of ['wanted_tool', 'other_tool']) services.custom.create({ name, description: name, kind: 'prompt', params: [], config: { prompt: 'x' } })
     await services.skills.create({ name: 'slide-style', description: 'House slide style', body: 'Use crimson.' })
-    await services.skills.create({ name: 'unrelated', description: 'Something else', body: 'x' })
+    await services.skills.create({ name: 'unpicked-skill', description: 'Something else', body: 'x' })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     let tools: string[] = []
     let system = ''
@@ -112,7 +111,7 @@ describe('flow workspace', () => {
     expect(tools).not.toContain('powershell')
     expect(tools).not.toContain('bash')
     expect(system).toContain('slide-style')
-    expect(system).not.toContain('unrelated')
+    expect(system).not.toContain('unpicked-skill')
     expect(readFileSync(join(ws, 'notes', 'plan.md'), 'utf8')).toBe('# Plan')
     expect(run.files).toEqual([join(ws, 'notes', 'plan.md')])
   })

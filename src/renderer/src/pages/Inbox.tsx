@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import {
   ArrowsClockwise,
@@ -14,11 +14,13 @@ import {
   WarningCircle,
   X
 } from '@phosphor-icons/react'
+import { warned } from '@shared/failures'
 import type { BoardOverview, BoardTicket } from '@shared/boards'
 import type { Workflow, WorkflowOverview, WorkflowRunSummary } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { useChatRuntime } from '@/lib/chatRuntime'
 import { useHarness } from '@/lib/harness'
+import { useSyncEffect } from '@/lib/hooks'
 import { useThreads } from '@/lib/threads'
 import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
@@ -93,10 +95,6 @@ type InboxItem =
       error: string | null
     }
 
-/**
- * Triage queue uniting Cursor Ready-for-Review, Antigravity Inbox, and Codex PR review:
- * pending approvals/questions, threads with uncommitted diffs, tickets awaiting review, and recent automation runs.
- */
 export function InboxPage() {
   const openChatById = useApp((s) => s.openChatById)
   const setPage = useApp((s) => s.setPage)
@@ -121,9 +119,9 @@ export function InboxPage() {
   const loadExtra = useCallback(async () => {
     setLoading(true)
     const [b, fl, wo] = await Promise.all([
-      api.boards.overview().catch(() => null),
-      api.workflows.list().catch(() => [] as Workflow[]),
-      api.workflows.overview().catch(() => null)
+      api.boards.overview().catch(warned('loading boards overview', null)),
+      api.workflows.list().catch(warned('listing automations', [] as Workflow[])),
+      api.workflows.overview().catch(warned('loading automation overview', null))
     ])
     setBoards(b)
     setFlows(fl)
@@ -131,7 +129,7 @@ export function InboxPage() {
     setLoading(false)
   }, [])
 
-  useEffect(() => {
+  useSyncEffect(() => {
     void loadExtra()
   }, [loadExtra])
 
@@ -257,7 +255,7 @@ export function InboxPage() {
   const shown = useMemo(() => (filter === 'all' ? items : items.filter((i) => i.group === filter)), [items, filter])
   const selected = useMemo(() => shown.find((i) => i.id === selectedId) ?? shown[0] ?? null, [shown, selectedId])
 
-  useEffect(() => {
+  useSyncEffect(() => {
     setAnswerText('')
   }, [selected?.id])
 
@@ -336,7 +334,6 @@ export function InboxPage() {
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden mobile:flex-col">
-          {/* Left Triage Queue */}
           <div className="w-[360px] shrink-0 overflow-y-auto border-r border-line bg-panel/35 mobile:max-h-[42vh] mobile:w-full mobile:border-b mobile:border-r-0">
             <ul aria-label="Inbox queue" className="divide-y divide-line">
               {shown.map((item) => {
@@ -389,7 +386,6 @@ export function InboxPage() {
             </ul>
           </div>
 
-          {/* Right Detail Inspector */}
           <div className="min-w-0 flex-1 overflow-y-auto p-6 mobile:p-4">
             {selected && (
               <div className="mx-auto max-w-2xl space-y-5">

@@ -5,20 +5,15 @@ import type { ChatSession, WorktreeFinish, WorktreeStatus } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { confirmAction } from '@/components/ui'
+import { plural } from '@shared/text'
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
-
-/**
- * The chat's branch at the top of the Git panel: its branch, how far it is from where it started, and the ways to end it.
- * Open pull request keeps the worktree (later work is pushed to the same PR); the others take the chat back to its folder.
- */
 export function WorktreeOptions({ session, refreshKey, onFinished }: { session: ChatSession; refreshKey?: string; onFinished?: () => void }) {
   const w = session.worktree
   const [status, setStatus] = useState<WorktreeStatus | null>(null)
   const [busy, setBusy] = useState<WorktreeFinish['action'] | null>(null)
   useEffect(() => {
     if (w) void api.worktrees.status(session.id).then(setStatus, () => undefined)
-  }, [session.id, w?.branch, w?.prUrl, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session.id, w?.branch, w?.prUrl, refreshKey])
   if (!w) return null
 
   const finish = async (action: WorktreeFinish['action']) => {
@@ -27,7 +22,6 @@ export function WorktreeOptions({ session, refreshKey, onFinished }: { session: 
     const r = await attempt(() => api.worktrees.finish(session.id, action))
     setBusy(null)
     if (!r) return
-    // Finishing emits a setup event, so the chat reloads with its folder back (or still the worktree, for a pull request).
     useApp.getState().toast(r.message, r.ok ? 'ok' : 'error')
     if (r.ok && action !== 'pr') onFinished?.()
   }

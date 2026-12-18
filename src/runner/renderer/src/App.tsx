@@ -45,8 +45,6 @@ function TitleBar({ name, onSettings }: { name: string; onSettings?: () => void 
   )
 }
 
-// ─── First run: the OpenAI key ────────────────────────────────────────────────
-
 function Setup({ state, onState }: { state: RunnerState; onState(s: RunnerState): void }) {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -91,8 +89,6 @@ function Setup({ state, onState }: { state: RunnerState; onState(s: RunnerState)
     </div>
   )
 }
-
-// ─── Main screen: inputs on the left, the run on the right ────────────────────
 
 function Main({ state, onState }: { state: RunnerState; onState(s: RunnerState): void }) {
   const [values, setValues] = useState<Record<string, unknown>>(() => Object.fromEntries(state.fields.map((f) => [f.key, f.value])))
@@ -307,8 +303,6 @@ function Step({ label, trace }: { label: string; trace: NodeRunTrace }) {
     </div>
   )
 }
-
-// ─── Settings: key and model ──────────────────────────────────────────────────
 
 function SettingsSheet({ state, onState, onClose }: { state: RunnerState; onState(s: RunnerState): void; onClose(): void }) {
   const [error, setError] = useState<string | null>(null)

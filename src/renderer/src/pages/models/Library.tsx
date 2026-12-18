@@ -1,8 +1,9 @@
+import { warned } from '@shared/failures'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CaretDoubleRight, Check, Copy, Cpu, MagnifyingGlass, SidebarSimple, Star, X } from '@phosphor-icons/react'
 import { contextIsGuess } from '@shared/types'
-import type { EvalSuiteReport } from '../../../../main/evals'
+import type { EvalSuiteReport } from '@shared/evals'
 import { api, useEvent } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
@@ -18,11 +19,9 @@ import { useModelsUi, type SourceFilter } from './ui'
 
 const sameSource = (a: SourceFilter, b: SourceFilter) => a.kind === b.kind && ('id' in a ? a.id : '') === ('id' in b ? b.id : '')
 
-/** Tiles a lane shows before "Show N more". */
 const LANE_LIMIT = 11
 const COLLAPSED = 'cloth.models.detailsCollapsed'
 
-/** One provider's models: a cloud provider, a server on this PC, or this PC's llama.cpp models. */
 interface Lane {
   key: string
   name: string
@@ -33,7 +32,6 @@ interface Lane {
   rows: Row[]
 }
 
-/** Models › Library: every model as a tile, in a lane per provider, with the selected one's details in a sidebar. */
 export function LibraryPage({ llama }: { llama?: boolean }) {
   const all = useApp((s) => s.providers)
   const loadProviders = useApp((s) => s.loadProviders)
@@ -64,15 +62,13 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   }
 
   useEffect(ensureLocal, [])
-  // The old Run page's deep link (onboarding's "run a model on this PC") opens on llama.cpp.
   useEffect(() => {
     if (llama) setSource({ kind: 'llama' })
-  }, [llama]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [llama])
   const loadEvals = () => void api.evals.history().then(setEvals, () => undefined)
   useEffect(loadEvals, [])
 
   const starred = useMemo(() => new Set(starredList ?? []), [starredList])
-  // llama.cpp runners get their own lane below; Lemonade Server (also runner-backed) is listed like any local server.
   const providers = useMemo(() => all.filter((p) => !p.runnerId || p.runnerId === 'lemonade'), [all])
   const cloud = providers.filter((p) => !isLocalUrl(p.baseUrl))
   const servers = providers.filter((p) => isLocalUrl(p.baseUrl))
@@ -85,10 +81,9 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   )
   const current = rows.find((r) => r.key === selected) ?? shown[0] ?? null
 
-  // A source that's gone (provider removed) goes back to all models.
   useEffect(() => {
     if ((source.kind === 'provider' || source.kind === 'server') && !providers.some((p) => p.id === source.id)) setSource({ kind: 'all' })
-  }, [providers, source]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [providers, source])
 
   const runnerCount = runners?.length ?? 0
   const runningCount = runners?.filter((r) => isRunning(statuses[r.id])).length ?? 0
@@ -124,7 +119,6 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
     void updateSettings({ starredModels: now.includes(r.starKey) ? now.filter((k) => k !== r.starKey) : [...now, r.starKey] })
   }
 
-  // Refresh: the providers in view (all of them, or the one chosen), and this PC's runners.
   const refreshTargets = source.kind === 'provider' || source.kind === 'server' ? providers.filter((p) => p.id === source.id) : source.kind === 'llama' ? [] : providers.filter((p) => p.enabled)
   const refresh = async () => {
     setRefreshing(true)
@@ -144,7 +138,7 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
     markFetched(done)
     setFetched(fetchedTimes())
     await loadProviders()
-    await useLocal.getState().load().catch(() => undefined)
+    await useLocal.getState().load().catch(warned('loading local models'))
     setRefreshing(false)
     if (lines.length === 1) useApp.getState().toast(lines[0], 'ok')
     else if (lines.length) useApp.getState().toast(`${lines.length} model lists refreshed.`, 'ok')
@@ -233,7 +227,6 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
               </Empty>
             ) : (
               <div className="mx-auto max-w-5xl space-y-5 px-5 py-5">
-                {/* Role defaults strip (Cursor Settings › Models) */}
                 <div className="grid grid-cols-1 divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                   {(
                     [
@@ -345,7 +338,6 @@ function Initial({ lane }: { lane: Pick<Lane, 'initial' | 'local'> }) {
   )
 }
 
-/** Flat hairlined Cursor-style model row inside its provider section. */
 function ModelRow({ row, on, fav, live, onPick, onStar }: { row: Row; on: boolean; fav: boolean; live: boolean; onPick(): void; onStar(): void }) {
   const guess = !!row.model && contextIsGuess(row.model)
   return (
@@ -395,7 +387,6 @@ function ModelRow({ row, on, fav, live, onPick, onStar }: { row: Row; on: boolea
   )
 }
 
-/** The top of the details sidebar: where the model comes from, and the collapse button. */
 function SourceHead({ row, onCollapse }: { row: Row; onCollapse(): void }) {
   const p = row.provider
   const local = row.kind !== 'cloud'
@@ -427,7 +418,6 @@ function SourceHead({ row, onCollapse }: { row: Row; onCollapse(): void }) {
 
 const MAX_LINES = 2000
 
-/** llama-server's output for one model, under the list. */
 function LogPanel({ runnerId, title, port }: { runnerId: string; title: string; port: number }) {
   const setLogsFor = useModelsUi((s) => s.setLogsFor)
   const [lines, setLines] = useState<string[]>([])

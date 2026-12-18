@@ -22,7 +22,16 @@ export function makeServices(extra: { docker?: DockerRun; pty?: PtySpawn; openUr
     pty: extra.pty,
     openUrl: extra.openUrl
   })
-  // Tests script every model reply; the background title request would take one of them.
   services.settings.update({ aiTitles: false })
   return { services, events, dataDir }
+}
+
+export async function until<T>(check: () => T | Promise<T>, { timeout = 15_000, every = 50 } = {}): Promise<T> {
+  const end = Date.now() + timeout
+  for (;;) {
+    const v = await check()
+    if (v) return v
+    if (Date.now() > end) throw new Error(`until: still false after ${timeout} ms: ${check.toString().slice(0, 120)}`)
+    await new Promise((r) => setTimeout(r, every))
+  }
 }

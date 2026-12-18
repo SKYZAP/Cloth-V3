@@ -5,16 +5,10 @@ import { ROLES, STAGE_ROLES, type Squad, type SquadRole } from '@shared/squads'
 import { AgentFace } from '@/components/AgentFace'
 import { api } from '@/lib/api'
 
-/*
- * A squad chat as a room: the squad, where the change is in Grill → Build → Review → Done, who leads the stage
- * it's in, and who takes over next. Shown at the top of a chat that talks to a squad.
- */
-
 const ROOM = ['grill', 'build', 'review', 'done'] as const
 type RoomStage = (typeof ROOM)[number]
 const LABEL: Record<RoomStage, string> = { grill: 'Grill', build: 'Build', review: 'Review', done: 'Done' }
 const DOING: Record<RoomStage, string> = { grill: 'asking', build: 'building', review: 'reviewing', done: 'wrapping up' }
-/** Who takes over after the stage, and when. */
 const NEXT: Partial<Record<RoomStage, { roles: SquadRole[]; when: string }>> = {
   grill: { roles: ['lead'], when: 'writes the spec once you’ve answered' },
   build: { roles: ['qa', 'security'], when: 'reviews it when the build is done' },
@@ -26,7 +20,6 @@ const names = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1
 
 export type RoomLead = { role: SquadRole; agent: Agent }
 
-/** The squad behind a chat and its members by role, loaded once per squad. */
 export function useSquadRoom(squadId: string | null | undefined) {
   const [room, setRoom] = useState<{ squad: Squad; byRole: Map<SquadRole, Agent> } | null>(null)
   useEffect(() => {
@@ -43,13 +36,11 @@ export function useSquadRoom(squadId: string | null | undefined) {
   return room
 }
 
-/** Who leads a stage now: its roles the squad has (in Grill, the ones asking; the tech lead writes the spec after). */
 export function stageLeads(byRole: Map<SquadRole, Agent>, stage: SpecWorkflow['stage']): RoomLead[] {
   const at = roomStage(stage)
   return STAGE_ROLES[at].filter((r) => !(at === 'grill' && r === 'lead')).flatMap((role) => { const agent = byRole.get(role); return agent ? [{ role, agent }] : [] })
 }
 
-/** What the composer says in a squad chat: who to answer. */
 export function squadHint(room: ReturnType<typeof useSquadRoom>, flow: SpecWorkflow | null | undefined): string | undefined {
   if (!room || !flow || roomStage(flow.stage) !== 'grill') return undefined
   const leads = stageLeads(room.byRole, flow.stage)

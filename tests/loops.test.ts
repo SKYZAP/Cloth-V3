@@ -5,7 +5,6 @@ import { executeGraph, renderTemplate, resolveItems, topoSort, type Executor } f
 const node = (id: string, type: WorkflowNode['type'], data: Record<string, unknown> = {}, x = 0): WorkflowNode => ({ id, type, position: { x, y: 0 }, data: { key: id, ...data } })
 const edge = (source: string, target: string, sourceHandle: string | null = null, targetHandle: string | null = null): WorkflowEdge => ({ id: `${source}-${target}-${sourceHandle}`, source, target, sourceHandle, targetHandle })
 
-/** Tiny executor: `transform` nodes render `tpl`; `condition` nodes evaluate a JS expression over scope. */
 const exec: Executor = async (n, { scope }) => {
   if (n.type === 'trigger') return { output: scope.input }
   if (n.type === 'condition') return { output: scope.prev, branch: new Function('s', `return (${n.data.expression})`)(scope) ? 'true' : 'false' }

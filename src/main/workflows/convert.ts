@@ -2,14 +2,9 @@ import type { Automation, Workflow, WorkflowNode } from '@shared/types'
 import { json } from '../core/db'
 import { loopBodies, topoSort } from './engine'
 
-/** Folder tools an agent step had when it worked in a folder, and the ones it had with write access. */
 const READ_TOOLS = ['read', 'ls', 'find', 'grep']
 const WRITE_TOOLS = ['write', 'edit']
 
-/**
- * A graph flow as an automation: a prompt that walks through its steps in order, and the union of the tools,
- * knowledge and skills those steps used. Deterministic: the same flow always gives the same automation.
- */
 export function flowToAutomation(wf: Pick<Workflow, 'name' | 'nodes' | 'edges' | 'workspace'>): Automation {
   let order: WorkflowNode[]
   try {
@@ -18,7 +13,6 @@ export function flowToAutomation(wf: Pick<Workflow, 'name' | 'nodes' | 'edges' |
     order = [...wf.nodes].sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y)
   }
   const { bodies } = loopBodies(wf.nodes, wf.edges)
-  // A loop's steps come right after it, so "do steps A–B" reads in order.
   const placed = new Set<string>()
   const steps: WorkflowNode[] = []
   const place = (n: WorkflowNode) => {
@@ -37,7 +31,6 @@ export function flowToAutomation(wf: Pick<Workflow, 'name' | 'nodes' | 'edges' |
   const skills = new Set<string>()
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
 
-  /** Template text in words: {{key}} becomes "the result of step N", {{input.x}} "the input's x". */
   const plain = (v: unknown) =>
     String(v ?? '')
       .replace(/\{\{\s*([\w$.[\]-]+)\s*\}\}/g, (_, path: string) => {
@@ -161,7 +154,6 @@ export function flowToAutomation(wf: Pick<Workflow, 'name' | 'nodes' | 'edges' |
     collectionIds: [...collectionIds],
     skills: [...skills],
     watch: null,
-    // Steps never ran shell commands themselves: command tools stay custom tools (in `tools`).
     commands: null
   }
 }

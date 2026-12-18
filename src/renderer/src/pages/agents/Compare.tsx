@@ -6,7 +6,6 @@ import { Tile } from './Tile'
 
 const EASE_OUT = [0.2, 0.8, 0.2, 1] as const
 
-/** Skills always on for the agent. */
 export const alwaysSkills = (a: Agent) => (a.skillsEnabled || a.skillsAlways.length ? a.skillsAlways : [])
 
 const yes = (v: boolean) => (v ? true : false)
@@ -36,10 +35,6 @@ const ROWS: { label: string; cell(a: Agent, act?: AgentActivity): boolean | Reac
   { label: 'Jobs this week', cell: (_a, act) => <span className="text-muted tabular-nums">{act?.jobs ?? 0}</span> }
 ]
 
-/**
- * The team side by side: one column per agent, one row per thing it may use, so "who can run commands?"
- * is a single row. The tiles arrive from their cards; the cells fill column by column after them.
- */
 export function CompareTable({ agents, activity, selected, onOpen }: { agents: Agent[]; activity: Record<string, AgentActivity>; selected: string | null; onOpen(id: string): void }) {
   const [col, setCol] = useState<number | null>(null)
   return (
@@ -108,7 +103,6 @@ export function CompareTable({ agents, activity, selected, onOpen }: { agents: A
 
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 
-/** Seven small bars, oldest first, today in crimson; heights share one scale across the team. */
 export function WeekStrip({ days, max }: { days: number[]; max: number }) {
   const total = days.reduce((a, b) => a + b, 0)
   const today = new Date()

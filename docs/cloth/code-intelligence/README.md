@@ -18,7 +18,7 @@ with the code intelligence switch.
 | `src/main/agent/ast.ts` | ast-grep (`@ast-grep/napi`, with Go, Java, Python and Rust grammars): `ast_grep`, `ast_edit` |
 | `src/main/agent/rules.ts` | `CODING_RULES`, folder notes, ast-grep rule files, violation reports |
 | `src/main/agent/builtin-rules.ts` | `BUILTIN_RULES` (29 rule checks) and `seedBuiltinRules` |
-| `src/main/agent/formatters.ts` | The formatter and linter table (`TOOLS`), `plan`, `checkChanged`, `agentInstruction` |
+| `src/main/agent/formatters.ts` | The formatter and linter table (`TOOLS`), `plan`, `checkChanged`, `checkProblems` (report only, for the Done gate), `agentInstruction` |
 | `src/main/agent/formatter-install.ts` | Downloads ruff, biome, golangci-lint and google-java-format into `<data>/formatters` |
 | `src/shared/formatters.ts` | `CodeChecks` settings, tool ids |
 | `src/main/agent/workspace.ts` | The `lsp` tool and the post-edit checks in the change pipeline |
@@ -90,8 +90,12 @@ errors". The system prompt tells the agent not to run `lsp diagnostics` on a fil
 3. **Only violations the change introduced are reported** (`newViolations`). Each match is keyed by rule and
    matched code, and matches already in the file before the change are subtracted, so a violation that only
    moved isn't reported again. An edit to old code isn't buried under what was already there.
-4. A rule that fails to compile for its language is skipped silently (`checkRules` catches it). That's why the
+4. A rule that fails to compile for its language is skipped and logged (`matchRules` catches it). That's why the
    built-in rules' tests compile every copy in its language.
+5. A match on or right under a line with `ast-grep-ignore` (all rules) or `ast-grep-ignore: <rule>, …` is skipped.
+   `@ast-grep/napi` doesn't do this itself, so `matchRules` filters them.
+6. Spec → Ship runs the same rules over a whole change in its Done gate (`changeProblems`); see
+   [spec-to-ship](../spec-to-ship/README.md).
 
 The system prompt says so when rules exist.
 
@@ -172,6 +176,6 @@ variables at the top of a function had no effect and was replaced.
 
 ## Tests
 
-`lsp`, `lsp-install`, `ast`, `rules`, `builtin-rules` (every rule's flagged and allowed examples, and every copy
+`lsp`, `lsp-install`, `ast`, `rules`, `gate`, `builtin-rules` (every rule's flagged and allowed examples, and every copy
 compiling in its language), `formatters` and `formatter-install.net` (network; downloads real
 binaries) (all `tests/<name>.test.ts`).

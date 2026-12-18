@@ -147,16 +147,13 @@ export class DesignService {
     return this.create({ name: `${d.name} copy`, description: d.description, input: d.input })
   }
 
-  /** Projects that followed it stop doing so. */
   remove(id: string): void {
     this.ctx.db.prepare('UPDATE projects SET design_id = NULL WHERE design_id = ?').run(id)
     this.ctx.db.prepare('DELETE FROM design_systems WHERE id = ?').run(id)
   }
 
-  /** A design proposed by a model from a description (not saved — the editor applies it). */
   async generate(input: { prompt: string; model: ModelRef; current?: DesignInput }): Promise<DesignDraft> {
     if (!input.prompt.trim()) throw new Error('Describe the look you want')
-    // A pasted palette (a Coolors link or a list of colours) is the colour brief.
     const palette = parsePalette(input.prompt)
     const brief =
       palette.length >= 2
@@ -175,7 +172,6 @@ export class DesignService {
     }
   }
 
-  /** Three different looks for a description, and the words for its sample screen. Nothing is saved. */
   async looks(input: { prompt: string; model: ModelRef; logoColor?: string | null; avoid?: string[] }): Promise<DesignLooks> {
     if (!input.prompt.trim()) throw new Error('Describe what you are making')
     const system = LOOKS_SYSTEM.replace('{{HEADINGS}}', FONT_CHOICES.heading.filter((f) => !f.startsWith('System')).join(', '))
@@ -206,18 +202,15 @@ export class DesignService {
     }
   }
 
-  /** Every export file, by name. */
   files(id: string): Record<string, string> {
     return designFiles(this.get(id))
   }
 
-  /** DESIGN.md, for a project's chats. */
   markdown(id: string): string {
     const d = this.get(id)
     return toDesignMd(d, buildDesign(d.input))
   }
 
-  /** Writes DESIGN.md, the token files and the built-in component pages into `folder`. Returns the written paths. */
   async export(id: string, folder: string): Promise<string[]> {
     const out: string[] = []
     for (const [name, content] of Object.entries(this.files(id))) {
@@ -229,12 +222,6 @@ export class DesignService {
     return out
   }
 
-  // ─── Projects ───────────────────────────────────────────────────────────────
-
-  /**
-   * Every project with a folder, and the state of each of this system's files in its design/ folder:
-   * missing, current, outdated (Cloth wrote it and nobody touched it since) or edited by hand.
-   */
   async projectSync(designId: string): Promise<DesignProjectSync[]> {
     const files = this.files(designId)
     const rows = this.ctx.db.prepare('SELECT id, name, color, folder, design_id FROM projects ORDER BY name COLLATE NOCASE').all() as { id: string; name: string; color: string; folder: string | null; design_id: string | null }[]
@@ -246,7 +233,6 @@ export class DesignService {
     return out
   }
 
-  /** What writing a file would change in the project, as a unified diff. */
   async projectDiff(designId: string, projectId: string, path: string): Promise<string> {
     const folder = this.projectFolder(projectId)
     const next = this.files(designId)[path]
@@ -255,7 +241,6 @@ export class DesignService {
     return createTwoFilesPatch(`design/${path}`, `design/${path}`, cur, next, 'in the project', 'from the design system', { context: 3 })
   }
 
-  /** Write files into the project's design/ folder, and make the project follow the system. */
   async writeProject(designId: string, projectId: string, paths: string[]): Promise<DesignProjectSync> {
     const folder = this.projectFolder(projectId)
     const files = this.files(designId)
@@ -282,7 +267,6 @@ export class DesignService {
     const disk = await readFile(join(folder, 'design', ...path.split('/')), 'utf8').catch(() => null)
     if (disk === null) return 'missing'
     if (disk === content) return 'current'
-    // Unchanged since Cloth wrote it: safe to update. Anything else was changed by someone.
     return this.ctx.kv.get<string | null>(`designWritten:${projectId}:${path}`, null) === sha(disk) ? 'outdated' : 'edited'
   }
 
@@ -295,7 +279,6 @@ export class DesignService {
   }
 }
 
-/** The first JSON object in a model's reply (tolerates code fences and stray prose). */
 export function parseJsonObject(text: string): Record<string, unknown> | null {
   const body = text.replace(/```(?:json)?/gi, '')
   const start = body.indexOf('{')

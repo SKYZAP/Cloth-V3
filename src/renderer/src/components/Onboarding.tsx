@@ -1,8 +1,9 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LanguageServerStatus, useLanguageServers } from './LanguageServers'
 import clsx from 'clsx'
 import { ArrowSquareOut, CaretDown, Check, CheckCircle, Circle, FolderSimple, Info, Warning, X, XCircle } from '@phosphor-icons/react'
-import type { Dependency, DependencyReport } from '@shared/deps'
+import { requiredBy, type DependencyReport } from '@shared/deps'
 import type { NetworkCheck, Provider, ProviderPreset } from '@shared/types'
 import { NetworkNotice, NetworkRow } from './NetworkTrust'
 import {
@@ -20,20 +21,13 @@ import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import { Button, Chip, Input, Select, Spinner, Switch, confirmAction } from './ui'
 import { Logo } from './Logo'
-import { armSpecShip } from '@/pages/Chat'
-
-/*
- * First-run setup: a modal over the app that walks through a model, the main folder, languages, a tools
- * check, importing from other coding tools and the ways to work. Only the model step blocks chatting.
- * Progress is saved per step (settings.onboarding); skipped steps show on the Dashboard until done.
- */
+import { armSpecShip } from '@/pages/chat/state'
 
 const LABEL: Record<OnboardingStep, string> = { welcome: 'Welcome', model: 'Model', folder: 'Workspace', langs: 'Languages', deps: 'Tools check', import: 'Import', modes: 'Start chatting' }
 const CORE_STEPS: OnboardingStep[] = ['welcome', 'model', 'folder', 'modes']
 const OPTIONAL_STEPS: OnboardingStep[] = ['langs', 'deps', 'import']
 const NUMBERED = ONBOARDING_STEPS.slice(1)
 
-/** Providers the model step offers first; the rest of the presets are under "More". */
 const FEATURED = ['anthropic', 'openai', 'openrouter', 'ollama', 'lmstudio']
 
 type Mode = 'chat' | 'ospec' | 'ship' | 'boards'
@@ -54,19 +48,16 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
   const [done, setDone] = useState<Set<OnboardingStep>>(() => new Set(saved?.completedAt ? NUMBERED : NUMBERED.filter((s) => !saved?.skipped.includes(s) && ONBOARDING_STEPS.indexOf(s) < ONBOARDING_STEPS.indexOf(saved?.step ?? 'welcome'))))
   const [skipped, setSkipped] = useState<Set<OnboardingStep>>(() => new Set(saved?.skipped ?? []))
 
-  // Shared between steps: the scan picks languages, the languages decide which tools are required.
   const [scan, setScan] = useState<FolderScan | null>(null)
   const [langs, setLangs] = useState<Set<LanguageId>>(() => new Set(settings.languages))
   const [frameworks, setFrameworks] = useState<Set<string>>(new Set())
   const [deps, setDeps] = useState<DependencyReport | null>(null)
-  // How HTTPS reaches sites from here: a network that re-signs it with something untrusted stops the provider connecting.
   const [net, setNet] = useState<NetworkCheck | null>(null)
   const [netFixed, setNetFixed] = useState(false)
   const [netLater, setNetLater] = useState(false)
   const recheckNet = () => void api.network.check().then(setNet, () => undefined)
-  // The tools and network checks run as soon as setup opens, so they're usually ready by their steps.
   useEffect(() => {
-    void api.deps.list().then(setDeps).catch(() => undefined)
+    void api.deps.list().then(setDeps).catch(warned('checking dependencies'))
     recheckNet()
   }, [])
   const netChecked = (c: NetworkCheck) => {
@@ -76,7 +67,6 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
   const network = { check: net, fixed: netFixed, later: netLater, onChecked: netChecked, onLater: () => setNetLater(true), recheck: () => (setNetLater(false), recheckNet()) }
 
   const save = (patch: Partial<OnboardingState>) => {
-    // Read the settings as they are now, not as this render saw them: a save made since (the best-practice ids) must survive.
     const base: OnboardingState = useApp.getState().settings?.onboarding ?? settings.onboarding ?? { completedAt: null, skipped: [], step: 'welcome' }
     return updateSettings({ onboarding: { ...base, ...patch } })
   }
@@ -109,7 +99,6 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
   const advance = (mark: 'done' | 'skipped' = 'done') => go(nextOf(step), mark)
   const back = () => setStep(prevOf(step))
 
-  /** Leave now; whatever isn't done yet shows on the Dashboard. */
   const later = async (resumeAt: OnboardingStep = step) => {
     const left = NUMBERED.filter((s) => !done.has(s))
     await save({ step: resumeAt, skipped: [...new Set([...skipped, ...left])], cardDismissed: false })
@@ -218,7 +207,6 @@ function OnboardingDialog({ initial, saved }: { initial: OnboardingStep; saved: 
   )
 }
 
-/** Opens the first chat in the mode picked (Boards opens the Boards page). */
 async function startIn(mode: Mode): Promise<void> {
   const app = useApp.getState()
   if (mode === 'boards') return app.setPage('boards')
@@ -232,8 +220,6 @@ async function startIn(mode: Mode): Promise<void> {
     app.setPage('chat')
   }
 }
-
-// ─── Layout pieces ────────────────────────────────────────────────────────────
 
 function Pane({ n, title, lede, children, footer }: { n?: number; title: string; lede?: ReactNode; children: ReactNode; footer: ReactNode }) {
   return (
@@ -269,20 +255,15 @@ function Pill({ tone = 'neutral', children }: { tone?: 'neutral' | 'ok' | 'warn'
   return <span className={clsx('inline-flex items-center rounded-full border px-2 text-micro font-medium whitespace-nowrap', cls)}>{children}</span>
 }
 
-// ─── Steps ────────────────────────────────────────────────────────────────────
-
 interface StepProps {
   advance(mark?: 'done' | 'skipped'): void
   back(): void
   skip(): void
 }
 
-/** The network check, shared by the Model step (its notice) and the Tools check (its row). */
 interface NetworkProps {
   check: NetworkCheck | null
-  /** Trusted from here in this setup: the notice turns into a confirmation. */
   fixed: boolean
-  /** "Not now" on the Model step's notice; the Tools check still offers the fix. */
   later: boolean
   onChecked(c: NetworkCheck): void
   onLater(): void
@@ -332,7 +313,6 @@ function ModelStep({ advance, back, onLocal, network }: StepProps & { onLocal():
   const [baseUrl, setBaseUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // The provider this step made (so a second try updates it instead of adding another).
   const [made, setMade] = useState<Provider | null>(null)
   const chatModels = (p: Provider) => p.models.filter((m) => !m.embedding)
   const usable = providers.filter((p) => p.enabled && chatModels(p).length)
@@ -346,7 +326,6 @@ function ModelStep({ advance, back, onLocal, network }: StepProps & { onLocal():
   useEffect(() => {
     if (preset) setBaseUrl(preset.baseUrl)
   }, [preset])
-  // Pick a model once one is there.
   useEffect(() => {
     if (model || !usable.length) return
     const p = made && chatModels(made).length ? made : usable[0]
@@ -370,7 +349,6 @@ function ModelStep({ advance, back, onLocal, network }: StepProps & { onLocal():
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setError(msg)
-      // Refused over a certificate: check the network again so the notice above can name what re-signs it and fix it.
       if (/certificate isn’t trusted|certificate isn't trusted/i.test(msg)) network.recheck()
       await loadProviders()
     } finally {
@@ -512,8 +490,6 @@ function FolderStep({ advance, back, skip, scan, onScan }: StepProps & { scan: F
   }
   useEffect(() => {
     if (folder && !scan) void runScan(folder)
-    // Scan a folder saved earlier once, when the step opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const pick = async () => {
@@ -530,7 +506,7 @@ function FolderStep({ advance, back, skip, scan, onScan }: StepProps & { scan: F
       const sep = folder.includes('\\') ? '\\' : '/'
       for (const name of scan.subprojects) {
         const path = `${folder.replace(/[\\/]+$/, '')}${sep}${name}`
-        if (!existing.some((p) => p.folder?.toLowerCase() === path.toLowerCase())) await api.projects.create({ name, folder: path }).catch(() => undefined)
+        if (!existing.some((p) => p.folder?.toLowerCase() === path.toLowerCase())) await api.projects.create({ name, folder: path }).catch(warned('adding the project'))
       }
     }
     advance()
@@ -616,7 +592,6 @@ function LanguagesStep({
   const updateSettings = useApp((s) => s.updateSettings)
   const toast = useApp((s) => s.toast)
   const ls = useLanguageServers([...langs])
-  // Opt-in by default so first-run setup never silently spends API credits without explicit consent.
   const [library, setLibrary] = useState(false)
   const [cadence, setCadence] = useState<BestPracticeCadence>('monthly')
   const [busy, setBusy] = useState(false)
@@ -640,7 +615,6 @@ function LanguagesStep({
       if (!settings.defaultModel) toast('The best-practice library needs a model: connect one, then run setup again from Settings.', 'error')
       else {
         try {
-          // Cloth saves the library's ids itself; reload so the next step's save starts from them.
           await api.onboarding.bestPractices({ languages: [...langs], frameworks: offered.filter((f) => frameworks.has(f)), cadence })
           useApp.setState({ settings: await api.settings.get() })
           toast('Building your best-practice library in the background. It shows in Knowledge as it fills.', 'ok')
@@ -737,15 +711,6 @@ function LanguagesStep({
       </div>
     </Pane>
   )
-}
-
-/** Which programs the picked languages need (the rest stay as Settings → Dependencies marks them). */
-function requiredBy(d: Dependency, langs: Set<LanguageId>): boolean {
-  if (d.id === 'python') return langs.has('python')
-  if (d.id === 'node') return langs.has('typescript') || langs.has('javascript')
-  if (d.id === 'git') return true
-  if (d.id === 'gh') return true
-  return !d.optional
 }
 
 const DEP_HELP: Partial<Record<string, string>> = {
@@ -855,7 +820,6 @@ function ImportStep({ advance, back, skip }: StepProps) {
       .importSources()
       .then((list) => {
         setSources(list)
-        // Everything not already in Cloth starts ticked.
         setSel({
           skills: new Set(list.flatMap((s) => s.skills.filter((k) => !k.imported).map((k) => k.dir))),
           agents: new Set(list.flatMap((s) => s.agents.filter((a) => !a.imported).map((a) => a.file))),

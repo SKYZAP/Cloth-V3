@@ -1,6 +1,3 @@
-// The built-in component kit: a fixed set of components every design system has, styled only from the
-// system's tokens and tuned with typed settings (rather than free-form code like AI components).
-
 export type KitName = 'button' | 'input' | 'card' | 'badge' | 'tabs' | 'alert' | 'menu'
 export type RadiusToken = 'none' | 'sm' | 'md' | 'lg' | 'xl' | 'full'
 export type ShadowToken = 'none' | 'sm' | 'md' | 'lg'
@@ -27,7 +24,6 @@ export const DEFAULT_KIT: KitSettings = {
   menu: { radius: 'md', shadow: 'md', highlight: 'primary-soft', density: 'comfortable' }
 }
 
-/** The built-in components set to look like shadcn/ui's (new-york): calm weights, small radii, hover surfaces. */
 export const SHADCN_KIT: KitSettings = {
   button: { radius: 'md', size: 'md', weight: 500, textCase: 'none', tracking: 0, primary: 'solid', shadow: 'sm' },
   input: { radius: 'md', style: 'outline', fill: 'background', focus: 'ring', labelWeight: 500 },
@@ -138,7 +134,6 @@ export const KIT: Record<KitName, { label: string; description: string; controls
   }
 }
 
-/** Valid settings for every kit component; unknown keys and out-of-range values fall back. */
 export function sanitizeKit(raw: unknown, base: KitSettings = DEFAULT_KIT): KitSettings {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, Record<string, unknown>>) : {}
   const out = {} as Record<KitName, Record<string, unknown>>
@@ -152,14 +147,11 @@ export function sanitizeKit(raw: unknown, base: KitSettings = DEFAULT_KIT): KitS
       if (c.type === 'switch' && typeof v === 'boolean') cur[c.key] = v
       if (c.type === 'slider' && typeof v === 'number' && Number.isFinite(v)) cur[c.key] = Math.min(c.max, Math.max(c.min, Math.round(v / c.step) * c.step))
     }
-    // Floating-point steps (0.01em) drift; keep two decimals.
     for (const [k, v] of Object.entries(cur)) if (typeof v === 'number') cur[k] = Math.round(v * 100) / 100
     out[name] = cur
   }
   return out as unknown as KitSettings
 }
-
-// ─── CSS ──────────────────────────────────────────────────────────────────────
 
 const radius = (r: RadiusToken) => (r === 'none' ? '0' : `var(--radius-${r})`)
 const shadow = (s: ShadowToken) => (s === 'none' ? 'none' : `var(--shadow-${s})`)
@@ -237,7 +229,6 @@ function badgeCss(s: KitSettings['badge']): string {
   const base = `.ds-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: ${radius(s.radius)}; font-family: var(--font-sans); font-size: var(--text-caption); font-weight: ${s.weight}; text-transform: ${s.textCase}; letter-spacing: ${s.textCase === 'uppercase' ? '.04em' : '0'}; line-height: 1; white-space: nowrap; border: 1px solid var(--color-border); background: var(--color-surface-raised); color: var(--color-text-muted); }
 .ds-badge--dot::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
 `
-  // Status colours have no on- role: their text stays --color-text, the colour shows in a dot and the tint.
   const status = STATUS.map((r) => {
     const look = s.style === 'outline' ? `background: transparent; border-color: var(--color-${r}); color: var(--color-text);` : `background: ${tint(r, s.style === 'solid' ? 26 : 14)}; border-color: transparent; color: var(--color-text);`
     return `.ds-badge--${r} { ${look} }\n.ds-badge--${r}::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: var(--color-${r}); }`
@@ -309,12 +300,9 @@ export function kitComponentCss(name: KitName, kit: KitSettings): string {
   return (CSS[name] as (s: KitSettings[KitName]) => string)(kit[name])
 }
 
-/** The whole kit's styles (components.css starts with these). */
 export function kitCss(kit: KitSettings): string {
   return KIT_NAMES.map((n) => `/* ── ${KIT[n].label} (built-in) ── */\n${kitComponentCss(n, kit)}`).join('\n')
 }
-
-// ─── Specimens and usage ──────────────────────────────────────────────────────
 
 const ICON = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -375,7 +363,6 @@ export const KIT_USAGE: Record<KitName, string> = {
   menu: '<div class="ds-menu" role="menu"><button class="ds-menu__item" role="menuitem">Rename</button><div class="ds-menu__sep"></div><button class="ds-menu__item ds-menu__item--danger" role="menuitem">Delete</button></div>'
 }
 
-/** How the kit is set up, in words, for DESIGN.md. */
 export function kitMarkdown(kit: KitSettings): string[] {
   const opt = (name: KitName, key: string) => {
     const c = KIT[name].controls.find((x) => x.key === key)

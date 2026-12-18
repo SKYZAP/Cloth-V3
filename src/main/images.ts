@@ -1,3 +1,4 @@
+import { absent } from '@shared/failures'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,17 +11,10 @@ import type { SettingsService } from './core/settings'
 
 const LOCAL_IMAGE_TIMEOUT = 30 * 60_000
 let localAgent: Agent | null = null
-/** Waits as long as a local image model takes: no header or body deadline short of LOCAL_IMAGE_TIMEOUT. */
 function slowLocalAgent(): Agent {
   return (localAgent ??= new Agent({ headersTimeout: LOCAL_IMAGE_TIMEOUT, bodyTimeout: LOCAL_IMAGE_TIMEOUT }))
 }
 
-/**
- * Image generation. OpenAI and OpenAI-compatible servers use the Images API
- * (`POST /images/generations`); OpenRouter goes through pi-ai's image API (chat completions
- * with image output). Files are stored under <data>/images and served to the UI as
- * cloth-image://<id>, so chats keep a reference instead of megabytes of base64.
- */
 export const IMAGE_ID = /^img_[\w-]+$/
 
 interface ImageMeta extends GeneratedImage {
@@ -41,7 +35,6 @@ export class ImageService {
     this.dir = join(ctx.dataDir, 'images')
   }
 
-  /** The model generate_image uses: the Settings default, else the first model marked as an image model. */
   defaultModel(): ModelRef | null {
     const chosen = this.settings.get().imageModel
     if (chosen) return chosen
@@ -85,15 +78,13 @@ export class ImageService {
     return meta
   }
 
-  /** Path + type of a stored image, for the cloth-image:// protocol. */
   async file(id: string): Promise<{ file: string; mime: string } | null> {
     if (!IMAGE_ID.test(id)) return null
     try {
       const meta = JSON.parse(await readFile(join(this.dir, `${id}.json`), 'utf8')) as ImageMeta
       return existsSync(meta.file) ? { file: meta.file, mime: meta.mime } : null
     } catch {
-      // Meta missing: fall back to whichever extension exists.
-      for (const f of await readdir(this.dir).catch(() => [] as string[])) if (f.startsWith(`${id}.`) && !f.endsWith('.json')) return { file: join(this.dir, f), mime: 'image/png' }
+      for (const f of await readdir(this.dir).catch(absent<string[]>([], 'listing the images'))) if (f.startsWith(`${id}.`) && !f.endsWith('.json')) return { file: join(this.dir, f), mime: 'image/png' }
       return null
     }
   }
@@ -103,7 +94,6 @@ export class ImageService {
     const key = this.providers.apiKey(provider.id)
     const dalle = /^dall-e/i.test(ref.modelId)
     const body: Record<string, unknown> = { model: ref.modelId, prompt, n: 1 }
-    // gpt-image models always return base64 and reject response_format; DALL·E defaults to URLs.
     if (dalle) body.response_format = 'b64_json'
     if (size !== 'auto') body.size = dalle && size !== '1024x1024' ? (size === '1536x1024' ? '1792x1024' : '1024x1792') : size
     const init = {
@@ -113,8 +103,6 @@ export class ImageService {
       body: JSON.stringify(body)
     }
     const url = `${provider.baseUrl}/images/generations`
-    // A model on this PC can take minutes per picture (Qwen Image 2.1 Turbo: about 4 on a 16 GB M2 Pro), and
-    // the server answers only when it's done. Node's fetch drops a request after 5 minutes without headers.
     const res = provider.local ? await undiciFetch(url, { ...init, dispatcher: slowLocalAgent() }) : await fetch(url, init)
     const text = await res.text()
     if (!res.ok) {
@@ -122,7 +110,6 @@ export class ImageService {
       try {
         message = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? message
       } catch {
-        /* not JSON */
       }
       throw new Error(res.status === 404 ? `${provider.name} has no /images/generations endpoint (HTTP 404)` : `Image generation failed (HTTP ${res.status}): ${message}`)
     }
@@ -167,7 +154,6 @@ function sniffMime(b: Buffer): string {
   return 'image/png'
 }
 
-/** Width/height from PNG, JPEG or WebP headers (no image library needed). */
 export function imageSize(b: Buffer): { width?: number; height?: number } {
   try {
     if (b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) }
@@ -185,7 +171,6 @@ export function imageSize(b: Buffer): { width?: number; height?: number } {
       return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) }
     }
   } catch {
-    /* truncated header */
   }
   return {}
 }

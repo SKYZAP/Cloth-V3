@@ -15,7 +15,6 @@ const hasGit = (() => {
   }
 })()
 
-/** A repository with a commit on main, and a clone of it (so it has remote branches). */
 function repos(): { origin: string; clone: string; run(cwd: string, ...args: string[]): string } {
   const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString()
   const setup = (dir: string) => {
@@ -61,7 +60,6 @@ describe('git branches in the panel', () => {
     await gitCreateBranch(clone, 'try-it')
     const status = await gitStatus(clone)
     expect(status.branch).toBe('try-it')
-    // Uncommitted changes came along.
     expect(status.files.map((f) => f.path)).toEqual(['a.txt'])
 
     await gitSwitch(clone, 'main', false)
@@ -70,7 +68,6 @@ describe('git branches in the panel', () => {
     await gitSwitch(clone, 'origin/feature/login', true)
     expect((await gitStatus(clone)).branch).toBe('feature/login')
     expect(run(clone, 'rev-parse', '--abbrev-ref', '@{u}').trim()).toBe('origin/feature/login')
-    // Now it's local, the remote one isn't listed again.
     expect((await gitBranches(clone)).filter((b) => b.remote)).toEqual([])
   })
 
@@ -78,7 +75,6 @@ describe('git branches in the panel', () => {
     const { clone, run } = repos()
     await expect(gitCreateBranch(clone, 'has space')).rejects.toThrow(/can’t be a branch name/)
     await expect(gitCreateBranch(clone, 'main')).rejects.toThrow(/already a branch called main/)
-    // other changes a.txt in a commit; the same file changed here blocks the switch.
     run(clone, 'switch', '-q', '-c', 'other')
     writeFileSync(join(clone, 'a.txt'), 'other\n')
     run(clone, 'commit', '-q', '-am', 'other')

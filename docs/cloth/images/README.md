@@ -8,9 +8,9 @@ Images are saved in the data folder and shown inline in the chat.
 | File | Role |
 |---|---|
 | `src/main/images.ts` | `ImageService`: picks the model, generates (Images API or OpenRouter), stores the image and its metadata, `file(id)` |
-| `src/main/agent/chat.ts` | `imageTool()`, `imagesAvailable()` |
+| `src/main/agent/runtime.ts` | `imageTool()`, `imagesAvailable()` |
 | `src/main/index.ts` | The `cloth-image://image/<id>` protocol, serving the files |
-| `src/renderer/src/pages/Chat.tsx` and components | Image card in the transcript, viewer, Save as, Open |
+| `src/renderer/src/components/GeneratedImageCard.tsx` | Image card in the transcript, viewer, Save as, Open |
 
 ## When it's offered
 

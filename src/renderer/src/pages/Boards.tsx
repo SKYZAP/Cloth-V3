@@ -1,3 +1,4 @@
+import { recall, remember } from '@/lib/prefs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -22,7 +23,6 @@ import {
   Plus,
   Robot,
   SlidersHorizontal,
-  Tray,
   Wrench,
   X,
   ChatCircleDots,
@@ -41,43 +41,16 @@ import { api, useAsync, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { leaveDraft } from '@/lib/drafts'
 import { Badge, Button, confirmAction, Empty, Field, IconButton, Input, Modal, PageHeader, PageTitle, Segmented, Select, Spinner, Switch, Textarea } from '@/components/ui'
-import { ConfidenceMark } from './boards/HoloCard'
 import { ConfidenceRow, LinkedPrBox, TicketDetailsBox } from './boards/Details'
 import { BoardSetup } from './boards/Setup'
-import { AgentFace } from '@/components/AgentFace'
+import { inCopy, SettingRow, TicketListRow, ticketPrompt } from './boards/TicketList'
+export { ticketPrompt }
 import { MergeLedger } from '@/components/MergeLedger'
 import { BOARD_KEY_RULE, boardKeyError, normaliseBoardKey, suggestBoardKey } from '@shared/board-key'
 
-/** Set while board setup is under way, so connecting a provider doesn't end it. */
 const SETUP_KEY = 'cloth.boards.setup'
-const stored = (k: string) => {
-  try {
-    return localStorage.getItem(k)
-  } catch {
-    return null
-  }
-}
-const store = (k: string, v: string | null) => {
-  try {
-    if (v === null) localStorage.removeItem(k)
-    else localStorage.setItem(k, v)
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-/*
- * Boards: Linear-style flat issue list grouped around agent pipeline stages. Each stage moves the ticket to its mapped
- * tracker state; the planner writes requirements back into the ticket, the reviewer comments, the implementer opens a PR.
- */
-
-const STAGE_LOOK: Record<Stage, { icon: ReactNode; color: string }> = {
-  new: { icon: <Tray size={15} />, color: 'text-dim' },
-  req: { icon: <FileText size={15} />, color: 'text-skill' },
-  rev: { icon: <Eye size={15} />, color: 'text-warn' },
-  build: { icon: <Hammer size={15} />, color: 'text-agent' },
-  pr: { icon: <GitPullRequest size={15} />, color: 'text-ok' }
-}
+const stored = recall
+const store = remember
 
 const TRACKER_NAME = TRACKER_NAMES
 const TRACKER_KINDS: TrackerKind[] = ['cloth', 'plane', 'jira']
@@ -87,7 +60,6 @@ const TRACKER_TAG: Record<TrackerKind, { letter: string; className: string }> = 
   jira: { letter: 'J', className: 'bg-agent/15 text-agent' }
 }
 
-/** Cloth may change the board's tickets: a Cloth board always, a tracker when the project allows ticket updates. */
 const writesTo = (kind: TrackerKind, s: BoardProjectSettings) => kind === 'cloth' || s.trackerUpdates
 
 const GIT_MODES: { value: GitMode; label: string; hint: string }[] = [
@@ -95,9 +67,6 @@ const GIT_MODES: { value: GitMode; label: string; hint: string }[] = [
   { value: 'commit', label: 'Commit locally', hint: 'The changes are committed to a local branch per ticket. Nothing is pushed.' },
   { value: 'pr', label: 'Commit and open a PR', hint: 'The branch is pushed and a pull request opened through the GitHub CLI. Failing checks get fixed and the PR waits for you.' }
 ]
-
-/** The ticket's finished changes wait, uncommitted, in their own copy of the code (a worktree or a plain copy). */
-const inCopy = (m: string | undefined) => m === 'none' || m === 'copy'
 
 type Filter = 'all' | 'agents' | 'you'
 
@@ -130,7 +99,6 @@ export function BoardsPage() {
     }
   }
 
-  // A board with no provider starts setup, which stays open until it's finished.
   useEffect(() => {
     if (data && !data.connection && !setup) {
       store(SETUP_KEY, 'open')
@@ -347,9 +315,6 @@ function ago(at: number): string {
   return RELATIVE.format(-Math.round(s / 86400), 'day')
 }
 
-// ---- Tracker connection ----
-
-/** Open state for a header popover menu: closes on an outside click or Escape. */
 function usePopover() {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -376,7 +341,6 @@ function ProjectMenu({ overview: o, tracker, onSelect, onCreate }: { overview: B
   const { open, setOpen, ref } = usePopover()
   const current = o.projects.find((p) => p.id === o.projectId)
   const [name, setName] = useState<string | null>(null)
-  // The ticket key follows the name until the person types their own.
   const [ownKey, setOwnKey] = useState<string | null>(null)
   const taken = o.projects.map((p) => p.key)
   const key = ownKey ?? suggestBoardKey(name ?? '', taken)
@@ -551,105 +515,12 @@ function ConnectForm({ onConnected, compact, initialKind = 'cloth', current }: {
   )
 }
 
-// ---- Linear-style Ticket Row ----
-
-function TicketListRow({ ticket: t, stageText, agents, active, onOpen }: { ticket: BoardTicket; stageText: string; agents: Agent[]; active: boolean; onOpen(): void }) {
-  const look = STAGE_LOOK[t.stage]
-  const p = t.pipeline
-  const pr = p?.pr ?? t.linkedPr ?? null
-  const agentId = p ? (p.stage === 'req' ? p.agents.planner : p.stage === 'rev' ? p.agents.reviewer : p.agents.implementer) : null
-  const agent = (agentId && agents.find((a) => a.id === agentId)) || null
-  const running = p?.status === 'running' || p?.status === 'queued'
-
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-current={active ? 'true' : undefined}
-        className={clsx(
-          'grid w-full grid-cols-[100px_1fr_110px_150px_150px] items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:grid-cols-[84px_1fr_90px]',
-          active ? 'bg-elev-2' : 'hover:bg-elev/60'
-        )}
-      >
-        <span className="flex items-center gap-2 font-mono text-caption tabular-nums text-dim">
-          <span className={look.color} aria-hidden="true">{t.stage === 'pr' && stageText === 'Ready' ? <CheckCircle size={14} /> : look.icon}</span>
-          <span className="truncate">{t.key}</span>
-        </span>
-
-        <span className="min-w-0 pr-2">
-          <span className="block truncate text-ui font-medium text-fg">{t.title}</span>
-          {p?.activity && running && (
-            <span className="block truncate text-caption text-dim">{p.activity}</span>
-          )}
-        </span>
-
-        <span className="truncate text-caption text-muted">{stageText}</span>
-
-        <span className="flex min-w-0 items-center gap-1.5 font-mono text-caption text-dim mobile:hidden">
-          {pr ? (
-            <span className={clsx('truncate', pr.checks === 'fail' ? 'text-danger-hi' : pr.checks === 'pass' ? 'text-ok' : 'text-muted')}>
-              PR #{pr.number}
-            </span>
-          ) : p?.branch ? (
-            <span className="truncate">{p.branch}</span>
-          ) : (
-            <span>—</span>
-          )}
-        </span>
-
-        <span className="flex items-center justify-end gap-2 text-caption mobile:hidden">
-          {p?.pr?.confidence && <ConfidenceMark c={p.pr.confidence} />}
-          {running ? (
-            <span className="inline-flex items-center gap-1 text-agent">
-              <CircleNotch size={12} className="animate-spin motion-reduce:animate-none" />
-              <span>Working</span>
-            </span>
-          ) : p?.status === 'needsYou' ? (
-            <Badge tone="warn">Needs you</Badge>
-          ) : p?.status === 'error' ? (
-            <Badge tone="danger">Error</Badge>
-          ) : p?.status === 'paused' ? (
-            <Badge tone="dim">Paused</Badge>
-          ) : agent ? (
-            <span className="flex items-center gap-1.5 text-muted">
-              <AgentFace agent={agent} size={18} />
-              <span className="max-w-[84px] truncate">{agent.name}</span>
-            </span>
-          ) : (
-            <span className="text-dim">{t.stateName}</span>
-          )}
-        </span>
-      </button>
-    </li>
-  )
-}
-
-// ---- Ticket panel ----
-
-/** What a chat opened from a ticket starts with in its message box: the ticket, and where the agents got to. */
-export function ticketPrompt(t: BoardTicket, tracker: string): string {
-  const p = t.pipeline
-  const lines = [`Let's work on ${t.key}: ${t.title}`, ...(t.url ? [`${tracker} ticket: ${t.url}`] : [])]
-  const goal = p?.goal || t.description
-  if (goal) lines.push('', `Goal: ${goal}`)
-  if (p?.requirements.length) lines.push('', 'Requirements:', ...p.requirements.map((r) => `- ${r}`))
-  if (p?.outOfScope.length) lines.push('', 'Out of scope:', ...p.outOfScope.map((r) => `- ${r}`))
-  if (p?.pr) {
-    lines.push('', `Pull request: ${p.pr.url}${p.branch ? ` (branch ${p.branch})` : ''}`)
-    if (p.pr.checks === 'fail') lines.push(`Failing checks: ${p.pr.failing?.length ? p.pr.failing.join(', ') : 'see the PR'}`)
-  } else if (inCopy(p?.local?.mode) && p?.local?.dir && !p.local.applied) lines.push('', p.local.mode === 'copy' ? `The changes are in ${p.local.dir} (a copy of the code folder).` : `The changes are uncommitted in ${p.local.dir} (a worktree off ${p.local.base}).`)
-  else if (p?.branch) lines.push('', `Branch: ${p.branch}${p.local ? ' (local, not pushed)' : ''}`)
-  return lines.join('\n')
-}
-
 function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents, onClose, run }: { ticket: BoardTicket; tracker: string; kind: TrackerKind; settings: BoardProjectSettings; chatProjectId: string | null; agents: Agent[]; onClose(): void; run(fn: () => Promise<BoardOverview>, done?: string): Promise<void> }) {
   const p = t.pipeline
   const local = kind === 'cloth'
   const writes = writesTo(kind, settings)
   const busy = p?.status === 'running' || p?.status === 'queued'
   const ready = p?.stage === 'pr' && p.local && p.status === 'needsYou'
-  // A PR waiting for you opens on its tab; everything else on the overview.
   const [tab, setTab] = useState<PanelTab>(p?.pr && p.status === 'needsYou' ? 'pr' : 'overview')
   const open = () => void api.app.openExternal(t.url)
   const markDone = async () => {
@@ -662,16 +533,11 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
     await run(() => api.boards.deleteTicket(t.id), `Deleted ${t.key}`)
     onClose()
   }
-  // In the linked chat project when there is one (its folder and settings), else in the board's code folder.
   const openInChat = async () => {
     const chat = await attempt(() => api.chat.create({ title: `${t.key}: ${t.title}`, ...(chatProjectId ? { projectId: chatProjectId } : { workspace: settings.repo }) }))
     if (!chat) return
     leaveDraft(chat.id, ticketPrompt(t, tracker))
-    try {
-      localStorage.setItem('cloth.chat', chat.id)
-    } catch {
-      /* storage unavailable */
-    }
+    remember('cloth.chat', chat.id)
     useApp.getState().setPage('chat')
   }
   const pr = p?.pr ?? null
@@ -822,7 +688,6 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
 
 type PanelTab = 'overview' | 'details' | 'pr' | 'activity'
 
-/** The agents' pull request: its merge confidence and what each point cost, its checks and its review. */
 function PrTab({ ticket: t }: { ticket: BoardTicket }) {
   const pr = t.pipeline!.pr!
   const c = pr.confidence
@@ -852,7 +717,6 @@ function PrTab({ ticket: t }: { ticket: BoardTicket }) {
   )
 }
 
-/** The ticket's goal, editable while no agent is working on it. */
 function GoalBox({ ticket: t, editable, run }: { ticket: BoardTicket; editable: boolean; run(fn: () => Promise<BoardOverview>, done?: string): Promise<void> }) {
   const goal = t.pipeline?.goal ?? goalOf(t.description)
   const [draft, setDraft] = useState<string | null>(null)
@@ -891,7 +755,6 @@ type StepState = 'done' | 'now' | 'wait' | 'you' | 'back' | 'merge' | 'stopped'
 
 function Steps({ ticket: t, tracker, kind, settings }: { ticket: BoardTicket; tracker: string; kind: TrackerKind; settings: BoardProjectSettings }) {
   const p = t.pipeline!
-  // Where the agents' notes go: "into the Plane ticket", or nowhere outside Cloth.
   const written = writesTo(kind, settings) && kind !== 'cloth'
   const into = written ? ` into the ${tracker} ticket` : ''
   const posted = written ? ` Posted as a comment in ${tracker}.` : ''
@@ -1029,7 +892,6 @@ function AgentPicks({ value, onChange, agents }: { value: BoardAgents; onChange(
   )
 }
 
-/** One step's agent: a card that opens a themed menu (a native select's list ignores the app's colours). */
 function AgentPick({ label, dot, fallback, value, agents, onChange }: { label: string; dot: string; fallback: string; value: string | null; agents: Agent[]; onChange(id: string | null): void }) {
   const { open, setOpen, ref } = usePopover()
   const current = agents.find((a) => a.id === value)
@@ -1069,8 +931,6 @@ function AgentPick({ label, dot, fallback, value, agents, onChange }: { label: s
   )
 }
 
-// ---- Modals ----
-
 function NewTicketModal({ open, onClose, projectName, tracker, local, settings, repoGit, agents, onCreate }: { open: boolean; onClose(): void; projectName: string; tracker: string; local: boolean; settings: BoardProjectSettings; repoGit: boolean | null; agents: Agent[]; onCreate(input: { title: string; goal: string; auto: boolean; agents: BoardAgents }): Promise<void> }) {
   const end = repoGit === false ? 'leaves the changes in a copy for you to apply' : settings.git === 'pr' ? 'opens a PR' : settings.git === 'commit' ? 'commits it to a local branch' : 'leaves the changes uncommitted for you to apply'
   const [title, setTitle] = useState('')
@@ -1087,7 +947,7 @@ function NewTicketModal({ open, onClose, projectName, tracker, local, settings, 
       setPicks(settings.agents)
       setError(null)
     }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   const submit = async () => {
     if (!title.trim()) return setError('Enter a title')
     if (auto && !goal.trim()) return setError('Enter a goal: the planner writes the requirements from it')
@@ -1141,7 +1001,7 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
       setName(project?.name ?? '')
       setKey(project?.key ?? '')
     }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   const noGit = o.repoGit === false
   const renamed = !!onRename && !!name.trim() && name.trim() !== project?.name
   const rekeyed = !!onRekey && key !== project?.key
@@ -1287,18 +1147,5 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
         )}
       </div>
     </Modal>
-  )
-}
-
-/** A setting inside a card: title and hint on the left, its control on the right. */
-function SettingRow({ title, hint, children }: { title: string; hint: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 border-t border-line p-3">
-      <div className="flex-1">
-        <div className="font-semibold">{title}</div>
-        <div className="mt-0.5 text-[12.5px] leading-relaxed text-muted">{hint}</div>
-      </div>
-      {children}
-    </div>
   )
 }

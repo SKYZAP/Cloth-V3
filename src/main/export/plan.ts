@@ -38,7 +38,6 @@ export function planExport(wf: Pick<Workflow, 'nodes'>, inv: Inventory): ExportP
         web = true
         break
       case 'agent':
-        // An automation's step lists built-in tools beside your own; only your own are bundled.
         if (d.customTools !== false) for (const t of Array.isArray(d.tools) ? d.tools : enabledTools) if (!BUILTIN_NAMES.includes(String(t))) tools.add(String(t))
         if (Array.isArray(d.tools) && d.tools.some((t) => t === 'web_search' || t === 'web_fetch')) web = true
         if (Array.isArray(d.servers) && d.servers.length) warnings.push(`Agent ${label(n)} uses MCP servers, which an exported app doesn't include; it runs without them`)

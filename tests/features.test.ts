@@ -51,8 +51,9 @@ describe('custom tools', () => {
     services.custom.create({ name: 'ping_tool', description: 'x', kind: 'javascript', params: [], config: { code: 'return "pong"' } })
     const deps = { rag: services.rag, skills: services.skills, web: services.web, custom: services.custom }
     const names = (scope: Parameters<typeof buildTools>[1]) => buildTools(deps, scope).map((t) => t.name)
-    expect(names({ collectionIds: [], skillsEnabled: false, workspace: null })).toEqual(['ping_tool'])
-    expect(names({ collectionIds: [], skillsEnabled: true, webEnabled: true, customTools: false, workspace: null })).toEqual(['web_search', 'web_fetch', 'skill_list', 'skill_use'])
+    const modeling = ['sculta_eval', 'sculta_inspect', 'sculta_tx', 'sculta_export']
+    expect(names({ collectionIds: [], skillsEnabled: false, workspace: null })).toEqual(['run_script', ...modeling, 'ping_tool'])
+    expect(names({ collectionIds: [], skillsEnabled: true, webEnabled: true, customTools: false, workspace: null })).toEqual(['web_search', 'web_fetch', 'skill_list', 'skill_use', ...modeling])
     expect(describeBuiltins().map((b) => b.name)).toContain('grep')
   })
 })
@@ -141,7 +142,6 @@ describe('example knowledge', () => {
   it('seeds the bundled docs once and makes them searchable', async () => {
     const { services } = makeServices()
     await services.examples.seedIfNeeded()
-    // Ingestion is queued; wait for the queue to drain.
     for (let i = 0; i < 100 && services.rag.listCollections()[0]?.docCount !== services.examples.files().length; i++) await new Promise((r) => setTimeout(r, 50))
     const col = services.rag.listCollections()[0]
     expect(col.name).toBe('Cloth examples')
@@ -165,10 +165,8 @@ describe('example knowledge', () => {
     const hash = services.settings.get().examplesHash
     expect(hash).toMatch(/^[a-f0-9]{40}$/)
     const load = vi.spyOn(services.examples, 'load')
-    // The same bundle as last time: nothing to do.
     await services.examples.seedIfNeeded()
     expect(load).not.toHaveBeenCalled()
-    // A release changed the docs: they are loaded again, once.
     services.settings.update({ examplesHash: 'an older release' })
     await services.examples.seedIfNeeded()
     expect(load).toHaveBeenCalledTimes(1)

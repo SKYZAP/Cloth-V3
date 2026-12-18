@@ -4,11 +4,10 @@ import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import type { McpClientConfig } from '@shared/types'
 import { STATE, aboutOf, type ExternalServers } from './ExternalServers'
 import { ServerDrawer } from './ServerDrawer'
+import { plural } from '@shared/text'
 
 type Group = 'needs' | 'ready' | 'off'
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-/** What a server is doing, in a few words, and which section it belongs in. */
 export function stateOf(c: McpClientConfig, servers: ExternalServers): { short: string; tone: 'ok' | 'warn' | 'bad' | 'dim'; group: Group; dot: string } {
   if (!c.enabled) return { short: 'Off', tone: 'dim', group: 'off', dot: 'bg-line-strong' }
   const state = servers.stateOf(c)
@@ -33,11 +32,6 @@ export function toolsOf(c: McpClientConfig, servers: ExternalServers) {
   return st?.state === 'ready' ? st.tools : (st?.knownTools ?? [])
 }
 
-/**
- * Layout C's servers view: on the left, whether other apps can use Cloth (`top`) above a list of every server
- * Cloth's chats use, the ones that need the user first; on the right, always, the details of the picked server
- * (the first one until the user picks). One search finds servers by name or description and by their tools.
- */
 export function ServerBoard({ servers, selected, onSelect, top }: { servers: ExternalServers; selected: string | null; onSelect(id: string | null): void; top?: ReactNode }) {
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
@@ -48,9 +42,7 @@ export function ServerBoard({ servers, selected, onSelect, top }: { servers: Ext
   const shown = all
     .map((m) => ({ ...m, hits: q ? m.tools.filter((t) => t.name.toLowerCase().includes(q)).map((t) => t.name) : [] }))
     .filter((m) => !q || m.c.name.toLowerCase().includes(q) || m.about.toLowerCase().includes(q) || m.hits.length > 0)
-  // The sidebar always shows a server: the picked one, else the first in the list.
   const open = (selected ? servers.configs.find((c) => c.id === selected) : undefined) ?? all[0]?.c
-  // A server that was removed lets the sidebar fall back to the first one.
   useEffect(() => {
     if (selected && !servers.configs.some((c) => c.id === selected)) onSelect(null)
   }, [selected, servers.configs, onSelect])
@@ -116,7 +108,6 @@ export function ServerBoard({ servers, selected, onSelect, top }: { servers: Ext
 
 type Match = { c: McpClientConfig; tools: { name: string }[]; hits: string[]; about: string; look: ReturnType<typeof stateOf> }
 
-/** One server as a row: dot, name and what it does, Local or Web, its state, and how many tools it gives. */
 function ServerLine({ m, selected, onPick }: { m: Match; selected: boolean; onPick(): void }) {
   const { c, look } = m
   return (

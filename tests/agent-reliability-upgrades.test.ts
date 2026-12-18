@@ -67,7 +67,6 @@ describe('agent reliability upgrades', () => {
     expect(entries[0]!.tools.map((t) => t.name)).toContain('browser_console_messages')
     expect(entries[0]!.tools.map((t) => t.name)).toContain('browser_evaluate')
 
-    // Even an unmatched query on a named server falls back to listing its tools instead of empty
     const fallback = await mcp.discover([serverId], {
       query: 'zzznonexistent',
       server: 'playwright',

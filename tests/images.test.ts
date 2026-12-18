@@ -8,8 +8,8 @@ import type { ToolTrace } from '../src/shared/types'
 import { imageSize } from '../src/main/images'
 import { isImageModelId } from '../src/main/providers/providers'
 import { makeServices } from './helpers'
+import { wait } from '@shared/time'
 
-// A real 3×2 PNG (red pixels).
 const PNG_3x2 = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEklEQVR4nGP4z8DAwMDAwMAAABAAAf/NSW5aAAAAAElFTkSuQmCC'
 
 const requests: Record<string, unknown>[] = []
@@ -53,8 +53,6 @@ afterEach(() => {
   faux = null
 })
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
 describe('image generation', () => {
   it('detects image models by id and reads PNG dimensions', () => {
     for (const id of ['gpt-image-1', 'dall-e-3', 'black-forest-labs/flux.2-pro', 'google/gemini-2.5-flash-image', 'stabilityai/sdxl-turbo']) expect(isImageModelId(id)).toBe(true)
@@ -76,7 +74,6 @@ describe('image generation', () => {
     expect(await services.images.file(img.id)).toMatchObject({ mime: 'image/png' })
     expect(await services.images.file('../../etc/passwd')).toBeNull()
 
-    // DALL·E needs base64 requested explicitly and uses its own landscape size.
     await services.images.generate({ prompt: 'wide', size: '1536x1024', model: { providerId: p.id, modelId: 'dall-e-3' } })
     expect(requests.at(-1)).toMatchObject({ model: 'dall-e-3', response_format: 'b64_json', size: '1792x1024' })
   })

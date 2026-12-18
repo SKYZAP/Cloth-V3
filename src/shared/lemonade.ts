@@ -1,11 +1,5 @@
 import type { LemonadeModel } from './types'
 
-/**
- * What Cloth can do with a Lemonade Server model. Lemonade serves many kinds of model; only chat, embedding and
- * image-generation models belong in Cloth's model lists. Rerankers are used by Knowledge search while loaded
- * (straight from Lemonade, not as a provider model). Speech, video, classification and upscaling models have no use
- * in Cloth yet: they're listed on Models › Local but never offered as chat or image models.
- */
 export type LemonadeRole = 'chat' | 'embedding' | 'image' | 'reranking' | 'other'
 
 const OTHER_LABELS = ['transcription', 'realtime-transcription', 'tts', 'speech', 'audio', 'classification', 'upscaling', 'video']
@@ -20,13 +14,8 @@ export function lemonadeRole(m: Pick<LemonadeModel, 'id' | 'labels' | 'recipe'>)
   return 'chat'
 }
 
-/**
- * The id Lemonade lists a model under. Models you add are registered as `user.<name>`, but Lemonade's model list
- * (and so Cloth's) drops the `user.` prefix; load and pull take either.
- */
 export const lemonadeListId = (name: string): string => name.replace(/^user\./, '')
 
-/** A short line on what Cloth uses a loaded non-chat model for. */
 export const LEMONADE_ROLE_USE: Record<Exclude<LemonadeRole, 'chat'>, string> = {
   embedding: 'Knowledge can use it to embed documents: pick it as a collection’s embedding model.',
   image: 'Chats and Models › Library › Generate an image can make pictures with it.',
@@ -34,15 +23,9 @@ export const LEMONADE_ROLE_USE: Record<Exclude<LemonadeRole, 'chat'>, string> = 
   other: 'Cloth doesn’t use this kind of model yet. Other apps can call it through Lemonade’s API.'
 }
 
-/**
- * Smallest context a Cloth chat works in. Its instructions and tools take ~13K tokens before the first message, and
- * each reply is capped at the window minus the prompt minus a 4K safety margin (pi-ai's clampMaxTokensToContext),
- * so below ~24K a reply gets a handful of tokens, or just one, and stops without an error.
- */
 export const CHAT_MIN_CONTEXT = 24576
 export const CHAT_MIN_CONTEXT_HINT = 'Too small for Cloth’s chats: their instructions and tools take about 13K tokens, so replies get cut off after a word or two. Use 32K.'
 
-/** Structured llama.cpp flags stored inside Lemonade's `llamacpp_args` string. */
 export interface LemonadeLlamaArgs {
   flashAttention: boolean
   kvQuant: 'f16' | 'q8_0' | 'q4_0'
@@ -52,11 +35,9 @@ export interface LemonadeLlamaArgs {
   topK?: number
   minP?: number
   reasoningPreserve: boolean
-  /** Remaining unrecognized flags preserved verbatim (excluding Lemonade-owned router flags). */
   extra: string
 }
 
-/** Flags owned by Lemonade's router that must not be passed in `llamacpp_args`. */
 const RESTRICTED_VALUE_FLAGS = new Set(['-m', '--model', '--port', '--ctx-size', '-c', '-ngl', '--n-gpu-layers', '--mmproj', '--host'])
 const RESTRICTED_BOOL_FLAGS = new Set(['--jinja'])
 
@@ -89,7 +70,6 @@ function quoteArg(token: string): string {
   return /\s/.test(token) ? `"${token.replace(/"/g, '\\"')}"` : token
 }
 
-/** Parse Lemonade's `llamacpp_args` string into structured inspector controls + preserved extra flags. */
 export function parseLemonadeLlamaArgs(raw: string | undefined | null): LemonadeLlamaArgs {
   const tokens = tokenizeArgs(raw ?? '')
   const out: LemonadeLlamaArgs = {
@@ -178,7 +158,6 @@ export function parseLemonadeLlamaArgs(raw: string | undefined | null): Lemonade
   return out
 }
 
-/** Serialize structured llama.cpp options into a clean `llamacpp_args` string safe for Lemonade's router. */
 export function buildLemonadeLlamaArgs(opts: Partial<LemonadeLlamaArgs>): string {
   const parts: string[] = []
   if (opts.flashAttention === false) parts.push('-fa', 'off')
@@ -205,13 +184,11 @@ export function buildLemonadeLlamaArgs(opts: Partial<LemonadeLlamaArgs>): string
   return parts.join(' ').trim()
 }
 
-/** Whether a repo id, filename, or quant name indicates a PrismML ternary model (`PTQ1_0` / `PQ2_0`). */
 export function isPrismTernaryRef(text: string | null | undefined): boolean {
   if (!text) return false
   return /(?:^|\/)prism-ml\/|\bPTQ1_0\b|\bPQ2_0\b|ternary[-_ ]?bonsai/i.test(text)
 }
 
-/** Build a valid Lemonade `user.<name>` model id from a human-readable model or file name. */
 export function lemonadeUserModelName(raw: string): string {
   const stripped = raw
     .trim()

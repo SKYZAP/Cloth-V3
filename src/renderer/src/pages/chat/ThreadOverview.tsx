@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import {
   ArrowLeft,
@@ -17,9 +17,11 @@ import {
   WarningCircle,
   X
 } from '@phosphor-icons/react'
+import { warned } from '@shared/failures'
 import type { ChatSession, ChatSetup, McpClientStatus, UiMessage } from '@shared/types'
 import type { PanelTab } from '@shared/panel-stack'
 import { api, useEvent } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
 import { useApp } from '@/lib/store'
 import { chatAgents } from '@/lib/workbar'
 import { useCapabilities, k } from './Setup'
@@ -38,10 +40,6 @@ interface ThreadOverviewProps {
   onOpenTab(tab: PanelTab): void
 }
 
-/**
- * Overview Concept #1 ("Atelier Floating Popover") implemented for both
- * floating HUD (`pinned={false}`) and docked Right Inspector tab (`pinned={true}`).
- */
 export function ThreadOverview({
   session,
   messages,
@@ -60,11 +58,11 @@ export function ThreadOverview({
   const [seeAllArtifacts, setSeeAllArtifacts] = useState(false)
 
   const loadMeta = useCallback(() => {
-    void api.chat.setup(session.id).then(setSetup, () => undefined)
-    void api.mcp.clients().then(setClients, () => undefined)
+    void api.chat.setup(session.id).then(setSetup, warned('loading chat setup'))
+    void api.mcp.clients().then(setClients, warned('loading mcp clients'))
   }, [session.id])
 
-  useEffect(() => {
+  useSyncEffect(() => {
     loadMeta()
   }, [loadMeta, session.updatedAt])
 
@@ -132,7 +130,6 @@ export function ThreadOverview({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden text-fg" aria-label="Thread Overview">
-      {/* Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2.5">
         <div className="flex items-center gap-2">
           <h2 className="text-[12.5px] font-semibold tracking-tight text-fg">Overview</h2>
@@ -176,7 +173,6 @@ export function ThreadOverview({
         </div>
       </div>
 
-      {/* 2-Pane Slide Viewport */}
       <div className="min-h-0 flex-1 overflow-hidden">
         <div
           className={clsx(
@@ -184,9 +180,7 @@ export function ThreadOverview({
             slideSetup && '-translate-x-1/2'
           )}
         >
-          {/* Pane 0: Main Overview */}
           <div className="flex h-full w-1/2 shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5 [&>*]:shrink-0">
-            {/* Review Card */}
             <button
               type="button"
               onClick={() => openAndDismiss('git')}
@@ -213,7 +207,6 @@ export function ThreadOverview({
               </div>
             </button>
 
-            {/* Quick Navigation Stack */}
             <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
               <button
                 type="button"
@@ -266,7 +259,6 @@ export function ThreadOverview({
               </button>
             </div>
 
-            {/* Subagents Accordion */}
             <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
               <button
                 type="button"
@@ -326,7 +318,6 @@ export function ThreadOverview({
               )}
             </div>
 
-            {/* Background Tasks Accordion */}
             <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
               <button
                 type="button"
@@ -387,7 +378,6 @@ export function ThreadOverview({
               )}
             </div>
 
-            {/* Artifacts Accordion */}
             <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
               <button
                 type="button"
@@ -449,7 +439,6 @@ export function ThreadOverview({
             </div>
           </div>
 
-          {/* Pane 1: Setup & Extensions Snapshot */}
           <div className="flex h-full w-1/2 shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5 [&>*]:shrink-0">
             <button
               type="button"

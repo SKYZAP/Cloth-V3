@@ -64,7 +64,6 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     const all = runs.list()
     expect(all.map((r) => r.builtin)).toEqual(expect.arrayContaining(PINNED_BUILTINS))
     expect(all.some((r) => r.builtin === 'qwen4-35b-a3b')).toBe(false)
-    // Models are downloadable only (not packaged on disk)
     for (const r of all) expect(r.modelPath).toBeNull()
 
     const b2 = all.find((r) => r.builtin === 'bonsai-2-27b')!
@@ -78,12 +77,10 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(b25Mtp.args.join(' ')).toContain('--spec-type draft-mtp')
     expect(b25Mtp.args.join(' ')).toContain('--spec-draft-sampling probabilistic')
 
-    // If an older non-MTP Bonsai 2.5 file is loaded, MTP flags are stripped cleanly so llama-server won't crash.
     const b25Plain = buildCommand({ ...b25, modelPath: '/m/Ternary-Bonsai-2.5-27B-PQ2_0.gguf' }, '/bin/llama-server')
     expect(b25Plain.args).not.toContain('--spec-type')
     expect(b25Plain.args).not.toContain('draft-mtp')
 
-    // Featured list exposes Bonsai 2.5 & Bonsai 2 (prism, pinned) + Qwen 4 35B (lemonade, featured with tuned args).
     const featured = runs.featuredModels()
     expect(featured.map((f) => [f.id, f.backend, f.pinned])).toEqual([
       ['bonsai-2.5-27b', 'prism', true],
@@ -101,16 +98,13 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
   it('self-heals stale missing modelPath (Bonsai 2 deleted HF cache) and detects models inside repo subfolders', () => {
     const { runs, s, dataDir } = makeRuns()
     const b2 = runs.list().find((r) => r.builtin === 'bonsai-2-27b')!
-    // Simulate local Cloth-dev DB pointing at an emptied Hugging Face snapshot folder
     s.ctx.db
       .prepare('UPDATE runners SET config = ? WHERE id = ?')
       .run(JSON.stringify({ ...b2, modelPath: join(dataDir, 'gone', 'Ternary-Bonsai-2-27B-PQ2_0.gguf') }), b2.id)
 
-    // autofill() clears the dead path so UI offers "Download now" instead of "Model file not found"
     const healed = runs.list().find((r) => r.builtin === 'bonsai-2-27b')!
     expect(healed.modelPath).toBeNull()
 
-    // Placing a downloaded Bonsai 2.5 file inside <dataDir>/models/<owner>__<repo>/ is auto-detected
     const b25Dir = join(dataDir, 'models', 'prism-ml__Ternary-Bonsai-2.5-27B-GGUF')
     mkdirSync(b25Dir, { recursive: true })
     const b25Model = join(b25Dir, 'Ternary-Bonsai-2.5-27B-PQ2_0.gguf')
@@ -169,7 +163,6 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(String(registered[0].recipeOptions?.llamacpp_args)).toContain('-fa on -ctk q8_0 -ctv q8_0')
     expect(String(registered[0].recipeOptions?.llamacpp_args)).toContain('--temp 0.7')
 
-    // Legacy standard runner removed; PrismML Bonsai 2 & 2.5 remain pinned.
     const remaining = runs.list()
     expect(remaining.some((r) => r.id === custom.id)).toBe(false)
     expect(remaining.some((r) => r.builtin === 'bonsai-2-27b')).toBe(true)

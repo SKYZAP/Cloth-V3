@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useState } from 'react'
 import { useSetupNav } from './setupNav'
 import { PlansPanel } from './PlansPanel'
@@ -10,7 +11,6 @@ import { OpenSpecPanel } from './OpenSpec'
 export type SpecMode = 'plans' | 'ship' | 'openspec'
 const KEY = 'cloth.chat.specMode'
 
-/** The mode the chat is running, if it's running one of them. */
 function runningMode(session: Pick<ChatSession, 'workflow' | 'openspec'>): SpecMode | null {
   if (session.openspec && session.openspec.step !== 'done') return 'openspec'
   if (session.workflow && session.workflow.stage !== 'done') return 'ship'
@@ -26,30 +26,20 @@ function savedMode(): SpecMode {
   }
 }
 
-/**
- * The side panel's Documents tab: the plans Plan mode saved, Spec → Ship's documents, or the folder's OpenSpec changes.
- * It follows the mode the chat is running (and a plan opened from the chat); otherwise it shows the one picked last.
- */
 export function SpecTab({ session, messages, visible }: { session: ChatSession; messages: UiMessage[]; visible: boolean }) {
   const running = runningMode(session)
   const [mode, setMode] = useState<SpecMode>(() => running ?? savedMode())
-  // Starting (or switching to) a mode brings its view up.
   useEffect(() => {
     if (running) setMode(running)
   }, [running, session.id])
-  // A plan opened from its box in the chat.
   const planReq = useSetupNav((n) => n.plan)
   useEffect(() => {
     if (planReq) setMode('plans')
-  }, [planReq?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [planReq?.seq])
   const plansVersion = messages.filter((m) => m.blocks?.some((b) => b.type === 'tool' && b.trace.name === 'present_plan')).length
   const pick = (m: SpecMode) => {
     setMode(m)
-    try {
-      localStorage.setItem(KEY, m)
-    } catch {
-      /* storage unavailable */
-    }
+    remember(KEY, m)
   }
   return (
     <div className="flex h-full min-h-0 flex-col">

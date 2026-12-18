@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
@@ -20,7 +22,6 @@ interface PickRequest {
 
 const LAST_DIR = 'cloth.pickerDir'
 
-/** Phone stand-ins for the desktop's native dialogs: a browser for the PC's folders, and a full-screen image viewer. */
 export function MobileHosts() {
   const [pick, setPick] = useState<PickRequest | null>(null)
   const [image, setImage] = useState<string | null>(null)
@@ -69,7 +70,7 @@ function FolderPicker({ req, onDone }: { req: PickRequest; onDone(paths: string[
   const [chosen, setChosen] = useState<string[]>([])
   useBackHandler(true, () => (listing ? go(listing.parent) : onDone([])))
 
-  useEffect(() => void api.remote.roots().then(setRoots).catch(() => undefined), [])
+  useEffect(() => void api.remote.roots().then(setRoots).catch(warned('listing folders')), [])
   useEffect(() => {
     if (!path) return setListing(null)
     let live = true
@@ -80,11 +81,7 @@ function FolderPicker({ req, onDone }: { req: PickRequest; onDone(paths: string[
       .then((l) => {
         if (!live) return
         setListing(l)
-        try {
-          localStorage.setItem(LAST_DIR, l.path)
-        } catch {
-          /* storage unavailable */
-        }
+        remember(LAST_DIR, l.path)
       })
       .catch((err) => live && (setError(err instanceof Error ? err.message : String(err)), setListing(null)))
       .finally(() => live && setLoading(false))
