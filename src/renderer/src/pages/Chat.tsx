@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Archive, ArrowCounterClockwise, ArrowElbowDownRight, CaretRight, ClockCountdown, Export, FolderPlus, FolderSimple, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
+import { Archive, ArrowElbowDownRight, ClockCountdown, Export, FolderPlus, FolderSimple, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import type { ChatSession } from '@shared/types'
 import { api } from '@/lib/api'
@@ -51,7 +51,6 @@ export function ChatPage() {
   const open = useThreads((s) => s.mobileOpen)
   const filter = useThreads((s) => s.filter)
   const collapsedArr = useThreads((s) => s.collapsed)
-  const archivedOpen = useThreads((s) => s.archivedOpen)
   const editing = useThreads((s) => s.projectDialog)
 
   const load = useThreads((s) => s.load)
@@ -61,7 +60,6 @@ export function ChatPage() {
   const setOpen = useThreads((s) => s.setMobileOpen)
   const setFilter = useThreads((s) => s.setFilter)
   const setCollapsedKey = useThreads((s) => s.setCollapsed)
-  const setArchivedOpen = useThreads((s) => s.setArchivedOpen)
   const openProjectDialog = useThreads((s) => s.openProjectDialog)
   const closeProjectDialog = useThreads((s) => s.closeProjectDialog)
   const create = useThreads((s) => s.create)
@@ -141,7 +139,6 @@ export function ChatPage() {
   }, [])
   const known = new Set(projects.map((p) => p.id))
   const listed = shown.filter((s) => !s.archivedAt)
-  const archivedChats = shown.filter((s) => !!s.archivedAt)
   const listedIds = new Set(listed.map((s) => s.id))
   const jobParent = (s: ChatSession) => (s.origin?.kind === 'job' && listedIds.has(s.origin.parentId) ? s.origin.parentId : null)
   const jobsOf = new Map<string, ChatSession[]>()
@@ -176,9 +173,7 @@ export function ChatPage() {
         icon: <FolderSimple size={15} />,
         entries: [...projects, null].map((p): MenuEntry => ({ kind: 'item', label: p?.name ?? 'No project', icon: p ? <FolderSimple size={15} weight="fill" style={{ color: p.color }} /> : <X size={13} />, checked: (p?.id ?? null) === here, run: () => void ((p?.id ?? null) !== here && moveTo(c, p?.id ?? null)) }))
       },
-      c.archivedAt
-        ? { kind: 'item', label: 'Unarchive', icon: <ArrowCounterClockwise size={15} />, run: () => void archive(c.id, false) }
-        : { kind: 'item', label: 'Archive', icon: <Archive size={15} />, hint: c.id === activeId && !isMobile ? 'Ctrl+E' : undefined, run: () => void archive(c.id, true) },
+      { kind: 'item', label: 'Archive', icon: <Archive size={15} />, hint: c.id === activeId && !isMobile ? 'Ctrl+E' : undefined, run: () => void archive(c.id, true) },
       { kind: 'item', label: 'Export chat…', icon: <Export size={15} />, run: () => void exportChats([c.id], c.title) },
       { kind: 'sep' },
       { kind: 'confirm', label: 'Delete…', icon: <Trash size={15} />, question: `“${c.title}” and its messages are deleted. This can’t be undone.`, confirmLabel: 'Delete chat', run: () => void destroy(c.id) }
@@ -278,8 +273,6 @@ export function ChatPage() {
   )
   const row = (s: ChatSession, nested: boolean, job = false) => {
     const on = s.id === activeId
-    const archived = !!s.archivedAt
-    const project = archived && s.projectId ? projects.find((p) => p.id === s.projectId) : undefined
     const drop = drag?.target && (drag.target.before === s.id ? 'before' : drag.target.after === s.id ? 'after' : null)
     if (renaming === s.id)
       return (
@@ -306,8 +299,8 @@ export function ChatPage() {
         aria-current={on && side ? 'true' : undefined}
         aria-haspopup="menu"
         title={s.title}
-        data-chat-row={archived || job ? undefined : s.id}
-        data-group={archived || job ? undefined : groupOf(s)}
+        data-chat-row={job ? undefined : s.id}
+        data-group={job ? undefined : groupOf(s)}
         onClick={() => !dragged.current && (setActiveId(s.id), setOpen(true))}
         onPointerEnter={() => prefetchChat(s.id)}
         onFocus={() => prefetchChat(s.id)}
@@ -333,10 +326,7 @@ export function ChatPage() {
         {drop && <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-crimson-hi shadow-[0_0_10px_var(--color-crimson)]', drop === 'before' ? '-top-px' : '-bottom-px')} />}
         {job && <ArrowElbowDownRight size={12} aria-label="Background job" className="-ml-1 shrink-0 text-dim" />}
         {running.has(s.id) && <span className="animate-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-info" title="Working" />}
-        <span className={clsx('min-w-0 flex-1 truncate text-ui mobile:text-body', on && side && 'font-medium', archived && !on && 'text-dim')}>
-          {s.title}
-          {project && <span className="text-dim"> · {project.name}</span>}
-        </span>
+        <span className={clsx('min-w-0 flex-1 truncate text-ui mobile:text-body', on && side && 'font-medium')}>{s.title}</span>
         {(() => {
           const attn = attentionCountFor(runtimeApprovals, runtimeQuestions, s.id)
           return attn > 0 ? (
@@ -348,20 +338,9 @@ export function ChatPage() {
             </span>
           ) : null
         })()}
-        {archived ? (
-          <>
-            <RowAction label="Unarchive" onClick={() => void archive(s.id, false)}>
-              <ArrowCounterClockwise size={14} />
-            </RowAction>
-            <RowAction label="Delete chat" danger onClick={() => void remove(s.id)}>
-              <Trash size={14} />
-            </RowAction>
-          </>
-        ) : (
-          <RowAction label={isMobile ? 'Archive chat' : 'Archive chat (Ctrl+E)'} onClick={() => void archive(s.id, true)}>
-            <Archive size={14} />
-          </RowAction>
-        )}
+        <RowAction label={isMobile ? 'Archive chat' : 'Archive chat (Ctrl+E)'} onClick={() => void archive(s.id, true)}>
+          <Archive size={14} />
+        </RowAction>
       </div>
     )
   }
@@ -450,28 +429,7 @@ export function ChatPage() {
         ) : (
           loose.map((s) => rows(s, false))
         )}
-        {archivedChats.length > 0 && (
-          <div className="mt-1.5 border-t border-line pt-1.5">
-            <button
-              onClick={() => setArchivedOpen(!archivedOpen)}
-              aria-expanded={!!filter || archivedOpen}
-              className="flex h-8 w-full items-center gap-1.5 rounded-[8px] px-2 text-left text-ui font-medium text-dim transition-colors hover:bg-elev hover:text-muted"
-            >
-              <CaretRight size={11} className={clsx('shrink-0 transition-transform', (filter || archivedOpen) && 'rotate-90')} />
-              <Archive size={14} className="shrink-0" />
-              <span className="flex-1">Archived</span>
-              <span className="text-micro tabular-nums">{archivedChats.length}</span>
-            </button>
-            <AnimatePresence initial={false}>
-              {(!!filter || archivedOpen) && (
-                <motion.div key="archived" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 38 }} className="overflow-hidden">
-                  {archivedChats.map((s) => row(s, false))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        )}
-        {loaded && !sessions.length && !projects.length && <div className="p-4 text-center text-caption text-dim">No chats yet</div>}
+        {loaded && !listed.length && !projects.length && <div className="p-4 text-center text-caption text-dim">No chats yet</div>}
       </ListPane>
       )}
       {isMobile && menu && <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={() => setMenu(null)} />}

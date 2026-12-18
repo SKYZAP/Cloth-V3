@@ -1,3 +1,6 @@
+import { useRef, useState } from 'react'
+import { warned } from '@shared/failures'
+import { useSyncEffect } from './hooks'
 import type { Page } from './store'
 
 export const PAGE_LOADERS = {
@@ -21,10 +24,57 @@ export const PAGE_LOADERS = {
   settings: () => import('@/pages/Settings')
 } satisfies Record<Page, () => Promise<unknown>>
 
-const preloaded = new Set<Page>()
+const loaded = new Set<Page>(['chat'])
+const pending = new Map<Page, Promise<void>>()
+
+export function isPageLoaded(page: Page): boolean {
+  return loaded.has(page)
+}
+
+export function ensurePageLoaded(page: Page): Promise<void> {
+  if (loaded.has(page)) return Promise.resolve()
+  const existing = pending.get(page)
+  if (existing) return existing
+  const promise = PAGE_LOADERS[page]()
+    .then(() => {
+      loaded.add(page)
+      pending.delete(page)
+    })
+    .catch((err) => {
+      pending.delete(page)
+      throw err
+    })
+  pending.set(page, promise)
+  return promise
+}
 
 export function preloadPage(page: Page): void {
-  if (preloaded.has(page)) return
-  preloaded.add(page)
-  void PAGE_LOADERS[page]().catch(() => preloaded.delete(page))
+  void ensurePageLoaded(page).catch(warned('preloading page'))
+}
+
+export function preloadPages(pages: readonly Page[]): void {
+  for (const page of pages) preloadPage(page)
+}
+
+export function useResolvedPage(page: Page): Page {
+  const [shown, setShown] = useState<Page>(page)
+  const seq = useRef(0)
+
+  useSyncEffect(() => {
+    const id = ++seq.current
+    if (page === 'chat' || isPageLoaded(page)) {
+      setShown(page)
+      return
+    }
+    void ensurePageLoaded(page).then(
+      () => {
+        if (seq.current === id) setShown(page)
+      },
+      () => {
+        if (seq.current === id) setShown(page)
+      }
+    )
+  }, [page])
+
+  return shown
 }

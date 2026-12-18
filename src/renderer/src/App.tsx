@@ -6,7 +6,8 @@ import { useApp, type Page } from './lib/store'
 import { useHarness } from './lib/harness'
 import { useThreads } from './lib/threads'
 import { prefetchChat } from './lib/chatCache'
-import { PAGE_LOADERS } from './lib/preload'
+import { setCache } from './lib/cache'
+import { PAGE_LOADERS, useResolvedPage } from './lib/preload'
 import { useEvent, api } from './lib/api'
 import { useChatRuntimeBridge } from './lib/chatRuntime'
 import type { McpStatus } from '@shared/types'
@@ -52,16 +53,17 @@ export function App() {
 }
 
 export function PageContent({ page }: { page: Page }) {
-  const [chatMounted, setChatMounted] = useState(page === 'chat')
+  const shownPage = useResolvedPage(page)
+  const [chatMounted, setChatMounted] = useState(page === 'chat' || shownPage === 'chat')
   useEffect(() => {
-    if (page === 'chat' && !chatMounted) setChatMounted(true)
-  }, [page, chatMounted])
+    if ((page === 'chat' || shownPage === 'chat') && !chatMounted) setChatMounted(true)
+  }, [page, shownPage, chatMounted])
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {chatMounted && (
-          <div className={clsx('h-full w-full', page !== 'chat' && 'hidden')}>
+          <div className={clsx('h-full w-full', shownPage !== 'chat' && 'hidden')}>
             <ErrorBoundary resetKey="chat" label="chat">
               <Suspense fallback={null}>
                 <ChatPage />
@@ -69,27 +71,33 @@ export function PageContent({ page }: { page: Page }) {
             </ErrorBoundary>
           </div>
         )}
-        {page !== 'chat' && (
-          <ErrorBoundary resetKey={page} label="page">
-            <Suspense fallback={<PageSkeleton />}>
+        {shownPage !== 'chat' && (
+          <ErrorBoundary resetKey={shownPage} label="page">
+            <Suspense
+              fallback={
+                <div className={clsx('h-full w-full', !isMobile && 'atelier-pane overflow-hidden bg-bg')}>
+                  <PageSkeleton />
+                </div>
+              }
+            >
               <div className={clsx('h-full w-full', !isMobile && 'atelier-pane overflow-hidden bg-bg')}>
-                {page === 'inbox' && <InboxPage />}
-                {page === 'dashboard' && <DashboardPage />}
-                {page === 'boards' && <BoardsPage />}
-                {page === 'swatches' && <SwatchesPage />}
-                {page === 'knowledge' && <KnowledgePage />}
-                {page === 'memories' && <MemoriesPage />}
-                {page === 'arena' && <EvalsPage view="arena" />}
-                {page === 'evals' && <EvalsPage view="suite" />}
-                {page === 'skills' && <SkillsPage />}
-                {page === 'agents' && <AgentsPage />}
-                {page === 'tools' && <ToolsPage />}
-                {page === 'workflows' && <WorkflowsPage />}
-                {page === 'providers' && <LibraryPage />}
-                {page === 'run' && <LocalPage />}
-                {page === 'mcp' && <McpPage />}
-                {page === 'design' && <DesignPage />}
-                {page === 'settings' && <SettingsPage />}
+                {shownPage === 'inbox' && <InboxPage />}
+                {shownPage === 'dashboard' && <DashboardPage />}
+                {shownPage === 'boards' && <BoardsPage />}
+                {shownPage === 'swatches' && <SwatchesPage />}
+                {shownPage === 'knowledge' && <KnowledgePage />}
+                {shownPage === 'memories' && <MemoriesPage />}
+                {shownPage === 'arena' && <EvalsPage view="arena" />}
+                {shownPage === 'evals' && <EvalsPage view="suite" />}
+                {shownPage === 'skills' && <SkillsPage />}
+                {shownPage === 'agents' && <AgentsPage />}
+                {shownPage === 'tools' && <ToolsPage />}
+                {shownPage === 'workflows' && <WorkflowsPage />}
+                {shownPage === 'providers' && <LibraryPage />}
+                {shownPage === 'run' && <LocalPage />}
+                {shownPage === 'mcp' && <McpPage />}
+                {shownPage === 'design' && <DesignPage />}
+                {shownPage === 'settings' && <SettingsPage />}
               </div>
             </Suspense>
           </ErrorBoundary>
@@ -174,10 +182,16 @@ function DesktopApp() {
       const st = useApp.getState()
       if (st.settings && !st.settings.onboarding && !st.providers.some((p) => !p.local)) st.openOnboarding('welcome')
     })
-    void api.mcp.status().then(setMcp)
+    void api.mcp.status().then((s) => {
+      setCache('mcp:status', s)
+      setMcp(s)
+    })
   }, [loadProviders, loadCollections, loadSettings])
 
-  useEvent('mcp', setMcp)
+  useEvent('mcp', (s) => {
+    setCache('mcp:status', s)
+    setMcp(s)
+  })
   useEvent('chat', (e) => {
     if (e.type === 'focus' && e.sessionId) useApp.getState().openChatById(e.sessionId)
   })

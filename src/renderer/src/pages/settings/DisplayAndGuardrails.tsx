@@ -34,6 +34,19 @@ export function OutputDensityRow() {
   )
 }
 
+export function HighlightMatch({ text, query }: { text: string; query: string }) {
+  if (!query) return <>{text}</>
+  const idx = text.toLowerCase().indexOf(query)
+  if (idx < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded bg-crimson-soft px-0.5 text-fg">{text.slice(idx, idx + query.length)}</mark>
+      {text.slice(idx + query.length)}
+    </>
+  )
+}
+
 export function SpendGuardrailsGroup({ settings, onUpdate }: { settings: Settings; onUpdate(patch: Partial<Settings>): Promise<void> }) {
   const g = settings.spendGuardrails ?? { dailyLimitUsd: null, runLimitUsd: null }
   const [daily, setDaily] = useState(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')

@@ -10,7 +10,8 @@ import { attempt, useApp } from '@/lib/store'
 import { openSwatchInPanel } from '@/lib/swatchNav'
 import { resolveOverviewToggle, resolveOverviewUnpin, resolveSidebarToggle, useDiffComment, useHarness } from '@/lib/harness'
 import { useSessionGitInfo } from '@/lib/gitInfo'
-import { loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
+import { loadUnsent, loadUnsentFiles, saveUnsentFiles, takeDraft, useUnsentDraftSync } from '@/lib/drafts'
+import { useThreads } from '@/lib/threads'
 import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
 import { confirmAction } from '@/components/ui'
 import { WorkBar } from '@/components/WorkBar'
@@ -78,26 +79,15 @@ export function ChatView({
   const cachedMsgs = chatMessagesCache.get(session.id)
   const [messages, setMessages] = useState<UiMessage[]>(() => cachedMsgs ?? [])
   const msgsSynced = useRef(cachedMsgs !== undefined)
+  const setDraftPresent = useThreads((s) => s.setDraftPresent)
+  const markKept = useThreads((s) => s.markKept)
+  const [attachments, setAttachments] = useState<Pending[]>([])
   const [draft, setDraft] = useState(() => loadUnsent(session.id))
   useEffect(() => {
     const text = takeDraft(session.id)
     if (text) setDraft(text)
   }, [session.id])
-  const latestDraft = useRef(draft)
-  latestDraft.current = draft
-  useEffect(() => {
-    const t = setTimeout(() => saveUnsent(session.id, draft), 300)
-    return () => clearTimeout(t)
-  }, [draft, session.id])
-  useEffect(() => {
-    const id = session.id
-    const flush = () => saveUnsent(id, latestDraft.current)
-    window.addEventListener('beforeunload', flush)
-    return () => {
-      window.removeEventListener('beforeunload', flush)
-      flush()
-    }
-  }, [session.id])
+  useUnsentDraftSync(session.id, draft, attachments.length > 0, setDraftPresent)
   const [approvals, setApprovals] = useState<PendingApproval[]>([])
   const [questions, setQuestions] = useState<PendingQuestion[]>([])
   const [workOpen, setWorkOpen] = useState(false)
@@ -115,7 +105,6 @@ export function ChatView({
   const pendingRegenUser = useRef<string | null>(null)
   const lastEscRef = useRef(0)
   const reconnectTick = useApp((s) => s.reconnectTick)
-  const [attachments, setAttachments] = useState<Pending[]>([])
   const filesLoaded = useRef(false)
   useEffect(() => {
     let cancelled = false
@@ -361,6 +350,7 @@ export function ChatView({
 
   const [titling, setTitling] = useState(false)
   const update = async (patch: Partial<ChatSession>) => {
+    if (patch.title && patch.title !== session.title) markKept(session.id)
     onChange({ ...session, ...patch })
     const s = await attempt(() => api.chat.update(session.id, patch, { local: true }))
     onChange(s ?? session)
@@ -379,6 +369,7 @@ export function ChatView({
     const withSkills = invokedSkills(t, known)
     const withAgents = mentionedAgents(t, slugs).map((slug) => agentsBySlug.get(slug)!)
     if (!t && !files.length) return
+    markKept(session.id)
     if (running) {
       const m = { text: t, skills: withSkills, agents: withAgents, attachments: files.map(({ name, mimeType, data }) => ({ name, mimeType, data })) }
       if (later) enqueue(session.id, m)
@@ -526,6 +517,7 @@ export function ChatView({
   const startSpec = async (idea: string, hasFiles: boolean) => {
     if (!idea) return void useApp.getState().toast('Describe what you want to build to start Spec → Ship', 'error')
     if (hasFiles) return void useApp.getState().toast('Spec → Ship starts from text: remove the attachments, then send', 'error')
+    markKept(session.id)
     stick.current = true
     setDraft('')
     setHint(null)

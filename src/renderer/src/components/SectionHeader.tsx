@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
-import { motion } from 'motion/react'
 
 export interface SectionTab {
   id: string
@@ -9,8 +8,6 @@ export interface SectionTab {
   open(): void
   onPrefetch?(): void
 }
-
-const TAB_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
 
 export function SectionHeader({
   title,
@@ -41,18 +38,10 @@ export function SectionHeader({
               onFocus={t.onPrefetch}
               className={clsx(
                 'relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-caption whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
-                on ? 'font-medium text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
+                on ? 'bg-white/[0.1] font-medium text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
               )}
             >
-              {on && (
-                <motion.span
-                  layoutId={`section-tab-${title}`}
-                  transition={TAB_SPRING}
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-md bg-white/[0.1]"
-                />
-              )}
-              <span className="relative z-[1] flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5">
                 {t.label}
                 {t.count !== null && t.count !== undefined && <span className="tabular-nums text-dim">{t.count}</span>}
               </span>

@@ -1,8 +1,10 @@
 import { useEffect, type ReactNode } from 'react'
+import { warned } from '@shared/failures'
 import { create } from 'zustand'
 import { api, useEvent } from '@/lib/api'
-import { useCachedState } from '@/lib/cache'
-import { preloadPage } from '@/lib/preload'
+import { setCache, useCachedState } from '@/lib/cache'
+import { useSyncEffect } from '@/lib/hooks'
+import { preloadPage, preloadPages } from '@/lib/preload'
 import { useApp } from '@/lib/store'
 import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 
@@ -20,11 +22,15 @@ export function ExtensionsHeader({ view, action }: { view: ExtensionsView; actio
   const [tools, setTools] = useCachedState<number | null>('extensions:toolsCount', null)
   const loadTools = () =>
     void api.tools.list().then(
-      (t) => setTools(t.length),
-      () => undefined
+      (t) => {
+        setCache('tools:custom', t)
+        setTools(t.length)
+      },
+      warned('counting tools')
     )
   useEffect(loadTools, [setTools])
   useEvent('tools', loadTools)
+  useSyncEffect(() => preloadPages(['mcp', 'tools']), [])
 
   const tabs: SectionTab[] = [
     { id: 'servers', label: 'MCP servers', count: servers || null, open: () => (setSection('servers'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') },

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { warn } from '@shared/failures'
 import { remember } from './prefs'
 
@@ -84,4 +85,30 @@ export async function loadUnsentFiles(sessionId: string): Promise<UnsentFile[]> 
   } catch {
     return []
   }
+}
+
+export function useUnsentDraftSync(
+  sessionId: string,
+  draft: string,
+  hasAttachments: boolean,
+  onPresence?: (sessionId: string, present: boolean) => void
+): void {
+  const latestDraft = useRef(draft)
+  latestDraft.current = draft
+  useEffect(() => {
+    onPresence?.(sessionId, draft.trim().length > 0 || hasAttachments)
+  }, [sessionId, draft, hasAttachments, onPresence])
+  useEffect(() => {
+    const t = setTimeout(() => saveUnsent(sessionId, draft), 300)
+    return () => clearTimeout(t)
+  }, [draft, sessionId])
+  useEffect(() => {
+    const id = sessionId
+    const flush = () => saveUnsent(id, latestDraft.current)
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
+  }, [sessionId])
 }

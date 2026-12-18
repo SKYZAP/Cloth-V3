@@ -54,7 +54,7 @@
     "src/runner/main/install.ts": 1
   },
   "react/no-use-effect": {
-    "src/renderer/src/pages/chat/ChatView.tsx": 25,
+    "src/renderer/src/pages/chat/ChatView.tsx": 23,
     "src/renderer/src/pages/Settings.tsx": 17,
     "src/renderer/src/pages/Skills.tsx": 10,
     "src/renderer/src/pages/chat/Files.tsx": 8,
@@ -164,9 +164,9 @@
     "src/main/agent/chat.ts": 1478,
     "src/main/boards/boards.ts": 1477,
     "src/renderer/src/pages/Swatches.tsx": 1430,
-    "src/renderer/src/pages/Settings.tsx": 1328,
+    "src/renderer/src/pages/Settings.tsx": 1321,
     "src/renderer/src/pages/models/LocalModelInspector.tsx": 1305,
-    "src/renderer/src/pages/chat/ChatView.tsx": 1291,
+    "src/renderer/src/pages/chat/ChatView.tsx": 1283,
     "src/renderer/src/pages/Boards.tsx": 1151,
     "src/main/providers/providers.ts": 1091,
     "src/renderer/src/components/Onboarding.tsx": 1061,

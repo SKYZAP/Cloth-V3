@@ -3,14 +3,11 @@ import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Archive,
-  ArrowCounterClockwise,
   ArrowElbowDownRight,
   Bell,
   Books,
-  CaretRight,
   ChatCircleDots,
   ClockCountdown,
-  Cpu,
   Export,
   FlowArrow,
   FolderPlus,
@@ -25,7 +22,8 @@ import {
   Sparkle,
   Trash,
   Tray,
-  X
+  X,
+  Cpu
 } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import type { ChatSession, McpStatus, Project } from '@shared/types'
@@ -76,7 +74,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   const activeId = useThreads((s) => s.activeId)
   const filter = useThreads((s) => s.filter)
   const collapsedArr = useThreads((s) => s.collapsed)
-  const archivedOpen = useThreads((s) => s.archivedOpen)
   const projectDialog = useThreads((s) => s.projectDialog)
 
   const load = useThreads((s) => s.load)
@@ -84,13 +81,11 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   const setActiveId = useThreads((s) => s.setActiveId)
   const setFilter = useThreads((s) => s.setFilter)
   const setCollapsed = useThreads((s) => s.setCollapsed)
-  const setArchivedOpen = useThreads((s) => s.setArchivedOpen)
   const openProjectDialog = useThreads((s) => s.openProjectDialog)
   const closeProjectDialog = useThreads((s) => s.closeProjectDialog)
   const create = useThreads((s) => s.create)
   const rename = useThreads((s) => s.rename)
   const archive = useThreads((s) => s.archive)
-  const remove = useThreads((s) => s.remove)
   const destroy = useThreads((s) => s.destroy)
   const moveTo = useThreads((s) => s.moveTo)
   const saveOrder = useThreads((s) => s.saveOrder)
@@ -141,7 +136,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
     [sessions, q]
   )
   const listed = useMemo(() => shown.filter((s) => !s.archivedAt), [shown])
-  const archivedChats = useMemo(() => shown.filter((s) => !!s.archivedAt), [shown])
 
   const { live, jobsOf } = useMemo(() => {
     const listedIds = new Set(listed.map((s) => s.id))
@@ -257,9 +251,7 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
           })
         )
       },
-      c.archivedAt
-        ? { kind: 'item', label: 'Unarchive', icon: <ArrowCounterClockwise size={15} />, run: () => void archive(c.id, false) }
-        : { kind: 'item', label: 'Archive', icon: <Archive size={15} />, hint: c.id === activeId ? '⌘E' : undefined, run: () => void archive(c.id, true) },
+      { kind: 'item', label: 'Archive', icon: <Archive size={15} />, hint: c.id === activeId ? '⌘E' : undefined, run: () => void archive(c.id, true) },
       { kind: 'item', label: 'Export thread…', icon: <Export size={15} />, run: () => void exportChats([c.id], c.title) },
       { kind: 'sep' },
       {
@@ -300,8 +292,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
 
   const renderThreadRow = (s: ChatSession, nested: boolean, job = false) => {
     const isCurrent = page === 'chat' && s.id === activeId
-    const archived = !!s.archivedAt
-    const project = archived && s.projectId ? projects.find((p) => p.id === s.projectId) : undefined
     const drop = drag?.target && (drag.target.before === s.id ? 'before' : drag.target.after === s.id ? 'after' : null)
     const attn = attentionCountFor(approvals, questions, s.id)
     const changeCount = gitChanges[s.id] ?? 0
@@ -339,8 +329,8 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
         aria-current={isCurrent ? 'page' : undefined}
         aria-haspopup="menu"
         title={s.title}
-        data-chat-row={archived || job ? undefined : s.id}
-        data-group={archived || job ? undefined : groupOf(s)}
+        data-chat-row={job ? undefined : s.id}
+        data-group={job ? undefined : groupOf(s)}
         onClick={() => !dragged.current && setActiveId(s.id, { openPage: true, mobileOpen: true })}
         onPointerEnter={() => onPrefetchChat?.(s.id)}
         onFocus={() => onPrefetchChat?.(s.id)}
@@ -384,10 +374,7 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
         ) : running.has(s.id) ? (
           <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-info motion-reduce:animate-none" title="Running" />
         ) : null}
-        <span className={clsx('min-w-0 flex-1 truncate text-ui', archived && !isCurrent && 'text-dim')}>
-          {s.title}
-          {project && <span className="text-dim"> · {project.name}</span>}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-ui">{s.title}</span>
         {attn > 0 ? (
           <span
             title={`${attn} waiting for your reply`}
@@ -403,22 +390,11 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
             ±{changeCount}
           </span>
         ) : null}
-        {archived ? (
-          <span className="hidden items-center gap-0.5 group-focus-within:flex group-hover:flex">
-            <RowAction label="Unarchive" onClick={() => void archive(s.id, false)}>
-              <ArrowCounterClockwise size={13} />
-            </RowAction>
-            <RowAction label="Delete thread" danger onClick={() => void remove(s.id)}>
-              <Trash size={13} />
-            </RowAction>
-          </span>
-        ) : (
-          <span className="hidden items-center group-focus-within:flex group-hover:flex">
-            <RowAction label="Archive thread (⌘E)" onClick={() => void archive(s.id, true)}>
-              <Archive size={13} />
-            </RowAction>
-          </span>
-        )}
+        <span className="hidden items-center group-focus-within:flex group-hover:flex">
+          <RowAction label="Archive thread (⌘E)" onClick={() => void archive(s.id, true)}>
+            <Archive size={13} />
+          </RowAction>
+        </span>
       </div>
     )
   }
@@ -694,42 +670,12 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
                 loose.map((s) => renderThreadTree(s, false))
               )}
 
-              {archivedChats.length > 0 && (
-                <div className="mt-2 border-t border-line pt-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setArchivedOpen(!archivedOpen)}
-                    aria-expanded={!!filter || archivedOpen}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-caption font-medium text-dim transition-colors hover:bg-elev hover:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                  >
-                    <CaretRight size={11} className={clsx('shrink-0 transition-transform', (filter || archivedOpen) && 'rotate-90')} />
-                    <Archive size={13} className="shrink-0" />
-                    <span className="flex-1">Archived</span>
-                    <span className="font-mono text-micro tabular-nums">{archivedChats.length}</span>
-                  </button>
-                  <AnimatePresence initial={false}>
-                    {(!!filter || archivedOpen) && (
-                      <motion.div
-                        key="archived"
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={SPRING_ACCORDION}
-                        className="overflow-hidden"
-                      >
-                        {archivedChats.map((s) => renderThreadRow(s, false))}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              )}
-
-              {loaded && !sessions.length && !projects.length && (
+              {loaded && !listed.length && !projects.length && !q && (
                 <div className="px-3 py-6 text-center text-caption text-dim">
                   No threads yet. Press <span className="font-mono">{modKey}N</span> to start one.
                 </div>
               )}
-              {q && !listed.length && !archivedChats.length && (
+              {q && !listed.length && (
                 <div className="px-3 py-4 text-center text-caption text-dim">No threads match “{filter.trim()}”.</div>
               )}
             </div>

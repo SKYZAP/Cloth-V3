@@ -34,8 +34,10 @@ import {
 import type { SwatchServerStatus } from '@shared/swatches'
 import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type AppInfo, type CertificateInfo, type NetworkCheck, type Settings, type UpdateStatus, type SubagentSettings, type ThinkingLevel } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { preloadPage } from '@/lib/preload'
 import { useApp } from '@/lib/store'
-import { OutputDensityRow, SpendGuardrailsGroup } from './settings/DisplayAndGuardrails'
+import { ArchivedChatsGroup } from './settings/ArchivedChatsGroup'
+import { HighlightMatch, OutputDensityRow, SpendGuardrailsGroup } from './settings/DisplayAndGuardrails'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { Button, Card, IconButton, Input, ListPane, RowLabel, Select, Spinner, Switch, Textarea, chooseAction, confirmAction } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
@@ -71,7 +73,7 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: 'models', group: 'Models & Agents', title: 'Models', icon: Cpu, blurb: 'Which model does each job, plus optional spend guardrails. Add or edit providers on the Models page.', keywords: 'default model embedding image llm provider spend budget guardrail cost limit' },
   { id: 'subagents', group: 'Models & Agents', title: 'Subagents', icon: Robot, blurb: 'Helpers a chat can hand parts of a task to, what they may do, and the reasoning levels they run at.', keywords: 'task delegate reader writer operator access reasoning tier parallel turns agent' },
-  { id: 'chat', group: 'General & Chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, output density, how long ones stay within the model’s limit, and how agents tidy code.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact normal verbose output density summarise summarize context window title name rename ai titles background theme shader animation flow waves strength' },
+  { id: 'chat', group: 'General & Chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, output density, archived chats, how long ones stay within the model’s limit, and how agents tidy code.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact normal verbose output density summarise summarize context window title name rename ai titles background theme shader animation flow waves strength archived archive unarchive restore chats threads' },
   { id: 'knowledge', group: 'General & Chat', title: 'Knowledge', icon: Books, blurb: 'How documents are split before they’re indexed. Changes apply to documents added afterwards.', keywords: 'chunk chunking overlap rag index' },
   { id: 'design', group: 'General & Chat', title: 'Design systems', icon: Palette, blurb: 'Palettes, type and shape that projects follow (also available under Swatches → Design Systems).', keywords: 'design system palette colours colors fonts theme tokens tailwind shadcn DESIGN.md' },
   { id: 'coding', group: 'Code Quality', title: 'Coding rules', icon: Code, blurb: 'Rule checks on the code agents write.', keywords: 'style conventions lint ast-grep sgconfig agents.md claude.md preferences rules' },
@@ -198,6 +200,7 @@ function SettingsDocument({ settings }: { settings: Settings }) {
     scroller.current?.scrollTo({ top: 0 })
   }
   useEffect(() => {
+    preloadPage('dashboard')
     const id = savedSection()
     const target = sections.find((s) => s.id === id)
     if (target) {
@@ -306,6 +309,8 @@ function SettingsDocument({ settings }: { settings: Settings }) {
                 role="tab"
                 aria-selected={false}
                 onClick={() => setPage('dashboard')}
+                onPointerEnter={() => preloadPage('dashboard')}
+                onFocus={() => preloadPage('dashboard')}
                 className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-caption text-muted transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
               >
                 Usage &amp; Cost
@@ -470,6 +475,7 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
           <BackgroundRows settings={settings} />
         </Group>
         <FormattingSection settings={settings} />
+        <ArchivedChatsGroup />
         </>
       )
     case 'coding':
@@ -1311,18 +1317,5 @@ function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: n
       <Input type="number" className="w-28" min={min} max={max} step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
       {suffix && <span className="text-caption text-dim">{suffix}</span>}
     </div>
-  )
-}
-
-function HighlightMatch({ text, query }: { text: string; query: string }) {
-  if (!query) return <>{text}</>
-  const idx = text.toLowerCase().indexOf(query)
-  if (idx < 0) return <>{text}</>
-  return (
-    <>
-      {text.slice(0, idx)}
-      <mark className="rounded bg-crimson-soft px-0.5 text-fg">{text.slice(idx, idx + query.length)}</mark>
-      {text.slice(idx + query.length)}
-    </>
   )
 }

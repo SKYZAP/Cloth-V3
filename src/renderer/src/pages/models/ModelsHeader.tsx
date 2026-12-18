@@ -3,7 +3,8 @@ import clsx from 'clsx'
 import type { SystemUsage } from '@shared/types'
 import { api } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
-import { preloadPage } from '@/lib/preload'
+import { preloadPage, preloadPages } from '@/lib/preload'
+import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp, type Page } from '@/lib/store'
 import { Button, Modal } from '@/components/ui'
 import { SectionHeader } from '@/components/SectionHeader'
@@ -76,6 +77,7 @@ export function ModelsHeader() {
   const usage = useUsage(dialog === 'pc' ? 2000 : 5000)
   useEffect(ensureLocal, [])
   useEffect(ensureLemonade, [])
+  useSyncEffect(() => preloadPages(['providers', 'run', 'arena', 'evals']), [])
   const lemGpuMiB = (lemStatus?.loadedModels ?? [])
     .filter((l) => !/npu|cpu/i.test(l.device ?? ''))
     .reduce((n, l) => n + (lemModels.find((x) => x.id === l.model_name)?.sizeGB ?? 0) * 1024, 0)

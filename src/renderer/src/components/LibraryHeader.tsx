@@ -3,7 +3,7 @@ import { warned } from '@shared/failures'
 import { api } from '@/lib/api'
 import { setCache, useCachedState } from '@/lib/cache'
 import { useSyncEffect } from '@/lib/hooks'
-import { preloadPage } from '@/lib/preload'
+import { preloadPage, preloadPages } from '@/lib/preload'
 import { useApp } from '@/lib/store'
 import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 import type { LibrarySubPage } from '@/lib/harness'
@@ -41,11 +41,13 @@ export function LibraryHeader({
   }, [page, count, setAgentsCount, setSwatchesCount, setDesignCount])
 
   useSyncEffect(() => {
+    preloadPages(['agents', 'knowledge', 'memories', 'swatches', 'design'])
     let live = true
     if (page !== 'agents') {
       void api.agents.list().then(
         (list) => {
           if (!live) return
+          setCache('agents:list', list)
           setCache('library:agentsCount', list.length)
           setAgentsCount(list.length)
         },
@@ -55,6 +57,7 @@ export function LibraryHeader({
     void api.memories.search({ limit: 1000 }).then(
       (m) => {
         if (!live) return
+        setCache('memories:all:', m.slice(0, 100))
         setCache('knowledge:memoriesCount', m.length)
         setMemoriesCount(m.length)
       },
@@ -64,6 +67,7 @@ export function LibraryHeader({
       void api.swatches.list().then(
         (list) => {
           if (!live) return
+          setCache('swatches:items', list)
           setCache('swatches:count', list.length)
           setSwatchesCount(list.length)
         },
@@ -74,6 +78,7 @@ export function LibraryHeader({
       void api.design.list().then(
         (list) => {
           if (!live) return
+          setCache('design:list', list)
           setCache('design:count', list.length)
           setDesignCount(list.length)
         },
