@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { readFile, rm, stat } from 'node:fs/promises'
-import type { GitBranch, GitCommit, GitFile, GitStatus } from '@shared/types'
+import { resolve } from 'node:path'
+import type { GitBranch, GitCommit, GitFile, GitStatus, GitWorktree } from '@shared/types'
 import { inside } from './files'
 
 const MAX_DIFF = 400 * 1024
@@ -202,8 +204,64 @@ export async function gitBranches(root: string): Promise<GitBranch[]> {
   return parseBranches(out)
 }
 
+function normPath(p: string): string {
+  const abs = resolve(p)
+  let real = abs
+  try {
+    real = realpathSync.native(abs)
+  } catch {
+    /* keep resolved path if target does not exist */
+  }
+  return process.platform === 'win32' ? real.toLowerCase() : real
+}
+
+/** Parses `git worktree list --porcelain` stanzas into structured worktree entries. */
+export function parseWorktrees(out: string, currentRoot: string): GitWorktree[] {
+  const cur = normPath(currentRoot)
+  const blocks = out
+    .split(/\r?\n\r?\n+/)
+    .map((b) => b.trim())
+    .filter(Boolean)
+  const list: GitWorktree[] = []
+  blocks.forEach((block, idx) => {
+    let path = ''
+    let head = ''
+    let branch: string | null = null
+    let bare = false
+    let prunable = false
+    for (const rawLine of block.split(/\r?\n/)) {
+      const line = rawLine.trim()
+      if (line.startsWith('worktree ')) path = line.slice(9).trim()
+      else if (line.startsWith('HEAD ')) head = line.slice(5).trim().slice(0, 7)
+      else if (line.startsWith('branch ')) {
+        const ref = line.slice(7).trim()
+        branch = ref.startsWith('refs/heads/') ? ref.slice(11) : ref
+      } else if (line === 'bare') bare = true
+      else if (line === 'prunable' || line.startsWith('prunable ')) prunable = true
+    }
+    if (!path) return
+    list.push({
+      path,
+      branch,
+      head,
+      main: idx === 0,
+      current: normPath(path) === cur,
+      ...(bare ? { bare: true } : {}),
+      ...(prunable ? { prunable: true } : {})
+    })
+  })
+  return list
+}
+
+export async function gitWorktrees(root: string): Promise<GitWorktree[]> {
+  const r = await git(root, ['worktree', 'list', '--porcelain'])
+  if (r.code !== 0) return []
+  return parseWorktrees(r.stdout, root).filter((w) => !w.bare && !w.prunable)
+}
+
 /** Git's refusal to switch, in words that say what to do. Reads all of git's message: its wording differs by version. */
 function switchError(msg: string, name: string): Error {
+  if (/already used by worktree|already checked out at/i.test(msg)) return new Error(`Branch ${name} is already checked out in another worktree. Switch to that worktree instead.`)
   if (/would be overwritten|overwritten by checkout|commit your changes or stash them/i.test(msg)) return new Error(`Commit or discard your changes first: switching to ${name} would overwrite them.`)
   if (/needs merge|resolve your current index|unmerged/i.test(msg)) return new Error('Finish resolving the merge conflicts first.')
   return new Error(msg.trim().split('\n').slice(-3).join(' ') || `git switch ${name} failed`)

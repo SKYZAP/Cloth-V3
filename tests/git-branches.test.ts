@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gitBranches, gitCreateBranch, gitStatus, gitSwitch, parseBranches } from '../src/main/panel/git'
+import { gitBranches, gitCreateBranch, gitStatus, gitSwitch, gitWorktrees, parseBranches, parseWorktrees } from '../src/main/panel/git'
 
 const hasGit = (() => {
   try {
@@ -84,5 +85,50 @@ describe('git branches in the panel', () => {
     run(clone, 'switch', '-q', 'main')
     writeFileSync(join(clone, 'a.txt'), 'mine\n')
     await expect(gitSwitch(clone, 'other', false)).rejects.toThrow(/Commit or discard your changes first/)
+  })
+
+  it('parses git worktree list porcelain output with main, linked, detached, bare and prunable entries', () => {
+    const mainDir = mkdtempSync(join(tmpdir(), 'cloth-wt-main-'))
+    const linkedDir = mkdtempSync(join(tmpdir(), 'cloth-wt-linked-'))
+    const realMain = realpathSync.native(mainDir)
+    const out = [
+      `worktree ${mainDir}`,
+      'HEAD 1234567890abcdef1234567890abcdef12345678',
+      'branch refs/heads/main',
+      '',
+      `worktree ${linkedDir}`,
+      'HEAD abcdef1234567890abcdef1234567890abcdef12',
+      'branch refs/heads/feature/wt',
+      '',
+      'worktree /tmp/detached-wt',
+      'HEAD deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+      'detached',
+      '',
+      'worktree /tmp/missing-wt',
+      'HEAD 0000000000000000000000000000000000000000',
+      'prunable gitdir file points to non-existent location',
+      ''
+    ].join('\n')
+
+    expect(parseWorktrees(out, realMain)).toEqual([
+      { path: mainDir, branch: 'main', head: '1234567', main: true, current: true },
+      { path: linkedDir, branch: 'feature/wt', head: 'abcdef1', main: false, current: false },
+      { path: '/tmp/detached-wt', branch: null, head: 'deadbee', main: false, current: false },
+      { path: '/tmp/missing-wt', branch: null, head: '0000000', main: false, current: false, prunable: true }
+    ])
+  })
+
+  it.skipIf(!hasGit)('lists real git worktrees and explains when a branch is checked out in another worktree', async () => {
+    const { clone, run } = repos()
+    const wtDir = mkdtempSync(join(tmpdir(), 'cloth-wt-branch-'))
+    run(clone, 'worktree', 'add', '-b', 'wt-topic', wtDir, 'main')
+
+    const trees = await gitWorktrees(clone)
+    expect(trees.length).toBe(2)
+    expect(trees.find((w) => w.main)).toMatchObject({ branch: 'main', current: true })
+    expect(trees.find((w) => !w.main)).toMatchObject({ branch: 'wt-topic', current: false })
+
+    await expect(gitSwitch(clone, 'wt-topic', false)).rejects.toThrow(/already checked out in another worktree/i)
+    run(clone, 'worktree', 'remove', '--force', wtDir)
   })
 })

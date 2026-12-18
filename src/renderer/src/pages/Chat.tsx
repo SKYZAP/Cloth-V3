@@ -85,6 +85,7 @@ import { BottomDrawer } from './chat/BottomDrawer'
 const ThreadOverview = lazy(() => import('./chat/ThreadOverview').then((m) => ({ default: m.ThreadOverview })))
 import { SideChat } from './chat/SideChat'
 import { ComposerPopover, FolderMenu } from './chat/StatusLine'
+import { BranchWorktreeMenu } from './chat/BranchWorktreeMenu'
 import { FileLinks } from '@/components/FileLink'
 import { ChatBackdrop } from '@/components/ChatBackdrop'
 import { showTab, shownTabs } from '@shared/panel-stack'
@@ -2014,13 +2015,45 @@ function ChatView({
                   >
                     {() => <FolderMenu session={session} update={update} />}
                   </ComposerPopover>
-                  {gitInfo.branch && (
+                  {(gitInfo.repo || gitInfo.branch || session.worktree) && (
                     <>
                       <span className="text-dim/35" aria-hidden="true">|</span>
-                      <span className="inline-flex items-center gap-1 font-mono text-micro text-dim">
-                        <GitBranch size={11} className="shrink-0" />
-                        <span>{gitInfo.branch}</span>
-                      </span>
+                      <ComposerPopover
+                        width={360}
+                        sheetTitle="Branch & Worktree"
+                        trigger={(open, toggle) => (
+                          <button
+                            type="button"
+                            onClick={toggle}
+                            aria-haspopup="dialog"
+                            aria-expanded={open}
+                            aria-label={`Branch: ${gitInfo.branch ?? session.worktree?.branch ?? 'detached HEAD'}`}
+                            title="Switch branch or worktree"
+                            className={clsx(
+                              'inline-flex h-6 min-w-0 items-center gap-1 rounded px-1.5 font-mono text-micro transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                              open ? 'bg-white/[0.08] text-fg' : 'text-dim hover:bg-white/[0.05] hover:text-fg'
+                            )}
+                          >
+                            <GitBranch size={12} className={clsx('shrink-0', session.worktree ? 'text-ok' : undefined)} />
+                            <span className="max-w-[200px] truncate">{gitInfo.branch ?? session.worktree?.branch ?? 'detached HEAD'}</span>
+                            <CaretDown size={10} className={clsx('shrink-0 opacity-60 transition-transform', open && 'rotate-180')} />
+                          </button>
+                        )}
+                      >
+                        {(close) => (
+                          <BranchWorktreeMenu
+                            session={session}
+                            currentBranch={gitInfo.branch ?? session.worktree?.branch ?? null}
+                            running={running}
+                            onSessionChange={(s) => {
+                              onChange(s)
+                              gitInfo.refresh()
+                            }}
+                            onGitChanged={() => gitInfo.refresh()}
+                            onClose={close}
+                          />
+                        )}
+                      </ComposerPopover>
                     </>
                   )}
                   {gitInfo.changes > 0 && (
@@ -2041,12 +2074,8 @@ function ChatView({
                     </>
                   )}
                 </div>
-                {!!workBar || flowBar ? (
+                {(!!workBar || flowBar) && (
                   <WorkBarTrigger bar={workBar} flow={session.workflow} open={workOpen} onToggle={() => setWorkOpen((o) => !o)} />
-                ) : (
-                  <span className="text-micro text-dim">
-                    {session.worktree ? 'Isolated git worktree ready' : session.workspace ? 'Workspace ready' : 'Pick a workspace folder'}
-                  </span>
                 )}
               </div>
             </>

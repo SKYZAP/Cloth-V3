@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeServices } from './helpers'
@@ -135,4 +135,25 @@ describe('worktree chats', () => {
     await services.worktrees.sweep()
     expect(services.chat.get(chat.id)).toMatchObject({ workspace: plain, worktree: null })
   })
+
+  it('switches non-destructively between main checkout and linked worktree, and rejects external paths', async () => {
+    const { services } = makeServices()
+    const folder = repo()
+    const wtDir = mkdtempSync(join(tmpdir(), 'cloth-wt-switch-'))
+    execFileSync('git', ['worktree', 'add', '-b', 'feature/wt-switch', wtDir, 'main'], { cwd: folder, stdio: 'pipe' })
+
+    const chat = services.chat.create({ workspace: folder } as never)
+    const moved = await services.worktrees.switch(chat.id, wtDir)
+    expect(realpathSync.native(moved.workspace!)).toBe(realpathSync.native(wtDir))
+    expect(moved.worktree ?? null).toBeNull()
+
+    const back = await services.worktrees.switch(chat.id, folder)
+    expect(realpathSync.native(back.workspace!)).toBe(realpathSync.native(folder))
+    expect(existsSync(wtDir)).toBe(true)
+
+    const outside = mkdtempSync(join(tmpdir(), 'cloth-wt-outside-'))
+    await expect(services.worktrees.switch(chat.id, outside)).rejects.toThrow(/no longer available/)
+
+    execFileSync('git', ['worktree', 'remove', '--force', wtDir], { cwd: folder, stdio: 'pipe' })
+  }, 30_000)
 })

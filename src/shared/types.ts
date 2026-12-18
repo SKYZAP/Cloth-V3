@@ -1927,6 +1927,24 @@ export interface GitBranch {
   when: string
 }
 
+/** A git worktree checked out for the repository (main checkout or a linked worktree). */
+export interface GitWorktree {
+  /** Absolute path to the worktree directory. */
+  path: string
+  /** Short branch name (without `refs/heads/`), or null when detached. */
+  branch: string | null
+  /** Short HEAD commit hash (7 chars), or empty string if unborn/bare. */
+  head: string
+  /** True for the repository's primary (main) checkout. */
+  main: boolean
+  /** True when this worktree is the chat's currently active checkout. */
+  current: boolean
+  /** True when the entry is a bare repository. */
+  bare?: boolean
+  /** True when the worktree folder is missing/prunable. */
+  prunable?: boolean
+}
+
 // ─── External MCP servers (Cloth as a client) ─────────────────────────────────
 
 export interface McpClientConfig {

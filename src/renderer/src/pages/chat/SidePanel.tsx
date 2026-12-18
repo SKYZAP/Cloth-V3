@@ -56,7 +56,7 @@ const AgentsPanel = lazy(() => PANEL_LOADERS.agents().then((m) => ({ default: m.
 const SpecTab = lazy(() => PANEL_LOADERS.spec().then((m) => ({ default: m.SpecTab })))
 const SwatchesPanel = lazy(() => PANEL_LOADERS.swatches().then((m) => ({ default: m.SwatchesPanel })))
 
-const gitInfoCache = new Map<string, { changes: number; branch: string | null }>()
+const gitInfoCache = new Map<string, { changes: number; branch: string | null; repo: boolean }>()
 
 export type { PanelTab } from '@shared/panel-stack'
 const KEY = 'cloth.chat.panel'
@@ -219,14 +219,14 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
 }
 
 /** Tracks uncommitted git change count + branch for the active session and syncs to the sidebar & ReviewStrip. */
-export function useSessionGitInfo(session: ChatSession): { changes: number; branch: string | null } {
+export function useSessionGitInfo(session: ChatSession): { changes: number; branch: string | null; repo: boolean; refresh: () => void } {
   const cached = gitInfoCache.get(session.id)
-  const [info, setInfo] = useState<{ changes: number; branch: string | null }>(() => cached ?? { changes: 0, branch: session.worktree?.branch ?? null })
+  const [info, setInfo] = useState<{ changes: number; branch: string | null; repo: boolean }>(() => cached ?? { changes: 0, branch: session.worktree?.branch ?? null, repo: !!session.worktree })
   const hasFolder = !!session.workspace || !!session.container
   const loadGit = useRef<() => void>(() => undefined)
 
   useEffect(() => {
-    const initial = hasFolder ? (gitInfoCache.get(session.id) ?? { changes: 0, branch: session.worktree?.branch ?? null }) : { changes: 0, branch: null }
+    const initial = hasFolder ? (gitInfoCache.get(session.id) ?? { changes: 0, branch: session.worktree?.branch ?? null, repo: !!session.worktree }) : { changes: 0, branch: null, repo: false }
     setInfo(initial)
     if (!hasFolder) {
       useHarness.getState().setGitChanges(session.id, 0)
@@ -237,13 +237,13 @@ export function useSessionGitInfo(session: ChatSession): { changes: number; bran
       if (document.hidden) return
       void api.panel.gitStatus(session.id).then(
         (s) => {
-          const next = { changes: s?.repo ? s.files.length : 0, branch: s?.repo ? (s.branch ?? session.worktree?.branch ?? null) : (session.worktree?.branch ?? null) }
+          const next = { changes: s?.repo ? s.files.length : 0, branch: s?.repo ? (s.branch ?? session.worktree?.branch ?? null) : (session.worktree?.branch ?? null), repo: !!s?.repo || !!session.worktree }
           lruSet(gitInfoCache, session.id, next, 30)
           useHarness.getState().setGitChanges(session.id, next.changes)
           if (live) setInfo(next)
         },
         () => {
-          if (live) setInfo({ changes: 0, branch: session.worktree?.branch ?? null })
+          if (live) setInfo({ changes: 0, branch: session.worktree?.branch ?? null, repo: !!session.worktree })
         }
       )
     }
@@ -257,10 +257,10 @@ export function useSessionGitInfo(session: ChatSession): { changes: number; bran
       clearInterval(t)
       loadGit.current = () => undefined
     }
-  }, [session.id, session.workspace, session.container, session.worktree?.branch, hasFolder])
+  }, [session.id, session.workspace, session.container, session.worktree, hasFolder])
 
   useEvent('chat', (e) => {
-    if (e.sessionId === session.id && e.type === 'end') loadGit.current()
+    if (e.sessionId === session.id && (e.type === 'end' || e.type === 'setup')) loadGit.current()
   })
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
@@ -270,7 +270,7 @@ export function useSessionGitInfo(session: ChatSession): { changes: number; bran
     timer.current = setTimeout(() => loadGit.current(), 450)
   })
 
-  return info
+  return { ...info, refresh: () => loadGit.current() }
 }
 
 const TAB_META: Record<PanelTab, { id: PanelTab; label: string; icon: typeof TerminalWindow }> = {

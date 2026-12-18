@@ -12,7 +12,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
  * The chat's branch at the top of the Git panel: its branch, how far it is from where it started, and the ways to end it.
  * Open pull request keeps the worktree (later work is pushed to the same PR); the others take the chat back to its folder.
  */
-export function WorktreeOptions({ session, refreshKey }: { session: ChatSession; refreshKey?: string }) {
+export function WorktreeOptions({ session, refreshKey, onFinished }: { session: ChatSession; refreshKey?: string; onFinished?: () => void }) {
   const w = session.worktree
   const [status, setStatus] = useState<WorktreeStatus | null>(null)
   const [busy, setBusy] = useState<WorktreeFinish['action'] | null>(null)
@@ -29,6 +29,7 @@ export function WorktreeOptions({ session, refreshKey }: { session: ChatSession;
     if (!r) return
     // Finishing emits a setup event, so the chat reloads with its folder back (or still the worktree, for a pull request).
     useApp.getState().toast(r.message, r.ok ? 'ok' : 'error')
+    if (r.ok && action !== 'pr') onFinished?.()
   }
 
   const row = 'flex h-8 items-center gap-2 rounded-lg px-2 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg disabled:opacity-50'

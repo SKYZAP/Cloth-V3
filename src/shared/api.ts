@@ -293,6 +293,8 @@ export interface ClothApi {
     gitPull(sessionId: string, repo?: string): Promise<string>
     /** Local branches, newest first, then remote ones with no local branch yet. */
     gitBranches(sessionId: string, repo?: string): Promise<import('./types').GitBranch[]>
+    /** Git worktrees belonging to the repository (main checkout first, then linked worktrees). */
+    gitWorktrees(sessionId: string, repo?: string): Promise<import('./types').GitWorktree[]>
     /** Switch branch (uncommitted changes come along when they don't clash); a remote one becomes a local branch tracking it. */
     gitSwitch(sessionId: string, name: string, remote: boolean, repo?: string): Promise<GitStatus>
     /** A new branch from where you are now, switched to. */
@@ -568,6 +570,8 @@ export interface ClothApi {
     status(sessionId: string): Promise<import('./types').WorktreeStatus>
     /** Merge back, open (or update) a pull request, keep the branch, or discard it. */
     finish(sessionId: string, action: import('./types').WorktreeFinish['action'], message?: string): Promise<import('./types').WorktreeFinish>
+    /** Switch this chat's workspace to an existing git worktree belonging to its repository. */
+    switch(sessionId: string, path: string): Promise<ChatSession>
   }
   containers: {
     status(force?: boolean): Promise<ContainerStatus>

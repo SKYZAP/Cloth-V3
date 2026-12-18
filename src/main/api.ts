@@ -273,6 +273,7 @@ export function createApi(s: Services): ClothApi {
       gitPush: (id, repo) => s.panel.gitPush(id, repo),
       gitPull: (id, repo) => s.panel.gitPull(id, repo),
       gitBranches: (id, repo) => s.panel.gitBranches(id, repo),
+      gitWorktrees: (id, repo) => s.panel.gitWorktrees(id, repo),
       gitSwitch: (id, name, remote, repo) => s.panel.gitSwitch(id, name, remote, repo),
       gitCreateBranch: (id, name, repo) => s.panel.gitCreateBranch(id, name, repo),
       commitMessage: (id, all, repo) => s.panel.commitMessage(id, all, repo)
@@ -542,7 +543,8 @@ export function createApi(s: Services): ClothApi {
     worktrees: {
       start: (id) => s.worktrees.start(id),
       status: (id) => s.worktrees.status(id),
-      finish: (id, action, message) => s.worktrees.finish(id, action, message)
+      finish: (id, action, message) => s.worktrees.finish(id, action, message),
+      switch: (id, path) => s.worktrees.switch(id, path)
     },
     plans: {
       list: async () => listPlans(join(s.ctx.configDir, PLANS_DIR)),
