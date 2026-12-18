@@ -7,16 +7,14 @@ import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, compact, timeAgo } from '@/lib/format'
-import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Spinner, Switch, Tabs, Textarea, confirmAction, PageTitle } from '@/components/ui'
-import { useSideBySide } from '@/lib/platform'
+import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Spinner, Tabs, Textarea, confirmAction, PageTitle } from '@/components/ui'
 import { Inspector, refocus } from '@/components/Inspector'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
 import { Markdown } from '@/components/Markdown'
 import { DiffView } from '@/components/DiffView'
 import { SkillOverview } from './skills/Overview'
-import { buildShelves, type Shelf, type Usage } from './skills/Library'
-import { usesOf } from './skills/shelves'
+import { SkillShelf, buildShelves, type Shelf, type Usage } from './skills/Library'
 
 type Tab = 'overview' | 'instructions' | 'files'
 
@@ -27,7 +25,6 @@ type Filter = 'all' | 'used' | 'never'
  * with one switch, update and removal for all of it; the rest share one shelf. Most used first. A skill opens beside it.
  */
 export function SkillsPage() {
-  const side = useSideBySide()
   const [skills, setSkills] = useCachedState<Skill[]>('skills:list', [])
   const [groups, setGroups] = useCachedState<SkillGroup[]>('skills:groups', [])
   const [used, setUsed] = useCachedState<Usage>('skills:used', {})
@@ -47,7 +44,7 @@ export function SkillsPage() {
     setModes(m)
     setLoaded(true)
     if (open) setOpenName(open)
-    else setOpenName((cur) => (cur && list.some((s) => s.name === cur) ? cur : (list[0]?.name ?? null)))
+    else setOpenName((cur) => (cur && list.some((s) => s.name === cur) ? cur : null))
   }
   useEffect(() => {
     void load()
@@ -60,8 +57,8 @@ export function SkillsPage() {
   const usedCount = skills.filter((s) => used[s.name]?.total).length
   const shown = skills.filter((s) => (!q || `${s.name} ${s.description}`.toLowerCase().includes(q)) && (filter === 'all' || (filter === 'used') === !!used[s.name]?.total))
   const shelves = buildShelves(shown, groups, used)
-  const isSkillOn = (name: string) => !!modes && modes.enabled && !modes.off.includes(name)
-  const open = skills.find((s) => s.name === openName) ?? (side ? (shown[0] ?? skills[0] ?? null) : null)
+  const most = Math.max(0, ...Object.values(used).map((u) => u.total))
+  const open = skills.find((s) => s.name === openName) ?? null
   const close = () => {
     const name = openName
     setOpenName(null)
@@ -89,35 +86,15 @@ export function SkillsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col bg-bg">
-      <PageHeader
-        title={<PageTitle>Skills</PageTitle>}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {skills.length > 0 && (
-              <div role="group" aria-label="Show" className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-caption">
-                {(
-                  [
-                    ['all', 'All', skills.length],
-                    ['used', 'Used', usedCount],
-                    ['never', 'Never used', skills.length - usedCount]
-                  ] as const
-                ).map(([value, label, n]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={filter === value}
-                    onClick={() => setFilter(value)}
-                    className={clsx(
-                      'flex h-7 items-center gap-1.5 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                      filter === value ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg'
-                    )}
-                  >
-                    {label} <span className="tabular-nums text-dim">{n}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+    <div className="relative h-full">
+      <div className="h-full overflow-y-auto">
+        <div className="mx-auto grid w-[calc(100%-48px)] max-w-[2200px] gap-4 py-6 mobile:w-[calc(100%-24px)] mobile:py-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <PageTitle className="min-w-[120px] flex-1">Skills</PageTitle>
+            <div className="relative w-[300px] mobile:w-full">
+              <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+              <Input className="pl-7" type="search" aria-label="Search skills" placeholder={`Search ${skills.length} skills…`} value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
             <Button icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
               Write one
             </Button>
@@ -125,118 +102,64 @@ export function SkillsPage() {
               Add skills
             </Button>
           </div>
-        }
-      />
 
-      {loaded && !skills.length ? (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <div className="w-full max-w-md rounded-[14px] border border-dashed border-line-strong">
-            <Empty
-              icon={<Sparkles size={20} />}
-              title="Add your first skill"
-              action={
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button icon={<Store size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
-                    Browse skills.sh
-                  </Button>
-                  <Button icon={<FolderOpen size={13} />} onClick={() => setAdding({ open: true, tab: 'local' })}>
-                    Import existing
-                  </Button>
-                  <Button variant="primary" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
-                    Write one with AI
-                  </Button>
-                </div>
-              }
-            >
-              Skills are folders with a SKILL.md. Cloth’s chats load one when a task calls for it, and other apps get them over MCP.
-            </Empty>
-          </div>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* Left Master Pane: Searchable flat hairlined list */}
-          <div className={clsx('flex flex-col border-r border-line bg-panel/35', side ? 'w-[340px] shrink-0' : 'w-full')}>
-            <div className="shrink-0 border-b border-line p-3">
-              <div className="relative">
-                <Search size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-                <Input className="pl-7" type="search" aria-label="Search skills" placeholder={`Search ${skills.length} skills…`} value={query} onChange={(e) => setQuery(e.target.value)} />
-              </div>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line">
-              {shelves.map((shelf) => (
-                <section key={shelf.key} aria-label={shelf.title}>
-                  <div className="flex items-center justify-between gap-2 bg-bg/60 px-3.5 py-2 text-caption">
-                    <div className="flex min-w-0 items-center gap-1.5 font-medium text-dim">
-                      <span className="truncate">{shelf.title}</span>
-                      <span className="tabular-nums">({shelf.skills.length})</span>
-                    </div>
-                    {shelf.repo && (
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button type="button" onClick={() => void updateSet(shelf)} className="rounded px-1.5 py-0.5 text-micro text-dim hover:bg-elev hover:text-fg">
-                          Update
-                        </button>
-                        <button type="button" onClick={() => void removeSet(shelf)} className="rounded px-1.5 py-0.5 text-micro text-dim hover:bg-elev hover:text-danger-hi">
-                          Remove
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <ul className="divide-y divide-line/60">
-                    {shelf.skills.map((s) => {
-                      const active = open?.name === s.name
-                      const count = usesOf(used, s.name)
-                      return (
-                        <li
-                          key={s.name}
-                          className={clsx(
-                            'flex items-center gap-2.5 px-3.5 py-2.5 transition-colors',
-                            active && side ? 'bg-elev-2' : 'hover:bg-elev/60'
-                          )}
-                        >
-                          <button
-                            type="button"
-                            data-focus-key={`skill:${s.name}`}
-                            onClick={() => setOpenName(s.name)}
-                            className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="truncate font-mono text-ui font-medium text-fg">{s.name}</span>
-                              {count > 0 && <span className="shrink-0 font-mono text-micro tabular-nums text-dim">{count}</span>}
-                            </div>
-                            <p className="mt-0.5 truncate text-caption text-dim">{s.description}</p>
-                          </button>
-                          <Switch checked={isSkillOn(s.name)} onChange={(v) => void setMode([s.name], v)} ariaLabel={`Enable ${s.name} in chats`} />
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </section>
+          {skills.length > 0 && (
+            <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['all', 'All', skills.length],
+                  ['used', 'Used', usedCount],
+                  ['never', 'Never used', skills.length - usedCount]
+                ] as const
+              ).map(([value, label, n]) => (
+                <button
+                  key={value}
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
+                  className={clsx(
+                    'flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                    filter === value ? 'border-line-strong bg-elev text-fg' : 'border-line text-muted hover:text-fg'
+                  )}
+                >
+                  {label} <span className="tabular-nums text-dim">{n}</span>
+                </button>
               ))}
-              {loaded && skills.length > 0 && !shelves.length && (
-                <p className="py-10 text-center text-ui text-dim">No skills match{q ? ` “${query.trim()}”` : ''}.</p>
-              )}
             </div>
-          </div>
+          )}
 
-          {/* Right Detail Pane (Desktop Inline) */}
-          {side && (
-            <div className="min-w-0 flex-1 overflow-hidden bg-bg">
-              {open ? (
-                <SkillView key={open.name} skill={open} embedded onClose={close} onChanged={(name) => void load(name)} />
-              ) : (
-                <div className="flex h-full items-center justify-center text-ui text-dim">Select a skill to inspect SKILL.md</div>
-              )}
+          {shelves.map((shelf) => (
+            <SkillShelf key={shelf.key} shelf={shelf} used={used} most={most} modes={modes} onOpen={setOpenName} onMode={(names, on) => void setMode(names, on)} onUpdate={updateSet} onRemove={(s) => void removeSet(s)} />
+          ))}
+          {loaded && skills.length > 0 && !shelves.length && <p className="py-10 text-center text-ui text-dim">No skills match{q ? ` “${query.trim()}”` : ''}.</p>}
+          {loaded && !skills.length && (
+            <div className="rounded-[14px] border border-dashed border-line-strong">
+              <Empty
+                icon={<Sparkles size={20} />}
+                title="Add your first skill"
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button icon={<Store size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
+                      Browse skills.sh
+                    </Button>
+                    <Button icon={<FolderOpen size={13} />} onClick={() => setAdding({ open: true, tab: 'local' })}>
+                      Import existing
+                    </Button>
+                    <Button variant="primary" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
+                      Write one with AI
+                    </Button>
+                  </div>
+                }
+              >
+                Skills are folders with a SKILL.md. Cloth’s chats load one when a task calls for it, and other apps get them over MCP.
+              </Empty>
             </div>
           )}
         </div>
-      )}
+      </div>
 
-      {!side && (
-        <Inspector open={!!open} label={open ? open.name : ''} onClose={close} width={1100}>
-          {open && <SkillView key={open.name} skill={open} onClose={close} onChanged={(name) => void load(name)} />}
-        </Inspector>
-      )}
+      <Inspector open={!!open} label={open ? open.name : ''} onClose={close} width={1100}>
+        {open && <SkillView key={open.name} skill={open} onClose={close} onChanged={(name) => void load(name)} />}
+      </Inspector>
       <NewSkill open={!!creating} mode={creating ?? 'ai'} onClose={() => setCreating(null)} onCreated={(n) => void load(n)} />
       <AddSkills
         open={adding.open}
@@ -665,7 +588,7 @@ function LocalImport({ open, onImported }: { open: boolean; onImported(): void }
   )
 }
 
-function SkillView({ skill, embedded = false, onChanged, onClose }: { skill: Skill; embedded?: boolean; onChanged(name?: string): void; onClose(): void }) {
+function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name?: string): void; onClose(): void }) {
   const [tab, setTab] = useState<Tab>('overview')
   const [name, setName] = useState(skill.name)
   const [description, setDescription] = useState(skill.description)
@@ -778,11 +701,9 @@ function SkillView({ skill, embedded = false, onChanged, onClose }: { skill: Ski
             <Button variant="primary" icon={<Save size={13} />} disabled={!dirty} loading={saving} onClick={() => void save()}>
               Save
             </Button>
-            {!embedded && (
-              <IconButton title="Close (Esc)" aria-label="Close" onClick={onClose}>
-                <X size={15} />
-              </IconButton>
-            )}
+            <IconButton title="Close (Esc)" aria-label="Close" onClick={onClose}>
+              <X size={15} />
+            </IconButton>
           </>
         }
       />
