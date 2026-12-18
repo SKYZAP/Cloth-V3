@@ -6,6 +6,7 @@ import { dirname, extname, join, relative, sep } from 'node:path'
 import type { CodeChecks, FormatToolId } from '@shared/formatters'
 import { installedFormatter } from './formatter-install'
 import { findOnPath } from './lsp'
+import { absent } from '../core/failures'
 
 export interface Launch {
   cmd: string
@@ -295,7 +296,7 @@ export async function checkChanged(
   const notes: string[] = missing.map((m) => `${m.name} is set up in this folder but isn't installed, so ${m.files.join(', ')} weren't checked with it. Install the folder's dependencies to use it.`)
   for (const r of runs) {
     const before = new Map<string, string>()
-    if (checks.fix) for (const f of r.files) before.set(f, await readFile(join(root, f), 'utf8').catch(() => ''))
+    if (checks.fix) for (const f of r.files) before.set(f, await readFile(join(root, f), 'utf8').catch(absent('')))
     const outputs: string[] = []
     let failed = false
     let stopped = false
@@ -312,7 +313,7 @@ export async function checkChanged(
     if (stopped) continue
     let changed: string[] = []
     if (checks.fix) {
-      for (const f of r.files) if ((await readFile(join(root, f), 'utf8').catch(() => '')) !== before.get(f)) changed.push(f)
+      for (const f of r.files) if ((await readFile(join(root, f), 'utf8').catch(absent(''))) !== before.get(f)) changed.push(f)
       if (changed.length) notes.push(`${r.tool.name} fixed ${changed.join(', ')}. Read ${changed.length === 1 ? 'it' : 'them'} again before editing ${changed.length === 1 ? 'it' : 'them'} further.`)
     }
     if (failed) notes.push(`${r.tool.name} found problems${checks.fix ? ' it couldn’t fix' : ''}:\n${brief(outputs.join('\n'), root) || '(no details)'}`)

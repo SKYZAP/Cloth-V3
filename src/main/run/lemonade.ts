@@ -24,6 +24,7 @@ import { downloadFile, USER_AGENT, type Fetch } from './download'
 import { isTarGz, untarGz } from './untar'
 import { unzip } from './zip'
 import type { RunChild, RunSpawn } from './run'
+import { isMissing, warn, warned } from '../core/failures'
 
 export const LEMONADE_RELEASES_URL = 'https://api.github.com/repos/lemonade-sdk/lemonade/releases?per_page=10'
 export const DEFAULT_LEMONADE_PORT = 13305
@@ -287,7 +288,7 @@ export class LemonadeService {
       this.maxLoadedModels = h.max_models
       this.error = undefined
       this.state = this.child ? 'running' : 'external'
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       if (!wasReady) this.onReady?.()
     } catch {
       if (!this.child) {
@@ -368,11 +369,12 @@ export class LemonadeService {
       this.maxLoadedModels = h.max_models
       this.state = 'external'
       this.error = undefined
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       this.emitStatus()
       this.onReady?.()
       return this.status()
     } catch {
+      // lint-allow errors/no-swallow: no Lemonade answering here means Cloth starts its own below
     }
 
     const bin = this.detectBinary()
@@ -472,7 +474,7 @@ export class LemonadeService {
   async models(showAll = true): Promise<LemonadeModel[]> {
     const [modelsRes, health] = await Promise.all([
       this.deps.fetch(`${this.baseUrl()}/models${showAll ? '?show_all=true' : ''}`, { signal: AbortSignal.timeout(10_000) }),
-      this.fetchHealth(3000).catch(() => null)
+      this.fetchHealth(3000).catch(warned('asking Lemonade which models are loaded', null))
     ])
     if (!modelsRes.ok) throw new Error(`Lemonade models failed (HTTP ${modelsRes.status})`)
     const body = (await modelsRes.json()) as { data?: RawModelEntry[] }
@@ -564,7 +566,7 @@ export class LemonadeService {
         await res.text()
       }
       emit({ file: id, received: 100, total: 100, percent: 100, state: 'done' })
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       this.emitStatus()
     } catch (err) {
       if (ac.signal.aborted) {
@@ -589,7 +591,7 @@ export class LemonadeService {
       const hit = known.find((m) => m.id === name || `user.${m.id}` === name)
       if (!hit) break
       if (same(hit.checkpoints)) {
-        await this.syncProvider().catch(() => undefined)
+        await this.syncProvider().catch(warned('syncing the Lemonade models'))
         this.emitStatus()
         return name
       }
@@ -653,7 +655,7 @@ export class LemonadeService {
     const checkpoint = `${input.repo}:${(input.quant || input.file || '').trim()}`
     if (!input.quant?.trim() && !input.file?.trim()) throw new Error('Choose a GGUF file or quantization to download.')
 
-    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(warned('listing the Lemonade models', null))
     const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string }[] }).data ?? []) : []
     let name = baseName
     for (let n = 2; ; n++) {
@@ -707,11 +709,11 @@ export class LemonadeService {
   }): Promise<string> {
     await this.ensureRunning()
     const baseName = lemonadeUserModelName(input.name?.trim() || basename(input.path))
-    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(warned('listing the Lemonade models', null))
     const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string; checkpoints?: Record<string, string> }[] }).data ?? []) : []
     const existing = known.find((m) => m.checkpoint === input.path || m.checkpoints?.main === input.path)
     if (existing) {
-      await this.syncProvider().catch(() => undefined)
+      await this.syncProvider().catch(warned('syncing the Lemonade models'))
       this.emitStatus()
       return existing.id
     }
@@ -796,7 +798,7 @@ export class LemonadeService {
     })
     if (!res.ok) throw new Error(`Lemonade delete failed (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`)
     await res.text()
-    await this.syncProvider().catch(() => undefined)
+    await this.syncProvider().catch(warned('syncing the Lemonade models'))
     this.emitStatus()
   }
 
@@ -843,12 +845,13 @@ export class LemonadeService {
         this.maxLoadedModels = h.max_models
         this.state = 'running'
         this.error = undefined
-        await this.syncProvider().catch(() => undefined)
+        await this.syncProvider().catch(warned('syncing the Lemonade models'))
         this.ctx.log('lemonade', `Lemonade Server ready at ${this.baseUrl()}`)
         this.emitStatus()
         this.onReady?.()
         return
       } catch {
+        // lint-allow errors/no-swallow: Lemonade is not up yet, and the loop asks again
       }
       await new Promise((r) => setTimeout(r, this.deps.healthIntervalMs))
     }
@@ -905,7 +908,8 @@ function resolveBinary(p: string, names: string[]): string | null {
         if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
       }
     }
-  } catch {
+  } catch (err) {
+    if (!isMissing(err)) warn('checking the Lemonade path', err)
   }
   return null
 }

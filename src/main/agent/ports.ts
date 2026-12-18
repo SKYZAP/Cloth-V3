@@ -4,6 +4,7 @@ import type { Readable, Writable } from 'node:stream'
 import type { ContainerPort, ContainerSettings } from '@shared/types'
 import type { Ctx } from '../core/context'
 import type { ContainerWatcher, DockerRun } from './containers'
+import { warned } from '../core/failures'
 
 export interface DockerStream {
   stdin: Writable
@@ -191,6 +192,7 @@ export class PortService implements ContainerWatcher {
   }
 
   private async scanOnce(sessionId: string, c: Watched): Promise<void> {
+    // lint-allow errors/no-swallow: a container that just stopped fails the scan, and the next scan tries again
     const r = await this.docker(['exec', c.name, 'cat', '/proc/net/tcp', '/proc/net/tcp6'], { timeout: 15 }).catch(() => null)
     if (this.chats.get(sessionId) !== c || !r) return
     if (r.code !== 0 && !r.stdout.trim()) {
@@ -225,6 +227,7 @@ export class PortService implements ContainerWatcher {
 
   private async findForwarder(c: Watched): Promise<{ tool: Forwarder } | { error: string }> {
     const look = async () => {
+      // lint-allow errors/no-swallow: a container that just stopped fails the scan, and the next scan tries again
       const r = await this.docker(['exec', c.name, 'sh', '-c', PROBE], { timeout: 15 }).catch(() => null)
       const have = new Set(r?.stdout.split(/\s+/) ?? [])
       return FORWARDERS.find((t) => have.has(t)) ?? null
@@ -232,7 +235,7 @@ export class PortService implements ContainerWatcher {
     const found = await look()
     if (found) return { tool: found }
     if (!c.network) return { error: NO_FORWARDER_OFFLINE }
-    await this.docker(['exec', '-u', '0', '-e', 'DEBIAN_FRONTEND=noninteractive', c.name, 'sh', '-c', INSTALL], { timeout: 300 }).catch(() => null)
+    await this.docker(['exec', '-u', '0', '-e', 'DEBIAN_FRONTEND=noninteractive', c.name, 'sh', '-c', INSTALL], { timeout: 300 }).catch(warned('installing the port forwarder', null))
     const installed = await look()
     return installed ? { tool: installed } : { error: NO_FORWARDER_INSTALL }
   }

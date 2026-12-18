@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { OPENSPEC_STEP_LABEL, OPENSPEC_STEPS, type OpenSpecRun, type OpenSpecStep } from '@shared/types'
+import { isMissing, warn } from '../core/failures'
 
 export const OPENSPEC_SECTION = 'openspec'
 
@@ -33,7 +34,8 @@ export function bundledOpenSpec(): { home: string; entry: string; version: strin
     let version: string | null = null
     try {
       version = (JSON.parse(readFileSync(join(home, 'node_modules', '@fission-ai', 'openspec', 'package.json'), 'utf8')) as { version?: string }).version ?? null
-    } catch {
+    } catch (err) {
+      if (!isMissing(err)) warn('reading the OpenSpec version', err)
     }
     return { home, entry, version }
   }

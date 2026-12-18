@@ -4,6 +4,7 @@ import { dirname, extname, join, relative, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { ScultaEngine, ScultaExportFormat, ScultaSession, ScultaUnit, ScultaView } from 'sculta-3d'
 import { confine } from './workspace'
+import { warn } from '../core/failures'
 
 export const SCULTA_VIEWS = ['quad', 'front', 'back', 'right', 'left', 'top', 'iso'] as const
 export const SCULTA_UNITS = ['m', 'cm', 'mm', 'um', 'in', 'ft'] as const
@@ -80,7 +81,8 @@ export class ScultaManager {
     this.sessions.delete(sessionKey)
     try {
       entry.session.free()
-    } catch {
+    } catch (err) {
+      warn('freeing a Sculta session', err)
     }
   }
 
@@ -405,7 +407,8 @@ async function preloadWorkspaceAssets(session: ScultaSession, workspace: string,
       const abs = await confine(workspace, key)
       const bytes = await readFile(abs)
       session.insertAsset(key, new Uint8Array(bytes))
-    } catch {
+    } catch (err) {
+      warn(`loading ${key} into Sculta`, err)
     }
   }
 }

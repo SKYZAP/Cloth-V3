@@ -7,6 +7,7 @@ import { dirname, join, posix, sep } from 'node:path'
 import type { ContainerChange, ContainerChanges, ContainerSettings, ContainerStatus } from '@shared/types'
 import type { Ctx } from '../core/context'
 import { makeDiff } from './workspace'
+import { absent, warned } from '../core/failures'
 
 export interface DockerResult {
   code: number | null
@@ -71,21 +72,21 @@ type Rules = { base: string; ig: Ignore }[]
 
 async function walk(root: string, skip: Set<string>, rel = '', rules: Rules = [], out: Walked[] = []): Promise<Walked[]> {
   const dir = join(root, ...rel.split('/').filter(Boolean))
-  const own = await readFile(join(dir, '.gitignore'), 'utf8').catch(() => null)
+  const own = await readFile(join(dir, '.gitignore'), 'utf8').catch(absent(null))
   const here = own ? [...rules, { base: rel, ig: ignore().add(own) }] : rules
   const ignored = (r: string, isDir: boolean) =>
     here.some(({ base, ig }) => {
       const sub = base ? r.slice(base.length + 1) : r
       return !!sub && ig.ignores(isDir ? `${sub}/` : sub)
     })
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const entries = await readdir(dir, { withFileTypes: true }).catch(absent([]))
   for (const e of entries) {
     if (skip.has(e.name)) continue
     const r = rel ? `${rel}/${e.name}` : e.name
     if (e.isDirectory()) {
       if (!ignored(r, true)) await walk(root, skip, r, here, out)
     } else if (e.isFile() && !ignored(r, false)) {
-      const s = await stat(join(dir, e.name)).catch(() => null)
+      const s = await stat(join(dir, e.name)).catch(absent(null))
       if (s) out.push({ rel: r, size: s.size, mtimeMs: s.mtimeMs })
     }
     if (out.length > MAX_FILES) throw new Error(`The folder has more than ${MAX_FILES.toLocaleString()} files — too many to copy into a container`)
@@ -94,7 +95,7 @@ async function walk(root: string, skip: Set<string>, rel = '', rules: Rules = []
 }
 
 async function clear(dir: string, keep: Set<string>, rel = ''): Promise<void> {
-  for (const e of await readdir(join(dir, ...rel.split('/').filter(Boolean)), { withFileTypes: true }).catch(() => [])) {
+  for (const e of await readdir(join(dir, ...rel.split('/').filter(Boolean)), { withFileTypes: true }).catch(absent([]))) {
     const r = rel ? `${rel}/${e.name}` : e.name
     if (!keep.has(r)) await rm(join(dir, ...r.split('/')), { recursive: true, force: true })
     else if (e.isDirectory()) await clear(dir, keep, r)
@@ -218,6 +219,7 @@ export class ContainerService {
 
   async ensureRunning(sessionId: string, settings: ContainerSettings): Promise<void> {
     const prev = this.starting.get(sessionId) ?? Promise.resolve()
+    // lint-allow errors/no-swallow: the caller of next gets the error; this copy only keeps the queue going
     const next = prev.catch(() => undefined).then(() => this.startOne(sessionId, settings))
     this.starting.set(sessionId, next)
     try {
@@ -300,7 +302,7 @@ export class ContainerService {
       'i=0; while [ ! -s "$1" ] && [ $i -lt 3 ]; do sleep 1; i=$((i+1)); done; p=$(cat "$1" 2>/dev/null); [ -n "$p" ] || exit 0; ' +
       'grp() { for s in /proc/[0-9]*/stat; do set -- $(cat "$s" 2>/dev/null); [ "$5" = "$p" ] && [ "$3" != Z ] && echo "$1"; done; }; ' +
       'for x in $(grp); do kill -TERM "$x" 2>/dev/null; done; sleep 2; for x in $(grp); do kill -KILL "$x" 2>/dev/null; done; rm -f "$1"'
-    await this.docker(['exec', name, 'sh', '-c', script, 'sh', pidFile], { timeout: 30 }).catch(() => undefined)
+    await this.docker(['exec', name, 'sh', '-c', script, 'sh', pidFile], { timeout: 30 }).catch(warned('stopping the command in the container'))
   }
 
   async changes(sessionId: string, folder?: string | null): Promise<ContainerChanges> {
@@ -400,14 +402,14 @@ export class ContainerService {
 
   async reset(sessionId: string): Promise<void> {
     this.watcher?.stopped(sessionId)
-    await this.docker(['rm', '-f', '-v', this.name(sessionId)]).catch(() => undefined)
+    await this.docker(['rm', '-f', '-v', this.name(sessionId)]).catch(warned('stopping a container'))
     await rm(join(this.root(sessionId), 'container.json'), { force: true })
   }
 
   async remove(sessionId: string): Promise<void> {
     this.clearIdle(sessionId)
     this.watcher?.stopped(sessionId)
-    if (existsSync(this.root(sessionId))) await this.docker(['rm', '-f', '-v', this.name(sessionId)]).catch(() => undefined)
+    if (existsSync(this.root(sessionId))) await this.docker(['rm', '-f', '-v', this.name(sessionId)]).catch(warned('stopping a container'))
     await rm(this.root(sessionId), { recursive: true, force: true })
   }
 
@@ -415,9 +417,9 @@ export class ContainerService {
     for (const t of this.idle.values()) clearTimeout(t)
     this.idle.clear()
     this.watcher?.stopped()
-    const r = await this.docker(['ps', '-q', '--filter', 'label=cloth.session']).catch(() => null)
+    const r = await this.docker(['ps', '-q', '--filter', 'label=cloth.session']).catch(warned('listing the chat containers', null))
     const ids = r?.stdout.split(/\s+/).filter(Boolean) ?? []
-    if (ids.length) await this.docker(['stop', '-t', '2', ...ids]).catch(() => undefined)
+    if (ids.length) await this.docker(['stop', '-t', '2', ...ids]).catch(warned('stopping a container'))
   }
 
   containerName(sessionId: string): string {
@@ -434,7 +436,7 @@ export class ContainerService {
       this.idle.delete(sessionId)
       if (this.watcher?.busy(sessionId)) return this.touch(sessionId)
       this.watcher?.stopped(sessionId)
-      void this.docker(['stop', '-t', '2', this.name(sessionId)]).catch(() => undefined)
+      void this.docker(['stop', '-t', '2', this.name(sessionId)]).catch(warned('stopping a container'))
     }, this.idleMs)
     t.unref?.()
     this.idle.set(sessionId, t)

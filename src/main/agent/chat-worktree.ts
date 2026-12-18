@@ -6,6 +6,7 @@ import { git } from '../panel/git'
 import type { Ctx } from '../core/context'
 import { createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, sweepLeftovers, type WorkerTree } from './worktrees'
 import type { ChatService } from './chat'
+import { warned } from '../core/failures'
 
 const AUTHOR = ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost']
 
@@ -66,7 +67,7 @@ export class ChatWorktrees {
     if (!t) throw new Error('The folder isn’t in a git repository on a branch, so it can’t have a worktree. Work in the folder.')
     const now = this.chat.get(id)
     if (now.worktree || now.workspace !== folder) {
-      await removeWorkerTree(t, true).catch(() => undefined)
+      await removeWorkerTree(t, true).catch(warned('removing a worktree'))
       throw new Error('The chat’s folder changed meanwhile. Work in its folder.')
     }
     this.chat.update(id, { workspace: t.workspace, worktree: { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: folder } })
@@ -149,7 +150,7 @@ export class ChatWorktrees {
   }
 
   async sweep(): Promise<void> {
-    await sweepLeftovers().catch(() => undefined)
+    await sweepLeftovers().catch(warned('clearing leftover worktrees'))
     for (const s of this.chat.list()) {
       const w = s.worktree
       if (!w || existsSync(w.dir)) continue

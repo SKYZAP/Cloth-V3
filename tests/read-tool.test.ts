@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { buildWorkspaceTools, numberLines, READ_MAX_PATHS } from '../src/main/agent/workspace'
-import { earlierSpec } from '../src/main/agent/tools'
+import { earlierSpec } from '../src/main/agent/workflow'
 
 const text = (r: { content: { type: string; text?: string }[] }) => r.content.map((c) => c.text ?? '').join('\n')
 

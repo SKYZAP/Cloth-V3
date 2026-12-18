@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { parse } from '@ast-grep/napi'
 import { languageOf } from './ast'
+import { absent, warn } from '../core/failures'
 
 export interface CodeSymbol {
   name: string
@@ -98,7 +99,8 @@ function extractSymbols(abs: string, text: string): { symbols: CodeSymbol[]; imp
       }
     }
     for (const child of root.children()) visit(child, false)
-  } catch {
+  } catch (err) {
+    warn(`reading the symbols in ${abs}`, err)
   }
   return { symbols, imports }
 }
@@ -107,7 +109,7 @@ async function collectFiles(root: string): Promise<string[]> {
   const out: string[] = []
   const walk = async (dir: string) => {
     if (out.length >= MAX_INDEX_FILES) return
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    const entries = await readdir(dir, { withFileTypes: true }).catch(absent([]))
     for (const e of entries) {
       if (out.length >= MAX_INDEX_FILES) break
       if (IGNORED.has(e.name) || e.name.startsWith('.')) continue
@@ -136,11 +138,11 @@ export async function getWorkspaceCodeIndex(root: string): Promise<Map<string, F
   for (let i = 0; i < current.length; i += BATCH) {
     await Promise.all(
       current.slice(i, i + BATCH).map(async (abs) => {
-        const st = await stat(abs).catch(() => null)
+        const st = await stat(abs).catch(absent(null))
         if (!st || st.size > MAX_FILE_BYTES) return
         const prev = files.get(abs)
         if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) return
-        const text = await readFile(abs, 'utf8').catch(() => '')
+        const text = await readFile(abs, 'utf8').catch(absent(''))
         if (!text || text.includes('\u0000')) return
         const { symbols, imports } = extractSymbols(abs, text)
         files.set(abs, {

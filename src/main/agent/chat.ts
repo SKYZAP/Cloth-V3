@@ -1,12 +1,11 @@
 import { join } from 'node:path'
 import { squadModel, squadPrompt } from './squads'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { git, repoRoot } from '../panel/git'
 import { getCurrentSystemMessage, isContextOverflow, isRecoverableLength, isRetryableAssistantError, retryDelayMs, type AssistantMessage, type ImageContent, type SystemMessage, type TextContent, type UserMessage } from '@earendil-works/pi-ai'
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core'
-import type { ChatOrigin, ChatWorktree, ContainerSettings, Permissions, ReviewFinding, SharedSkills, SkillMode, SpecWorkflow, StageGate } from '@shared/types'
-import { FINDINGS_HEAD, findingsLogLines, handoverText, nextFeatureNote, nextStage, specIndexLine, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
+import type { ChatOrigin, ChatWorktree, ContainerSettings, Permissions, SharedSkills, SkillMode, SpecWorkflow, StageGate } from '@shared/types'
+import { handoverText, indexSpec, logFindings, nextFeatureNote, nextStage, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
 import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowFinish, createWorkerTree } from './worktrees'
 import { maskStaleObservations, stripToolResults } from './strip'
 import type { MemoryScopeRef } from '@shared/memory'
@@ -36,6 +35,7 @@ import { toSession, previewOf, toUiMessages, contentChars } from './chat-message
 import { autoAdvances, workflowReport, SLICE_LABELS, TITLE_SYSTEM, cleanTitle, SKILL_OPEN, SKILL_CLOSE, AGENT_OPEN, AGENT_CLOSE, PLAN_OPEN, PLAN_CLOSE, PLAN_APPROVED_TEXT, JOB_BRIEF_OPEN, JOB_BRIEF_CLOSE, type PendingJobReport, jobReportMessage, hidden, PERMISSIONS_SECTION, permissionSection } from './chat-text'
 import { type JobStart, latestTodos, AgentRuntime } from './runtime'
 import { type SessionConfig, type SessionInput, resolvePermissions, withoutCaps, type SessionRow, DEFAULT_CONFIG, SETUP_KEYS, type SharedSetup, SHARED_KV, EFFORT_KV, modelKey, pickShared, agentScope } from './session-config'
+import { warned } from '../core/failures'
 
 interface HeldNudge {
   id: string
@@ -465,7 +465,7 @@ export class ChatService {
     this.runtime.sessionSearch?.removeSession(id)
     this.ctx.db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
     void this.checkpoints?.removeSession(id)
-    void this.containers?.remove(id).catch(() => undefined)
+    void this.containers?.remove(id).catch(warned('removing the chat container'))
   }
 
   pendingApprovals(id: string): PendingApproval[] {
@@ -531,7 +531,7 @@ export class ChatService {
       .then((m) => {
         if (m && m.contextWindow !== before) this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
       })
-      .catch(() => undefined)
+      .catch(warned('refreshing the model list'))
   }
 
   private estimateUsage(id: string, scope: ToolScope, systemPrompt: string): ContextUsage {
@@ -791,7 +791,7 @@ export class ChatService {
   }
 
   private async instructions(session: ChatSession): Promise<string> {
-    const project = (await this.projects?.instructions(session.projectId).catch(() => '')) ?? ''
+    const project = (await this.projects?.instructions(session.projectId).catch(warned('reading the project instructions', ''))) ?? ''
     const agent = this.agents?.find(session.agentId)
     const role = agent ? [`You are working as the "${agent.name}" agent.${agent.purpose ? ` ${agent.purpose}` : ''}`, agent.instructions.trim()].filter(Boolean).join('\n\n') : ''
     return [project, role, session.systemPrompt.trim()].filter(Boolean).join('\n\n')
@@ -956,7 +956,7 @@ export class ChatService {
     if (!w || w.stage === 'done') throw new Error('This chat is not running Spec → Ship')
     const stage = nextStage(w.stage)
     const workspace = this.get(id).workspace
-    const root = workspace && (stage === 'build' || stage === 'review') ? await repoRoot(workspace).catch(() => null) : null
+    const root = workspace && (stage === 'build' || stage === 'review') ? await repoRoot(workspace) : null
     const base = stage === 'build' && root ? (await git(root, ['rev-parse', '--short', 'HEAD'])).stdout.trim() || undefined : w.base
     const names = async (args: string[]) => (root ? (await git(root, args)).stdout.split('\n').map((f) => f.trim()).filter(Boolean) : [])
     const changed = stage === 'review' && base ? [...(await names(['diff', '--name-only', base])), ...(await names(['ls-files', '--others', '--exclude-standard'])).map((f) => `${f} (new, uncommitted)`)] : undefined
@@ -964,9 +964,9 @@ export class ChatService {
     const verifyGuide = workspace && (stage === 'build' || stage === 'review') ? existsSync(join(workspace, 'docs', 'verify', 'README.md')) : undefined
     if (stage !== 'grill') this.handOver(id, handoverText({ slug: w.slug, gates, said: this.workflowSaid(id), ...(stage === 'review' && base ? { base, changed } : {}), ...(verifyGuide !== undefined ? { verifyGuide } : {}) }))
     if (stage === 'done' && workspace && w.slug) {
-      await this.indexSpec(workspace, w.slug).catch((err) => this.ctx.log('chat', 'spec index failed', errorMessage(err)))
+      await indexSpec(workspace, w.slug).catch((err) => this.ctx.log('chat', 'spec index failed', errorMessage(err)))
       const findings = gates.find((g) => g.stage === 'review')?.findings ?? []
-      await this.logFindings(workspace, w.slug, findings).catch((err) => this.ctx.log('chat', 'findings log failed', errorMessage(err)))
+      await logFindings(workspace, w.slug, findings).catch((err) => this.ctx.log('chat', 'findings log failed', errorMessage(err)))
     }
     const model = w.squadId && this.agents ? squadModel(this.ctx.kv, this.agents, w.squadId, stage) : null
     const session = this.update(id, { workflow: { ...w, stage, ...(base ? { base } : {}) }, ...(model ? { model } : {}) })
@@ -1010,25 +1010,6 @@ export class ChatService {
       .filter((m) => m.role === 'user' && !m.workflowStage && !m.planApproval)
       .map((m) => m.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n').trim())
       .filter(Boolean)
-  }
-
-  private async indexSpec(workspace: string, slug: string): Promise<void> {
-    const dir = join(workspace, 'docs', 'specs')
-    const readme = await readFile(join(dir, 'README.md'), 'utf8').catch(() => null)
-    const line = specIndexLine(readme ?? '', slug, await readFile(join(dir, slug, 'spec.md'), 'utf8').catch(() => ''))
-    if (!line) return
-    await mkdir(dir, { recursive: true })
-    await writeFile(join(dir, 'README.md'), readme === null ? `# Specs\n\n${line}\n` : `${readme.replace(/\s*$/, '')}\n${line}\n`)
-  }
-
-  private async logFindings(workspace: string, slug: string, findings: ReviewFinding[]): Promise<void> {
-    const lines = findingsLogLines(slug, new Date().toISOString().slice(0, 10), findings)
-    if (!lines.length) return
-    const dir = join(workspace, 'docs', 'specs')
-    const file = join(dir, 'FINDINGS.md')
-    const cur = await readFile(file, 'utf8').catch(() => null)
-    await mkdir(dir, { recursive: true })
-    await writeFile(file, `${(cur ?? FINDINGS_HEAD).replace(/\s*$/, '')}\n${lines.join('\n')}\n`)
   }
 
   setWorkflowAutoContinue(id: string, on: boolean): ChatSession {
@@ -1376,7 +1357,7 @@ export class ChatService {
         this.runtime.releaseComputer(id)
         const ref = this.get(id).model
         if (ref && this.runtime.providers.list().find((p) => p.id === ref.providerId)?.kind === 'openai-compatible') {
-          await this.runtime.providers.refreshModel(ref, { force: true, timeoutMs: 3000 }).catch(() => undefined)
+          await this.runtime.providers.refreshModel(ref, { force: true, timeoutMs: 3000 }).catch(warned('refreshing the model list'))
         }
         this.returnNudges(id)
         emit({ sessionId: id, type: 'end', error })
@@ -1405,7 +1386,7 @@ export class ChatService {
           return null
         })
         const note = cleanup && cleanupLogLine(cleanup)
-        if (note) await appendFeatureLog(this.get(id).workspace!, flow.slug, note).catch(() => undefined)
+        if (note) await appendFeatureLog(this.get(id).workspace!, flow.slug, note).catch(warned('writing the feature log'))
         if (cleanup?.left.length) this.ctx.log('chat', `workflow clean-up: ${cleanup.left.length} folder(s) still in use, retried later`, cleanup.left.join(', '))
         await commitWorkflowFinish(this.get(id).workspace!, flow.slug, this.workflowFiles(id))
           .then((hash) => hash && this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent))

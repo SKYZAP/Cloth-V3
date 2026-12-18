@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from 'node:path'
 import YAML from 'yaml'
 import type { PlanFile, PlanProposal } from '@shared/types'
+import { warn } from '../core/failures'
 
 export const PLANS_DIR = 'plans'
 
@@ -71,7 +72,8 @@ export function listPlans(dir: string): PlanFile[] {
       const created = Date.parse(String(fm.created ?? '')) || statSync(path).mtimeMs
       const steps = (/## Steps\s*\n([\s\S]*?)(\n## |\s*$)/.exec(text)?.[1].match(/^\d+\.\s/gm) ?? []).length
       out.push({ file, title, chatId: typeof fm.chat === 'string' ? fm.chat : null, createdAt: Math.round(created), steps })
-    } catch {
+    } catch (err) {
+      warn(`reading the plan ${file}`, err)
     }
   }
   return out.sort((a, b) => b.createdAt - a.createdAt)

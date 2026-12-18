@@ -7,6 +7,7 @@ import { gunzip } from 'node:zlib'
 import { downloadFile, USER_AGENT, type Fetch } from '../run/download'
 import { unzip } from '../run/zip'
 import { untarGz } from '../run/untar'
+import { warned } from '../core/failures'
 
 const gunzipAsync = promisify(gunzip)
 
@@ -217,7 +218,7 @@ export async function installServer(serversDir: string, id: InstallableServer, o
     }
     await writeFile(join(staging, MANIFEST), JSON.stringify(manifest, null, 2))
   } catch (err) {
-    await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+    await rm(staging, { recursive: true, force: true }).catch(warned('removing files'))
     throw err
   }
   await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }).catch(() => {

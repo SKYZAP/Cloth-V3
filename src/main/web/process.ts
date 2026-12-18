@@ -51,7 +51,7 @@ export function run(file: string, args: string[], opts: { timeoutMs: number; cwd
       { timeout: opts.timeoutMs, cwd: opts.cwd, maxBuffer: opts.maxBuffer ?? 32 * 1024 * 1024, windowsHide: true, encoding: 'utf8', env: opts.env },
       (err, stdout, stderr) => {
         const code = err && typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === 'number' ? ((err as unknown as { code: number }).code) : err ? 1 : 0
-        if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return reject(new Error(`Executable not found: ${file}`))
+        if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return reject(Object.assign(new Error(`Executable not found: ${file}`), { code: 'ENOENT' }))
         if (err && (err as { killed?: boolean }).killed) return reject(new Error(`Timed out after ${opts.timeoutMs / 1000}s`))
         resolve({ stdout: String(stdout), stderr: String(stderr), code })
       }

@@ -4,6 +4,7 @@ import { parse, type NapiConfig } from '@ast-grep/napi'
 import ignore, { type Ignore } from 'ignore'
 import { parseAllDocuments } from 'yaml'
 import { languageOf, resolveLanguage } from './ast'
+import { absent, warn, warned } from '../core/failures'
 
 export const CODING_RULES = [
   '- Return early: handle errors and edge cases first with guard clauses instead of nesting if/else.',
@@ -28,7 +29,7 @@ export function globalRulesDir(dataDir: string): string {
 
 export async function folderNotes(folder: string): Promise<string> {
   for (const file of NOTE_FILES) {
-    const text = await readFile(join(folder, file), 'utf8').catch(() => null)
+    const text = await readFile(join(folder, file), 'utf8').catch(absent(null))
     if (text === null || !text.trim()) continue
     const body = text.length > NOTE_LIMIT ? `${text.slice(0, NOTE_LIMIT)}\n… (truncated)` : text
     return `Project notes from ${file}:\n\n${body.trim()}`
@@ -104,7 +105,7 @@ async function rulesIn(file: string): Promise<CodeRule[]> {
 }
 
 async function ruleFilesIn(dir: string, out: string[] = []): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const entries = await readdir(dir, { withFileTypes: true }).catch(absent([]))
   for (const e of entries) {
     if (out.length >= MAX_RULE_FILES) break
     const abs = join(dir, e.name)
@@ -118,7 +119,7 @@ async function projectRuleDirs(root: string): Promise<string[]> {
   const dirs: string[] = []
   for (const name of RULE_CONFIGS) {
     const config = join(root, name)
-    const text = await readFile(config, 'utf8').catch(() => null)
+    const text = await readFile(config, 'utf8').catch(absent(null))
     if (text === null) continue
     const ruleDirs = (parseAllDocuments(text)[0]?.toJS() as { ruleDirs?: unknown } | null)?.ruleDirs
     if (Array.isArray(ruleDirs)) dirs.push(...ruleDirs.map((d) => join(dirname(config), String(d))))
@@ -129,7 +130,7 @@ async function projectRuleDirs(root: string): Promise<string[]> {
 export async function loadRules(root: string, globalDir: string | null): Promise<CodeRule[]> {
   const dirs = [...(globalDir ? [globalDir] : []), ...(await projectRuleDirs(root))]
   const files = (await Promise.all(dirs.map((d) => ruleFilesIn(d)))).flat()
-  const loaded = await Promise.all(files.map((f) => rulesIn(f).catch(() => [])))
+  const loaded = await Promise.all(files.map((f) => rulesIn(f).catch(warned('reading a rules file', []))))
   return loaded.flat()
 }
 
@@ -146,7 +147,8 @@ function matchRules(rel: string, source: string, rules: CodeRule[]): { violation
   for (const r of applicable) {
     try {
       for (const node of root.findAll(r.config)) found.push({ violation: { rule: r.id, severity: r.severity, message: r.message, line: node.range().start.line + 1 }, text: node.text() })
-    } catch {
+    } catch (err) {
+      warn(`checking the rule ${r.id}`, err)
     }
   }
   return found.sort((a, b) => a.violation.line - b.violation.line)
