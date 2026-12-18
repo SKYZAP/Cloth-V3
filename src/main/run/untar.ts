@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip } from 'node:zlib'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 const gunzipAsync = promisify(gunzip)
 

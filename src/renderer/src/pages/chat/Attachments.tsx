@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -45,7 +46,7 @@ export function restorePending(f: { name: string; mimeType: string; data: string
 }
 
 async function fitImage(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file).catch(() => null)
+  const bitmap = await createImageBitmap(file).catch(warned('reading the image', null))
   if (!bitmap) throw new Error(`${file.name || 'The image'} couldn't be read`)
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
   if (scale === 1 && KEEP_TYPES.has(file.type) && file.size <= 3.5 * 1024 * 1024) {

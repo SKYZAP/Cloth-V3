@@ -24,7 +24,7 @@ import { downloadFile, USER_AGENT, type Fetch } from './download'
 import { isTarGz, untarGz } from './untar'
 import { unzip } from './zip'
 import type { RunChild, RunSpawn } from './run'
-import { isMissing, warn, warned } from '../core/failures'
+import { isMissing, warn, warned } from '@shared/failures'
 
 export const LEMONADE_RELEASES_URL = 'https://api.github.com/repos/lemonade-sdk/lemonade/releases?per_page=10'
 export const DEFAULT_LEMONADE_PORT = 13305

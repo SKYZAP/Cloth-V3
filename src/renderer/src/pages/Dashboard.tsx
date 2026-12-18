@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { isMobile } from '@/lib/platform'
@@ -89,10 +90,7 @@ export function DashboardPage() {
   }, [range, load])
 
   const setRange = (r: UsageRange) => {
-    try {
-      localStorage.setItem('cloth.dashboard.range', r)
-    } catch {
-    }
+    remember('cloth.dashboard.range', r)
     setRangeState(r)
   }
 
@@ -390,10 +388,7 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
     }
   })
   const setStackBy = (s: StackBy) => {
-    try {
-      localStorage.setItem('cloth.dashboard.stackBy', s)
-    } catch {
-    }
+    remember('cloth.dashboard.stackBy', s)
     setStackByState(s)
   }
   const [hover, setHover] = useState<number | null>(null)

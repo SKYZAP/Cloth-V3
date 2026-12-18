@@ -2,7 +2,7 @@ import type { ReviewFinding, SpecWorkflow, StageGate, WorkflowStage } from '@sha
 import { FLOW_STAGES } from '@shared/types'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { absent, warned } from '../core/failures'
+import { absent, warned } from '@shared/failures'
 import { git, repoRoot } from '../panel/git'
 
 export { FLOW_STAGES }

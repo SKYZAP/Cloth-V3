@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, FileCode2, FolderOpen, Plus, RefreshCw, Save, Search, Sparkles, Layers, Store, Trash2, Upload, Wand2, X } from 'lucide-react'
 import clsx from 'clsx'
@@ -33,7 +34,7 @@ export function SkillsPage() {
   const [adding, setAdding] = useState<{ open: boolean; tab: AddTab }>({ open: false, tab: 'registry' })
 
   const load = async (open?: string) => {
-    const [list, g, u, m] = await Promise.all([api.skills.list(), api.skills.groups().catch(() => []), api.skills.usageAll().catch(() => ({})), api.chat.sharedSkills().catch(() => null)])
+    const [list, g, u, m] = await Promise.all([api.skills.list(), api.skills.groups().catch(warned('loading skill groups', [])), api.skills.usageAll().catch(warned('loading skill usage', {})), api.chat.sharedSkills().catch(warned('loading shared skills', null))])
     setSkills(list)
     setGroups(g)
     setUsed(u)
@@ -595,7 +596,7 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
   const linked = status ? status.linked : (skill.source ?? null)
 
   const refreshStatus = async () => {
-    const s = await api.skills.registryStatus(skill.name).catch(() => null)
+    const s = await api.skills.registryStatus(skill.name).catch(warned('checking the skill registry', null))
     if (!s) return
     setStatus(s)
     if ((s.linked?.id ?? null) !== (skill.source?.id ?? null)) onChanged(skill.name)

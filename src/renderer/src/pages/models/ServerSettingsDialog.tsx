@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { CaretDown, CaretRight, CloudArrowDown, Play, Stop } from '@phosphor-icons/react'
@@ -52,7 +53,7 @@ export function ServerSettingsDialog({ open, onClose }: { open: boolean; onClose
     setBusy(key)
     await attempt(() => (key === 'install' ? api.lemonade.install() : key === 'start' ? api.lemonade.start() : api.lemonade.stop()))
     await useLemonade.getState().refresh()
-    await useApp.getState().loadProviders().catch(() => undefined)
+    await useApp.getState().loadProviders().catch(warned('loading the providers'))
     setBusy(null)
   }
 

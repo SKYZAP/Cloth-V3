@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CaretDoubleRight, Check, Copy, Cpu, MagnifyingGlass, SidebarSimple, Star, X } from '@phosphor-icons/react'
@@ -135,7 +136,7 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
     markFetched(done)
     setFetched(fetchedTimes())
     await loadProviders()
-    await useLocal.getState().load().catch(() => undefined)
+    await useLocal.getState().load().catch(warned('loading local models'))
     setRefreshing(false)
     if (lines.length === 1) useApp.getState().toast(lines[0], 'ok')
     else if (lines.length) useApp.getState().toast(`${lines.length} model lists refreshed.`, 'ok')

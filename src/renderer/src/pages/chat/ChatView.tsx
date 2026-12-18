@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
@@ -183,9 +184,7 @@ export function ChatView({
   const [unseen, setUnseen] = useState(false)
   const initialIds = useRef<Set<string> | null>(cachedMsgs ? new Set(cachedMsgs.map((m) => m.id)) : null)
 
-  useEffect(() => {
-    void api.skills.list().then(setSkills).catch(() => undefined)
-  }, [])
+  useEffect(() => void api.skills.list().then(setSkills).catch(warned('listing skills')), [])
   const [agent, setAgent] = useState<Agent | null>(null)
   useEffect(() => {
     if (!session.agentId) return setAgent(null)
@@ -250,9 +249,9 @@ export function ChatView({
       msgsSynced.current = true
       lruSet(chatMessagesCache, session.id, ms, 30)
       setMessages(ms)
-    }).catch(() => undefined)
-    void api.chat.pendingApprovals(session.id).then(setApprovals).catch(() => undefined)
-    void api.chat.pendingQuestions(session.id).then(setQuestions).catch(() => undefined)
+    }).catch(warned('reloading the messages'))
+    void api.chat.pendingApprovals(session.id).then(setApprovals).catch(warned('loading approvals'))
+    void api.chat.pendingQuestions(session.id).then(setQuestions).catch(warned('loading questions'))
   }, [reconnectTick, session.id])
 
   const refreshUsage = () =>
@@ -624,7 +623,7 @@ export function ChatView({
     detectMention(value, caret)
     const at = slashAt(value, caret)
     if (!at) return setSlash(null)
-    if (!slash) void api.skills.list().then(setSkills).catch(() => undefined)
+    if (!slash) void api.skills.list().then(setSkills).catch(warned('listing skills'))
     setSlash(at)
     setSlashIndex(0)
   }
@@ -778,7 +777,7 @@ export function ChatView({
           openSwatchInPanel(id)
         }
       })
-      .catch(() => undefined)
+      .catch(warned('listing swatches'))
   })
   const flowStart = useMemo(() => (session.workflow ? messages.findIndex((m) => m.workflowStage === 'grill') : -1), [messages, session.workflow])
   const archived = useMemo(() => messages.filter((m, i) => m.archived && (flowStart < 0 || i < flowStart)), [messages, flowStart])
@@ -1161,7 +1160,7 @@ export function ChatView({
             {slash && <SlashMenu key="slash" items={slashItems} totalSkills={skills.length} index={slashIndex} query={slash.query} onPick={pickSlash} onHover={setSlashIndex} />}
             {mention && <AgentMenu key="mention" items={mentionItems} totalAgents={taggable.length} hasWorkspace={!!session.workspace} index={mentionIndex} query={mention.query} onPick={pickMention} onHover={setMentionIndex} />}
           </AnimatePresence>
-          <NudgeList items={nudges} approving={approvals.length > 0 || questions.length > 0} onRemove={(n) => void api.chat.unnudge(session.id, n.id).catch(() => undefined)} />
+          <NudgeList items={nudges} approving={approvals.length > 0 || questions.length > 0} onRemove={(n) => void attempt(() => api.chat.unnudge(session.id, n.id))} />
           <QueuedList items={queued} running={running} onSendNow={sendNow} onEdit={editQueued} onRemove={(m) => unqueue(session.id, m.id)} />
           <PendingAttachments items={attachments} onRemove={unattach} noVision={noVision} />
           <div className="relative">

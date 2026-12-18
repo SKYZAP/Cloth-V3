@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useState } from 'react'
 import { useSetupNav } from './setupNav'
 import { PlansPanel } from './PlansPanel'
@@ -38,10 +39,7 @@ export function SpecTab({ session, messages, visible }: { session: ChatSession; 
   const plansVersion = messages.filter((m) => m.blocks?.some((b) => b.type === 'tool' && b.trace.name === 'present_plan')).length
   const pick = (m: SpecMode) => {
     setMode(m)
-    try {
-      localStorage.setItem(KEY, m)
-    } catch {
-    }
+    remember(KEY, m)
   }
   return (
     <div className="flex h-full min-h-0 flex-col">

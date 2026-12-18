@@ -29,6 +29,7 @@ export function useFileHref(href: string | undefined): string | null {
   try {
     decoded = decodeURI(href)
   } catch {
+    // lint-allow errors/no-swallow: an href that is not valid percent-encoding is used as written
   }
   const path = filePathIn(decoded, true)
   return path ? relativeTo(ctx.root, path) : null

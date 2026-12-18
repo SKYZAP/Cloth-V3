@@ -42,11 +42,7 @@ function sourcesOf(docs: RagDocument[]): Source[] {
     add(root, root, 'folder', f)
   }
   for (const d of docs.filter((x) => x.sourceType === 'url')) {
-    let origin = d.source
-    try {
-      origin = new URL(d.source).origin
-    } catch {
-    }
+    const origin = URL.canParse(d.source) ? new URL(d.source).origin : d.source
     add(origin, origin.replace(/^https?:\/\//, ''), 'site', d)
   }
   for (const d of docs.filter((x) => x.sourceType === 'text')) add('text', 'Pasted text', 'text', d)

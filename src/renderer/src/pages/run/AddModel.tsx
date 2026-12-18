@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, ArrowSquareOut, Brain, CloudArrowDown, DownloadSimple, FolderOpen, Heart, Lock, MagnifyingGlass, Monitor, Play, Sparkle, UploadSimple } from '@phosphor-icons/react'
@@ -56,7 +57,7 @@ function LemonadeSetupPrompt({ compact: isCompact = false }: { compact?: boolean
     setBusy(kind)
     await attempt(() => (kind === 'install' ? api.lemonade.install() : api.lemonade.start()))
     await useLemonade.getState().refresh()
-    await useApp.getState().loadProviders().catch(() => undefined)
+    await useApp.getState().loadProviders().catch(warned('loading the providers'))
     setBusy(null)
   }
   const installed = !!status?.installed

@@ -1,3 +1,5 @@
+import { warn } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { Capacitor } from '@capacitor/core'
 import { App } from '@capacitor/app'
 import { Preferences } from '@capacitor/preferences'
@@ -24,11 +26,7 @@ export async function getPref(key: string): Promise<string | null> {
 
 export async function setPref(key: string, value: string | null): Promise<void> {
   if (!native) {
-    try {
-      if (value === null) localStorage.removeItem(key)
-      else localStorage.setItem(key, value)
-    } catch {
-    }
+    remember(key, value)
     return
   }
   if (value === null) await Preferences.remove({ key })
@@ -111,7 +109,8 @@ export async function styleSystemBars(): Promise<void> {
   try {
     await StatusBar.setStyle({ style: Style.Dark })
     await StatusBar.setBackgroundColor({ color: '#09090c' })
-  } catch {
+  } catch (err) {
+    warn('styling the status bar', err)
   }
 }
 
@@ -131,6 +130,7 @@ export async function notifyLocal(title: string, body: string): Promise<void> {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification(title, { body })
     }
-  } catch {
+  } catch (err) {
+    warn('showing a notification', err)
   }
 }

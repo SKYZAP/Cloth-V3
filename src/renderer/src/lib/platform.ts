@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from './api'
 
@@ -39,7 +40,7 @@ export function useImageSrc(id: string | undefined): string | undefined {
     blobs
       .get(id)!
       .then((url) => live && setSrc(url))
-      .catch(() => undefined)
+      .catch(warned('loading an image'))
     return () => {
       live = false
     }

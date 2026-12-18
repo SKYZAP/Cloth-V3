@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { absent, warned } from '../src/main/core/failures'
+import { absent, warned } from '../src/shared/failures'
 
 const dir = mkdtempSync(join(tmpdir(), 'cloth-failures-'))
 afterEach(() => vi.restoreAllMocks())

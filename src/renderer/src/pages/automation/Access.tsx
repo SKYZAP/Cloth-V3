@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, BookOpen, Check, ChevronDown, Code2, FileText, Globe, Link2, MessageSquareText, Minus, Monitor, Plug, Plus, Search, Sparkles, SquareTerminal, X } from 'lucide-react'
@@ -80,7 +81,7 @@ export function useAccessItems(): { items: AccessItem[]; collections: Collection
   const [skills, setSkills] = useState<Skill[]>([])
   const settings = useApp((s) => s.settings)
   useEffect(() => {
-    void Promise.all([api.tools.builtins(), api.tools.list(), api.mcp.clients().catch(() => []), api.rag.collections().catch(() => []), api.skills.list().catch(() => [])]).then(([b, c, m, k, sk]) => {
+    void Promise.all([api.tools.builtins(), api.tools.list(), api.mcp.clients().catch(warned('listing MCP clients', [])), api.rag.collections().catch(warned('listing collections', [])), api.skills.list().catch(warned('listing skills', []))]).then(([b, c, m, k, sk]) => {
       setBuiltins(b)
       setCustom(c)
       setStatus(m)

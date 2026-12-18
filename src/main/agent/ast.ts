@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { Lang, parse, registerDynamicLanguage, type SgNode } from '@ast-grep/napi'
-import { warn } from '../core/failures'
+import { warn } from '@shared/failures'
 
 const require = createRequire(import.meta.url)
 

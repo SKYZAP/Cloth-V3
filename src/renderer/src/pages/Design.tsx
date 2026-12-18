@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CaretLeft, Copy, DesktopTower, DeviceMobile, Moon, Plus, Star, Sun, Trash } from '@phosphor-icons/react'
@@ -38,10 +39,7 @@ export function DesignPage() {
     void load()
   }, [])
   useEffect(() => {
-    try {
-      if (activeId) localStorage.setItem('cloth.design', activeId)
-    } catch {
-    }
+    if (activeId) remember('cloth.design', activeId)
   }, [activeId])
 
   const createBlank = async () => {

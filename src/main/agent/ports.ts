@@ -4,7 +4,7 @@ import type { Readable, Writable } from 'node:stream'
 import type { ContainerPort, ContainerSettings } from '@shared/types'
 import type { Ctx } from '../core/context'
 import type { ContainerWatcher, DockerRun } from './containers'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 export interface DockerStream {
   stdin: Writable

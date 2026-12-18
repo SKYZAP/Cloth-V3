@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut, ArrowUp, CheckCircle, Cpu, GearSix } from '@phosphor-icons/react'
@@ -130,7 +131,7 @@ export function EnginePanel({
 
   const check = async (loud: boolean) => {
     setChecking(true)
-    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(() => undefined)
+    const e = loud ? await attempt(() => api.runs.checkEngines()) : await api.runs.checkEngines().catch(warned('checking engines'))
     if (e) onEngines(e)
     setChecking(false)
   }

@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Bell, BookOpen, Bot, Box, CircleAlert, CircleCheck, CircleMinus, Eye, FolderOpen, Loader2, Play, RefreshCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
@@ -28,10 +29,7 @@ export function useNow(ms: number, active = true): number {
 
 export function openChat(id: string | null): void {
   if (id) {
-    try {
-      localStorage.setItem('cloth.chat', id)
-    } catch {
-    }
+    remember('cloth.chat', id)
   }
   useApp.getState().setPage('chat')
 }

@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { FolderSimple, GitBranch, ListChecks, Robot, Rows, SlidersHorizontal, Swatches, TerminalWindow, X } from '@phosphor-icons/react'
@@ -60,10 +61,7 @@ export function usePanelState(): [PanelState, (p: Partial<PanelState>) => void] 
   const write = (fn: (cur: PanelState) => PanelState) =>
     setState((cur) => {
       const next = fn(cur)
-      try {
-        localStorage.setItem(KEY, JSON.stringify(next))
-      } catch {
-      }
+      remember(KEY, JSON.stringify(next))
       return next
     })
   const set = (p: Partial<PanelState>) => write((cur) => ({ ...cur, ...p }))

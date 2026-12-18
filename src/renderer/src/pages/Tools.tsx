@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, ArrowLeft, BookOpen, Box, ChevronDown, ChevronUp, Code2, FileText, Globe, Link2, ListChecks, MessageSquareText, Play, Plug, Plus, Search, ShieldAlert, Sparkles, SquareTerminal, Trash2, Wrench, X } from 'lucide-react'
@@ -95,7 +97,7 @@ export function ToolsPage() {
   const setPage = useApp((s) => s.setPage)
 
   const load = async () => {
-    const [b, c, u, m, by] = await Promise.all([api.tools.builtins(), api.tools.list(), api.tools.usage().catch(() => ({})), api.mcp.clients().catch(() => []), api.tools.usedBy().catch(() => ({}))])
+    const [b, c, u, m, by] = await Promise.all([api.tools.builtins(), api.tools.list(), api.tools.usage().catch(warned('loading tool usage', {})), api.mcp.clients().catch(warned('listing MCP clients', [])), api.tools.usedBy().catch(warned('loading where tools are used', {}))])
     setBuiltins(b)
     setCustom(c)
     setUsage(u)
@@ -110,10 +112,7 @@ export function ToolsPage() {
   useEvent('agents', (e) => e.type === 'changed' && void api.tools.usedBy().then(setUsedBy, () => undefined))
   useEvent('mcpClients', () => void api.mcp.clients().then(setServers, () => undefined))
   useEffect(() => {
-    try {
-      localStorage.setItem('cloth.tools.show', show)
-    } catch {
-    }
+    remember('cloth.tools.show', show)
   }, [show])
 
   const configs = settings?.mcpClients ?? []

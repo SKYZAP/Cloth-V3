@@ -7,7 +7,7 @@ import { gunzip } from 'node:zlib'
 import { downloadFile, USER_AGENT, type Fetch } from '../run/download'
 import { unzip } from '../run/zip'
 import { untarGz } from '../run/untar'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 const gunzipAsync = promisify(gunzip)
 

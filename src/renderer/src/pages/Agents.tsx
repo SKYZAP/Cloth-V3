@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { remember } from '@/lib/prefs'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, UsersThree, Wrench } from '@phosphor-icons/react'
@@ -42,7 +44,7 @@ export function AgentsPage() {
   const [squadsOpen, setSquadsOpen] = useState(false)
 
   const load = async () => {
-    const [list, act, chats] = await Promise.all([api.agents.list(), api.agents.activity().catch(() => ({})), api.chat.list().catch(() => [])])
+    const [list, act, chats] = await Promise.all([api.agents.list(), api.agents.activity().catch(warned('loading agent activity', {})), api.chat.list().catch(warned('listing chats', []))])
     setAgents(list)
     setActivity(act)
     const using: Record<string, number> = {}
@@ -252,10 +254,7 @@ function AgentDetail({
       return api.chat.useAgent(chat.id, agent.id)
     })
     if (!s) return
-    try {
-      localStorage.setItem('cloth.chat', s.id)
-    } catch {
-    }
+    remember('cloth.chat', s.id)
     setPage('chat')
   }
   const duplicate = async () => {
@@ -611,10 +610,7 @@ function useChatTitles(want: boolean): Map<string, string> {
 }
 
 function openChat(id: string): void {
-  try {
-    localStorage.setItem('cloth.chat', id)
-  } catch {
-  }
+  remember('cloth.chat', id)
   useApp.getState().setPage('chat')
 }
 

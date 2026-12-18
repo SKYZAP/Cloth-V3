@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
@@ -161,16 +162,16 @@ type Doc = { path: string; label: string; text: string }
 
 async function openspecDocs(sessionId: string, kind: 'change' | 'spec', name: string): Promise<Doc[]> {
   const read = async (path: string, label: string): Promise<Doc | null> => {
-    const f = await api.panel.read(sessionId, path).catch(() => null)
+    const f = await api.panel.read(sessionId, path).catch(warned('reading a file', null))
     if (f?.kind !== 'text' || f.text === undefined) return null
     return { path, label, text: f.text + (f.truncated ? '\n\n*(The file is longer: open it in Files to read the rest.)*' : '') }
   }
   const found = (docs: (Doc | null)[]) => docs.filter((d): d is Doc => d !== null)
   if (kind === 'spec') return found([await read(`openspec/specs/${name}/spec.md`, 'spec')])
   const base = `openspec/changes/${name}`
-  const top = await api.panel.list(sessionId, base).catch(() => [])
+  const top = await api.panel.list(sessionId, base).catch(warned('listing files', []))
   const docs = await Promise.all(CHANGE_ORDER.filter((f) => top.some((e) => !e.dir && e.name === f)).map((f) => read(`${base}/${f}`, f.replace(/\.md$/, ''))))
-  const caps = (await api.panel.list(sessionId, `${base}/specs`).catch(() => [])).filter((e) => e.dir)
+  const caps = (await api.panel.list(sessionId, `${base}/specs`).catch(warned('listing files', []))).filter((e) => e.dir)
   const deltas = await Promise.all(caps.map((c) => read(`${base}/specs/${c.name}/spec.md`, `spec: ${c.name}`)))
   const extra = await Promise.all(top.filter((e) => !e.dir && e.name.endsWith('.md') && !CHANGE_ORDER.includes(e.name)).map((e) => read(`${base}/${e.name}`, e.name.replace(/\.md$/, ''))))
   return found([...docs, ...deltas, ...extra])

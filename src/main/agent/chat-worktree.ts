@@ -6,7 +6,7 @@ import { git } from '../panel/git'
 import type { Ctx } from '../core/context'
 import { createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, sweepLeftovers, type WorkerTree } from './worktrees'
 import type { ChatService } from './chat'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 const AUTHOR = ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost']
 

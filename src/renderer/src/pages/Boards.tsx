@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -56,13 +57,7 @@ const stored = (k: string) => {
     return null
   }
 }
-const store = (k: string, v: string | null) => {
-  try {
-    if (v === null) localStorage.removeItem(k)
-    else localStorage.setItem(k, v)
-  } catch {
-  }
-}
+const store = remember
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 const STAGE_LOOK: Record<Stage, { icon: ReactNode; color: string }> = {
@@ -547,10 +542,7 @@ function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents
     const chat = await attempt(() => api.chat.create({ title: `${t.key}: ${t.title}`, ...(chatProjectId ? { projectId: chatProjectId } : { workspace: settings.repo }) }))
     if (!chat) return
     leaveDraft(chat.id, ticketPrompt(t, tracker))
-    try {
-      localStorage.setItem('cloth.chat', chat.id)
-    } catch {
-    }
+    remember('cloth.chat', chat.id)
     useApp.getState().setPage('chat')
   }
   const pr = p?.pr ?? null

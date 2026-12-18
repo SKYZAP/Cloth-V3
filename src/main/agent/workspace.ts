@@ -46,7 +46,7 @@ import {
 import { ruleNotes } from './rules'
 import { git, repoRoot } from '../panel/git'
 import { formatMergeConfidence, mergeConfidence } from './merge-confidence'
-import { absent, warned } from '../core/failures'
+import { absent, warned } from '@shared/failures'
 
 const IGNORED_DIRS = ['node_modules', '.git', 'dist', 'out', 'build', '.next', 'target', '.venv', '__pycache__']
 const MAX_DIFF_LINES = 600

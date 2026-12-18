@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import type { ModelInfo, ModelRef, Provider, Runner, RunnerStatus } from '@shared/types'
 import type { SourceFilter } from './ui'
 
@@ -157,10 +158,7 @@ export function fetchedTimes(): Record<string, number> {
 export function markFetched(ids: string[]): void {
   const all = fetchedTimes()
   for (const id of ids) all[id] = Date.now()
-  try {
-    localStorage.setItem(FETCHED, JSON.stringify(all))
-  } catch {
-  }
+  remember(FETCHED, JSON.stringify(all))
 }
 
 export function ago(at: number, now = Date.now()): string {

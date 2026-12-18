@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from 'node:path'
 import YAML from 'yaml'
 import type { PlanFile, PlanProposal } from '@shared/types'
-import { warn } from '../core/failures'
+import { warn } from '@shared/failures'
 
 export const PLANS_DIR = 'plans'
 

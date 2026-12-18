@@ -1,3 +1,4 @@
+import { remember } from '@/lib/prefs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
@@ -86,10 +87,7 @@ const SECTIONS: SectionDef[] = [
 const LAST_SECTION = 'cloth.settingsSection'
 
 export function openSettingsSection(id: SectionId): void {
-  try {
-    localStorage.setItem(LAST_SECTION, id)
-  } catch {
-  }
+  remember(LAST_SECTION, id)
   useApp.getState().setPage('settings')
 }
 
@@ -108,10 +106,7 @@ const savedSection = (): SectionId => {
   }
 }
 const saveSection = (id: SectionId) => {
-  try {
-    localStorage.setItem(LAST_SECTION, id)
-  } catch {
-  }
+  remember(LAST_SECTION, id)
 }
 const matches = (s: SectionDef, q: string) => !q || `${s.title} ${s.blurb} ${s.keywords}`.toLowerCase().includes(q)
 

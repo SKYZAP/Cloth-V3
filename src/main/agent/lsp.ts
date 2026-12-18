@@ -9,7 +9,7 @@ import type { LanguageId } from '@shared/onboarding'
 import { installedJdtls, installedProgram, jdtlsJavaArgs } from './lsp-install'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { StreamMessageReader, StreamMessageWriter, createMessageConnection, type MessageConnection } from 'vscode-jsonrpc/node'
-import { absent, warn, warned } from '../core/failures'
+import { absent, warn, warned } from '@shared/failures'
 
 const require = createRequire(import.meta.url)
 const IDLE_MS = 10 * 60_000

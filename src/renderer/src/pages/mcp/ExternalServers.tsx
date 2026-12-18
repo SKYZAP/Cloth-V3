@@ -115,6 +115,7 @@ export function ServerForm({ initial, taken, onSave, onCancel }: { initial?: Mcp
       const src = text.trim().startsWith('"') ? `{${text.trim().replace(/,\s*$/, '')}}` : text
       setText(JSON.stringify(JSON.parse(src), null, 2))
     } catch {
+      useApp.getState().toast("This isn't valid JSON yet.", 'error')
     }
   }
   const kinds = parsed.servers.map((x) => `${x.name} (${x.transport === 'http' ? 'web address' : 'program'})`)

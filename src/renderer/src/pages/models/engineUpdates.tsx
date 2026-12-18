@@ -1,3 +1,5 @@
+import { warned } from '@shared/failures'
+import { recall, remember } from '@/lib/prefs'
 import { useEffect } from 'react'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
@@ -25,7 +27,7 @@ export async function updateEngine(): Promise<void> {
   useLocal.setState({ runners: after })
   const restart = after.filter((r) => before.has(r.id) && before.get(r.id) !== r.serverPath)
   for (const r of restart) {
-    await api.runs.stop(r.id).catch(() => undefined)
+    await api.runs.stop(r.id).catch(warned('stopping the runner'))
     await api.runs.start(r.id).catch((err) => useApp.getState().toast(`${r.name} didn't start again: ${message(err)}`, 'error'))
   }
   const tag = useLocal.getState().engines?.latest?.[cur.flavour]?.tag
@@ -51,16 +53,8 @@ export function EngineUpdateWatcher() {
   const { cur, build, update } = engineStatus(engines)
   useEffect(() => {
     if (!update || !build || !cur) return
-    let seen: string | null = null
-    try {
-      seen = localStorage.getItem(NOTIFIED)
-    } catch {
-    }
-    if (seen === update.tag) return
-    try {
-      localStorage.setItem(NOTIFIED, update.tag)
-    } catch {
-    }
+    if (recall(NOTIFIED) === update.tag) return
+    remember(NOTIFIED, update.tag)
     const app = useApp.getState()
     const done = () => {
       const n = useApp.getState().notifications.find((x) => (x as { key?: string }).key === 'llama-update')

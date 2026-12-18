@@ -4,7 +4,7 @@ import { parse, type NapiConfig } from '@ast-grep/napi'
 import ignore, { type Ignore } from 'ignore'
 import { parseAllDocuments } from 'yaml'
 import { languageOf, resolveLanguage } from './ast'
-import { absent, warn, warned } from '../core/failures'
+import { absent, warn, warned } from '@shared/failures'
 
 export const CODING_RULES = [
   '- Return early: handle errors and edge cases first with guard clauses instead of nesting if/else.',

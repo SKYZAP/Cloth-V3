@@ -1,3 +1,5 @@
+import { attempt } from '@/lib/store'
+import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
@@ -296,7 +298,7 @@ export function MockupPreview({ sessionId, doc, compact, fill }: { sessionId: st
         <span className="min-w-0 flex-1 truncate font-mono text-caption text-dim">{doc.path}</span>
         <button
           type="button"
-          onClick={() => void api.panel.open(sessionId, doc.path).catch(() => undefined)}
+          onClick={() => void attempt(() => api.panel.open(sessionId, doc.path))}
           className="h-7 shrink-0 rounded-[8px] px-2.5 text-caption text-muted hover:bg-elev-2 hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson-hi"
         >
           Open in browser
@@ -431,8 +433,8 @@ export function useSpecDocs(sessionId: string | null, slug: string | null, versi
   useEffect(() => {
     if (!sessionId) return
     let cancelled = false
-    const list = (dir: string) => api.panel.list(sessionId, dir).catch(() => [])
-    const read = async (path: string): Promise<DocFile> => ({ path, text: (await api.panel.read(sessionId, path).catch(() => null))?.text ?? '' })
+    const list = (dir: string) => api.panel.list(sessionId, dir).catch(warned('listing files', []))
+    const read = async (path: string): Promise<DocFile> => ({ path, text: (await api.panel.read(sessionId, path).catch(warned('reading a file', null)))?.text ?? '' })
     void (async () => {
       const root = await list('')
       const glossaryPath = root.find((e) => e.name === 'GLOSSARY.md')?.path
@@ -469,7 +471,7 @@ function useSpecFolders(sessionId: string | null, version: number): string[] {
     let cancelled = false
     void api.panel
       .list(sessionId, 'docs/specs')
-      .catch(() => [])
+      .catch(warned('listing spec folders', []))
       .then((entries) => {
         if (!cancelled) setFolders(entries.filter((e) => e.dir).map((e) => e.name))
       })

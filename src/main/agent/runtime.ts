@@ -44,7 +44,7 @@ import { UNSLOP } from './unslop'
 import { toUiMessages } from './chat-messages'
 import { OUT_OF_STEPS } from './chat-text'
 import { taskTool } from './task-tool'
-import { warned } from '../core/failures'
+import { warned } from '@shared/failures'
 
 export interface JobStart {
   parentId: string
