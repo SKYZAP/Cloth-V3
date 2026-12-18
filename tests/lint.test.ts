@@ -74,6 +74,7 @@ describe('npm run lint', () => {
   it('bans swallowed errors in src, up to each file\'s limit', () => {
     expect(lintSource('src/main/x.ts', 'try { a() } catch {}', {}).map((p) => p.rule)).toEqual(['errors/no-swallow'])
     expect(lintSource('src/main/x.ts', 'p.catch(() => undefined)\nq.catch(() => {})\nr.catch((_e) => null)', {}).map((p) => p.rule)).toEqual(['errors/no-swallow', 'errors/no-swallow', 'errors/no-swallow'])
+    expect(lintSource('src/main/x.ts', 'p.catch(() => [] as string[])\nq.catch(() => ({}))\nr.catch(() => null satisfies Row | null)', {}).map((p) => p.rule)).toEqual(['errors/no-swallow', 'errors/no-swallow', 'errors/no-swallow'])
     expect(lintSource('src/main/x.ts', 'p.catch((e) => log(e))\ntry { a() } catch (e) { report(e) }', {})).toEqual([])
     expect(lintSource('src/main/x.ts', 'p.catch(() => undefined) // lint-allow errors/no-swallow: the file may not exist yet', {})).toEqual([])
     expect(lintSource('src/main/x.ts', 'p.catch(() => undefined)\nq.catch(() => null)', { 'errors/no-swallow': { 'src/main/x.ts': 2 } })).toEqual([])

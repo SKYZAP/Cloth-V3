@@ -17,6 +17,10 @@ export const isNothing = (s: string) => /^(nothing|none|n\/a)\.?$/i.test(s.trim(
 
 export const AXIS_NAME: Record<FindingAxis, string> = { spec: 'Spec', break: 'Break', safety: 'Safety', standards: 'Standards' }
 
+export function problemsMessage(problems: string[]): string {
+  return ['Fix the problems the Done gate found, then call finish_stage again:', ...problems].join('\n\n')
+}
+
 export function fixMessage(findings: ReviewFinding[]): string {
   return [
     `Fix ${findings.length === 1 ? 'this review finding' : `these ${findings.length} review findings`}, then run the tests and check them again:`,

@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { ChatEvent, PendingApproval, PendingQuestion } from '@shared/types'
@@ -18,7 +19,7 @@ export const useChatRuntime = create<ChatRuntimeState>((set) => ({
   questions: [],
   hydrate: async () => {
     const [runningIds, att] = await Promise.all([
-      api.chat.running().catch(() => [] as string[]),
+      api.chat.running().catch(warned<string[]>('listing running chats', [])),
       api.chat.allAttention().catch(() => ({ approvals: [] as PendingApproval[], questions: [] as PendingQuestion[] }))
     ])
     set({ runningIds, approvals: att.approvals, questions: att.questions })

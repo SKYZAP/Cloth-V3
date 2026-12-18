@@ -13,7 +13,8 @@ Both are picked from the mode switch in the composer bar (Chat / Spec → Ship /
 | `src/main/agent/workflow.ts` | Stage texts (`COMMON`, `STAGES`), `nextStage`, `docsOnly`/`isDocPath`, `workflowSection`, handover text, spec index line, findings log |
 | `src/main/agent/chat-text.ts` | `autoAdvances`, `workflowReport` |
 | `src/main/agent/chat.ts` | `startWorkflow`, `advanceWorkflow`, `handOver`, `workflowGates`, `indexSpec`, `logFindings`, the wrap-up commit in `run()`'s `finally` |
-| `src/main/agent/tools.ts` | `ask_questions`, `finish_stage`, `openspec`, `openspec_step` |
+| `src/main/agent/tools.ts`, `finish-stage.ts` | `ask_questions`, `finish_stage` (its body in `finish-stage.ts`), `openspec`, `openspec_step` |
+| `src/main/agent/gate.ts`, `src/shared/limits.ts` | The Done gate (`runGate`) and per-project limits (`.cloth/limits.json`) |
 | `src/main/agent/worktrees.ts` | Worker worktrees: create, finish (commit and merge), park, copy working changes for verifiers, clean-up, final commits |
 | `src/main/agent/checks.ts` | Verifier report format; see [agents-and-subagents](../agents-and-subagents/README.md) |
 | `src/main/agent/openspec.ts` | Bundled CLI discovery (`sidecars/openspec`), `runOpenSpec`, `openspecSection`, `pausesBeforeApply` |
@@ -29,14 +30,15 @@ characters, and a small change uses no worker at all.
 
 ### State (`SpecWorkflow`, on the chat)
 
-`{ kind: 'spec-ship', stage, slug, autoContinue?, base? }`
+`{ kind: 'spec-ship', stage, slug, autoContinue?, base?, refusals? }`
 
 | Field | Meaning |
 |---|---|
 | `stage` | `grill → build → review → done` (`FLOW_STAGES`). `spec` and `tickets` survive only in older chats: they follow Grill's text and go on to Build |
 | `slug` | The feature's folder name under `docs/specs/`, set when Grill finishes (it must: Grill writes the spec) |
 | `autoContinue` | On unless switched off: Build goes on to Review, and a review with nothing left to fix to Done, without waiting. The spec always waits for the person |
-| `base` | The commit Build started from; Review diffs against it |
+| `base` | The commit Build started from; Review and the Done gate diff against it |
+| `refusals` | How many times the Done gate refused `finish_stage` in this stage; cleared when the stage changes |
 
 Older chats may still carry `route` or `approveSpec`; both are ignored.
 
@@ -143,7 +145,30 @@ stateDiagram-v2
 #### `finish_stage`
 
 Records a `StageGate` on the tool trace. The UI shows a gate card: summary, the spec (and tickets as a board) after
-Grill, files, findings, rounds, attention.
+Grill, files, findings, rounds, attention, and the Done gate's problems and new ignore comments.
+
+#### The Done gate (`gate.ts`)
+
+When Build or Review finishes, `finish_stage` runs `runGate` on the whole change since `base`
+(`git diff --name-only --relative <base>` plus untracked files):
+
+1. **Rule problems.** The ast-grep rules run on each changed file at `base` and now (`changeProblems`). Matches
+   are keyed by rule and matched text across all changed files, so code that moved between files is not new. A new
+   `warning` or `error` refuses. A match on or under an `ast-grep-ignore` (or `ast-grep-ignore: <rule>`) line
+   is skipped; ignores the change adds are listed on the card.
+2. **Limits.** `hint` problems and file size (`size/max-lines`) are counted per file against
+   `.cloth/limits.json` as it was at `base` (`overLimits`). A file with no entry starts at its count at
+   `base`; new files at 0, and at `maxLines` (default 1,000, 0 turns it off) for size. A rule's total may move
+   between changed files, so splitting a file passes; size may not move. When the gate passes it writes the lowered
+   limits (`lowered`: never higher); when it refuses it puts back a limits file the agent changed. The wrap-up
+   commit at Done includes it.
+3. **Checks.** The folder's configured formatters and linters run on the changed files without fixing
+   (`checkProblems`), whatever Code checks' `when` says. A tool that reports problems refuses; a missing or
+   timed-out tool is noted. Container chats skip this step.
+
+A refusal is a tool error listing the problems. After two refusals (`refusals`), the third call shows the card
+with the problems instead, and `autoAdvances` stops. The person can ask for a fix or choose **Finish anyway**:
+`advanceWorkflow` then appends the problems to the spec's `log.md`. The agent has no way to finish anyway.
 
 #### Auto-advance
 
@@ -196,8 +221,8 @@ and the tool result says so.
 ### In the UI
 
 - **Stage bar** (`WorkBar.tsx`): Grill, Build, Review. A toggle for auto-continue, and Stop (`stopWorkflow`).
-- **Cards:** question rounds (answer, accept recommendations), stage gates (Approve / Revise / Fix), and review
-  findings with their proof.
+- **Cards:** question rounds (answer, accept recommendations), stage gates (Approve / Revise / Fix), review
+  findings with their proof, and the Done gate's problems left (Fix the problems / Finish anyway).
 - **Documents tab** in the side panel (`SpecTab.tsx`), Spec → Ship view: the feature's documents (spec, as built, tickets, mockup, log), read live
   from the folder.
 - **Boards:** a Spec → Ship chat's tickets show as cards with progress (`lib/tickets.ts › ticketProgress`); see
@@ -268,6 +293,6 @@ message sets `proposalApproved` (in `ChatService.send`).
 
 ## Tests
 
-`workflow`, `stageGate`, `stages`, `handover`, `worktrees`, `checks`, `reviewer`, `openspec`, `tickets` and
-`autopilot` (all `tests/<name>.test.ts`). `src/main/probe-specship.ts` is a live probe (`CLOTH_PROBE`) that drives
+`workflow`, `stageGate`, `stages`, `handover`, `worktrees`, `checks`, `reviewer`, `openspec`, `tickets`,
+`gate`, `done-gate`, `limits` and `autopilot` (all `tests/<name>.test.ts`). `src/main/probe-specship.ts` is a live probe (`CLOTH_PROBE`) that drives
 a whole workflow against a real model.

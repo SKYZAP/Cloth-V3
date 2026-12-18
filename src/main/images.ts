@@ -1,3 +1,4 @@
+import { absent } from '@shared/failures'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -83,7 +84,7 @@ export class ImageService {
       const meta = JSON.parse(await readFile(join(this.dir, `${id}.json`), 'utf8')) as ImageMeta
       return existsSync(meta.file) ? { file: meta.file, mime: meta.mime } : null
     } catch {
-      for (const f of await readdir(this.dir).catch(() => [] as string[])) if (f.startsWith(`${id}.`) && !f.endsWith('.json')) return { file: join(this.dir, f), mime: 'image/png' }
+      for (const f of await readdir(this.dir).catch(absent<string[]>([], 'listing the images'))) if (f.startsWith(`${id}.`) && !f.endsWith('.json')) return { file: join(this.dir, f), mime: 'image/png' }
       return null
     }
   }

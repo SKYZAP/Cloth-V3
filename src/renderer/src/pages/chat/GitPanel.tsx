@@ -56,7 +56,7 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
   const [showLog, setShowLog] = useState(false)
 
   const refresh = useCallback(async () => {
-    const [r, list] = await Promise.all([api.panel.root(sessionId), api.panel.gitRepos(sessionId).catch(() => [] as GitRepo[])])
+    const [r, list] = await Promise.all([api.panel.root(sessionId), api.panel.gitRepos(sessionId).catch(warned<GitRepo[]>('listing git repos', []))])
     setRoot(r)
     setRepos(list)
     if (pick !== ALL && list.length && !list.some((x) => x.path === pick)) return setPick(list[0].path)

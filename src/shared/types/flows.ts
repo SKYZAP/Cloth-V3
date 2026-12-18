@@ -33,6 +33,7 @@ export interface SpecWorkflow {
   autoContinue?: boolean
   base?: string
   squadId?: string | null
+  refusals?: number
 }
 
 export type FindingAxis = 'standards' | 'spec' | 'break' | 'safety'
@@ -62,6 +63,8 @@ export interface StageGate {
   rounds?: number
   attention?: string[]
   files?: string[]
+  problems?: string[]
+  ignores?: string[]
 }
 
 export interface PlanFileChange {

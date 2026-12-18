@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { UsageService } from '../core/usage'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -218,7 +219,7 @@ export class McpHost {
       }
       const wfId = decodeURIComponent(url.pathname.slice('/hooks/'.length)).trim()
       try {
-        const body = await readJson(req).catch(() => ({}))
+        const body = await readJson(req).catch(warned('reading the request body', {}))
         const secret = typeof req.headers['x-webhook-secret'] === 'string' ? req.headers['x-webhook-secret'] : undefined
         const run = this.deps.workflows.triggerWebhook(wfId, body ?? {}, { secret })
         res.writeHead(202, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, runId: run.id, workflowId: wfId, status: run.status }))

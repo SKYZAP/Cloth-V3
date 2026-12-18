@@ -1,5 +1,5 @@
 import { savePlan } from './plans'
-import type { AutoApprove, FileAccess, FileChange, Permissions, PlanFileChange, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem, ReviewFinding } from '@shared/types'
+import type { AutoApprove, FileAccess, FileChange, Permissions, PlanFileChange, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem } from '@shared/types'
 import type { SettingsService } from '../core/settings'
 import type { LspManager } from './lsp'
 import { asksBeforeRisky } from '@shared/permissions'
@@ -42,7 +42,8 @@ import type { SkillService } from '../skills/skills'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { createSkill, createTool, indexKnowledge, RAG_INDEX_DESCRIPTION, SKILL_CREATE_DESCRIPTION, TOOL_CREATE_DESCRIPTION } from './hub'
-import { docsOnly, earlierSpec, openTickets } from './workflow'
+import { docsOnly } from './workflow'
+import { finishStage } from './finish-stage'
 import type { HubAdmin } from './admin'
 import { pausesBeforeApply, runOpenSpec } from './openspec'
 import { memoryForPrompt, memoryLine } from '@shared/memory'
@@ -54,7 +55,8 @@ export interface ToolDetails {
   changes?: FileChange[]
   subagent?: JsonValue
   image?: JsonValue
-  [key: string]: JsonValue | RagHit[] | FileChange[] | undefined
+  stageGate?: StageGate
+  [key: string]: JsonValue | RagHit[] | FileChange[] | StageGate | undefined
 }
 
 export interface ToolDeps {
@@ -121,6 +123,7 @@ export interface ToolScope {
   workflow?: () => SpecWorkflow | null
   setWorkflowSlug?: (slug: string) => void
   stageFinished?: (gate: StageGate) => void
+  refused?: () => number
   openspec?: () => OpenSpecRun | null
   setOpenSpec?: (patch: Partial<OpenSpecRun>) => void
 }
@@ -143,7 +146,7 @@ export function allowedSkill(scope: ToolScope, name: string): boolean {
   return (!scope.skillNames || scope.skillNames.includes(name)) && !scope.skillsOff?.includes(name)
 }
 
-interface Ctx {
+export interface Ctx {
   deps: ToolDeps
   scope: ToolScope
 }
@@ -351,59 +354,7 @@ export const BUILTINS: BuiltinSpec[] = [
     description: () =>
       "Finish the workflow's current stage: show the person what it produced and stop. Cloth starts the next stage by itself when nothing needs the person, and otherwise waits for their OK; if they ask for changes, make them and call this again.",
     when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && inWorkflow(ctx.scope),
-    async run(p, ctx) {
-      const w = ctx.scope.workflow?.()
-      if (!w || w.stage === 'done') throw new Error('This chat is not running a workflow stage')
-      const summary = (p.summary ?? []).map((x) => String(x).trim()).filter(Boolean)
-      if (!summary.length) throw new Error('Say what the stage produced')
-      const slug = p.slug?.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-      if (slug && slug !== w.slug && ctx.scope.workspace && (await earlierSpec(ctx.scope.workspace, slug)))
-        throw new Error(`docs/specs/${slug} is an earlier, finished spec. Give this feature its own new slug; if it changes that feature, name the earlier spec and its criteria under "Changes to earlier specs".`)
-      if (slug) ctx.scope.setWorkflowSlug?.(slug)
-      if ((w.stage === 'grill' || w.stage === 'spec' || w.stage === 'tickets') && !(slug || w.slug)) throw new Error('Grill ends with the spec written: give its slug (the folder under docs/specs/)')
-      if (w.stage === 'build' && w.slug && ctx.scope.workspace) {
-        const unfinished = new Set((p.unfinished ?? []).map((n) => String(n).replace(/\D/g, '').padStart(2, '0')))
-        const open = (await openTickets(join(ctx.scope.workspace, 'docs', 'specs', w.slug, 'tickets'))).filter((n) => !unfinished.has(n))
-        if (open.length)
-          throw new Error(
-            `${open.length === 1 ? 'Ticket' : 'Tickets'} ${open.join(', ')} still ${open.length === 1 ? 'has' : 'have'} unticked criteria. Tick each criterion that is met in its ticket file (- [x]); list a ticket left partly done in \`unfinished\` and say what is left in the summary.`
-          )
-      }
-      const files = [...new Set((p.files ?? []).map((f) => String(f).trim().replace(/\\/g, '/')).filter(Boolean))]
-      const axes: ReviewFinding['axis'][] = ['spec', 'break', 'safety', 'standards']
-      const findings: ReviewFinding[] =
-        w.stage === 'review'
-          ? (p.findings ?? [])
-              .map((f): ReviewFinding => {
-                const proof = f.proof && String(f.proof.command ?? '').trim() && String(f.proof.observed ?? '').trim() ? f.proof : null
-                return {
-                  axis: axes.includes(f.axis) ? f.axis : 'spec',
-                  fix: !!f.fix,
-                  title: String(f.title ?? '').trim(),
-                  ...(f.where?.trim() ? { where: f.where.trim() } : {}),
-                  ...(proof ? { proof: { command: proof.command.trim(), observed: proof.observed.trim(), ...(proof.expected?.trim() ? { expected: proof.expected.trim() } : {}) } } : {}),
-                  ...(f.status === 'fixed' ? { status: 'fixed' as const } : f.fix ? { status: 'open' as const } : {})
-                }
-              })
-              .filter((f) => f.title)
-          : []
-      const attention = w.stage === 'review' ? (p.attention ?? []).map((a) => String(a).trim()).filter((a) => a && !/^(none|nothing)\.?$/i.test(a)) : []
-      const rounds = w.stage === 'review' && typeof p.rounds === 'number' && p.rounds > 0 ? Math.floor(p.rounds) : 0
-      const gate: StageGate = {
-        stage: w.stage,
-        summary,
-        ...(files.length ? { files } : {}),
-        ...(findings.length ? { findings } : {}),
-        ...(rounds ? { rounds } : {}),
-        ...(attention.length ? { attention } : {})
-      }
-      ctx.scope.stageFinished?.(gate)
-      return {
-        text: 'Shown to the person. Stop here: they approve it (the next stage starts) or ask for changes.',
-        details: { stageGate: gate as unknown as ToolDetails[string] },
-        terminate: true
-      }
-    }
+    run: (p, ctx) => finishStage(p, ctx)
   }),
   spec({
     name: 'ask_user',
