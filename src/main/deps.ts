@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Dependency, DependencyReport } from '@shared/deps'
@@ -89,7 +90,7 @@ export class DependencyService {
 
   private async check(): Promise<DependencyReport> {
     const win = process.platform === 'win32'
-    const rt: ResolvedRuntime = (await this.containerCli?.().catch(() => null)) ?? { kind: 'docker', bin: 'docker', name: 'Docker' }
+    const rt: ResolvedRuntime = (await this.containerCli?.().catch(warned('finding the container runtime', null))) ?? { kind: 'docker', bin: 'docker', name: 'Docker' }
     const [git, gh, ghAuth, docker, dockerServer, node, python, bash, pwsh] = await Promise.all([
       probe('git', ['--version']),
       probe('gh', ['--version']),

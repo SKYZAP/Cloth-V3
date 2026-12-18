@@ -1,4 +1,4 @@
-import { warned } from '@shared/failures'
+import { absent, warned } from '@shared/failures'
 import type { UsageService } from '../core/usage'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -441,7 +441,7 @@ export class McpHost {
         logged('code_search', args, async () => {
           if (!isAbsolute(args.path)) throw new Error(`Use an absolute path: ${args.path}`)
           const root = resolve(args.path)
-          const st = await stat(root).catch(() => null)
+          const st = await stat(root).catch(absent(null))
           if (!st?.isDirectory()) throw new Error(`Not a directory: ${root}`)
           const hits = await searchCodeIndex(root, args.query, args.limit ?? 15)
           return {

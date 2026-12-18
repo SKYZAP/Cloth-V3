@@ -119,8 +119,7 @@ export class SearxngSidecar {
           this.ctx.log('web', `SearXNG ready on ${url}`)
           return url
         }
-      } catch {
-      }
+      } catch {} // lint-allow errors/no-swallow: SearXNG is still starting, and the loop asks again
       await new Promise((r) => setTimeout(r, 400))
     }
     await this.stop()

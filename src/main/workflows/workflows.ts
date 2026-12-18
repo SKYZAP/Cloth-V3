@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { runInNewContext } from 'node:vm'
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -120,7 +121,7 @@ export class WorkflowService {
       .mcpClients.filter((c) => c.enabled)
       .map((c) => ({ id: c.id, name: c.name, tools: status.find((st) => st.id === c.id)?.tools ?? [] }))
     const collections = this.deps.rag.listCollections()
-    const skills = await this.deps.skills.list().catch(() => [])
+    const skills = await this.deps.skills.list().catch(warned('listing skills', []))
 
     const catalog = [
       'Tools (by name):',
@@ -292,8 +293,7 @@ export class WorkflowService {
           const c = new Cron(wf.cron, { paused: true })
           upcoming = c.nextRuns(60).map((d) => d.getTime()).filter((t) => t <= week)
           c.stop()
-        } catch {
-        }
+        } catch {} // lint-allow errors/no-swallow: a schedule that does not parse has no upcoming runs, and saving it says why
       }
       return { id: wf.id, runs: this.runs(wf.id, 10).map(summary), upcoming }
     })

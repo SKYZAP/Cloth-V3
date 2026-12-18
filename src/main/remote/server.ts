@@ -1,3 +1,4 @@
+import { absent } from '@shared/failures'
 import { createServer, type Server } from 'node:http'
 import { hostname, homedir, networkInterfaces } from 'node:os'
 import { access, readFile, readdir, stat } from 'node:fs/promises'
@@ -173,7 +174,7 @@ export class RemoteHost {
     const entries: RemoteDirEntry[] = []
     for (const d of dirents.slice(0, MAX_ENTRIES)) {
       const full = join(path, d.name)
-      const dir = d.isDirectory() || (d.isSymbolicLink() && (await stat(full).then((s) => s.isDirectory()).catch(() => false)))
+      const dir = d.isDirectory() || (d.isSymbolicLink() && (await stat(full).then((s) => s.isDirectory()).catch(absent(false, 'following a link'))))
       entries.push({ name: d.name, path: full, dir })
     }
     entries.sort((a, b) => Number(b.dir) - Number(a.dir) || Number(a.name.startsWith('.')) - Number(b.name.startsWith('.')) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
@@ -193,13 +194,13 @@ export class RemoteHost {
       if (s.remoteEnabled) await this.start(s.remotePort)
       return this.status()
     })
-    this.op = next.catch(() => undefined)
+    this.op = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     return next
   }
 
   stop(): Promise<void> {
     const next = this.op.then(() => this.shutdown())
-    this.op = next.catch(() => undefined)
+    this.op = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     return next
   }
 

@@ -25,3 +25,27 @@ export function warned<T = undefined>(what: string, fallback?: T) {
     return fallback as T
   }
 }
+
+export function absentSync<T>(read: () => T, fallback: T, what = 'reading a file'): T {
+  try {
+    return read()
+  } catch (err) {
+    return absent(fallback, what)(err)
+  }
+}
+
+export function warnedSync<T = undefined>(run: () => T, what: string, fallback?: T): T {
+  try {
+    return run()
+  } catch (err) {
+    return warned(what, fallback)(err)
+  }
+}
+
+export function jsonOrNull<T = unknown>(text: string): T | null {
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    return null
+  }
+}

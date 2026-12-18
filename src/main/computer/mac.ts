@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import koffi from 'koffi'
 import { screen } from 'electron'
 import { EVENT_GAP_MS, parseCombo, sleep, type Button, type Input, type Modifier, type Point } from './input'
@@ -173,15 +174,15 @@ export function createMacInput(): Input {
     holdKey: async (combo, seconds, signal) => {
       const release = await pressCombo(combo)
       try {
-        await sleep(seconds * 1000, signal).catch(() => undefined)
+        await sleep(seconds * 1000, signal).catch(() => undefined) // lint-allow errors/no-swallow: stopping ends the hold early, and the keys are released below
       } finally {
         await release()
       }
     },
     cursor,
     releaseAll: async () => {
-      for (const code of [...heldKeys.keys()]) await keyEvent(code, false, 0).catch(() => undefined)
-      for (const b of [...heldButtons]) await button(b, false).catch(() => undefined)
+      for (const code of [...heldKeys.keys()]) await keyEvent(code, false, 0).catch(warned('releasing a key'))
+      for (const b of [...heldButtons]) await button(b, false).catch(warned('releasing a mouse button'))
     }
   }
   return self

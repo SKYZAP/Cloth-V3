@@ -1,3 +1,4 @@
+import { warnedSync } from '@shared/failures'
 import { existsSync, readFileSync } from 'node:fs'
 import { cp, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -40,10 +41,7 @@ export async function installBundle(s: Services, bundleDir: string): Promise<{ m
   }
 
   for (const id of prev?.collections ?? []) {
-    try {
-      s.rag.deleteCollection(id)
-    } catch {
-    }
+    warnedSync(() => s.rag.deleteCollection(id), `removing the earlier collection ${id}`)
   }
   const ids = new Map<string, string>()
   const knowledgeDir = join(bundleDir, BUNDLE_FILES.knowledge)

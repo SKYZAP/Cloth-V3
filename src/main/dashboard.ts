@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { DashboardStats, DashboardTotals, UsageRange, UsageSource, WorkflowRun } from '@shared/types'
 import { json } from './core/db'
 import type { Ctx } from './core/context'
@@ -113,7 +114,7 @@ export class DashboardService {
       from
     ).map((r) => ({ name: r.name, kind: r.kinds ?? '', calls: r.calls, errors: r.errors, avgMs: r.avg === null ? null : Math.round(r.avg), lastUsed: r.last }))
 
-    const hub = await this.deps.skills.list().catch(() => [])
+    const hub = await this.deps.skills.list().catch(warned('listing skills', []))
     const skillRows = this.q<{ name: string; detail: string; uses: number; last: number }>(
       `SELECT name, detail, COUNT(*) AS uses, MAX(at) AS last FROM usage_events WHERE at >= ? AND kind = 'skill' GROUP BY name, detail`,
       from

@@ -124,7 +124,7 @@ export class SecureChannel {
       out.set(ct, 8)
       return out
     })
-    this.sealing = next.catch(() => undefined)
+    this.sealing = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     return next
   }
 
@@ -137,7 +137,7 @@ export class SecureChannel {
       this.received = n
       return JSON.parse(td.decode(pt)) as T
     })
-    this.opening = next.catch(() => undefined)
+    this.opening = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     return next
   }
 }

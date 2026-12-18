@@ -1,3 +1,4 @@
+import { jsonOrNull } from '@shared/failures'
 export function parseJsonLoose<T>(text: string): T | null {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text)
   const candidates = [fenced?.[1], text]
@@ -9,10 +10,8 @@ export function parseJsonLoose<T>(text: string): T | null {
     const close = open === '{' ? '}' : ']'
     const end = c.lastIndexOf(close)
     if (end <= start) continue
-    try {
-      return JSON.parse(c.slice(start, end + 1)) as T
-    } catch {
-    }
+    const parsed = jsonOrNull<T>(c.slice(start, end + 1))
+    if (parsed !== null) return parsed
   }
   return null
 }

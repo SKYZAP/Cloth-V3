@@ -1,3 +1,4 @@
+import { warn } from '@shared/failures'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -118,7 +119,8 @@ export class ConfigFiles {
         w.on('error', () => {})
         w.unref()
         this.watchers.push(w)
-      } catch {
+      } catch (err) {
+        warn(`watching ${dir}`, err)
       }
     }
     on('', this.dir)

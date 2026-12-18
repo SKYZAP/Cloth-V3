@@ -129,7 +129,7 @@ export class McpOAuth implements OAuthClientProvider {
     let resolve!: (code: string) => void
     let reject!: (err: Error) => void
     const code = new Promise<string>((res, rej) => ((resolve = res), (reject = rej)))
-    code.catch(() => undefined)
+    code.catch(() => undefined) // lint-allow errors/no-swallow: the sign-in awaits code and gets the error; this copy only stops an unhandled rejection
     const server = createServer((req, res) => {
       const u = new URL(req.url ?? '/', this.redirectUrl)
       if (u.pathname !== '/callback') {

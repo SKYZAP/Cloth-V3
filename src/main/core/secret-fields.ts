@@ -59,11 +59,7 @@ function secretsOf(c: Pick<McpClientConfig, 'env' | 'headers' | 'url'>): Map<str
   for (const [k, v] of Object.entries(c.env ?? {})) add(k, v)
   const secret = (c as { oauth?: McpClientConfig['oauth'] }).oauth?.clientSecret
   if (secret) add('client_secret', secret)
-  if (c.url)
-    try {
-      for (const [k, v] of new URL(c.url).searchParams) add(k, v)
-    } catch {
-    }
+  if (c.url && URL.canParse(c.url)) for (const [k, v] of new URL(c.url).searchParams) add(k, v)
   return out
 }
 

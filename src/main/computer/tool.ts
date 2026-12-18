@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { Type, type Static } from 'typebox'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
@@ -172,7 +173,7 @@ export class ComputerController {
   async release(owner?: string): Promise<void> {
     if (!this.active || (owner && this.active.owner !== owner)) return
     this.active = null
-    await this.input?.releaseAll().catch(() => undefined)
+    await this.input?.releaseAll().catch(warned('releasing held keys and buttons'))
     this.deps.host.end()
   }
 

@@ -1,3 +1,4 @@
+import { jsonOrNull, warned } from '@shared/failures'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
@@ -102,10 +103,8 @@ export function parseJson<T>(text: string): T | null {
     const start = candidate.indexOf('{')
     const end = candidate.lastIndexOf('}')
     if (start < 0 || end <= start) continue
-    try {
-      return JSON.parse(candidate.slice(start, end + 1)) as T
-    } catch {
-    }
+    const parsed = jsonOrNull<T>(candidate.slice(start, end + 1))
+    if (parsed !== null) return parsed
   }
   return null
 }
@@ -295,8 +294,8 @@ export class BoardService {
 
   start(): void {
     if (this.timer) return
-    this.timer = setInterval(() => void this.sync().catch(() => undefined), SYNC_MS)
-    void this.sync().catch(() => undefined)
+    this.timer = setInterval(() => void this.sync().catch(warned('syncing the boards')), SYNC_MS)
+    void this.sync().catch(warned('syncing the boards'))
   }
 
   stop(): void {
@@ -335,11 +334,7 @@ export class BoardService {
     const c = this.storedConn()
     if (!c) return null
     if (c.kind === 'cloth') return { kind: 'cloth', baseUrl: '', label: `On this PC · ${this.projects.length} project${this.projects.length === 1 ? '' : 's'}` }
-    let host = c.baseUrl
-    try {
-      host = new URL(c.baseUrl).host
-    } catch {
-    }
+    const host = URL.canParse(c.baseUrl) ? new URL(c.baseUrl).host : c.baseUrl
     return { kind: c.kind, baseUrl: c.baseUrl, workspace: c.workspace, email: c.email, label: `${host} · ${this.projects.length} project${this.projects.length === 1 ? '' : 's'}` }
   }
 
@@ -844,7 +839,7 @@ export class BoardService {
       })
       await gitRun(root, ['apply', '--whitespace=nowarn', file])
     } finally {
-      await rm(file, { force: true }).catch(() => undefined)
+      await rm(file, { force: true }).catch(warned('removing the patch file'))
     }
     await this.close(p, t, s, { ...local, applied: true }, `Cloth applied the changes to ${s.repo}, uncommitted.`)
     return this.overview()
@@ -882,10 +877,10 @@ export class BoardService {
 
   private async dropWorktree(dir: string, s: BoardProjectSettings): Promise<void> {
     const root = s.repo && existsSync(s.repo) ? await repoRoot(s.repo) : null
-    if (root) await git(root, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
-    await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }).catch(() => undefined)
-    await rm(this.snapshotFile(dir), { force: true }).catch(() => undefined)
-    if (root) await git(root, ['worktree', 'prune']).catch(() => undefined)
+    if (root) await git(root, ['worktree', 'remove', '--force', dir])
+    await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }).catch(warned('removing the ticket worktree'))
+    await rm(this.snapshotFile(dir), { force: true }).catch(warned('removing the ticket snapshot'))
+    if (root) await git(root, ['worktree', 'prune'])
   }
 
   async closeTicket(ticketId: string): Promise<BoardOverview> {
@@ -1031,7 +1026,7 @@ export class BoardService {
     this.update(t.id, { activity: 'Researching the ticket' })
     const revise = pipe.review?.verdict === 'revise' ? `\n\nThe reviewer sent the last version back:\n${pipe.review.notes}\n\nThe last version:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}${pipe.research?.notes.length ? `\n\nWhat you found last time:\n${pipe.research.notes.map((r) => `- ${r}`).join('\n')}` : ''}` : ''
     const ticket = t.description.trim() && t.description.trim() !== pipe.goal.trim() ? `\n\nThe ticket as written in the tracker:\n${t.description.trim()}` : ''
-    const facts = await ticketDetails({ title: t.title, description: t.description, pipeline: null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, t.id) }).catch(() => null)
+    const facts = await ticketDetails({ title: t.title, description: t.description, pipeline: null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, t.id) }).catch(warned('gathering the ticket details', null))
     const known = facts ? detailsBrief(facts) : ''
     const details = known ? `\n\nWhat is known about the ticket so far:\n${known}` : ''
     const text = await this.ask(pipe.agents.planner, PLANNER, `Ticket ${t.key}: ${t.title}${t.url ? `\nLink: ${t.url}` : ''}\n\nGoal: ${pipe.goal}${ticket}${details}${revise}`, s.repo, signal, (a) => this.update(t.id, { activity: a }), true)
@@ -1131,7 +1126,7 @@ export class BoardService {
     }
     if ((await gitRun(dir, ['status', '--porcelain'])).trim()) await gitRun(dir, ['commit', '-m', commitMessage(done, t)])
     if (s.git === 'commit' || !branch) {
-      await git(root, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
+      await git(root, ['worktree', 'remove', '--force', dir])
       this.update(t.id, { stage: 'pr', status: 'needsYou', local: { mode: 'commit', base, branch }, note: `Committed to the local branch ${branch}. Nothing was pushed. Apply the changes to your code folder, or merge the branch yourself.`, activity: undefined })
       await this.moveTo(p, t, s, 'pr')
       await this.note(p, t, s, `Cloth built this ticket and committed it to the local branch ${branch}.`)
@@ -1154,7 +1149,7 @@ export class BoardService {
     await this.note(p, t, s, `Cloth opened a pull request: ${url}`)
     this.update(t.id, { stage: 'pr', status: 'running', pr: { number, url, checks: 'pending', merging: false, feedbackAt: Date.now() }, activity: undefined })
     await this.moveTo(p, t, s, 'pr')
-    await git(root, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
+    await git(root, ['worktree', 'remove', '--force', dir])
     if (s.autoMerge) await this.tryAutoMerge(p, t, root, base, branch, signal)
     this.update(t.id, { status: s.autoMerge ? 'running' : 'needsYou', note: s.autoMerge ? undefined : 'Waiting for you to review and merge.' })
   }
@@ -1298,7 +1293,7 @@ export class BoardService {
     if (signal.aborted) return
     await gitRun(dir, ['add', '-A'])
     if (!(await gitRun(dir, ['status', '--porcelain'])).trim()) {
-      await git(root, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
+      await git(root, ['worktree', 'remove', '--force', dir])
       const why = res.text.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 400)
       this.update(t.id, { fixing: false, status: 'needsYou', note: `The agent didn't find a change that fixes the checks.${why ? ` ${why}` : ''}`, activity: undefined })
       return
@@ -1311,7 +1306,7 @@ export class BoardService {
     this.update(t.id, { fixLog: [...(pipe.fixLog ?? []), { rootCause: rootCause || '(not reported)', fix: String(found?.fix ?? '').trim() || header }].slice(-5) })
     this.update(t.id, { activity: 'Pushing the fix' })
     await gitRun(dir, ['push', 'origin', branch])
-    await git(root, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
+    await git(root, ['worktree', 'remove', '--force', dir])
     const fixes = (pr.fixes ?? 0) + 1
     await this.note(p, t, s, `Cloth pushed a fix for the failing checks (${failed.map((c) => c.name).join(', ')}) to ${pr.url}.${rootCause ? `\nRoot cause: ${rootCause}` : ''}`)
     const latest = this.pipes()[this.pkey(t.id)]?.pr ?? pr
@@ -1382,7 +1377,7 @@ export class BoardService {
       await gitRun(dir, ['push', 'origin', branch])
       pushed = (await gitRun(dir, ['rev-parse', '--short', 'HEAD'])).trim()
     }
-    await git(root, ['worktree', 'remove', '--force', dir]).catch(() => undefined)
+    await git(root, ['worktree', 'remove', '--force', dir])
     if (s.prReplies && (replies.length || pushed)) {
       this.update(t.id, { activity: 'Replying on the pull request' })
       await exec('gh', ['pr', 'comment', String(pr.number), '--body', replyBody(replies, fresh, pushed)], root, 30_000).catch((err) => this.ctx.log('boards', `couldn't reply on PR #${pr.number}: ${errorMessage(err)}`))

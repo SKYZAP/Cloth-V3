@@ -399,8 +399,7 @@ export class ProviderService {
     let provider: Provider | null = null
     try {
       provider = this.get(model.provider)
-    } catch {
-    }
+    } catch {} // lint-allow errors/no-swallow: a model from outside Cloth's providers has none, and streams without one
     const clampedReasoning = options.reasoning ? clampThinkingLevel(model, options.reasoning) : undefined
     const effectiveReasoning = clampedReasoning && clampedReasoning !== 'off' ? clampedReasoning : undefined
     return this.modelRuntime.streamSimple(model, context, {
@@ -913,8 +912,7 @@ async function enrichFromLmStudio(baseUrl: string, models: ModelInfo[]): Promise
       }
       if (meta.capabilities?.includes('tool_use') === false) m.name = `${m.id} (no tools)`
     }
-  } catch {
-  }
+  } catch {} // lint-allow errors/no-swallow: this asks every OpenAI-compatible server; one that is not LM Studio fails here, and its models keep what the list said
 }
 
 export async function enrichFromOllama(baseUrl: string, models: ModelInfo[]): Promise<void> {
@@ -955,12 +953,10 @@ export async function enrichFromOllama(baseUrl: string, models: ModelInfo[]): Pr
               }
             }
           }
-        } catch {
-        }
+        } catch {} // lint-allow errors/no-swallow: a model Ollama cannot describe keeps what the list said
       })
     )
-  } catch {
-  }
+  } catch {} // lint-allow errors/no-swallow: this asks every OpenAI-compatible server; one that is not Ollama fails here, and its models keep what the list said
 }
 
 export async function enrichFromLlamaServer(baseUrl: string, models: ModelInfo[]): Promise<void> {
@@ -983,8 +979,7 @@ export async function enrichFromLlamaServer(baseUrl: string, models: ModelInfo[]
       }
       if (hasVision) m.vision = true
     }
-  } catch {
-  }
+  } catch {} // lint-allow errors/no-swallow: this asks every OpenAI-compatible server; one that is not llama-server fails here, and its models keep what the list said
 }
 
 const fromGateway = new WeakMap<ModelInfo, Partial<ModelInfo>>()

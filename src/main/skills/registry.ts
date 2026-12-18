@@ -1,3 +1,4 @@
+import { absent, warn } from '@shared/failures'
 import { createTwoFilesPatch } from 'diff'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
@@ -297,7 +298,7 @@ export class SkillRegistry {
     const root = resolve(skill.dir)
     const full = resolve(root, ...path.split('/'))
     if (!full.startsWith(root + sep)) return null
-    return readFile(full, 'utf8').catch(() => null)
+    return readFile(full, 'utf8').catch(absent(null))
   }
 
   private async writeSnapshot(dir: string, name: string, files: { path: string; contents: string }[], source: SkillSource): Promise<void> {
@@ -418,7 +419,8 @@ export function lockSources(file: string): Map<string, string> {
       const source = typeof entry?.source === 'string' ? entry.source.replace(/^\/+|\/+$/g, '') : ''
       if (source.split('/').length === 2 && source.split('/').every(Boolean)) out.set(name, source)
     }
-  } catch {
+  } catch (err) {
+    warn(`reading ${file}`, err)
   }
   return out
 }

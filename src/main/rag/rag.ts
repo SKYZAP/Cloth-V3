@@ -1,3 +1,4 @@
+import { warn, warned } from '@shared/failures'
 import { createHash } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { sep } from 'node:path'
@@ -303,7 +304,7 @@ export class RagService {
       const workers = Array.from({ length: Math.min(4, pending.length) }, async () => {
         while (pending.length) {
           const file = pending.shift()!
-          await this.index(collectionId, 'file', file, () => extractFile(file)).catch(() => undefined)
+          await this.index(collectionId, 'file', file, () => extractFile(file)).catch(warned(`indexing ${file}`))
           done++
           this.progress({ collectionId, message: `[${done}/${files.length}] ${file}`, done: done === files.length }, done === files.length)
         }
@@ -421,7 +422,7 @@ export class RagService {
 
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
     const next = this.queue.then(job, job)
-    this.queue = next.catch(() => undefined)
+    this.queue = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     return next
   }
 
@@ -840,7 +841,7 @@ export class RagService {
           temperature: 0
         })
         .then((r) => parseJsonLoose<{ sufficient?: boolean; followups?: string[] }>(r.text))
-        .catch(() => null)
+        .catch(warned('asking the model for follow-up searches', null))
       const followups = (reflect?.sufficient === false ? reflect.followups ?? [] : []).filter((q) => typeof q === 'string' && q.trim()).slice(0, 2)
       if (followups.length) {
         queries.push(...followups)
@@ -881,7 +882,8 @@ export class RagService {
             reranked = true
           }
         }
-      } catch {
+      } catch (err) {
+        warn('reranking locally', err)
       }
     }
     if (!reranked && !model) notes.push('Not reranked: no reranker running and no default model')
@@ -895,7 +897,7 @@ export class RagService {
           thinking: 'off'
         })
         .then((r) => parseJsonLoose<{ ratings: { i: number; r: number }[] }>(r.text)?.ratings ?? null)
-        .catch(() => null)
+        .catch(warned('asking the model to rate the results', null))
       if (ratings) {
         const rating = new Map(ratings.map((x) => [x.i - 1, x.r]))
         const rated = candidates

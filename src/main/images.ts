@@ -1,4 +1,4 @@
-import { absent } from '@shared/failures'
+import { absent, jsonOrNull } from '@shared/failures'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -106,11 +106,7 @@ export class ImageService {
     const res = provider.local ? await undiciFetch(url, { ...init, dispatcher: slowLocalAgent() }) : await fetch(url, init)
     const text = await res.text()
     if (!res.ok) {
-      let message = text.slice(0, 400)
-      try {
-        message = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? message
-      } catch {
-      }
+      const message = jsonOrNull<{ error?: { message?: string } }>(text)?.error?.message ?? text.slice(0, 400)
       throw new Error(res.status === 404 ? `${provider.name} has no /images/generations endpoint (HTTP 404)` : `Image generation failed (HTTP ${res.status}): ${message}`)
     }
     const data = (JSON.parse(text) as { data?: { b64_json?: string; url?: string; revised_prompt?: string }[] }).data?.[0]
@@ -170,7 +166,6 @@ export function imageSize(b: Buffer): { width?: number; height?: number } {
     if (b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(12, 16).toString('ascii') === 'VP8X') {
       return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) }
     }
-  } catch {
-  }
+  } catch {} // lint-allow errors/no-swallow: a truncated or unknown image has no size to read, and is sent without one
   return {}
 }

@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { McpClientConfig } from '@shared/types'
 import type { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
@@ -49,8 +50,8 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
   const url = process.env.MOCK_LLM_URL ?? 'http://127.0.0.1:5055/v1'
   const a = s.providers.create({ name: 'Mock (local)', kind: 'openai-compatible', baseUrl: url })
   const b = s.providers.create({ name: 'Team gateway', kind: 'openai-compatible', baseUrl: url })
-  await s.providers.refreshModels(a.id).catch(() => undefined)
-  await s.providers.refreshModels(b.id).catch(() => undefined)
+  await s.providers.refreshModels(a.id).catch(warned('refreshing the mock models'))
+  await s.providers.refreshModels(b.id).catch(warned('refreshing the mock models'))
   const models = s.providers.list().flatMap((p) => p.models.map((m) => `${p.id}::${m.id}`))
   s.settings.update({ defaultModel: { providerId: a.id, modelId: 'mock-chat' }, starredModels: models.slice(0, 3) })
   for (const [name, purpose] of [
@@ -235,7 +236,7 @@ export async function probeRedesign(win: BrowserWindow, s: Services, outDir: str
       { name: 'list_issues', description: 'List the issues of a repository.', readOnly: true },
       { name: 'create_pull_request', description: 'Open a pull request.' }
     ])
-    await s.mcpClients.start('probe-broken').catch(() => undefined)
+    await s.mcpClients.start('probe-broken').catch(() => undefined) // lint-allow errors/no-swallow: this server is meant to fail, so the probe can show the error
     win.webContents.reload()
     await wait(2500)
     await click('Extensions')
