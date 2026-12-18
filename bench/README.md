@@ -33,6 +33,19 @@ prompts don't list the invoice module's quirks; a mode has to pin today's behavi
 prompt was reworded after v1.6.6 to read as a new feature rather than a migration, so its results from before and
 after aren't exactly comparable.
 
+Every run is also graded on how its code is written (`bench/quality.mjs`), from everything it changed since the
+workspace's start (the `bench-start` tag), committed or not:
+
+- **Code · tests · docs:** lines added to source files, test files and documents.
+- **Slop:** added comments, empty `catch` blocks, `any`, `as unknown as` casts, `@ts-ignore`, and fixed sleeps in
+  tests. Hover the number on the dashboard for the breakdown.
+- **Largest file:** the longest source file the run changed, in lines.
+
+Runs from before these columns existed show "—".
+
+When a benchmark fails, the workflow opens the issue "Release benchmark is failing", or comments on it if it is
+already open. The next benchmark that passes closes it.
+
 Arms: Cloth Chat, Plan, Spec → Ship and OpenSpec (through `CLOTH_PROBE=modes`, which answers every question with the
 agent's own recommendation and approves every gate), and OMP default and plan-yolo. OMP is pinned by `OMP_VERSION` in
 `bench.yml`. It runs until it has 3 results per task and arm (`OMP_RUNS_PER_VERSION`); after that its results are

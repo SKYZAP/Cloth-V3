@@ -42,6 +42,7 @@ concurrency:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   bench:
@@ -88,6 +89,7 @@ jobs:
           node scripts/stage-openspec.mjs
           npx electron-vite build
       - name: Run the benchmark
+        id: run
         if: steps.release.outputs.tag != ''
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -100,3 +102,8 @@ jobs:
           # Where the dashboard is served, for the links in the run's summary (repository variable; optional).
           BENCH_URL: ${{ vars.BENCH_URL }}
         run: node scoring/bench/run.mjs
+      - name: Open or close the "benchmark is failing" issue
+        if: failure() || steps.run.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scoring/bench/alert.mjs ${{ steps.run.outcome == 'success' && 'success' || 'failure' }} "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
