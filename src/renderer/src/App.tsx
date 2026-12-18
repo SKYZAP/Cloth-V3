@@ -21,26 +21,14 @@ const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: 
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
 
 const ChatPage = lazy(() => PAGE_LOADERS.chat().then((m) => ({ default: m.ChatPage })))
-const InboxPage = lazy(() => PAGE_LOADERS.inbox().then((m) => ({ default: m.InboxPage })))
-const DashboardPage = lazy(() => PAGE_LOADERS.dashboard().then((m) => ({ default: m.DashboardPage })))
-const KnowledgePage = lazy(() => PAGE_LOADERS.knowledge().then((m) => ({ default: m.KnowledgePage })))
-const MemoriesPage = lazy(() => PAGE_LOADERS.memories().then((m) => ({ default: m.MemoriesPage })))
-const EvalsPage = lazy(() => PAGE_LOADERS.evals().then((m) => ({ default: m.EvalsPage })))
-const SkillsPage = lazy(() => PAGE_LOADERS.skills().then((m) => ({ default: m.SkillsPage })))
-const AgentsPage = lazy(() => PAGE_LOADERS.agents().then((m) => ({ default: m.AgentsPage })))
-const ToolsPage = lazy(() => PAGE_LOADERS.tools().then((m) => ({ default: m.ToolsPage })))
-const WorkflowsPage = lazy(() => PAGE_LOADERS.workflows().then((m) => ({ default: m.WorkflowsPage })))
-const LibraryPage = lazy(() => PAGE_LOADERS.providers().then((m) => ({ default: m.LibraryPage })))
-const LocalPage = lazy(() => PAGE_LOADERS.run().then((m) => ({ default: m.LocalPage })))
-const McpPage = lazy(() => PAGE_LOADERS.mcp().then((m) => ({ default: m.McpPage })))
 const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
 const EngineUpdateToast = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateToast })))
-const BoardsPage = lazy(() => PAGE_LOADERS.boards().then((m) => ({ default: m.BoardsPage })))
-const SwatchesPage = lazy(() => PAGE_LOADERS.swatches().then((m) => ({ default: m.SwatchesPage })))
-const DesignPage = lazy(() => PAGE_LOADERS.design().then((m) => ({ default: m.DesignPage })))
-const SettingsPage = lazy(() => PAGE_LOADERS.settings().then((m) => ({ default: m.SettingsPage })))
 
 const PAGE_EASE = [0.16, 1, 0.3, 1] as const
+
+function ThrowError({ error }: { error: Error }): never {
+  throw error
+}
 
 export function App() {
   return isMobile ? (
@@ -53,7 +41,9 @@ export function App() {
 }
 
 export function PageContent({ page }: { page: Page }) {
-  const shownPage = useResolvedPage(page)
+  const resolved = useResolvedPage(page)
+  const shownPage = resolved.page
+  const ActivePage = resolved.Component
   const [chatMounted, setChatMounted] = useState(page === 'chat' || shownPage === 'chat')
   useEffect(() => {
     if ((page === 'chat' || shownPage === 'chat') && !chatMounted) setChatMounted(true)
@@ -73,33 +63,13 @@ export function PageContent({ page }: { page: Page }) {
         )}
         {shownPage !== 'chat' && (
           <ErrorBoundary resetKey={shownPage} label="page">
-            <Suspense
-              fallback={
-                <div className={clsx('h-full w-full', !isMobile && 'atelier-pane overflow-hidden bg-bg')}>
-                  <PageSkeleton />
-                </div>
-              }
-            >
-              <div className={clsx('h-full w-full', !isMobile && 'atelier-pane overflow-hidden bg-bg')}>
-                {shownPage === 'inbox' && <InboxPage />}
-                {shownPage === 'dashboard' && <DashboardPage />}
-                {shownPage === 'boards' && <BoardsPage />}
-                {shownPage === 'swatches' && <SwatchesPage />}
-                {shownPage === 'knowledge' && <KnowledgePage />}
-                {shownPage === 'memories' && <MemoriesPage />}
-                {shownPage === 'arena' && <EvalsPage view="arena" />}
-                {shownPage === 'evals' && <EvalsPage view="suite" />}
-                {shownPage === 'skills' && <SkillsPage />}
-                {shownPage === 'agents' && <AgentsPage />}
-                {shownPage === 'tools' && <ToolsPage />}
-                {shownPage === 'workflows' && <WorkflowsPage />}
-                {shownPage === 'providers' && <LibraryPage />}
-                {shownPage === 'run' && <LocalPage />}
-                {shownPage === 'mcp' && <McpPage />}
-                {shownPage === 'design' && <DesignPage />}
-                {shownPage === 'settings' && <SettingsPage />}
-              </div>
-            </Suspense>
+            <div className={clsx('h-full w-full', !isMobile && 'atelier-pane overflow-hidden bg-bg')}>
+              {resolved.error ? (
+                <ThrowError error={resolved.error} />
+              ) : (
+                ActivePage && <ActivePage view={shownPage === 'arena' ? 'arena' : shownPage === 'evals' ? 'suite' : undefined} />
+              )}
+            </div>
           </ErrorBoundary>
         )}
       </div>
@@ -234,22 +204,6 @@ function DesktopApp() {
         <ConfirmHost />
       </div>
     </MotionConfig>
-  )
-}
-
-function PageSkeleton() {
-  return (
-    <div aria-hidden="true" className="flex h-full flex-col gap-5 p-6">
-      <div className="flex items-center gap-3">
-        <div className="h-7 w-32 animate-pulse rounded-lg bg-elev" />
-        <div className="h-7 w-48 animate-pulse rounded-lg bg-panel" />
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="h-28 animate-pulse rounded-xl border border-line bg-panel" />
-        <div className="h-28 animate-pulse rounded-xl border border-line bg-panel" />
-        <div className="h-28 animate-pulse rounded-xl border border-line bg-panel" />
-      </div>
-    </div>
   )
 }
 

@@ -70,6 +70,7 @@ const useThreads = threadsMod.useThreads as ThreadsStore
 const useApp = storeMod.useApp as AppStore
 const useChatRuntime = runtimeMod.useChatRuntime as RuntimeStore
 const ensurePageLoaded = preloadMod.ensurePageLoaded as (p: string) => Promise<void>
+const getLoadedPage = preloadMod.getLoadedPage as (p: string) => unknown
 const isPageLoaded = preloadMod.isPageLoaded as (p: string) => boolean
 const PAGE_LOADERS = preloadMod.PAGE_LOADERS as Record<string, () => Promise<unknown>>
 const originalSettingsLoader = PAGE_LOADERS.settings
@@ -147,6 +148,26 @@ describe('page preloading', () => {
       expect(calls).toBe(2)
     } finally {
       PAGE_LOADERS.evals = original
+    }
+  })
+
+  it('stores resolved page components synchronously for instant tab switching without Suspense', async () => {
+    const origMemories = PAGE_LOADERS.memories
+    const origArena = PAGE_LOADERS.arena
+    const FakeMemoriesPage = () => null
+    const FakeEvalsPage = () => null
+    PAGE_LOADERS.memories = async () => ({ MemoriesPage: FakeMemoriesPage })
+    PAGE_LOADERS.arena = async () => ({ EvalsPage: FakeEvalsPage })
+    try {
+      expect(getLoadedPage('memories')).toBeNull()
+      await ensurePageLoaded('memories')
+      expect(getLoadedPage('memories')).toBe(FakeMemoriesPage)
+      await ensurePageLoaded('arena')
+      expect(getLoadedPage('arena')).toBe(FakeEvalsPage)
+      expect(getLoadedPage('evals')).toBe(FakeEvalsPage)
+    } finally {
+      PAGE_LOADERS.memories = origMemories
+      PAGE_LOADERS.arena = origArena
     }
   })
 })

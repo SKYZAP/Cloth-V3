@@ -1,6 +1,6 @@
 import { recall, remember } from '@/lib/prefs'
 import { warn } from '@shared/failures'
-import { lazy, memo, startTransition, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { memo, startTransition, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import {
   ArrowsInSimple,
@@ -43,24 +43,46 @@ const PANEL_LOADERS = {
   swatches: () => import('./SwatchesPanel')
 } satisfies Record<PanelTab, () => Promise<unknown>>
 
-const preloadedTabs = new Set<PanelTab>()
-export function preloadPanelTab(tab: PanelTab): void {
-  if (preloadedTabs.has(tab)) return
-  preloadedTabs.add(tab)
-  void PANEL_LOADERS[tab]().catch((err) => {
-    warn(`preloading ${tab} panel`, err)
-    preloadedTabs.delete(tab)
-  })
+const PANEL_EXPORT: Record<PanelTab, string> = {
+  overview: 'ThreadOverview',
+  terminal: 'Terminals',
+  files: 'Files',
+  git: 'GitPanel',
+  setup: 'SetupPanel',
+  agents: 'AgentsPanel',
+  spec: 'SpecTab',
+  swatches: 'SwatchesPanel'
 }
 
-const ThreadOverview = lazy(() => PANEL_LOADERS.overview().then((m) => ({ default: m.ThreadOverview })))
-const Terminals = lazy(() => PANEL_LOADERS.terminal().then((m) => ({ default: m.Terminals })))
-const Files = lazy(() => PANEL_LOADERS.files().then((m) => ({ default: m.Files })))
-const GitPanel = lazy(() => PANEL_LOADERS.git().then((m) => ({ default: m.GitPanel })))
-const SetupPanel = lazy(() => PANEL_LOADERS.setup().then((m) => ({ default: m.SetupPanel })))
-const AgentsPanel = lazy(() => PANEL_LOADERS.agents().then((m) => ({ default: m.AgentsPanel })))
-const SpecTab = lazy(() => PANEL_LOADERS.spec().then((m) => ({ default: m.SpecTab })))
-const SwatchesPanel = lazy(() => PANEL_LOADERS.swatches().then((m) => ({ default: m.SwatchesPanel })))
+const panelComponents = new Map<PanelTab, ComponentType<never>>()
+const pendingTabs = new Map<PanelTab, Promise<void>>()
+
+function ensurePanelTabLoaded(tab: PanelTab): Promise<void> {
+  if (panelComponents.has(tab)) return Promise.resolve()
+  const existing = pendingTabs.get(tab)
+  if (existing) return existing
+  const promise = PANEL_LOADERS[tab]()
+    .then((mod) => {
+      const comp = (mod as Record<string, unknown> | null | undefined)?.[PANEL_EXPORT[tab]]
+      if (typeof comp === 'function') panelComponents.set(tab, comp as ComponentType<never>)
+      pendingTabs.delete(tab)
+    })
+    .catch((err) => {
+      pendingTabs.delete(tab)
+      throw err
+    })
+  pendingTabs.set(tab, promise)
+  return promise
+}
+
+export function preloadPanelTab(tab: PanelTab): void {
+  void ensurePanelTabLoaded(tab).catch((err) => warn(`preloading ${tab} panel`, err))
+}
+
+function renderPanel<P extends object>(tab: PanelTab, props: P, key?: string) {
+  const Comp = panelComponents.get(tab) as ComponentType<P> | undefined
+  return Comp ? <Comp key={key} {...props} /> : null
+}
 
 export type { PanelTab } from '@shared/panel-stack'
 const KEY = 'cloth.chat.panel'
@@ -532,8 +554,20 @@ export const SidePanel = memo(function SidePanel({
   const runningAgents = useMemo(() => chatAgents(messages).runs.filter((r) => r.status === 'running').length, [messages])
 
   const [seen, setSeen] = useState<Set<PanelTab>>(() => new Set([activeTab]))
+  const [, setPanelTick] = useState(0)
   useEffect(() => {
     if (!picker) setSeen((s) => (s.has(activeTab) ? s : new Set([...s, activeTab])))
+    if (!picker && !panelComponents.has(activeTab)) {
+      let alive = true
+      void ensurePanelTabLoaded(activeTab).then(
+        () => alive && setPanelTick((n) => n + 1),
+        (err) => warn(`loading ${activeTab} panel`, err)
+      )
+      return () => {
+        alive = false
+      }
+    }
+    return undefined
   }, [activeTab, picker])
 
   const [setupKey, setSetupKey] = useState(0)
@@ -701,66 +735,50 @@ export const SidePanel = memo(function SidePanel({
         )}
         {seen.has('overview') && (
           <div className="absolute inset-0" style={hiddenStyle('overview')}>
-            <Suspense fallback={null}>
-              <ThreadOverview
-                session={session}
-                messages={messages}
-                gitChanges={gitChanges}
-                running={running}
-                pinned
-                onPinToggle={() => onUnpinOverview?.()}
-                onOpenTab={pick}
-              />
-            </Suspense>
+            {renderPanel('overview', {
+              session,
+              messages,
+              gitChanges,
+              running,
+              pinned: true,
+              onPinToggle: () => onUnpinOverview?.(),
+              onOpenTab: pick
+            })}
           </div>
         )}
         {seen.has('git') && (
           <div className="absolute inset-0" style={hiddenStyle('git')}>
-            <Suspense fallback={null}>
-              <GitPanel key={folder} sessionId={session.id} session={session} visible={visible('git')} />
-            </Suspense>
+            {renderPanel('git', { sessionId: session.id, session, visible: visible('git') }, folder)}
           </div>
         )}
         {seen.has('swatches') && (
           <div className="absolute inset-0" style={hiddenStyle('swatches')}>
-            <Suspense fallback={null}>
-              <SwatchesPanel key={session.id} sessionId={session.id} visible={visible('swatches')} />
-            </Suspense>
+            {renderPanel('swatches', { sessionId: session.id, visible: visible('swatches') }, session.id)}
           </div>
         )}
         {seen.has('spec') && (
           <div className="absolute inset-0" style={hiddenStyle('spec')}>
-            <Suspense fallback={null}>
-              <SpecTab session={session} messages={messages} visible={visible('spec')} />
-            </Suspense>
+            {renderPanel('spec', { session, messages, visible: visible('spec') })}
           </div>
         )}
         {seen.has('files') && (
           <div className="absolute inset-0" style={hiddenStyle('files')}>
-            <Suspense fallback={null}>
-              <Files key={filesKey} sessionId={session.id} visible={visible('files')} onAttach={onAttach} onInsert={onInsert} onPickFolder={onPickFolder} />
-            </Suspense>
+            {renderPanel('files', { sessionId: session.id, visible: visible('files'), onAttach, onInsert, onPickFolder }, filesKey)}
           </div>
         )}
         {seen.has('agents') && (
           <div className="absolute inset-0" style={hiddenStyle('agents')}>
-            <Suspense fallback={null}>
-              <AgentsPanel session={session} messages={messages} update={update} />
-            </Suspense>
+            {renderPanel('agents', { session, messages, update })}
           </div>
         )}
         {seen.has('setup') && (
           <div className="absolute inset-0" style={hiddenStyle('setup')}>
-            <Suspense fallback={null}>
-              <SetupPanel key={setupKey} session={session} update={update} />
-            </Suspense>
+            {renderPanel('setup', { session, update }, String(setupKey))}
           </div>
         )}
         {seen.has('terminal') && (
           <div className={clsx('absolute inset-0', !visible('terminal') && 'invisible pointer-events-none')}>
-            <Suspense fallback={null}>
-              <Terminals sessionId={session.id} visible={visible('terminal')} hasFolder={!!session.workspace} container={!!session.container} onPickFolder={onPickFolder} />
-            </Suspense>
+            {renderPanel('terminal', { sessionId: session.id, visible: visible('terminal'), hasFolder: !!session.workspace, container: !!session.container, onPickFolder })}
           </div>
         )}
       </div>
