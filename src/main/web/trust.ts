@@ -1,3 +1,4 @@
+import { warnedSync } from '@shared/failures'
 import { X509Certificate, createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -36,10 +37,7 @@ export function applyNetworkCertificate(path: string, dataDir: string): string |
     setDefaultCACertificates(base)
     return null
   } catch (err) {
-    try {
-      setDefaultCACertificates(base)
-    } catch {
-    }
+    warnedSync(() => setDefaultCACertificates(base), 'restoring the default certificates')
     return err instanceof Error ? err.message : String(err)
   }
 }
@@ -126,8 +124,7 @@ function systemCandidate(issuer: string): NetworkCheck['candidate'] {
       const x = new X509Certificate(pem)
       if (commonName(x.subject) !== issuer) continue
       return { subject: issuer, validTo: new Date(x.validTo).getTime(), fingerprint: x.fingerprint256 }
-    } catch {
-    }
+    } catch {} // lint-allow errors/no-swallow: a store entry that is not a readable certificate is skipped
   }
   return null
 }

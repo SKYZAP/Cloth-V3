@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { runInNewContext } from 'node:vm'
 import { Type, type TSchema } from 'typebox'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
@@ -212,7 +213,7 @@ export class CustomToolService {
     } catch (err) {
       return { ok: false, output: '', error: errorMessage(err), durationMs: Date.now() - started }
     } finally {
-      if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
+      if (scratch) await rm(scratch, { recursive: true, force: true }).catch(warned('removing the scratch folder'))
     }
   }
 

@@ -1,9 +1,10 @@
 // Runs one benchmark arm and scores it. Used by run.mjs; Linux (the Pi runs it under xvfb), macOS and Windows.
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changes, fileLines, markStart, quality } from './quality.mjs'
 
 export const BENCH = fileURLToPath(new URL('.', import.meta.url))
 export const BERDBOT_BASE = '0e0008c'
@@ -80,6 +81,7 @@ export function workspace(task, dir, template) {
       if (r.code >= 8) throw new Error(`copying node_modules failed:
 ${r.out.slice(-2000)}`)
     } else must(sh('cp', ['-al', join(template, 'node_modules'), join(dir, 'node_modules')]), 'linking node_modules')
+    markStart(dir)
     return dir
   }
   // The reconciler starts from an empty folder, a seeded task from its seed project (a git repo either way, so every
@@ -89,6 +91,7 @@ ${r.out.slice(-2000)}`)
   sh('git', ['init', '-q', '-b', 'main'], { cwd: dir })
   git(['add', '-A'], dir)
   git(['commit', '-q', '--allow-empty', '-m', SEEDED.has(task) ? 'seed' : 'empty'], dir)
+  markStart(dir)
   return dir
 }
 
@@ -172,16 +175,8 @@ export function scoreBerdbot(repo, out) {
   }
   const own = jest([], join(out, 'own-tests.json'))
   const build = sh('npm', ['run', 'build'], { cwd: repo })
-  sh('git', ['add', '-A'], { cwd: repo })
-  const numstat = sh('git', ['diff', '--cached', '--numstat', BERDBOT_BASE], { cwd: repo })
-    .stdout.trim()
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => {
-      const [a, d, path] = l.split('\t')
-      return { path, added: Number(a) || 0, removed: Number(d) || 0 }
-    })
-  writeFileSync(join(out, 'changes.patch'), sh('git', ['diff', '--cached', BERDBOT_BASE, '--', '.', ':!package-lock.json'], { cwd: repo }).stdout)
+  const { patch, numstat } = changes(repo, BERDBOT_BASE)
+  writeFileSync(join(out, 'changes.patch'), patch)
   const changedTs = numstat.map((f) => f.path).filter((p) => /^src\/.*\.ts$/.test(p) && existsSync(join(repo, p)))
   let lintErrors = null
   if (changedTs.length) {
@@ -194,14 +189,14 @@ export function scoreBerdbot(repo, out) {
   copyFileSync(join(BENCH, 'tasks/berdbot/hidden.spec.ts'), target)
   const hidden = jest(['zz-hidden'], join(out, 'hidden-tests.json'))
   rmSync(target)
-  sh('git', ['reset', '-q'], { cwd: repo })
   const score = {
     hidden: { passed: hidden.passed, total: hidden.tests, failures: hidden.failures },
     own: { tests: own.tests, pass: own.failed === 0 && own.tests > 0, failures: own.failures },
     build: { ok: build.code === 0 },
     lintErrors,
-    linesAdded: numstat.reduce((n, f) => n + (f.path === 'package-lock.json' ? 0 : f.added), 0),
-    files: numstat.length
+    linesAdded: numstat.reduce((n, f) => n + f.added, 0),
+    files: numstat.length,
+    quality: quality(patch, fileLines(repo))
   }
   writeFileSync(join(out, 'score.json'), JSON.stringify(score, null, 2))
   return score
@@ -213,51 +208,35 @@ export function scoreRecon(dir, out) {
   const num = (k) => Number(r.out.match(new RegExp(`ℹ ${k} (\\d+)`))?.[1] ?? 0)
   const failures = [...new Set([...r.out.matchAll(/^✖ (.+?) \(/gm)].map((m) => m[1]).filter((t) => !/^(failing tests|tests)/.test(t)))]
   const own = existsSync(join(dir, 'package.json')) ? sh('npm', ['test'], { cwd: dir, timeout: 300_000 }) : { code: 1, out: '' }
-  const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').length : 0)
-  let testLines = 0
-  const walk = (d) => {
-    for (const e of readdirSync(d)) {
-      if (e === 'node_modules' || e === '.git') continue
-      const p = join(d, e)
-      if (statSync(p).isDirectory()) walk(p)
-      else if (/test/i.test(p) && /\.m?js$/.test(e)) testLines += lines(p)
-    }
-  }
-  walk(dir)
+  return writeScore(dir, out, r, num, failures, own)
+}
+
+const git = (args, cwd) => sh('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@localhost', ...args], { cwd })
+
+function writeScore(dir, out, hiddenRun, num, failures, own) {
+  writeFileSync(join(out, 'hidden-tests.txt'), hiddenRun.out)
+  const { patch, numstat } = changes(dir)
+  writeFileSync(join(out, 'changes.patch'), patch)
   const score = {
     hidden: { passed: num('pass'), total: num('tests'), failures },
     own: { tests: Number(own.out.match(/ℹ tests (\d+)/)?.[1] ?? own.out.match(/# tests (\d+)/)?.[1] ?? 0), pass: own.code === 0, failures: [] },
     build: { ok: null },
     lintErrors: null,
-    linesAdded: lines(join(dir, 'reconcile.mjs')) + testLines + lines(join(dir, 'README.md'))
+    linesAdded: numstat.reduce((n, f) => n + f.added, 0),
+    files: numstat.length,
+    quality: quality(patch, fileLines(dir))
   }
   writeFileSync(join(out, 'score.json'), JSON.stringify(score, null, 2))
   return score
 }
 
-const git = (args, cwd) => sh('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@localhost', ...args], { cwd })
-
 /** A seeded task: its hidden node:test suite, the agent's own `npm test`, and what changed since the seed. */
 export function scoreSeeded(task, dir, out) {
   const r = sh(process.execPath, ['--test', '--test-reporter=spec', 'hidden.test.mjs'], { cwd: join(BENCH, 'tasks', task), env: { ...process.env, BENCH_DIR: dir }, timeout: 300_000 })
-  writeFileSync(join(out, 'hidden-tests.txt'), r.out)
   const num = (k) => Number(r.out.match(new RegExp(`ℹ ${k} (\\d+)`))?.[1] ?? 0)
   const failures = [...new Set([...r.out.matchAll(/^✖ (.+?) \(/gm)].map((m) => m[1]).filter((t) => !/^(failing tests|tests)/.test(t)))]
   const own = sh('npm', ['test'], { cwd: dir, timeout: 300_000 })
-  git(['add', '-A'], dir)
-  writeFileSync(join(out, 'changes.patch'), git(['diff', '--cached', 'HEAD'], dir).stdout)
-  const numstat = git(['diff', '--cached', '--numstat', 'HEAD'], dir).stdout.trim().split('\n').filter(Boolean)
-  git(['reset', '-q'], dir)
-  const score = {
-    hidden: { passed: num('pass'), total: num('tests'), failures },
-    own: { tests: Number(own.out.match(/ℹ tests (\d+)/)?.[1] ?? own.out.match(/# tests (\d+)/)?.[1] ?? 0), pass: own.code === 0, failures: [] },
-    build: { ok: null },
-    lintErrors: null,
-    linesAdded: numstat.reduce((n, l) => n + (Number(l.split('\t')[0]) || 0), 0),
-    files: numstat.length
-  }
-  writeFileSync(join(out, 'score.json'), JSON.stringify(score, null, 2))
-  return score
+  return writeScore(dir, out, r, num, failures, own)
 }
 
 // ─── One row of the dashboard ────────────────────────────────────────────────
@@ -301,5 +280,15 @@ export function row({ task, arm, harness, mode, out, result, score }) {
     lint_errors: score.lintErrors,
     lines_added: score.linesAdded
   })
+  const q = score.quality
+  if (q)
+    Object.assign(r, {
+      code_lines: q.codeLines,
+      test_lines: q.testLines,
+      doc_lines: q.docLines,
+      largest_file: q.largestFile,
+      slop: q.slop,
+      slop_detail: { comments: q.comments, empty_catch: q.emptyCatch, any: q.any, double_casts: q.doubleCasts, ts_ignore: q.tsIgnore, fixed_sleeps: q.fixedSleeps }
+    })
   return r
 }

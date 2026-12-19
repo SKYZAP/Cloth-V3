@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { Button, Input, Point } from './input'
 import type { ScreenDisplay } from './coords'
 import type { Shot } from './screen'
@@ -118,7 +119,7 @@ export function createContainerComputerController(opts: {
     },
     cursor: async () => ({ ...cursor }),
     releaseAll: async () => {
-      await runIn('xdotool mouseup 1 mouseup 2 mouseup 3').catch(() => undefined)
+      await runIn('xdotool mouseup 1 mouseup 2 mouseup 3').catch(warned('releasing the mouse buttons'))
     }
   }
 

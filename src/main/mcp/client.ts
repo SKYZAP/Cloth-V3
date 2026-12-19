@@ -1,3 +1,4 @@
+import { warned, warnedSync } from '@shared/failures'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RequestInit as UndiciRequestInit } from 'undici'
@@ -117,8 +118,8 @@ export class McpClientService {
         const old = before.get(c.id)
         if (!c.enabled) {
           if (old) void this.stop(c.id)
-        } else if (!old || !old.enabled) void this.start(c.id).catch(() => undefined)
-        else if (connectionKey(old) !== connectionKey(c)) void this.stop(c.id).then(() => this.start(c.id).catch(() => undefined))
+        } else if (!old || !old.enabled) void this.start(c.id).catch(warned(`starting the MCP server ${c.name}`))
+        else if (connectionKey(old) !== connectionKey(c)) void this.stop(c.id).then(() => this.start(c.id).catch(warned(`restarting the MCP server ${c.name}`)))
         else {
           const conn = this.conns.get(c.id)
           if (conn) conn.config = c
@@ -126,7 +127,7 @@ export class McpClientService {
       }
       for (const id of before.keys()) if (!next.mcpClients.some((c) => c.id === id)) void this.stop(id)
       if (JSON.stringify(next.mcpClients) !== JSON.stringify(prev.mcpClients)) this.changed()
-      if (next.webCaCertPath !== prev.webCaCertPath) for (const id of [...this.conns.keys()]) void this.stop(id).then(() => this.start(id).catch(() => undefined))
+      if (next.webCaCertPath !== prev.webCaCertPath) for (const id of [...this.conns.keys()]) void this.stop(id).then(() => this.start(id).catch(warned('restarting an MCP server')))
     })
   }
 
@@ -164,10 +165,7 @@ export class McpClientService {
 
   private notifyToolsChanged(serverId: string): void {
     for (const fn of this.toolListeners) {
-      try {
-        fn(serverId)
-      } catch {
-      }
+      warnedSync(() => fn(serverId), 'telling a listener the MCP tools changed')
     }
   }
 
@@ -176,13 +174,13 @@ export class McpClientService {
   }
 
   async ensure(ids: string[]): Promise<void> {
-    await Promise.all(ids.map((id) => this.start(id).catch(() => undefined)))
+    await Promise.all(ids.map((id) => this.start(id).catch(warned('starting an MCP server'))))
   }
 
   async ensureBounded(ids: string[], timeoutMs = 1500): Promise<{ ready: string[]; pending: string[] }> {
     const unique = [...new Set(ids)]
     if (!unique.length) return { ready: [], pending: [] }
-    const starters = unique.map((id) => this.start(id).catch(() => undefined))
+    const starters = unique.map((id) => this.start(id).catch(warned('starting an MCP server')))
     if (timeoutMs <= 0) return { ready: unique.filter((id) => this.conns.get(id)?.state === 'ready'), pending: unique.filter((id) => this.conns.get(id)?.state !== 'ready') }
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
@@ -284,7 +282,7 @@ export class McpClientService {
           this.changed()
         }
       } catch (err) {
-        await transport.close().catch(() => undefined)
+        await transport.close().catch(warned('closing an MCP connection'))
         const tail = c.stderr.trim().split('\n').slice(-3).join(' ')
         c.state = 'error'
         c.error = `${errorMessage(err)}${tail ? ` — ${tail}` : ''}`.slice(0, 600)
@@ -330,7 +328,7 @@ export class McpClientService {
       try {
         await within(client.connect(transport), CONNECT_TIMEOUT, slow)
       } catch (err) {
-        await transport.close().catch(() => undefined)
+        await transport.close().catch(warned('closing an MCP connection'))
         throw err
       }
       return { client, transport: transport as Transport }
@@ -382,7 +380,7 @@ export class McpClientService {
     const t = c.transport
     c.transport = null
     c.client = null
-    await t?.close().catch(() => undefined)
+    await t?.close().catch(warned('closing an MCP connection'))
     this.changed()
   }
 

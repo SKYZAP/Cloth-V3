@@ -60,8 +60,7 @@ export class ElectronComputerHost implements ComputerHost {
             this.shortcut = s
             break
           }
-        } catch {
-        }
+        } catch {} // lint-allow errors/no-swallow: a shortcut another app holds throws, and the next one is tried
       }
     }
     this.showBanner(display)

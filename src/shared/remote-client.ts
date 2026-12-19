@@ -1,3 +1,4 @@
+import { warn, warnedSync } from './failures'
 import {
   CLIENT_DIR,
   SERVER_DIR,
@@ -181,10 +182,7 @@ export class RemoteClient {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        try {
-          ws.close()
-        } catch {
-        }
+        warnedSync(() => ws.close(), 'closing the connection')
         reject(Object.assign(new Error(msg), { unpaired }))
       }
       const timer = setTimeout(() => fail(`No answer from ${host}`), ATTEMPT_TIMEOUT)
@@ -244,7 +242,8 @@ export class RemoteClient {
       try {
         const bytes = await sealed
         if (ws.readyState === ws.OPEN) ws.send(bytes)
-      } catch {
+      } catch (err) {
+        warn('sending to Cloth', err)
       }
     })
   }

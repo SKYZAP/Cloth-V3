@@ -1,3 +1,4 @@
+import { absentSync } from '@shared/failures'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -12,12 +13,8 @@ export function scheduleReset(dataDir: string, opts: { keepModels: boolean }): v
 export function runPendingReset(dataDir: string, opts: { also?: string[] } = {}): { removed: string[]; failed: string[] } | null {
   const marker = join(dataDir, MARKER)
   if (!existsSync(marker)) return null
-  let keep: string[] = []
-  try {
-    const saved = JSON.parse(readFileSync(marker, 'utf8')) as { keep?: unknown }
-    keep = Array.isArray(saved.keep) ? saved.keep.map(String).filter((k) => MODEL_DIRS.includes(k)) : []
-  } catch {
-  }
+  const saved = absentSync(() => JSON.parse(readFileSync(marker, 'utf8')) as { keep?: unknown }, null, 'reading the reset marker')
+  const keep = Array.isArray(saved?.keep) ? saved.keep.map(String).filter((k) => MODEL_DIRS.includes(k)) : []
   const removed: string[] = []
   const failed: string[] = []
   for (const name of readdirSync(dataDir)) {

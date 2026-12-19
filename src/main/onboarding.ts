@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { absent, absentSync, warn, warned } from '@shared/failures'
+import { existsSync, readFileSync, type Dirent } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
@@ -44,11 +45,8 @@ export async function scanFolder(path: string): Promise<FolderScan> {
   let partial = false
 
   const readHints = async (file: string) => {
-    try {
-      const text = await readFile(file, 'utf8')
-      for (const [re, name] of FRAMEWORK_HINTS) if (re.test(text)) frameworks.add(name)
-    } catch {
-    }
+    const text = await readFile(file, 'utf8').catch(absent(''))
+    for (const [re, name] of FRAMEWORK_HINTS) if (re.test(text)) frameworks.add(name)
   }
 
   const walk = async (dir: string, depth: number): Promise<void> => {
@@ -89,22 +87,16 @@ export async function scanFolder(path: string): Promise<FolderScan> {
 
   let git: FolderScan['git'] = null
   if (existsSync(join(root, '.git'))) {
-    let branch: string | null = null
-    try {
-      branch = /ref:\s*refs\/heads\/(.+)/.exec(readFileSync(join(root, '.git', 'HEAD'), 'utf8'))?.[1]?.trim() ?? null
-    } catch {
-    }
+    const head = absentSync(() => readFileSync(join(root, '.git', 'HEAD'), 'utf8'), '')
+    const branch = /ref:\s*refs\/heads\/(.+)/.exec(head)?.[1]?.trim() ?? null
     git = { branch }
   }
   const instructions = ['AGENTS.md', 'CLAUDE.md'].find((f) => existsSync(join(root, f))) ?? null
 
   const subprojects: string[] = []
-  try {
-    for (const e of await readdir(root, { withFileTypes: true })) {
-      if (!e.isDirectory() || SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue
-      if (PROJECT_FILES.some((f) => existsSync(join(root, e.name, f)))) subprojects.push(e.name)
-    }
-  } catch {
+  for (const e of await readdir(root, { withFileTypes: true }).catch(absent<Dirent[]>([], 'listing the folder'))) {
+    if (!e.isDirectory() || SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue
+    if (PROJECT_FILES.some((f) => existsSync(join(root, e.name, f)))) subprojects.push(e.name)
   }
   const offered = new Set(LANGUAGES.filter((l) => languages.some((x) => x.id === l.id)).flatMap((l) => l.frameworks))
   return { path: root, git, instructions, languages, frameworks: [...frameworks].filter((f) => offered.has(f)), subprojects: subprojects.slice(0, 12), partial }
@@ -257,14 +249,15 @@ interface AgentFile {
 async function agentFiles(dir: string, source: ImportSourceId): Promise<AgentFile[]> {
   if (!existsSync(dir)) return []
   const out: AgentFile[] = []
-  for (const f of await readdir(dir).catch(() => [])) {
+  for (const f of await readdir(dir).catch(absent<string[]>([]))) {
     if (!f.endsWith('.md')) continue
     const file = join(dir, f)
     try {
       const { frontmatter, body } = parseSkillMd(await readFile(file, 'utf8'))
       if (!body.trim()) continue
       out.push({ source, name: String(frontmatter.name ?? basename(f).replace(/(\.agent)?\.md$/, '')), description: String(frontmatter.description ?? ''), file, body: body.trim(), model: typeof frontmatter.model === 'string' ? frontmatter.model : null })
-    } catch {
+    } catch (err) {
+      warn(`reading the agent file ${file}`, err)
     }
   }
   return out
@@ -279,11 +272,7 @@ export class OnboardingService {
     map.set('claude-code', mcpFromJson(readJson(join(home, '.claude.json'))))
     map.set('claude-desktop', mcpFromJson(readJson(claudeDesktopConfig())))
     map.set('cursor', mcpFromJson(readJson(join(home, '.cursor', 'mcp.json'))))
-    let codex: RawMcp[] = []
-    try {
-      codex = mcpFromCodexToml(readFileSync(join(home, '.codex', 'config.toml'), 'utf8'))
-    } catch {
-    }
+    const codex = absentSync(() => mcpFromCodexToml(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')), [] as RawMcp[], 'reading the Codex config')
     map.set('codex', codex)
     map.set('copilot', copilotMcp())
     return map
@@ -320,7 +309,7 @@ export class OnboardingService {
       if (!src) out.set(id, (src = { id, ...meta[id], skills: [], agents: [], mcp: [] }))
       return src
     }
-    for (const sk of await this.s.skills.discover().catch(() => [])) {
+    for (const sk of await this.s.skills.discover().catch(warned('finding skills to import', []))) {
       const id = sourceOf(sk.dir)
       if (id) get(id).skills.push({ name: sk.name, description: sk.description, dir: sk.dir, imported: sk.imported })
     }
@@ -405,7 +394,7 @@ export class OnboardingService {
     const made = { collectionId: collection.id, workflowId: wf.id }
     const now = this.s.settings.get().onboarding
     this.s.settings.update({ onboarding: { ...(now ?? { completedAt: null, skipped: [], step: 'langs' }), bestPractices: made } })
-    void this.s.workflows.run(wf.id, undefined).catch(() => undefined)
+    void this.s.workflows.run(wf.id, undefined).catch(warned('running the best-practices automation'))
     return made
   }
 }

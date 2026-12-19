@@ -1,3 +1,4 @@
+import { warn, warned } from '@shared/failures'
 import {
   createProvider,
   lazyStream,
@@ -104,7 +105,7 @@ export class ClothCredentialStore implements CredentialStore {
 
   private serialize<T>(providerId: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.locks.get(providerId) ?? Promise.resolve()
-    const next = prev.catch(() => undefined).then(fn)
+    const next = prev.catch(() => undefined).then(fn) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
     this.locks.set(providerId, next)
     void next.finally(() => {
       if (this.locks.get(providerId) === next) this.locks.delete(providerId)
@@ -131,7 +132,8 @@ export class ClothCredentialStore implements CredentialStore {
         if (parsed?.type === 'api_key' || parsed?.type === 'oauth') {
           out.push({ providerId: row.provider_id, type: parsed.type })
         }
-      } catch {
+      } catch (err) {
+        warn(`reading the saved credential for ${row.provider_id}`, err)
       }
     }
     return out
@@ -367,7 +369,8 @@ export class ClothModelRuntime {
         try {
           const check = await rt.checkAuth(p.id)
           if (check) out.set(p.id, check)
-        } catch {
+        } catch (err) {
+          warn(`checking the sign-in for ${p.id}`, err)
         }
       })
     )
@@ -496,6 +499,6 @@ export class ClothModelRuntime {
   async settle(): Promise<void> {
     for (const ac of this.activeLogins.values()) ac.abort()
     this.activeLogins.clear()
-    await this.runtimeInstance?.settleCredentialWrites().catch(() => undefined)
+    await this.runtimeInstance?.settleCredentialWrites().catch(warned('saving credentials'))
   }
 }

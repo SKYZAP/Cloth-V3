@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { newOpenSpecRun } from './agent/openspec'
 import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -544,7 +545,7 @@ async function probeSkills(win: BrowserWindow, s: Services, outDir: string, note
   await js(`document.querySelector('button[title="Browse skills.sh"]').click()`)
   await wait(500)
   await setInput('input[placeholder^="Search skills.sh"]', 'nestjs')
-  for (let i = 0; i < 40 && !(await js(`!!document.querySelector('[role] .font-mono, .font-mono.text-body')`).catch(() => false)); i++) await wait(250)
+  for (let i = 0; i < 40 && !(await js(`!!document.querySelector('[role] .font-mono, .font-mono.text-body')`).catch(warned('checking the page', false))); i++) await wait(250)
   await wait(2500)
   writeFileSync(join(outDir, 'registry-search.png'), await screenshot(win))
   await clickText(win, 'Install')

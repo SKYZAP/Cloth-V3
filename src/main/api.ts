@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import { listPlans, PLANS_DIR, readPlan } from './agent/plans'
 import { SQUAD_RITUALS } from '@shared/squads'
 import { squadPrompt } from './agent/squads'
@@ -699,7 +700,7 @@ async function toolUsers(s: Services): Promise<Record<string, string[]>> {
   const writes = new Set(['write', 'edit', 'ast_edit'])
   const shells = new Set(['bash', 'powershell'])
   const agents = s.agents.list()
-  const setups = await Promise.all(agents.map((a) => s.chat.agentSetup(a.id).catch(() => null)))
+  const setups = await Promise.all(agents.map((a) => s.chat.agentSetup(a.id).catch(warned(`reading the setup of agent ${a.name}`, null))))
   agents.forEach((a, i) => {
     for (const t of setups[i]?.tools ?? []) {
       if (!t.on || (a.fileAccess === 'read' && writes.has(t.name)) || (!a.shell && shells.has(t.name))) continue

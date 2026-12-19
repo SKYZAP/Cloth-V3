@@ -1,4 +1,5 @@
-import { existsSync, watch, type FSWatcher } from 'node:fs'
+import { absent, warned, warnedSync } from '@shared/failures'
+import { existsSync, watch, type Dirent, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import type { EventMap } from '@shared/api'
@@ -162,10 +163,7 @@ export class PanelService {
     if (!entry) return
     this.watchers.delete(sessionId)
     if (entry.timer) clearTimeout(entry.timer)
-    try {
-      entry.watcher.close()
-    } catch {
-    }
+    warnedSync(() => entry.watcher.close(), 'closing the file watcher')
   }
 
   openTerminal(sessionId: string, size: { cols: number; rows: number }) {
@@ -185,7 +183,7 @@ export class PanelService {
     const found: string[] = []
     const walk = async (dir: string, depth: number) => {
       if (depth > 2) return
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+      const entries = await readdir(dir, { withFileTypes: true }).catch(absent<Dirent[]>([], 'listing a folder'))
       for (const e of entries) {
         if (!e.isDirectory() || e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue
         const sub = join(dir, e.name)
@@ -198,7 +196,7 @@ export class PanelService {
     const dirs = [...(own ? [folder] : []), ...found].slice(0, 24)
     const repos = await Promise.all(
       dirs.map(async (dir): Promise<GitRepo | null> => {
-        const st = await gitStatus(dir).catch(() => null)
+        const st = await gitStatus(dir).catch(warned(`reading the git status of ${dir}`, null))
         if (!st?.root) return null
         const path = dir === folder ? '' : relative(folder, dir).split('\\').join('/')
         return { path, name: path ? basename(dir) : basename(st.root), root: st.root, branch: st.branch, changes: st.files.length, ahead: st.ahead, behind: st.behind }

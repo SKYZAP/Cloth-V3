@@ -154,13 +154,12 @@ export function extractHtml(html: string, baseUrl: string): Extracted {
 function collectLinks(document: Dom, baseUrl: string): string[] {
   const out = new Set<string>()
   document.querySelectorAll('a[href]').forEach((a: Dom) => {
-    try {
-      const u = new URL(a.getAttribute('href') ?? '', baseUrl)
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') return
-      u.hash = ''
-      out.add(u.toString())
-    } catch {
-    }
+    const href = a.getAttribute('href') ?? ''
+    if (!URL.canParse(href, baseUrl)) return
+    const u = new URL(href, baseUrl)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return
+    u.hash = ''
+    out.add(u.toString())
   })
   return [...out]
 }

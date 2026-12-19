@@ -1,3 +1,4 @@
+import { warnedSync } from '@shared/failures'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -50,8 +51,5 @@ const read = (file: string) => {
 function retire(dir: string): void {
   let target = `${dir}.moved`
   for (let i = 2; existsSync(target); i++) target = `${dir}.moved-${i}`
-  try {
-    renameSync(dir, target)
-  } catch {
-  }
+  warnedSync(() => renameSync(dir, target), `moving ${dir} aside`)
 }
