@@ -46,6 +46,7 @@ export interface ChatSession {
   contextLimit: number | null
   origin?: ChatOrigin
   archivedAt?: number | null
+  pinnedAt?: number | null
   sortOrder?: number | null
   extraWorkspaces?: string[]
   preview?: string

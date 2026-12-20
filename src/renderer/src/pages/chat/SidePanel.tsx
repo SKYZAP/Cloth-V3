@@ -3,8 +3,6 @@ import { warn } from '@shared/failures'
 import { memo, startTransition, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import {
-  ArrowsInSimple,
-  ArrowsOutSimple,
   ChatCircleDots,
   CheckCircle,
   FileText,
@@ -592,7 +590,6 @@ export const SidePanel = memo(function SidePanel({
 
   const drag = useRef<{ x: number; w: number } | null>(null)
   const max = () => Math.max(380, Math.floor(window.innerWidth * 0.58))
-  const wide = !isMobile && state.width >= 660
   const visible = (tab: PanelTab) => !picker && activeTab === tab
   const hiddenStyle = (tab: PanelTab): CSSProperties | undefined => (visible(tab) ? undefined : { display: 'none' })
 
@@ -697,17 +694,6 @@ export const SidePanel = memo(function SidePanel({
           </button>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {!isMobile && (
-            <button
-              type="button"
-              onClick={() => set({ width: wide ? 480 : Math.min(760, max()) })}
-              aria-label={wide ? 'Restore panel width' : 'Widen side panel'}
-              title={wide ? 'Restore panel width' : 'Widen side panel'}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-white/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-            >
-              {wide ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => set({ open: false })}

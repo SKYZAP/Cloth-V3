@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
-import { Archive, ArrowSquareOut, CornersIn, CornersOut, ListBullets, SidebarSimple, Sparkle } from '@phosphor-icons/react'
+import { Archive, ArrowsIn, ArrowsOut, FolderOpen, ListBullets, SidebarSimple, Sparkle } from '@phosphor-icons/react'
 import type { ChatSession, Project } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
@@ -23,7 +23,6 @@ export function ThreadHeader({
   isMac,
   zenMode,
   panelOpen,
-  overviewOpen,
   overviewControlActive,
   gitChanges,
   renamingTitle,
@@ -49,7 +48,6 @@ export function ThreadHeader({
   isMac: boolean
   zenMode: boolean
   panelOpen: boolean
-  overviewOpen: boolean
   overviewControlActive: boolean
   gitChanges: number
   renamingTitle: boolean
@@ -124,14 +122,14 @@ export function ThreadHeader({
         {!isMobile ? (
           <div className="inline-flex items-center gap-0.5 rounded-full border border-line bg-panel/85 p-[3px] backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)]">
             {session.workspace && (
-              <Tooltip content={`Open ${folderName ?? 'folder'} externally`}>
+              <Tooltip content={folderName ? `Open ${folderName} in Explorer` : 'Open in Explorer'}>
                 <button
                   type="button"
                   onClick={() => void attempt(() => api.app.openPath(session.workspace!))}
-                  aria-label={`Open ${folderName ?? 'folder'} externally`}
+                  aria-label="Open in Explorer"
                   className="flex h-7 w-7 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
                 >
-                  <ArrowSquareOut size={15} />
+                  <FolderOpen size={15} />
                 </button>
               </Tooltip>
             )}
@@ -149,11 +147,11 @@ export function ThreadHeader({
                 <ListBullets size={15} weight={overviewControlActive ? 'bold' : 'regular'} />
               </button>
             </Tooltip>
-            <Tooltip content={panelOpen ? 'Hide inspector (⌘⇧D)' : overviewOpen ? 'Pin Overview & open inspector (⌘⇧D)' : gitChanges > 0 ? `Open inspector (${gitChanges} changed) (⌘⇧D)` : 'Open Changes, Preview, Plan & Files (⌘⇧D)'}>
+            <Tooltip content={panelOpen ? 'Close sidebar (⌘⇧D)' : gitChanges > 0 ? `Open sidebar (${gitChanges} changed) (⌘⇧D)` : 'Open sidebar (⌘⇧D)'}>
               <button
                 type="button"
                 onClick={onToggleSidebar}
-                aria-label="Toggle side panel"
+                aria-label={panelOpen ? 'Close sidebar' : 'Open sidebar'}
                 aria-pressed={panelOpen}
                 className={clsx(
                   'relative flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
@@ -188,29 +186,29 @@ export function ThreadHeader({
           />
         )}
         {!isMobile && (
-          <Tooltip content={zenMode ? 'Exit Zen Focus' : 'Zen Focus'}>
+          <Tooltip content={zenMode ? 'Exit fullscreen' : 'Fullscreen'}>
             <button
               type="button"
               onClick={onToggleZen}
-              aria-label="Toggle Zen Focus"
+              aria-label="Fullscreen"
               aria-pressed={zenMode}
               className={clsx(
                 'flex h-8 w-8 items-center justify-center rounded-full border transition-colors backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
                 zenMode ? 'border-line-strong bg-elev-2 text-fg' : 'border-line bg-panel/85 text-dim hover:border-line-strong hover:text-fg'
               )}
             >
-              {zenMode ? <CornersIn size={15} /> : <CornersOut size={15} />}
+              {zenMode ? <ArrowsIn size={15} /> : <ArrowsOut size={15} />}
             </button>
           </Tooltip>
         )}
         {isMobile && (
-          <Tooltip content={panelOpen ? 'Hide the side panel' : 'Changes, files, terminal, preview and setup'}>
+          <Tooltip content={panelOpen ? 'Close sidebar' : 'Open sidebar'}>
             <motion.button
               whileTap={{ scale: 0.88 }}
               transition={SPRING_PRESS}
               onClick={onToggleMobilePanel}
               aria-pressed={panelOpen}
-              aria-label="Toggle side panel"
+              aria-label={panelOpen ? 'Close sidebar' : 'Open sidebar'}
               className={clsx('flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-elev-2', panelOpen ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg')}
             >
               <SidebarSimple size={17} weight={panelOpen ? 'fill' : 'regular'} className="-scale-x-100" />

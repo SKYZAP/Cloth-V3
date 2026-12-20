@@ -1,15 +1,14 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Books, CaretDown, ChatCircle, Check, FileText, Hand, Lightning, ListBullets, ListChecks, Paperclip, Plus, Sparkle, Wrench, type Icon } from '@phosphor-icons/react'
+import { CaretDown, ChatCircle, Check, FileText, Hand, Lightning, ListBullets, ListChecks, Paperclip, type Icon } from '@phosphor-icons/react'
 import type { ChatSession, ContextUsage, WorkflowStage } from '@shared/types'
 import { useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
 import { formatCost } from '@/lib/format'
-import { ACCESS_LEVELS, accessLevel, accessOf, CHAT_MODES, chatMode, chatModeInfo, knowledgeCount, type Access, type ChatMode } from '@/lib/permissions'
+import { ACCESS_LEVELS, accessLevel, accessOf, CHAT_MODES, chatMode, chatModeInfo, type Access, type ChatMode } from '@/lib/permissions'
 import { Tooltip } from '@/components/Tooltip'
 import { ContextMeter } from '@/components/Planning'
-import { openSetupSection } from './setupNav'
 import { ComposerPopover, effortLabel, ModelEffortMenu } from './StatusLine'
 import { effortFor } from '@shared/effort'
 import { STAGE_LABEL, stageIndex } from './Workflow'
@@ -64,12 +63,8 @@ export function ComposerBar({
 }) {
   const mode: ChatMode = specArmed ? 'spec' : chatMode(session)
   const access = accessOf(session)
-  const collections = useApp((s) => s.collections)
   const providers = useApp((s) => s.providers)
   const model = providers.find((p) => p.id === session.model?.providerId)?.models.find((m) => m.id === session.model?.modelId)
-  const knowledge = knowledgeCount(session, collections.map((c) => c.id))
-  const skillsOn = session.skillsEnabled || session.skillsAlways.length > 0
-  const toolsOn = session.subagents || session.imagesEnabled || session.customTools
 
   const pickMode = async (next: ChatMode) => {
     if (next === mode) return
@@ -90,28 +85,10 @@ export function ComposerBar({
     void update(session.permissions === 'plan' ? { access: next } : { permissions: next })
   }
   const flow = session.workflow && session.workflow.stage !== 'done' ? session.workflow : null
-  const addState = [attach.count ? `${attach.count} file${attach.count === 1 ? '' : 's'} attached` : 'Files', knowledge ? `${knowledge} collection${knowledge === 1 ? '' : 's'}` : null, skillsOn ? 'skills on' : null]
   return (
     <div className="@container flex items-center justify-between gap-2 px-3.5 pb-2.5 pt-1">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-        <ComposerPopover
-          width={300}
-          sheetTitle="Add"
-          role="menu"
-          trigger={(open, toggle) => (
-            <RowIcon icon={Plus} bold label="Add" state={addState.filter(Boolean).join(' · ')} on={knowledge > 0 || skillsOn || toolsOn} count={attach.count || undefined} open={open} haspopup="menu" onClick={toggle} />
-          )}
-        >
-          {(close) => (
-            <MenuList>
-              <MenuRow icon={Paperclip} iconTone="text-muted" name="Attach files" state={attach.count ? `${attach.count}` : undefined} onClick={() => (close(), attach.onClick())} />
-              <div className="mx-1.5 my-1 border-t border-line" />
-              <MenuRow icon={Books} name="Knowledge" state={knowledge ? `${knowledge} on` : 'Off'} on={knowledge > 0} onClick={() => (close(), openSetupSection('knowledge'))} />
-              <MenuRow icon={Sparkle} name="Skills" state={skillsOn ? 'On' : 'Off'} on={skillsOn} onClick={() => (close(), openSetupSection('skills'))} />
-              <MenuRow icon={Wrench} name="Tools" state={toolsOn ? 'On' : 'Default'} on={toolsOn} onClick={() => (close(), openSetupSection('tools'))} />
-            </MenuList>
-          )}
-        </ComposerPopover>
+        <RowIcon icon={Paperclip} label="Attach" state={attach.count ? `${attach.count} file${attach.count === 1 ? '' : 's'} attached` : 'Files, photos, videos or folders'} on={attach.count > 0} count={attach.count || undefined} onClick={attach.onClick} />
         <span className="select-none text-dim/35" aria-hidden="true">·</span>
         <ComposerPopover
           width={330}
@@ -218,7 +195,7 @@ export function ComposerBar({
   )
 }
 
-function RowIcon({ icon: I, bold, label, state, on, count, open, haspopup, onClick }: { icon: Icon; bold?: boolean; label: string; state: string; on: boolean; count?: number; open?: boolean; haspopup?: 'dialog' | 'menu'; onClick(): void }) {
+function RowIcon({ icon: I, label, state, on, count, onClick }: { icon: Icon; label: string; state: string; on: boolean; count?: number; onClick(): void }) {
   return (
     <Tooltip
       content={
@@ -233,11 +210,9 @@ function RowIcon({ icon: I, bold, label, state, on, count, open, haspopup, onCli
         transition={{ type: 'spring', stiffness: 700, damping: 14 }}
         onClick={onClick}
         aria-label={label}
-        aria-haspopup={haspopup}
-        aria-expanded={haspopup ? !!open : undefined}
-        className={clsx('relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-white/[0.06] hover:text-fg', open && 'bg-white/[0.08] text-fg')}
+        className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-white/[0.06] hover:text-fg"
       >
-        <I size={15} weight={bold ? 'bold' : on ? 'fill' : 'regular'} />
+        <I size={15} weight={on ? 'fill' : 'regular'} />
         <motion.span
           initial={false}
           animate={{ scale: on && count === undefined ? 1 : 0 }}

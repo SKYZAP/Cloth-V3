@@ -18,9 +18,8 @@ import { WorkBar } from '@/components/WorkBar'
 import { buildWorkBar } from '@/lib/workbar'
 import { stageRecords } from '@/lib/stages'
 import { isMobile } from '@/lib/platform'
-import { MAX_ATTACHMENTS, PendingAttachments, readAttachments, restorePending, type Pending } from './Attachments'
+import { MAX_ATTACHMENTS, PendingAttachments, pickFiles, readAttachments, restorePending, type Pending } from './Attachments'
 import { SidePanel, usePanelState } from './SidePanel'
-import { BottomDrawer } from './BottomDrawer'
 import { SideChat } from './SideChat'
 import { ThreadHeader } from './ThreadHeader'
 import { ComposerHeader } from './ComposerHeader'
@@ -67,7 +66,6 @@ export function ChatView({
   onNewChat(projectId: string | null): void
   onFork(session: ChatSession): void
 }) {
-  const toggleBottom = useHarness((s) => s.toggleBottom)
   const overviewOpen = useHarness((s) => s.overviewOpen)
   const setOverviewOpen = useHarness((s) => s.setOverviewOpen)
   const zenMode = useHarness((s) => s.zenMode)
@@ -553,6 +551,7 @@ export function ChatView({
     setHint('Say what to change in the plan')
     textarea.current?.focus()
   }
+  const pickAttachments = async () => (isMobile ? fileInput.current?.click() : attach((await attempt(pickFiles)) ?? []))
   const attachWorkspaceFile = async (f: WorkspaceFile) => {
     const bytes = f.kind === 'image' && f.data ? Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)) : new TextEncoder().encode(f.text ?? '')
     await attach([new File([bytes], f.path.split('/').pop() || 'file', { type: f.mimeType ?? 'text/plain' })])
@@ -627,8 +626,8 @@ export function ChatView({
       {
         id: 'terminal',
         name: 'terminal',
-        description: 'Toggle the worktree terminal drawer (Ctrl+`)',
-        run: () => (isMobile ? setPanel(panel.open && shownTabs(panel, true).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', true) }) : toggleBottom('terminal'))
+        description: 'Open the terminal in the sidebar (Ctrl+`)',
+        run: () => setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
       },
       { id: 'export', name: 'export', description: 'Copy this conversation as Markdown', run: () => exportMarkdown() },
       { id: 'clear', name: 'clear', description: 'Start a fresh chat in this project', run: () => onNewChat(session.projectId ?? null) },
@@ -946,7 +945,6 @@ export function ChatView({
         isMac={isMac}
         zenMode={zenMode}
         panelOpen={panel.open}
-        overviewOpen={overviewOpen}
         overviewControlActive={overviewControlActive}
         gitChanges={gitInfo.changes}
         renamingTitle={renamingTitle}
@@ -1251,7 +1249,7 @@ export function ChatView({
             compacting={compacting}
             onCompact={() => void compactNow()}
             onStrip={() => void stripNow()}
-            attach={{ count: attachments.length, onClick: () => fileInput.current?.click() }}
+            attach={{ count: attachments.length, onClick: () => void pickAttachments() }}
             onWorkflow={workflowAction}
             specArmed={specArmed}
             send={<SendButton running={running} queue={running && (!!draft.trim() || attachments.length > 0)} disabled={!running && ((!draft.trim() && !attachments.length) || !session.model)} onSend={() => void send()} onLater={() => void send(draft, true)} onStop={() => void api.chat.abort(session.id)} />}
@@ -1259,7 +1257,6 @@ export function ChatView({
         </div>
       </div>
     </div>
-    {!isMobile && <BottomDrawer session={session} onPickFolder={() => void pickFolder()} />}
     </div>
     {panel.open && (
       <SidePanel

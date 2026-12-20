@@ -1,19 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import {
-  ArrowsClockwise,
-  ChatCircleDots,
-  Check,
-  CheckCircle,
-  FlowArrow,
-  GitDiff,
-  GitPullRequest,
-  Kanban,
-  Question,
-  ShieldCheck,
-  WarningCircle,
-  X
-} from '@phosphor-icons/react'
+import { ArrowsClockwise, CaretRight, ChatCircleDots, Check, CheckCircle, FlowArrow, GitDiff, Kanban, Trash, WarningCircle, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import type { BoardOverview, BoardTicket } from '@shared/boards'
 import type { Workflow, WorkflowOverview, WorkflowRunSummary } from '@shared/types'
@@ -24,11 +11,11 @@ import { useSyncEffect } from '@/lib/hooks'
 import { useThreads } from '@/lib/threads'
 import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
-import { Badge, Button, IconButton, Input, PageHeader, PageTitle, Spinner } from '@/components/ui'
+import { Badge, Button, IconButton, Input, Modal, Spinner } from './ui'
 
 type Filter = 'all' | 'approval' | 'review' | 'automation'
 
-type InboxItem =
+type QueueItem =
   | {
       id: string
       kind: 'approval'
@@ -95,7 +82,44 @@ type InboxItem =
       error: string | null
     }
 
-export function InboxPage() {
+export function NotificationsModal() {
+  const open = useApp((s) => s.notificationsOpen)
+  const setOpen = useApp((s) => s.setNotificationsOpen)
+  const notifications = useApp((s) => s.notifications)
+  const waiting = useChatRuntime((s) => s.approvals.length + s.questions.length)
+  const [tab, setTab] = useState<'queue' | 'log'>('queue')
+  useSyncEffect(() => {
+    if (open) setTab(waiting > 0 || !notifications.length ? 'queue' : 'log')
+  }, [open])
+  const close = () => setOpen(false)
+  return (
+    <Modal open={open} onClose={close} title="Notifications" width={640}>
+      <div role="tablist" aria-label="Notifications" className="mb-3 inline-flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-caption">
+        {(
+          [
+            ['queue', 'Needs you'],
+            ['log', 'Log']
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={clsx('flex h-7 items-center gap-1.5 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', tab === key ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg')}
+          >
+            {label}
+            {key === 'log' && notifications.length > 0 && <span className="tabular-nums text-dim">{notifications.length}</span>}
+          </button>
+        ))}
+      </div>
+      {tab === 'queue' ? <Queue onDone={close} /> : <Log onDone={close} />}
+    </Modal>
+  )
+}
+
+function Queue({ onDone }: { onDone(): void }) {
   const openChatById = useApp((s) => s.openChatById)
   const setPage = useApp((s) => s.setPage)
   const toast = useApp((s) => s.toast)
@@ -112,7 +136,7 @@ export function InboxPage() {
   const [wfOverview, setWfOverview] = useState<WorkflowOverview | null>(null)
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<Filter>('all')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
   const [answerText, setAnswerText] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
 
@@ -138,12 +162,12 @@ export function InboxPage() {
     if (e.type === 'run' && e.run.status !== 'running') void loadExtra()
   })
 
-  const items = useMemo<InboxItem[]>(() => {
+  const items = useMemo<QueueItem[]>(() => {
     const sessionById = new Map(sessions.map((s) => [s.id, s]))
     const projectById = new Map(projects.map((p) => [p.id, p]))
     const flowNameById = new Map(flows.map((f) => [f.id, f.name]))
     const runSet = new Set(runningIds)
-    const out: InboxItem[] = []
+    const out: QueueItem[] = []
 
     for (const a of approvals) {
       const s = sessionById.get(a.sessionId)
@@ -236,7 +260,7 @@ export function InboxPage() {
     }
 
     return out.sort((a, b) => {
-      const rank = (x: InboxItem) => (x.group === 'approval' ? 0 : x.kind === 'changes' || (x.kind === 'ticket' && x.ticket.pipeline?.status === 'needsYou') ? 1 : 2)
+      const rank = (x: QueueItem) => (x.group === 'approval' ? 0 : x.kind === 'changes' || (x.kind === 'ticket' && x.ticket.pipeline?.status === 'needsYou') ? 1 : 2)
       const dr = rank(a) - rank(b)
       return dr !== 0 ? dr : b.createdAt - a.createdAt
     })
@@ -253,7 +277,7 @@ export function InboxPage() {
   )
 
   const shown = useMemo(() => (filter === 'all' ? items : items.filter((i) => i.group === filter)), [items, filter])
-  const selected = useMemo(() => shown.find((i) => i.id === selectedId) ?? shown[0] ?? null, [shown, selectedId])
+  const selected = useMemo(() => shown.find((i) => i.id === openId) ?? null, [shown, openId])
 
   useSyncEffect(() => {
     setAnswerText('')
@@ -274,143 +298,91 @@ export function InboxPage() {
   }
 
   const openThreadChanges = (sessionId: string) => {
+    onDone()
     openChatById(sessionId)
     requestAnimationFrame(() => {
       useHarness.getState().requestToggleInspector('git')
     })
   }
 
-  return (
-    <div className="flex h-full flex-col bg-bg">
-      <PageHeader
-        title={<PageTitle>Inbox</PageTitle>}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div role="tablist" aria-label="Inbox filters" className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-panel p-0.5 text-caption">
-              {(
-                [
-                  ['all', 'All', counts.all],
-                  ['approval', 'Needs approval', counts.approval],
-                  ['review', 'Ready for review', counts.review],
-                  ['automation', 'Automations', counts.automation]
-                ] as const
-              ).map(([key, label, n]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === key}
-                  onClick={() => setFilter(key)}
-                  className={clsx(
-                    'flex h-7 items-center gap-1.5 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                    filter === key ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg'
-                  )}
-                >
-                  <span>{label}</span>
-                  <span className="tabular-nums text-dim">{n}</span>
-                </button>
-              ))}
-            </div>
-            <IconButton aria-label="Refresh inbox" title="Refresh inbox" onClick={() => void loadExtra()}>
-              {loading ? <Spinner size={14} /> : <ArrowsClockwise size={15} />}
-            </IconButton>
-          </div>
-        }
-      />
+  const dot = (item: QueueItem) =>
+    item.kind === 'approval' || item.kind === 'question'
+      ? 'bg-warn'
+      : (item.kind === 'automation' && item.run.status === 'error') || (item.kind === 'ticket' && item.ticket.pipeline?.status === 'error')
+        ? 'bg-danger'
+        : 'bg-ok'
+  const tag = (item: QueueItem) =>
+    item.kind === 'approval'
+      ? 'Approval'
+      : item.kind === 'question'
+        ? 'Question'
+        : item.kind === 'changes'
+          ? `${item.fileCount} ${item.fileCount === 1 ? 'file' : 'files'}`
+          : item.kind === 'ticket'
+            ? 'Ticket'
+            : item.run.status === 'error'
+              ? 'Failed'
+              : 'Automation'
 
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="group" aria-label="Filter" className="inline-flex items-center gap-0.5 text-caption">
+          {(
+            [
+              ['all', 'All', counts.all],
+              ['approval', 'Needs approval', counts.approval],
+              ['review', 'Ready for review', counts.review],
+              ['automation', 'Automations', counts.automation]
+            ] as const
+          ).map(([key, label, n]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+              className={clsx('flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', filter === key ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg')}
+            >
+              <span>{label}</span>
+              <span className="tabular-nums text-dim">{n}</span>
+            </button>
+          ))}
+        </div>
+        <IconButton aria-label="Refresh" title="Refresh" onClick={() => void loadExtra()}>
+          {loading ? <Spinner size={14} /> : <ArrowsClockwise size={15} />}
+        </IconButton>
+      </div>
       {!shown.length ? (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <div className="max-w-sm text-center">
-            <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-panel text-muted">
-              <CheckCircle size={20} />
-            </div>
-            <h2 className="text-body font-semibold text-fg">Inbox zero</h2>
-            <p className="mt-1 text-ui text-dim">
-              {filter === 'all'
-                ? 'No pending approvals, questions, ready-for-review diffs, or flagged tickets right now.'
-                : 'Nothing in this filter right now.'}
-            </p>
-          </div>
+        <div className="py-10 text-center">
+          <CheckCircle size={20} className="mx-auto mb-2 text-muted" />
+          <div className="text-ui font-medium text-fg">All clear</div>
+          <p className="mt-1 text-caption text-dim">{filter === 'all' ? 'No approvals, questions, changes to review or flagged runs.' : 'Nothing here right now.'}</p>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden mobile:flex-col">
-          <div className="w-[360px] shrink-0 overflow-y-auto border-r border-line bg-panel/35 mobile:max-h-[42vh] mobile:w-full mobile:border-b mobile:border-r-0">
-            <ul aria-label="Inbox queue" className="divide-y divide-line">
-              {shown.map((item) => {
-                const active = selected?.id === item.id
-                const dotClass =
-                  item.kind === 'approval' || item.kind === 'question'
-                    ? 'bg-warn'
-                    : (item.kind === 'automation' && item.run.status === 'error') || (item.kind === 'ticket' && item.ticket.pipeline?.status === 'error')
-                      ? 'bg-danger'
-                      : 'bg-ok'
-                const tag =
-                  item.kind === 'approval'
-                    ? 'Approval'
-                    : item.kind === 'question'
-                      ? 'Question'
-                      : item.kind === 'changes'
-                        ? `${item.fileCount} ${item.fileCount === 1 ? 'file' : 'files'}`
-                        : item.kind === 'ticket'
-                          ? 'Ticket'
-                          : item.run.status === 'error'
-                            ? 'Failed'
-                            : 'Automation'
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(item.id)}
-                      className={clsx(
-                        'flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
-                        active ? 'bg-elev-2' : 'hover:bg-elev/60'
-                      )}
-                    >
-                      <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', dotClass)} aria-hidden="true" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-ui font-medium text-fg">{item.title}</span>
-                          <span className="shrink-0 tabular-nums text-micro text-dim">{timeAgo(item.createdAt)}</span>
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-2">
-                          <span className="truncate text-caption text-dim">{item.subtitle}</span>
-                          <span className="shrink-0 rounded border border-line bg-panel px-1.5 py-px font-mono text-micro tabular-nums text-muted">
-                            {tag}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-
-          <div className="min-w-0 flex-1 overflow-y-auto p-6 mobile:p-4">
-            {selected && (
-              <div className="mx-auto max-w-2xl space-y-5">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-caption text-dim">
-                      {selected.kind === 'approval' && <ShieldCheck size={14} className="text-warn" aria-hidden="true" />}
-                      {selected.kind === 'question' && <Question size={14} className="text-warn" aria-hidden="true" />}
-                      {selected.kind === 'changes' && <GitDiff size={14} className="text-ok" aria-hidden="true" />}
-                      {selected.kind === 'ticket' && <GitPullRequest size={14} className="text-ok" aria-hidden="true" />}
-                      {selected.kind === 'automation' && <FlowArrow size={14} className="text-muted" aria-hidden="true" />}
-                      <span className="capitalize">{selected.kind === 'changes' ? 'Uncommitted changes' : selected.kind}</span>
-                      <span>·</span>
-                      <span className="tabular-nums">{timeAgo(selected.createdAt)}</span>
-                    </div>
-                    <h2 className="mt-1 text-title font-semibold tracking-tight text-fg">{selected.title}</h2>
+        <ul aria-label="Needs you" className="max-h-[56vh] divide-y divide-line overflow-y-auto rounded-[10px] border border-line bg-bg">
+          {shown.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                aria-expanded={selected?.id === item.id}
+                onClick={() => setOpenId(selected?.id === item.id ? null : item.id)}
+                className={clsx('flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line', selected?.id === item.id ? 'bg-elev-2' : 'hover:bg-elev/60')}
+              >
+                <span className={clsx('mt-1.5 h-2 w-2 shrink-0 rounded-full', dot(item))} aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-ui font-medium text-fg">{item.title}</span>
+                    <span className="shrink-0 tabular-nums text-micro text-dim">{timeAgo(item.createdAt)}</span>
                   </div>
-
-                  {(selected.kind === 'approval' || selected.kind === 'question' || selected.kind === 'changes') && (
-                    <Button variant="outline" size="sm" icon={<ChatCircleDots size={14} />} onClick={() => openChatById(selected.sessionId)}>
-                      Open thread
-                    </Button>
-                  )}
+                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                    <span className="truncate text-caption text-dim">{item.subtitle}</span>
+                    <span className="shrink-0 rounded border border-line bg-panel px-1.5 py-px font-mono text-micro tabular-nums text-muted">{tag(item)}</span>
+                  </div>
                 </div>
-
+                <CaretRight size={12} className={clsx('mt-1.5 shrink-0 text-dim transition-transform', selected?.id === item.id && 'rotate-90')} />
+              </button>
+              {selected?.id === item.id && (
+                <div className="space-y-3 border-t border-line bg-panel/40 px-3 py-3">
                 {selected.kind === 'approval' && (
                   <div className="space-y-4">
                     <div className="rounded-xl border border-line bg-panel p-4 space-y-2">
@@ -489,7 +461,7 @@ export function InboxPage() {
                       <Button variant="primary" icon={<GitDiff size={14} />} onClick={() => openThreadChanges(selected.sessionId)}>
                         Review changes
                       </Button>
-                      <Button variant="outline" icon={<ChatCircleDots size={14} />} onClick={() => openChatById(selected.sessionId)}>
+                      <Button variant="outline" icon={<ChatCircleDots size={14} />} onClick={() => (onDone(), openChatById(selected.sessionId))}>
                         Continue thread
                       </Button>
                     </div>
@@ -521,7 +493,7 @@ export function InboxPage() {
                       )}
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Button variant="primary" icon={<Kanban size={14} />} onClick={() => setPage('boards')}>
+                      <Button variant="primary" icon={<Kanban size={14} />} onClick={() => (onDone(), setPage('boards'))}>
                         Open in Boards
                       </Button>
                     </div>
@@ -549,16 +521,68 @@ export function InboxPage() {
                         </div>
                       )}
                     </div>
-                    <Button variant="primary" icon={<FlowArrow size={14} />} onClick={() => setPage('workflows')}>
+                    <Button variant="primary" icon={<FlowArrow size={14} />} onClick={() => (onDone(), setPage('workflows'))}>
                       Open in Automations
                     </Button>
                   </div>
                 )}
-              </div>
-            )}
-          </div>
-        </div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
+  )
+}
+
+function Log({ onDone }: { onDone(): void }) {
+  const notifications = useApp((s) => s.notifications)
+  const clear = useApp((s) => s.clearNotifications)
+  return notifications.length ? (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between text-caption text-dim">
+        <span>Last {notifications.length} event{notifications.length === 1 ? '' : 's'} this session</span>
+        <button type="button" onClick={clear} className="flex items-center gap-1 rounded-md px-2 py-1 text-caption text-muted transition-colors hover:bg-elev-2 hover:text-fg">
+          <Trash size={12} /> Clear log
+        </button>
+      </div>
+      <div className="max-h-[52vh] divide-y divide-line overflow-y-auto rounded-[10px] border border-line bg-bg">
+        {notifications.map((n) => (
+          <div key={n.id} className="flex items-start gap-2.5 px-3 py-2.5 text-ui">
+            <span className={clsx('mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', n.kind === 'error' ? 'bg-danger' : n.kind === 'ok' ? 'bg-ok' : 'bg-info')} />
+            <div className="min-w-0 flex-1">
+              {n.title && <div className="font-medium text-fg">{n.title}</div>}
+              <div className={clsx('selectable break-words', n.title ? 'mt-0.5 text-caption text-muted' : 'text-fg')}>{n.text}</div>
+              <div className="mt-0.5 font-mono text-micro text-dim">{new Date(n.at).toLocaleTimeString()}</div>
+              {n.actions && (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {n.actions.map((a) => (
+                    <button
+                      key={a.label}
+                      type="button"
+                      onClick={() => (a.run(), onDone())}
+                      className={clsx(
+                        'h-7 rounded-md px-2.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                        a.primary ? 'bg-crimson text-white hover:bg-crimson-hi' : 'border border-line-strong text-muted hover:bg-elev-2 hover:text-fg'
+                      )}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {n.action && (
+              <button type="button" onClick={() => (n.action!.run(), onDone())} className="shrink-0 rounded-md border border-line-strong px-2 py-1 text-caption font-medium text-fg hover:bg-elev-2">
+                {n.action.label}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  ) : (
+    <div className="py-10 text-center text-ui text-dim">No notifications or errors yet in this session.</div>
   )
 }

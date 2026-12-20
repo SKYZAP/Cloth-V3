@@ -1,4 +1,4 @@
-import { type ComponentProps, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
+import { useMemo, type ComponentProps, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { Brain, CaretRight, NotePencil } from '@phosphor-icons/react'
@@ -7,6 +7,7 @@ import { CLOTH_LOOK } from '@shared/agent-look'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
 import { planStatus } from '@/lib/permissions'
+import { olderSwatchTraces } from '@/lib/activity'
 import { LiveUsage } from '@/components/Activity'
 import { AgentFace } from '@/components/AgentFace'
 import { ApprovalCard } from '@/components/ApprovalCard'
@@ -15,7 +16,7 @@ import { QuestionCard } from '@/components/QuestionCard'
 import { StageDivider } from './Workflow'
 import { SquadRoom } from './SquadRoom'
 import { PlanApprovalLine } from './PlanCard'
-import { AssistantTurn, liveUsage, SummaryDivider, UserBubble, Welcome, WritingLine } from './Transcript'
+import { AssistantTurn, liveUsage, OlderSwatches, SummaryDivider, UserBubble, Welcome, WritingLine } from './Transcript'
 import { ENTER } from './state'
 
 export interface TranscriptActions {
@@ -87,7 +88,9 @@ export function TranscriptLog({
   decide,
   send
 }: TranscriptLogProps) {
+  const olderSwatches = useMemo(() => olderSwatchTraces([...archived, ...live]), [archived, live])
   return (
+    <OlderSwatches.Provider value={olderSwatches}>
     <div
       role="log"
       aria-label="Conversation"
@@ -217,5 +220,6 @@ export function TranscriptLog({
         {running && <WritingLine tail={live.at(-1)} />}
       </LiveUsage.Provider>
     </div>
+    </OlderSwatches.Provider>
   )
 }

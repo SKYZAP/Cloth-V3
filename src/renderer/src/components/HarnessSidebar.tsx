@@ -21,13 +21,14 @@ import {
   SidebarSimple,
   Sparkle,
   Trash,
-  Tray,
   X,
-  Cpu
+  Cpu,
+  PushPin,
+  PushPinSlash
 } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import type { ChatSession, McpStatus, Project } from '@shared/types'
-import { ordered } from '@shared/chat-order'
+import { ordered, splitPinned } from '@shared/chat-order'
 import { useApp, type Page } from '@/lib/store'
 import { useHarness, type LibrarySubPage } from '@/lib/harness'
 import { useSyncEffect, useWindowKey } from '@/lib/hooks'
@@ -89,6 +90,7 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   const destroy = useThreads((s) => s.destroy)
   const moveTo = useThreads((s) => s.moveTo)
   const saveOrder = useThreads((s) => s.saveOrder)
+  const pin = useThreads((s) => s.pin)
   const exportChats = useThreads((s) => s.exportChats)
 
   const runningIds = useChatRuntime((s) => s.runningIds)
@@ -137,7 +139,7 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   )
   const listed = useMemo(() => shown.filter((s) => !s.archivedAt), [shown])
 
-  const { live, jobsOf } = useMemo(() => {
+  const { live, pinned, jobsOf } = useMemo(() => {
     const listedIds = new Set(listed.map((s) => s.id))
     const map = new Map<string, ChatSession[]>()
     const top: ChatSession[] = []
@@ -151,7 +153,8 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
         top.push(s)
       }
     }
-    return { live: top, jobsOf: map }
+    const { pinned, rest } = splitPinned(top)
+    return { live: rest, pinned, jobsOf: map }
   }, [listed])
 
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : LOOSE_GROUP)
@@ -237,6 +240,7 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
     const here = groupOf(c) === LOOSE_GROUP ? null : groupOf(c)
     return [
       { kind: 'item', label: 'Rename', icon: <PencilSimple size={15} />, run: () => setRenaming(c.id) },
+      { kind: 'item', label: c.pinnedAt ? 'Unpin' : 'Pin', icon: c.pinnedAt ? <PushPinSlash size={15} /> : <PushPin size={15} />, run: () => void pin(c.id, !c.pinnedAt) },
       {
         kind: 'sub',
         label: 'Move to project',
@@ -291,6 +295,7 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
   }
 
   const renderThreadRow = (s: ChatSession, nested: boolean, job = false) => {
+    const fixed = job || !!s.pinnedAt
     const isCurrent = page === 'chat' && s.id === activeId
     const drop = drag?.target && (drag.target.before === s.id ? 'before' : drag.target.after === s.id ? 'after' : null)
     const attn = attentionCountFor(approvals, questions, s.id)
@@ -329,12 +334,12 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
         aria-current={isCurrent ? 'page' : undefined}
         aria-haspopup="menu"
         title={s.title}
-        data-chat-row={job ? undefined : s.id}
-        data-group={job ? undefined : groupOf(s)}
+        data-chat-row={fixed ? undefined : s.id}
+        data-group={fixed ? undefined : groupOf(s)}
         onClick={() => !dragged.current && setActiveId(s.id, { openPage: true, mobileOpen: true })}
         onPointerEnter={() => onPrefetchChat?.(s.id)}
         onFocus={() => onPrefetchChat?.(s.id)}
-        onPointerDown={(e) => !job && startDrag(e, s)}
+        onPointerDown={(e) => !fixed && startDrag(e, s)}
         onContextMenu={(e) => {
           e.preventDefault()
           openMenu({ x: e.clientX, y: e.clientY }, chatEntries(s), s.title)
@@ -391,6 +396,11 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
           </span>
         ) : null}
         <span className="hidden items-center group-focus-within:flex group-hover:flex">
+          {!job && (
+            <RowAction label={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => void pin(s.id, !s.pinnedAt)}>
+              {s.pinnedAt ? <PushPinSlash size={13} /> : <PushPin size={13} />}
+            </RowAction>
+          )}
           <RowAction label="Archive thread (⌘E)" onClick={() => void archive(s.id, true)}>
             <Archive size={13} />
           </RowAction>
@@ -481,16 +491,6 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
             icon={<Plus size={16} weight="bold" />}
             onClick={() => void create(active?.projectId ?? null)}
           />
-          <NavBtn
-            folded={folded}
-            active={page === 'inbox'}
-            label="Inbox"
-            ariaLabel="Inbox"
-            attention={totalAttention}
-            icon={<Tray size={16} weight={page === 'inbox' ? 'fill' : 'regular'} />}
-            onClick={() => setPage('inbox')}
-            onPrefetch={() => preloadPage('inbox')}
-          />
           {folded && (
             <NavBtn
               folded={folded}
@@ -532,7 +532,7 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
         {!folded ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-2.5">
-              <span className="text-caption font-medium text-dim">Projects &amp; threads</span>
+              <span className="text-caption font-medium text-dim">Chats</span>
               <div className="flex items-center gap-0.5">
                 <Tooltip content="Filter threads (Ctrl+Shift+F)">
                   <button
@@ -591,6 +591,15 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
             )}
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
+              {pinned.length > 0 && (
+                <section aria-label="Pinned" className="mb-1">
+                  <div className="flex h-7 items-center gap-1.5 px-1.5 text-caption font-medium text-dim">
+                    <PushPin size={12} weight="fill" />
+                    Pinned
+                  </div>
+                  {pinned.map((s) => renderThreadTree(s, true))}
+                </section>
+              )}
               {projects.map((p) => {
                 const chats = ordered(live.filter((s) => s.projectId === p.id))
                 if (filter && !chats.length) return null
@@ -724,20 +733,20 @@ export function HarnessSidebar({ mcp, onPrefetchChat }: HarnessSidebarProps) {
                 onPrefetch={() => preloadPage('settings')}
               />
             </div>
-            <Tooltip content={notifications.length ? `Notifications (${notifications.length})` : 'Notification log'} side={folded ? 'right' : 'top'}>
+            <Tooltip content={totalAttention ? `Notifications (${totalAttention} need you)` : 'Notifications'} side={folded ? 'right' : 'top'}>
               <button
                 type="button"
                 onClick={() => setNotificationsOpen(true)}
-                aria-label={unread ? `Notifications, ${unread} unread` : 'Notification and error log'}
+                aria-label={totalAttention + unread ? `Notifications, ${totalAttention + unread} new` : 'Notifications'}
                 className={clsx(
                   'relative flex h-8 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
                   folded ? 'w-10' : 'w-8'
                 )}
               >
                 <Bell size={15} />
-                {unread > 0 ? (
+                {totalAttention + unread > 0 ? (
                   <span className="absolute right-0.5 top-0.5 min-w-[14px] rounded-full bg-crimson px-1 text-center text-[9.5px] font-semibold leading-[14px] text-white tabular-nums">
-                    {unread}
+                    {totalAttention + unread}
                   </span>
                 ) : (
                   notifications.some((n) => n.kind === 'error') && (

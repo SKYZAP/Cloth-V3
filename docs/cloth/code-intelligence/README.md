@@ -7,7 +7,7 @@ What helps the agent write correct code:
 - the built-in **coding rules** instructions.
 
 Configured in Settings › Chat (Languages, Formatting and linting, Coding rules: the rules folder) and per chat
-with the code intelligence switch.
+with the Code intelligence switch in the Setup tab.
 
 ## Code map
 

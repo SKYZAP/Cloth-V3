@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Archive, ArrowElbowDownRight, ClockCountdown, Export, FolderPlus, FolderSimple, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
+import { Archive, ArrowElbowDownRight, ClockCountdown, Export, FolderPlus, FolderSimple, MagnifyingGlass, PencilSimple, Plus, PushPin, PushPinSlash, Trash, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import type { ChatSession } from '@shared/types'
 import { api } from '@/lib/api'
@@ -13,7 +13,7 @@ import { Logo } from '@/components/Logo'
 import { SplitDetail, SplitRoot } from '@/components/SplitView'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { ChatsHeader, ProjectDialog, ProjectHeader } from './chat/Projects'
-import { ordered } from '@shared/chat-order'
+import { ordered, splitPinned } from '@shared/chat-order'
 import { ContextMenu, type MenuEntry } from '@/components/ContextMenu'
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
 import { ChatView } from './chat/ChatView'
@@ -68,6 +68,7 @@ export function ChatPage() {
   const archive = useThreads((s) => s.archive)
   const moveTo = useThreads((s) => s.moveTo)
   const saveOrder = useThreads((s) => s.saveOrder)
+  const pin = useThreads((s) => s.pin)
   const exportChats = useThreads((s) => s.exportChats)
   const replaceSession = useThreads((s) => s.replaceSession)
   const prependSession = useThreads((s) => s.prependSession)
@@ -153,7 +154,7 @@ export function ChatPage() {
       arr.push(s)
     }
   }
-  const live = listed.filter((s) => !jobParent(s))
+  const { pinned, rest: live } = splitPinned(listed.filter((s) => !jobParent(s)))
   const loose = ordered(live.filter((s) => !s.projectId || !known.has(s.projectId)))
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : LOOSE)
 
@@ -167,6 +168,7 @@ export function ChatPage() {
     const here = groupOf(c) === LOOSE ? null : groupOf(c)
     return [
       { kind: 'item', label: 'Rename', icon: <PencilSimple size={15} />, run: () => setRenaming(c.id) },
+      { kind: 'item', label: c.pinnedAt ? 'Unpin' : 'Pin', icon: c.pinnedAt ? <PushPinSlash size={15} /> : <PushPin size={15} />, run: () => void pin(c.id, !c.pinnedAt) },
       {
         kind: 'sub',
         label: 'Move to project',
@@ -299,12 +301,12 @@ export function ChatPage() {
         aria-current={on && side ? 'true' : undefined}
         aria-haspopup="menu"
         title={s.title}
-        data-chat-row={job ? undefined : s.id}
-        data-group={job ? undefined : groupOf(s)}
+        data-chat-row={job || s.pinnedAt ? undefined : s.id}
+        data-group={job || s.pinnedAt ? undefined : groupOf(s)}
         onClick={() => !dragged.current && (setActiveId(s.id), setOpen(true))}
         onPointerEnter={() => prefetchChat(s.id)}
         onFocus={() => prefetchChat(s.id)}
-        onPointerDown={(e) => !job && startDrag(e, s)}
+        onPointerDown={(e) => !job && !s.pinnedAt && startDrag(e, s)}
         onContextMenu={(e) => (e.preventDefault(), openMenu({ x: e.clientX, y: e.clientY }, chatEntries(s), s.title))}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return
@@ -380,6 +382,15 @@ export function ChatPage() {
           </div>
         }
       >
+        {pinned.length > 0 && (
+          <section aria-label="Pinned">
+            <div className="flex h-7 items-center gap-1.5 px-2 text-caption font-medium text-dim">
+              <PushPin size={12} weight="fill" />
+              Pinned
+            </div>
+            {pinned.map((s) => rows(s, true))}
+          </section>
+        )}
         {projects.map((p) => {
           const chats = ordered(live.filter((s) => s.projectId === p.id))
           if (filter && !chats.length) return null

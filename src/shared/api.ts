@@ -78,6 +78,7 @@ export interface ClothApi {
   app: {
     info(): Promise<AppInfo>
     pickPaths(opts: { directory?: boolean; multiple?: boolean; title?: string; filters?: { name: string; extensions: string[] }[] }): Promise<string[]>
+    pickAttachments(): Promise<ChatAttachment[]>
     certificateInfo(path: string): Promise<CertificateInfo>
     openPath(path: string): Promise<void>
     showInFolder(path: string): Promise<void>
@@ -264,6 +265,7 @@ export interface ClothApi {
     setActive(id: string | null): Promise<void>
     active(): Promise<{ id: string; title: string } | null>
     reorder(ids: string[], clear?: string[]): Promise<ChatSession[]>
+    pin(id: string, on: boolean): Promise<ChatSession>
     remove(id: string): Promise<void>
     messages(id: string): Promise<UiMessage[]>
     sharedSkills(): Promise<import('./types').SharedSkills>

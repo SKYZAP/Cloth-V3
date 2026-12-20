@@ -7,7 +7,6 @@ export type PageComponent = ComponentType<{ view?: 'arena' | 'suite' }>
 
 export const PAGE_LOADERS = {
   chat: () => import('@/pages/Chat'),
-  inbox: () => import('@/pages/Inbox'),
   dashboard: () => import('@/pages/Dashboard'),
   knowledge: () => import('@/pages/Knowledge'),
   memories: () => import('@/pages/Memories'),
@@ -28,7 +27,6 @@ export const PAGE_LOADERS = {
 
 export const PAGE_EXPORT: Record<Page, string> = {
   chat: 'ChatPage',
-  inbox: 'InboxPage',
   dashboard: 'DashboardPage',
   knowledge: 'KnowledgePage',
   memories: 'MemoriesPage',

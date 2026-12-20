@@ -5,9 +5,6 @@ describe('Harness overhaul store (useHarness)', () => {
   beforeEach(() => {
     useHarness.setState({
       density: 'normal',
-      bottomOpen: false,
-      bottomHeight: 220,
-      bottomTab: 'terminal',
       sideChatOpen: false,
       overviewOpen: false,
       zenMode: false,
@@ -26,28 +23,6 @@ describe('Harness overhaul store (useHarness)', () => {
     expect(useHarness.getState().cycleDensity()).toBe('compact')
     expect(useHarness.getState().density).toBe('compact')
     expect(useHarness.getState().cycleDensity()).toBe('normal')
-  })
-
-  it('toggles bottom worktree drawer and switches tabs cleanly', () => {
-    useHarness.getState().toggleBottom('terminal')
-    expect(useHarness.getState().bottomOpen).toBe(true)
-    expect(useHarness.getState().bottomTab).toBe('terminal')
-
-    useHarness.getState().toggleBottom('local-logs')
-    expect(useHarness.getState().bottomOpen).toBe(true)
-    expect(useHarness.getState().bottomTab).toBe('local-logs')
-
-    useHarness.getState().toggleBottom('local-logs')
-    expect(useHarness.getState().bottomOpen).toBe(false)
-  })
-
-  it('clamps bottom drawer height within safe viewport bounds', () => {
-    useHarness.getState().setBottomHeight(40)
-    expect(useHarness.getState().bottomHeight).toBe(140)
-    useHarness.getState().setBottomHeight(9999)
-    expect(useHarness.getState().bottomHeight).toBe(520)
-    useHarness.getState().setBottomHeight(280)
-    expect(useHarness.getState().bottomHeight).toBe(280)
   })
 
   it('tracks inline diff comments and consumes only matching seq', () => {

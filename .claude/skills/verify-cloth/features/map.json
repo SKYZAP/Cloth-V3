@@ -1,6 +1,6 @@
 {
   "onboarding": ["src/renderer/src/components/Onboarding.tsx"],
-  "shell": ["src/renderer/src/App.tsx", "src/renderer/src/components/CommandPalette.tsx", "src/renderer/src/pages/Inbox.tsx"],
+  "shell": ["src/renderer/src/App.tsx", "src/renderer/src/components/CommandPalette.tsx", "src/renderer/src/components/Notifications.tsx", "src/renderer/src/components/HarnessSidebar.tsx"],
   "models": ["src/renderer/src/pages/models/", "src/renderer/src/pages/Evals.tsx"],
   "local": [
     "src/renderer/src/pages/models/LocalModels.tsx",

@@ -321,6 +321,7 @@ export class ChatService {
       origin: cur.origin,
       workflow: cur.workflow ?? null,
       archivedAt: cur.archivedAt ?? null,
+      pinnedAt: cur.pinnedAt ?? null,
       sortOrder: cur.sortOrder ?? null,
       openspec: cur.openspec ?? null,
       ...config
@@ -438,21 +439,18 @@ export class ChatService {
     if (changed) this.ctx.emit('chat', { sessionId: from, type: 'setup' } satisfies ChatEvent)
   }
 
+  private patchConfig(id: string, patch: Partial<SessionConfig>): void {
+    const row = this.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?').get(id) as { config: string } | undefined
+    if (row) this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(row.config), ...patch }), id)
+  }
+
+  pin(id: string, on: boolean): ChatSession {
+    this.patchConfig(id, { pinnedAt: on ? (this.get(id).pinnedAt ?? Date.now()) : null })
+    return this.get(id)
+  }
+
   reorder(ids: string[], clear: string[] = []): ChatSession[] {
-    tx(this.ctx.db, () => {
-      const read = this.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?')
-      const write = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
-      const set = (id: string, order: number | null) => {
-        const row = read.get(id) as { config: string } | undefined
-        if (!row) return
-        const config = JSON.parse(row.config) as SessionConfig
-        if ((config.sortOrder ?? null) === order) return
-        config.sortOrder = order
-        write.run(JSON.stringify(config), id)
-      }
-      ids.forEach((id, i) => set(id, i))
-      for (const id of clear) set(id, null)
-    })
+    tx(this.ctx.db, () => [...ids.map((id, i) => ({ id, sortOrder: i })), ...clear.map((id) => ({ id, sortOrder: null }))].forEach(({ id, sortOrder }) => this.patchConfig(id, { sortOrder })))
     return this.list()
   }
 

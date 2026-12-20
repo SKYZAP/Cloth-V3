@@ -12,7 +12,8 @@ import { useEvent, api } from './lib/api'
 import { useChatRuntimeBridge } from './lib/chatRuntime'
 import type { McpStatus } from '@shared/types'
 import { ConfirmHost } from './components/ConfirmDialog'
-import { CommandPalette, NotificationLogModal, ShortcutsModal } from './components/CommandPalette'
+import { CommandPalette, ShortcutsModal } from './components/CommandPalette'
+import { NotificationsModal } from './components/Notifications'
 import { HarnessSidebar } from './components/HarnessSidebar'
 import { isMobile } from './lib/platform'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -105,7 +106,7 @@ function DesktopApp() {
       if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === '`' || e.code === 'Backquote')) {
         e.preventDefault()
         useApp.getState().setPage('chat')
-        useHarness.getState().toggleBottom('terminal')
+        useHarness.getState().requestToggleInspector('terminal')
         return
       }
 
@@ -131,7 +132,7 @@ function DesktopApp() {
       } else if (!e.shiftKey && k === 'j' && !inXterm) {
         e.preventDefault()
         setPage('chat')
-        useHarness.getState().toggleBottom()
+        useHarness.getState().requestToggleInspector('terminal')
       } else if (!e.shiftKey && k === ';') {
         e.preventDefault()
         setPage('chat')
@@ -191,7 +192,7 @@ function DesktopApp() {
 
         <CommandPalette />
         <ShortcutsModal />
-        <NotificationLogModal />
+        <NotificationsModal />
         <Suspense fallback={null}>
           <EngineUpdateWatcher />
         </Suspense>

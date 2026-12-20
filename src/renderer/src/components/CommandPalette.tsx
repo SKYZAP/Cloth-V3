@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Bell, Books, Brain, ChartLineUp, ChatCircleDots, Cpu, Flask, FlowArrow, GearSix, GitDiff, Kanban, Keyboard, MagnifyingGlass, Palette, Play, PlugsConnected, Plus, Pulse, Robot, SidebarSimple, Sparkle, Swatches, TerminalWindow, Trash, Tray, Wrench } from '@phosphor-icons/react'
+import { Bell, Books, Brain, ChartLineUp, ChatCircleDots, Cpu, Flask, FlowArrow, GearSix, GitDiff, Kanban, Keyboard, MagnifyingGlass, Palette, Play, PlugsConnected, Plus, Pulse, Robot, SidebarSimple, Sparkle, Swatches, TerminalWindow, Wrench } from '@phosphor-icons/react'
 import type { ChatSession } from '@shared/types'
 import { cardState, CARD_STATE_LABELS, type BoardTicket } from '@shared/boards'
 import { api } from '@/lib/api'
@@ -22,7 +22,6 @@ interface PaletteItem {
 }
 
 const PAGES: { page: Page; label: string; sub: string; icon: ReactNode; section?: 'servers' | 'activity' }[] = [
-  { page: 'inbox', label: 'Inbox', sub: 'Approvals, questions, ready-to-review threads & automation runs', icon: <Tray size={15} /> },
   { page: 'chat', label: 'Threads', sub: 'Conversations & coding harness sessions', icon: <ChatCircleDots size={15} /> },
   { page: 'boards', label: 'Boards', sub: 'Tickets & automated PR pipelines', icon: <Kanban size={15} /> },
   { page: 'workflows', label: 'Automations', sub: 'Scheduled & on-demand runs', icon: <FlowArrow size={15} /> },
@@ -158,13 +157,13 @@ export function CommandPalette() {
       {
         id: 'act:toggle-terminal',
         group: 'Actions',
-        label: 'Toggle Worktree Terminal Drawer',
-        sub: 'Terminal, Local Models Log & MCP Calls (Ctrl+` / ⌘J)',
+        label: 'Terminal',
+        sub: 'Open the terminal in the sidebar (Ctrl+` / ⌘J)',
         icon: <TerminalWindow size={15} />,
         run: () => {
           close()
           setPage('chat')
-          useHarness.getState().toggleBottom('terminal')
+          useHarness.getState().requestToggleInspector('terminal')
         }
       },
       {
@@ -216,8 +215,8 @@ export function CommandPalette() {
       {
         id: 'act:notifications',
         group: 'Actions',
-        label: 'Notification & error log',
-        sub: notificationsCount ? `${notificationsCount} recent event${notificationsCount === 1 ? '' : 's'}` : 'No recent notifications',
+        label: 'Notifications',
+        sub: 'Approvals, questions, changes to review, automation runs and the event log',
         icon: <Bell size={15} />,
         badge: notificationsCount ? String(notificationsCount) : undefined,
         badgeTone: 'info',
@@ -538,78 +537,3 @@ export function ShortcutsModal() {
   )
 }
 
-export function NotificationLogModal() {
-  const open = useApp((s) => s.notificationsOpen)
-  const setOpen = useApp((s) => s.setNotificationsOpen)
-  const notifications = useApp((s) => s.notifications)
-  const clear = useApp((s) => s.clearNotifications)
-  return (
-    <Modal open={open} onClose={() => setOpen(false)} title="Notifications & errors" width={540}>
-      {notifications.length ? (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-caption text-dim">
-            <span>Last {notifications.length} event{notifications.length === 1 ? '' : 's'} this session</span>
-            <button
-              type="button"
-              onClick={clear}
-              className="flex items-center gap-1 rounded-md px-2 py-1 text-caption text-muted transition-colors hover:bg-elev-2 hover:text-fg"
-            >
-              <Trash size={12} /> Clear log
-            </button>
-          </div>
-          <div className="max-h-[52vh] divide-y divide-line overflow-y-auto rounded-[10px] border border-line bg-bg">
-            {notifications.map((n) => (
-              <div key={n.id} className="flex items-start gap-2.5 px-3 py-2.5 text-ui">
-                <span
-                  className={clsx(
-                    'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full',
-                    n.kind === 'error' ? 'bg-danger' : n.kind === 'ok' ? 'bg-ok' : 'bg-info'
-                  )}
-                />
-                <div className="min-w-0 flex-1">
-                  {n.title && <div className="font-medium text-fg">{n.title}</div>}
-                  <div className={clsx('selectable break-words', n.title ? 'mt-0.5 text-caption text-muted' : 'text-fg')}>{n.text}</div>
-                  <div className="mt-0.5 font-mono text-micro text-dim">{new Date(n.at).toLocaleTimeString()}</div>
-                  {n.actions && (
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      {n.actions.map((a) => (
-                        <button
-                          key={a.label}
-                          type="button"
-                          onClick={() => {
-                            a.run()
-                            setOpen(false)
-                          }}
-                          className={clsx(
-                            'h-7 rounded-md px-2.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                            a.primary ? 'bg-crimson text-white hover:bg-crimson-hi' : 'border border-line-strong text-muted hover:bg-elev-2 hover:text-fg'
-                          )}
-                        >
-                          {a.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {n.action && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      n.action!.run()
-                      setOpen(false)
-                    }}
-                    className="shrink-0 rounded-md border border-line-strong px-2 py-1 text-caption font-medium text-fg hover:bg-elev-2"
-                  >
-                    {n.action.label}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="py-10 text-center text-ui text-dim">No notifications or errors yet in this session.</div>
-      )}
-    </Modal>
-  )
-}

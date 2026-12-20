@@ -6,6 +6,7 @@ import { certificateInfo, checkNetwork, saveSystemCertificate } from './web/trus
 import { formatterStatuses, installFormatter, INSTALLABLE, uninstallFormatter, type InstallableFormatter } from './agent/formatter-install'
 import { runOpenSpec } from './agent/openspec'
 import { chatsJson, chatsMarkdown } from './agent/chat-export'
+import { readPickedFiles } from './agent/attachments'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog, shell, BrowserWindow } from 'electron'
@@ -68,6 +69,13 @@ export function createApi(s: Services): ClothApi {
         const opts = { title, properties: props, ...(filters?.length && !directory ? { filters } : {}) }
         const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
         return res.canceled ? [] : res.filePaths
+      },
+      pickAttachments: async () => {
+        const win = BrowserWindow.getFocusedWindow()
+        const props: ('openFile' | 'openDirectory' | 'multiSelections')[] = process.platform === 'darwin' ? ['openFile', 'openDirectory', 'multiSelections'] : ['openFile', 'multiSelections']
+        const opts = { title: 'Attach files', properties: props }
+        const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+        return res.canceled ? [] : readPickedFiles(res.filePaths)
       },
       certificateInfo: async (path) => certificateInfo(path),
       showInFolder: async (path) => shell.showItemInFolder(path),
@@ -279,6 +287,7 @@ export function createApi(s: Services): ClothApi {
       sharedSkills: async () => s.chat.sharedSkills(),
       setSharedSkills: async (names, mode) => s.chat.setSharedSkills(names, mode),
       reorder: async (ids, clear) => s.chat.reorder(ids, clear),
+      pin: async (id, on) => s.chat.pin(id, on),
       update: async (id, patch, opts) => {
         const share = opts?.local ? false : true
         const next = s.chat.update(id, s.chat.rememberPicks(id, patch), { share })

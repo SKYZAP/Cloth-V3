@@ -69,6 +69,7 @@ interface ThreadsState {
   destroy(id: string): Promise<void>
   moveTo(session: ChatSession, projectId: string | null): Promise<ChatSession | null>
   saveOrder(ids: string[], clear?: string[]): Promise<void>
+  pin(id: string, on: boolean): Promise<void>
   exportChats(ids: string[], name: string): Promise<void>
   replaceSession(s: ChatSession): void
   prependSession(s: ChatSession): void
@@ -311,6 +312,11 @@ export const useThreads = create<ThreadsState>((set, get) => ({
     get().setCollapsed(projectId ?? LOOSE_GROUP, false)
     useApp.getState().toast(`Moved to ${p?.name ?? 'Threads'}`, 'info')
     return next
+  },
+
+  pin: async (id, on) => {
+    const next = await attempt(() => api.chat.pin(id, on))
+    if (next) set((st) => ({ sessions: st.sessions.map((x) => (x.id === next.id ? next : x)) }))
   },
 
   saveOrder: async (ids, clear = []) => {

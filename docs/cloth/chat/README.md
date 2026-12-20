@@ -70,7 +70,7 @@ view each time it's needed.
   `mcpServers` (null = every switched-on server) and `disabledTools`.
 - **Identity:** `agentId` (set up from a saved agent), `systemPrompt` (the chat's own instructions), `origin`
   (made by an automation), and `titleSource`/`titleTurns`.
-- **Lifecycle:** `archivedAt`, `sortOrder`, `workflow` (Spec → Ship) and `openspec` (OpenSpec mode).
+- **Lifecycle:** `archivedAt`, `pinnedAt`, `sortOrder`, `workflow` (Spec → Ship) and `openspec` (OpenSpec mode).
 
 ### UI messages
 
@@ -337,6 +337,10 @@ changing the model no longer blocks the UI.
 - Files are wrapped as `<attached-file name="…">…</attached-file>`. `parseFileBlock` reverses this so the
   transcript shows a chip instead of the text.
 - The composer takes files from the picker, drag and drop, or paste (`clipboardData.files`).
+- **Attach** opens the system picker straight away: `app.pickAttachments()` shows one native dialog for files,
+  photos and videos, and on macOS folders too (Windows and Linux can't pick files and folders in one dialog).
+  `readPickedFiles` in `attachments.ts` reads the picks; a folder adds the files inside it, sorted, skipping hidden
+  files, `.git` and `node_modules`, up to the 10-file limit. On phones Attach opens the phone's file picker.
 
 ## Titles
 
@@ -353,8 +357,17 @@ changing the model no longer blocks the UI.
 
 ### Groups
 
-There's a group per project, plus ungrouped chats. Archived chats are hidden behind "Show archived". Within a
-group, `ordered()` puts unplaced chats first (newest `updatedAt` first), then placed chats by `sortOrder`.
+The list is headed **Chats**. There's a group per project, plus ungrouped chats. Archived chats are hidden behind
+"Show archived". Within a group, `ordered()` puts unplaced chats first (newest `updatedAt` first), then placed chats
+by `sortOrder`.
+
+### Pinned
+
+Pinned chats show in a **Pinned** section at the top of the list, in the order they were pinned
+(`splitPinned` in `shared/chat-order.ts`), and leave their project or ungrouped group while pinned. Pin and Unpin
+are on the chat's menu and on the row's hover buttons. `chat.pin(id, on)` writes `pinnedAt` into the config
+without touching `updated_at`, like reordering. Pinned rows can't be dragged; unpin first. The phone list shows
+the same section.
 
 ### Manual order
 
@@ -380,6 +393,7 @@ The save dialog picks the format by extension (`main/agent/chat-export.ts`):
 
 On a chat:
 - Rename (inline, also **F2**);
+- Pin / Unpin;
 - Move to a project (submenu);
 - Archive / Unarchive;
 - Delete, confirmed inside the menu.
@@ -398,6 +412,14 @@ The **menu key** and **Shift+F10** open it from the keyboard.
 
 The ··· menu has Rename, which turns the title into a text box; plus move, archive and delete.
 
+On the right of the top bar (desktop):
+- **Open in Explorer** (folder icon) opens the chat's folder in the system file manager (`app.openPath`).
+- **Overview** toggles the thread overview. Its Background Tasks list counts the chat's tool calls, except
+  `todo_write` and MCP tools (`mcp__…`), which aren't background work (`backgroundTasks` in `lib/activity.ts`).
+  Its extensions section ends with a **Setup** button that opens the Setup tab.
+- **Open sidebar / Close sidebar** (⌘⇧D) shows or hides the side panel.
+- **Fullscreen** hides the app sidebar and the side panel so only the chat shows; pressed again it brings them back.
+
 ## The transcript and composer (renderer)
 
 ### Rendering
@@ -415,6 +437,9 @@ The ··· menu has Rename, which turns the title into a text box; plus move, ar
   already gives Markdown and HTML (`copySelection`).
 - Special cards: plans, question rounds, stage gates, OpenSpec steps, swatches, agent runs and changed files with
   Undo.
+- **A swatch shows once**, at its latest version: when a swatch is published again, the earlier cards for it are
+  left out of the transcript (`olderSwatchTraces` in `lib/activity.ts`, passed down through the `OlderSwatches`
+  context).
 - **The step in progress.** While a turn streams, its last activity group shows one live line with what Cloth is
   doing, in the present tense (`liveStep` in `ToolTrace.tsx`): Reading `src/App.tsx`, Running `npm test`, Using the
   skill `frontend-design`, Using playwright `browser navigate · http://…`, Asking `Code reviewer`. Finished steps
@@ -461,14 +486,16 @@ The copy button and Ctrl+C on a selection both write Markdown as `text/plain` an
 
 ### Composer bar
 
-`ComposerBar.tsx`: attach, folder, mode (Chat / Spec → Ship / OpenSpec), permission mode, and the model and effort
-picker. Changing the model applies straight away; the context meter updates when the provider answers.
+`ComposerBar.tsx`: Attach (straight to the picker, no menu; knowledge, skills and tools are set in the Setup tab),
+folder, mode (Chat / Spec → Ship / OpenSpec), permission mode, and the model and effort picker. Changing the model
+applies straight away; the context meter updates when the provider answers. The folder pop-up picks the folder and
+where the chat runs; code intelligence is switched in the Setup tab.
 
 ## API surface (`chat.*`)
 
 | Group | Calls |
 |---|---|
-| Sessions | `list`, `get`, `create`, `update`, `remove`, `reorder`, `useAgent`, `retitle` |
+| Sessions | `list`, `get`, `create`, `update`, `remove`, `reorder`, `pin`, `useAgent`, `retitle` |
 | Messages | `send`, `resend`, `messages`, `rewind`, `abort` |
 | Nudges | `nudge`, `unnudge`, `nudges` |
 | Context | `contextUsage`, `compact`, `stripToolResults`, `setup` |

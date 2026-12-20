@@ -4,7 +4,6 @@ import type { PanelTab } from '@shared/panel-stack'
 import { recall, remember } from './prefs'
 
 export type OutputDensity = 'compact' | 'normal' | 'verbose'
-export type BottomDrawerTab = 'terminal' | 'local-logs' | 'mcp'
 
 function ensureTab(tabs: readonly PanelTab[], tab: PanelTab): PanelTab[] {
   return tabs.includes(tab) ? [...tabs] : [...tabs, tab]
@@ -109,9 +108,6 @@ export interface DiffCommentRequest {
 }
 
 const DENSITY_KEY = 'cloth.harness.density'
-const BOTTOM_OPEN_KEY = 'cloth.harness.bottomOpen'
-const BOTTOM_HEIGHT_KEY = 'cloth.harness.bottomHeight'
-const BOTTOM_TAB_KEY = 'cloth.harness.bottomTab'
 const LIBRARY_PAGE_KEY = 'cloth.harness.libraryPage'
 
 export type LibrarySubPage = 'agents' | 'knowledge' | 'memories' | 'swatches' | 'design'
@@ -121,36 +117,17 @@ function readStr<T extends string>(key: string, allowed: readonly T[], fallback:
   return v && allowed.includes(v) ? v : fallback
 }
 
-function readNum(key: string, fallback: number, min: number, max: number): number {
-  const n = Number(recall(key))
-  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
-}
-
-function readBool(key: string, fallback: boolean): boolean {
-  const v = recall(key)
-  return v === null ? fallback : v === '1'
-}
-
 function writeRaw(key: string, val: string): void {
   remember(key, val)
 }
 
 export const DENSITIES: readonly OutputDensity[] = ['compact', 'normal', 'verbose']
-const BOTTOM_TABS: readonly BottomDrawerTab[] = ['terminal', 'local-logs', 'mcp']
 const LIBRARY_PAGES: readonly LibrarySubPage[] = ['agents', 'knowledge', 'memories', 'swatches', 'design']
 
 interface HarnessState {
   density: OutputDensity
   setDensity(d: OutputDensity): void
   cycleDensity(): OutputDensity
-
-  bottomOpen: boolean
-  bottomHeight: number
-  bottomTab: BottomDrawerTab
-  setBottomOpen(open: boolean): void
-  toggleBottom(tab?: BottomDrawerTab): void
-  setBottomHeight(h: number): void
-  setBottomTab(tab: BottomDrawerTab): void
 
   sideChatOpen: boolean
   setSideChatOpen(open: boolean): void
@@ -194,34 +171,6 @@ export const useHarness = create<HarnessState>((set, get) => ({
     return next
   },
 
-  bottomOpen: readBool(BOTTOM_OPEN_KEY, false),
-  bottomHeight: readNum(BOTTOM_HEIGHT_KEY, 220, 140, 520),
-  bottomTab: readStr(BOTTOM_TAB_KEY, BOTTOM_TABS, 'terminal'),
-  setBottomOpen: (bottomOpen) => {
-    writeRaw(BOTTOM_OPEN_KEY, bottomOpen ? '1' : '0')
-    set({ bottomOpen })
-  },
-  toggleBottom: (tab) => {
-    const cur = get()
-    if (tab && (!cur.bottomOpen || cur.bottomTab !== tab)) {
-      writeRaw(BOTTOM_OPEN_KEY, '1')
-      writeRaw(BOTTOM_TAB_KEY, tab)
-      set({ bottomOpen: true, bottomTab: tab })
-      return
-    }
-    const next = !cur.bottomOpen
-    writeRaw(BOTTOM_OPEN_KEY, next ? '1' : '0')
-    set({ bottomOpen: next })
-  },
-  setBottomHeight: (h) => {
-    const clamped = Math.max(140, Math.min(520, Math.round(h)))
-    writeRaw(BOTTOM_HEIGHT_KEY, String(clamped))
-    set({ bottomHeight: clamped })
-  },
-  setBottomTab: (bottomTab) => {
-    writeRaw(BOTTOM_TAB_KEY, bottomTab)
-    set({ bottomTab })
-  },
 
   sideChatOpen: false,
   setSideChatOpen: (sideChatOpen) => set({ sideChatOpen }),

@@ -24,6 +24,7 @@ import { api, useEvent } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
 import { useApp } from '@/lib/store'
 import { chatAgents } from '@/lib/workbar'
+import { backgroundTasks } from '@/lib/activity'
 import { useCapabilities, k } from './Setup'
 import { openAgentRun, openPlan, openSwatchesTab } from './setupNav'
 
@@ -73,22 +74,7 @@ export function ThreadOverview({
   const clientName = (id: string) => mcpClientsCfg?.find((c) => c.id === id)?.name ?? id
   const runs = useMemo(() => chatAgents(messages).runs, [messages])
 
-  const tasks = useMemo(() => {
-    const out: { id: string; label: string; status: 'ok' | 'running' | 'error'; hasRun: boolean }[] = []
-    for (const m of messages) {
-      if (m.role !== 'assistant') continue
-      for (const b of m.blocks) {
-        if (b.type !== 'tool' || b.trace.name === 'todo_write') continue
-        out.push({
-          id: b.trace.id,
-          label: b.trace.subagent?.description || b.trace.name,
-          status: b.trace.status,
-          hasRun: !!b.trace.subagent
-        })
-      }
-    }
-    return out.reverse()
-  }, [messages])
+  const tasks = useMemo(() => backgroundTasks(messages), [messages])
 
   const filteredTasks = useMemo(
     () =>
@@ -491,7 +477,7 @@ export function ThreadOverview({
               onClick={() => openAndDismiss('setup')}
               className="self-start rounded-lg border border-line-strong bg-elev-2 px-3 py-1.5 text-[11.5px] font-medium text-fg transition-colors hover:bg-hover"
             >
-              Open Full Setup Bento →
+              Setup
             </button>
           </div>
         </div>
