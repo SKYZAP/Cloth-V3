@@ -985,9 +985,10 @@ const FEATURES = {
     })
     await check('open', 'Opening an agent shows its profile', async () => {
       const opened = async () => /tools|model|instructions|access/i.test(await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ') || document.querySelector('main').innerText.slice(0, 400)`))
-      await click('button', 'Code reviewer Reviews')
+      const tap = () => (phone ? click('button', 'Code reviewer Reviews') : tapLabel('Code reviewer', 'section[aria-label="Agents directory"]'))
+      await tap()
       // A first tap while the filter field still has focus only closes the keyboard; tap again as a person would.
-      if (!(await until(opened, 2500))) await click('button', 'Code reviewer Reviews')
+      if (!(await until(opened, 2500))) await tap()
       await until(opened, 3000)
       const t = await body()
       await shot('detail')
@@ -996,7 +997,10 @@ const FEATURES = {
     })
     await check('compare', 'Compare what each agent may use', async () => {
       await go('Agents')
-      await click('button', 'Compare what each agent may use')
+      if (await has('button', 'Compare', { exact: true, within: 'main' })) {
+        await click('button', 'Compare', { exact: true, within: 'main' })
+        await c.waitFor(`!!document.getElementById('agents-compare')`, { what: 'compare table' })
+      } else await click('button', 'Compare what each agent may use')
       await sleep(700)
       await shot('compare')
       await settle()
@@ -1190,12 +1194,7 @@ const FEATURES = {
     const sections = ['Models', 'Subagents', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Languages', 'Web search', 'Network', 'Phone', 'Swatches', 'MCP server', 'Dependencies', 'Data & about']
     await check('sections', 'Every settings section opens', async () => {
       const bad = []
-      for (const s of sections) {
-        const scoped = await has('button', s, { within: '[aria-label="Settings sections"]' })
-        if (!scoped) { bad.push(s); continue }
-        await click('button', s, { within: '[aria-label="Settings sections"]' })
-        await sleep(250)
-      }
+      for (const sec of sections) if (!(await openSection(sec))) bad.push(sec)
       expect(!bad.length, `missing sections: ${bad.join(', ')}`)
       return `${sections.length} sections`
     })
@@ -1211,8 +1210,7 @@ const FEATURES = {
       return `${full} → ${t.length} chars`
     })
     await check('toggle-persist', 'A switch change is saved to settings and restored', async () => {
-      await click('button', 'Chat', { exact: true, within: '[aria-label="Settings sections"]' })
-      await sleep(400)
+      expect(await openSection('Chat'), 'no Chat section')
       const get = `window.cloth.invoke('settings.get', []).then((r) => !r.value.codeChecks.off.includes('prettier'))`
       const before = await c.eval(get)
       await click('switch', 'Agents use Prettier')
@@ -1225,21 +1223,33 @@ const FEATURES = {
       return `Prettier on: ${before} → ${mid} → ${after} (saved each time)`
     })
     await check('phone-pairing', 'Phone section shows pairing and paired devices', async () => {
-      await click('button', 'Phone', { exact: true, within: '[aria-label="Settings sections"]' })
-      await sleep(600)
+      expect(await openSection('Phone'), 'no Phone section')
+      await sleep(200)
       const t = await main()
       await shot('phone')
       expect(/Pair/i.test(t), 'no pairing control')
       return /Headless|Chrome|Android|device/i.test(t) ? 'devices listed' : 'no devices yet'
     })
     await check('mcp-server', 'MCP server section shows this instance\'s port', async () => {
-      await click('button', 'MCP server', { within: '[aria-label="Settings sections"]' })
-      await sleep(500)
+      expect(await openSection('MCP server'), 'no MCP server section')
       const ports = await c.eval(`[...document.querySelectorAll('main input')].map((i) => i.value)`)
       expect(ports.includes('7911'), `port inputs: ${ports.filter((v) => /^\d{4}$/.test(v)).join(', ')}`)
     })
     await layoutCheck('settings')
   }
+}
+
+/** Desktop Settings: a section is a button in the section list, or a heading under one of the category tabs. */
+async function openSection(title) {
+  const list = '[aria-label="Settings sections"]'
+  if (await has('button', title, { exact: true, within: list })) { await click('button', title, { exact: true, within: list }); await sleep(300); return true }
+  const tab = { Models: 'Models & Agents', Subagents: 'Models & Agents', Chat: 'General', Knowledge: 'General', 'Design systems': 'General', 'Coding rules': 'Code Quality', Languages: 'Code Quality', 'Web search': 'Services & Remote', Network: 'Services & Remote', Phone: 'Services & Remote', Swatches: 'Services & Remote', 'MCP server': 'Services & Remote', Dependencies: 'Data & About', 'Data & about': 'Data & About' }[title]
+  if (!tab || !(await tapLabel(tab, list))) return false
+  const heading = `[...document.querySelectorAll('main h2, main h3')].find((h) => h.innerText.trim() === ${JSON.stringify(title)})`
+  if (!(await until(() => c.eval(`!!${heading}`), 3000))) return false
+  await c.eval(`${heading}.scrollIntoView({ block: 'start' })`)
+  await sleep(300)
+  return true
 }
 
 /** Phone Settings: a list of sections, each opening as its own page with Back. */
