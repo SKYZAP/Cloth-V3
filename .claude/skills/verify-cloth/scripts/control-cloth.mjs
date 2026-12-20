@@ -118,7 +118,7 @@ async function up() {
     await sleep(400)
   }
   if (!c) throw new Error('desktop window never appeared; see ' + join(dir, 'electron.log'))
-  await c.waitFor(`!!window.cloth && [...document.querySelectorAll('nav button, nav a')].some((b) => /Dashboard/.test(b.textContent + b.getAttribute('aria-label')))`, { timeout: 45000, what: 'sidebar nav with Dashboard' })
+  await c.waitFor(`!!window.cloth && [...document.querySelectorAll('nav button, nav a')].some((b) => /Settings|Models|Automations|Dashboard/.test(b.textContent + b.getAttribute('aria-label')))`, { timeout: 45000, what: 'sidebar nav ready' })
   await c.waitFor(`window.cloth.invoke('settings.get', []).then(({ value: s }) => s.mcpPort === ${PORTS.mcp})`, { timeout: 15000, what: 'isolated settings loaded' })
   c.close()
   // The pairing file is written once services are ready.

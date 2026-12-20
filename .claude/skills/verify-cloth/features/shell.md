@@ -1,21 +1,21 @@
 # App shell and navigation
 
 Getting to every page: the desktop sidebar (Work / Library / System groups), Quick jump, a collapsible sidebar and
-the notification log; on phones a bottom tab bar, an Attention inbox and a More sheet.
+Notifications (what needs you, and the event log; it replaced the Inbox page); on phones a bottom tab bar, an Attention inbox and a More sheet.
 
 ## Sub-features
 
 - `reach-<page>` each of Chat, Boards, Automations, Agents, Knowledge, Skills, Swatches, Models, Extensions, Dashboard, Settings opens and renders.
 - `quick-jump` Quick jump (Ctrl/Cmd+K) finds "Skills" and opens it (desktop).
 - `sidebar-collapse` the sidebar collapses and expands (desktop).
-- `activity-log` the notification and error log opens (desktop).
+- `notifications` Notifications opens with a Needs you tab (approvals, questions, changes to review, flagged tickets, automation runs) and a Log tab; the sidebar has no Inbox (desktop).
 - `phone-inbox` the Attention inbox sheet opens ("All clear" or items) (phones).
 - `phone-more` the More sheet lists the remaining pages under the desktop's names (phones).
 - `phone-forget-pc` the Your PC card's Forget PC is reachable and its confirmation fits the screen (cancelled, never confirmed).
 
 ## How to get to it (user POV)
 
-- Desktop: sidebar buttons; `Quick jump (Ctrl+K)`; `Collapse the sidebar (Ctrl+B)` / `Expand the sidebar`; `Notification and error log`.
+- Desktop: sidebar buttons; `Quick jump (Ctrl+K)`; `Collapse sidebar (Ctrl+B)` / `Expand sidebar`; the bell `Notifications` next to Settings.
 - Phone: tabs `Chat`, `Boards`, `Inbox`, `Swatches`, `More`; the More sheet holds Automations, Agents, Knowledge, Skills, Models, Extensions, Dashboard, Settings, then the Your PC card (Reconnect, Forget PC, Add PC). Wide screens (rail) open the same card from `Your PC`.
 
 ## Driving it with journeys.mjs
@@ -24,9 +24,12 @@ Preconditions:
 
 - Any instance; on phones, a paired target.
 
-- **Reach pages.** `go(page)` for each page; `main` must have text within 6 s.
+- **Reach pages.** `go(page)` for each page; `main` must have text within 6 s. On desktop there is no Chat button: `go('Chat')`
+  opens a chat from the Chats list, or `New chat`. Agents, Knowledge (Collections) and Swatches are tabs under `Library`;
+  Dashboard is `Usage & Cost` under `Settings`. Buttons are matched on their own label, so shortcut hints and counts don't matter.
 - **Quick jump.** Tap `Quick jump`, type `Skills`, choose the `Skills` result; `main h1` reads `Skills`.
-- **Sidebar.** Width of `nav[aria-label=Pages]` shrinks after `Collapse the sidebar` and returns after `Expand the sidebar`.
+- **Sidebar.** Width of `nav[aria-label=Pages]` shrinks after `Collapse sidebar` and returns after `Expand sidebar`.
+- **Notifications.** No `Inbox` button in `nav[aria-label=Pages]`. Tap `Notifications`; the dialog has tabs `Needs you` and `Log`; tap `Log`.
 - **Inbox.** Tap `Inbox`; a sheet `Attention inbox` appears; close it.
 - **More.** Tap `More`; the sheet text includes Agents, Knowledge, Skills, Models, Extensions, Settings, and not Tools / Run / MCP.
 - **Forget PC.** Open More (or Your PC); the sheet's bottom must be on screen and the page must not need scrolling to reach `Forget PC`; tap it; the alertdialog must be fully on screen and on top once faded in; tap `Cancel`.

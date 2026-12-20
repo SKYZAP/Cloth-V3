@@ -7,8 +7,9 @@ import { modelMeta, readGgufMeta, reasoningKind, reasoningOptions } from '../src
 import { fitOf, groupFiles, paramsOf, prettyName, quantOf } from '../src/main/run/hub'
 import { backendsFor, buildNumber, isNewer, newestRelease, releaseAssets } from '../src/main/run/engines'
 import { untarGz } from '../src/main/run/untar'
-import { fromDevices, parseMacSysctl, parseWindowsGpus, recommendedBackend } from '../src/main/run/hardware'
-import { buildCommand, reasoningArgs } from '../src/main/run/run'
+import { fromDevices, parseMacSysctl, parseMacVmStat, parseWindowsGpus, recommendedBackend } from '../src/main/run/hardware'
+import { buildCommand, createMemoryTracker, feedMemoryLine, reasoningArgs, snapshotMemory } from '../src/main/run/run'
+import { estimateLemonadeMemory, estimateRunnerMemory, KV_QUANT_SCALE } from '../src/shared/run-memory'
 import type { Runner } from '../src/shared/types'
 
 const GB = 1024 ** 3
@@ -256,5 +257,97 @@ describe('macOS', () => {
       expect(lstatSync(link).isSymbolicLink()).toBe(true)
       expect(readlinkSync(link)).toBe('libllama.0.dylib')
     }
+  })
+
+  it('parses physical memory usage from macOS vm_stat', () => {
+    const sample = [
+      'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+      'Pages active:                                  47055.',
+      'Pages inactive:                                42979.',
+      'Pages wired down:                             801241.',
+      'Pages purgeable:                                1000.',
+      'Anonymous pages:                               58084.',
+      'Pages occupied by compressor:                 108947.'
+    ].join('\n')
+    const res = parseMacVmStat(sample)
+    const expected = Math.round(((58084 - 1000 + 801241 + 108947) * 16384) / 1024 / 1024)
+    expect(res).toEqual({ usedMiB: expected })
+    expect(parseMacVmStat('invalid')).toBeNull()
+  })
+})
+
+describe('memory estimation and log parsing', () => {
+  it('accounts for KV quantization without multiplying KV by parallel slots', () => {
+    const fileBytes = Math.round(6.71 * GB)
+    const projectorBytes = Math.round(0.87 * GB)
+    const kvBytesPerToken = 65536
+    const f16 = estimateRunnerMemory({ fileBytes, projectorBytes, kvBytesPerToken, contextSize: 131072, kvQuant: 'f16', parallel: 1, gpuLayers: 99, hasVision: true })
+    const q4 = estimateRunnerMemory({ fileBytes, projectorBytes, kvBytesPerToken, contextSize: 131072, kvQuant: 'q4_0', parallel: 1, gpuLayers: 99, hasVision: true })
+    const q4FourSlots = estimateRunnerMemory({ fileBytes, projectorBytes, kvBytesPerToken, contextSize: 131072, kvQuant: 'q4_0', parallel: 4, gpuLayers: 99, hasVision: true })
+    const cpuOnly = estimateRunnerMemory({ fileBytes, projectorBytes, kvBytesPerToken, contextSize: 131072, kvQuant: 'q4_0', parallel: 1, gpuLayers: 0, hasVision: true })
+
+    expect(q4.kvMiB).toBe(Math.round((kvBytesPerToken * 131072 * KV_QUANT_SCALE.q4_0) / (1024 ** 2)))
+    expect(q4.totalMiB).toBeLessThan(f16.totalMiB)
+    expect(q4FourSlots.kvMiB).toBe(q4.kvMiB)
+    expect(q4FourSlots.computeMiB).toBeGreaterThan(q4.computeMiB)
+    expect(cpuOnly.onGpu).toBe(false)
+  })
+
+  it('estimates Lemonade memory consistently for llama.cpp and non-llamacpp models', () => {
+    const q4 = estimateLemonadeMemory({ recipe: 'llamacpp', sizeGB: 6.71, contextWindow: 32768 }, { ctx_size: 131072, llamacpp_args: '-fa on -ctk q4_0 -ctv q4_0' })
+    const f16 = estimateLemonadeMemory({ recipe: 'llamacpp', sizeGB: 6.71, contextWindow: 32768 }, { ctx_size: 131072, llamacpp_args: '-fa on' })
+    const img = estimateLemonadeMemory({ recipe: 'sd-cpp', sizeGB: 9.3, contextWindow: 32768 })
+    expect(q4.kvMiB).toBeLessThan(f16.kvMiB)
+    expect(q4.computeMiB).toBeGreaterThan(0)
+    expect(img).toMatchObject({ weightsMiB: Math.round(9.3 * 1024), kvMiB: 0, computeMiB: 0, totalMiB: Math.round(9.3 * 1024), isLlamaCpp: false })
+  })
+
+  it('tracks llama-server memory breakdown tables and buffer lines accurately', () => {
+    const t = createMemoryTracker()
+    expect(snapshotMemory(t)).toBeNull()
+    for (const line of [
+      '| memory breakdown [MiB] | total | free | self | model | context | compute | unaccounted |',
+      '| - Metal (Apple M2 Pro) | 12083 = 1230 + (10853 = 7580 + 2304 + 969) + 0 |',
+      '| - Host                 |  1214 =  682 +    0 + 532 |'
+    ]) {
+      feedMemoryLine(t, line)
+    }
+    const afterFirst = snapshotMemory(t, 890)!
+    expect(afterFirst).toEqual({
+      totalMiB: 10853 + 890,
+      onGpu: true,
+      breakdown: { weightsMiB: 7580, visionMiB: 890, kvMiB: 2304, computeMiB: 969, hostMiB: 1214 }
+    })
+
+    for (const line of [
+      'clip_model_load: loaded meta data',
+      'clip_ctx: Metal_Mapped model buffer size = 890.40 MiB',
+      'clip_ctx: Metal compute buffer size = 110.20 MiB',
+      '| memory breakdown [MiB] | total | free | self | model | context | compute | unaccounted |',
+      '| - Metal (Apple M2 Pro) | 12083 = 1500 + (10583 = 6871 + 2294 + 1418) + 0 |'
+    ]) {
+      feedMemoryLine(t, line)
+    }
+    const afterSecond = snapshotMemory(t, 890)!
+    expect(afterSecond).toEqual({
+      totalMiB: 10583 + 890 + 110,
+      onGpu: true,
+      breakdown: { weightsMiB: 6871, visionMiB: 890, kvMiB: 2294, computeMiB: 1418 + 110, hostMiB: 0 }
+    })
+
+    const older = createMemoryTracker()
+    for (const line of [
+      'load_tensors: Metal_Mapped model buffer size = 6871.20 MiB',
+      'llama_kv_cache: Metal KV buffer size = 2294.00 MiB',
+      'llama_context: Metal compute buffer size = 450.50 MiB',
+      'load_tensors: CPU_Mapped model buffer size = 128.00 MiB'
+    ]) {
+      feedMemoryLine(older, line)
+    }
+    expect(snapshotMemory(older)).toEqual({
+      totalMiB: 6871 + 2294 + 451,
+      onGpu: true,
+      breakdown: { weightsMiB: 6871, visionMiB: 0, kvMiB: 2294, computeMiB: 451, hostMiB: 128 }
+    })
   })
 })

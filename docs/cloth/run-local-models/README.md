@@ -104,8 +104,7 @@ with no GPU.
   last check is a week old. A newer release of the build in use is posted once to the notification log (the bell
   shows an unread count) with **Update now**, **See versions** and **Later**. Updating shows a progress toast; when
   it's done, models that were running on the old build restart on the new one.
-- **This PC** (`runs.usage`): CPU load since the last call, memory in use, and the GPU memory Cloth's running
-  models take, estimated from their files and context.
+- **This PC** (`runs.usage`): CPU load since the last call, physical memory in use (using `vm_stat` app + wired + compressed pages on macOS), and the GPU memory Cloth's running models take — parsed from `llama-server`'s memory logs when available, with a shared KV-quant-aware fallback estimator (`@shared/run-memory`).
 - Older versions can't be installed: Install always fetches the newest release.
 
 ## Hardware

@@ -1,5 +1,5 @@
-export type PanelTab = 'setup' | 'terminal' | 'files' | 'git' | 'agents' | 'spec' | 'swatches'
-export const PANEL_TABS: readonly PanelTab[] = ['setup', 'files', 'terminal', 'git', 'agents', 'spec', 'swatches']
+export type PanelTab = 'overview' | 'setup' | 'terminal' | 'files' | 'git' | 'agents' | 'spec' | 'swatches'
+export const PANEL_TABS: readonly PanelTab[] = ['overview', 'setup', 'files', 'terminal', 'git', 'agents', 'spec', 'swatches']
 export const MAX_STACK = 3
 export const MIN_SECTION = 120
 

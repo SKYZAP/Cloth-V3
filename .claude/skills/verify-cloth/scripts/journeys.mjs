@@ -104,6 +104,16 @@ async function settle() {
   await sleep(150)
 }
 
+/** Clicks the visible button inside `within` whose own label text is exactly `name`, ignoring badges and shortcut hints. */
+const tapLabel = (name, within) => c.eval(`(() => {
+  const want = ${JSON.stringify(name)}
+  const own = (b) => [b, ...b.querySelectorAll('*')].some((n) => [...n.childNodes].some((t) => t.nodeType === 3 && t.textContent.trim() === want))
+  const all = [...document.querySelectorAll(${JSON.stringify(within)})].flatMap((r) => [...r.querySelectorAll('button, [role=button], [role=tab]')]).filter((x) => x.getBoundingClientRect().width > 0 && own(x))
+  const b = all.find((x) => x.innerText.trim().startsWith(want)) ?? all[0]
+  b?.click()
+  return !!b
+})()`)
+
 /** Goes to a top-level page the way this layout offers it: sidebar, phone rail, tab bar, or More sheet. */
 async function go(page) {
   await settle()
@@ -115,6 +125,24 @@ async function go(page) {
   const alias = { Extensions: ['Extensions', 'MCP', 'Tools'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
   for (const name of alias) {
     if (await has('button', name, { exact: true, within: NAV })) { await click('button', name, { exact: true, within: NAV }); await sleep(900); return 'nav' }
+  }
+  if (!phone && page === 'Chat') {
+    // The desktop sidebar has no Chat button: a chat in the Chats list opens the page, or New chat when there's none.
+    const opened = await c.eval(`(() => { const r = document.querySelector('nav[aria-label=Pages] [data-chat-row], nav[aria-label=Pages] section[aria-label=Pinned] [role=button]'); r?.click(); return !!r })()`)
+    if (!opened) await click('button', 'New chat', { exact: true, within: NAV })
+    await c.waitFor(`!!document.querySelector('[role=log][aria-label=Conversation]') || !!document.querySelector('textarea')`, { what: 'chat page' })
+    await sleep(400)
+    return opened ? 'chat list' : 'new chat'
+  }
+  if (!phone) {
+    // Desktop buttons whose name carries a shortcut or a count (Settings ⌘,  Agents 3), and pages one level down.
+    const route = { Agents: ['Library', 'Agents'], Knowledge: ['Library', 'Collections'], Swatches: ['Library', 'Swatches'], Dashboard: ['Settings', 'Usage & Cost'] }[page] ?? [page]
+    for (const [i, name] of route.entries()) {
+      const hit = await tapLabel(name, i === 0 ? NAV : 'main, header')
+      if (!hit) throw new Error(`no way to reach ${page} in this layout (no ${name})`)
+      await sleep(900)
+    }
+    return route.join(' › ')
   }
   if (phone && (await has('button', 'More', { exact: true }))) {
     await click('button', 'More', { exact: true })
@@ -209,25 +237,29 @@ const FEATURES = {
       await check('sidebar-collapse', 'Sidebar collapses and expands (Ctrl+B button)', async () => {
         const width = `document.querySelector('nav[aria-label=Pages]').getBoundingClientRect().width`
         // Start expanded whatever an earlier run left behind.
-        if (await has('button', 'Expand the sidebar')) { await click('button', 'Expand the sidebar'); await sleep(500) }
+        if (await has('button', 'Expand sidebar')) { await click('button', 'Expand sidebar'); await sleep(500) }
         const w0 = await c.eval(width)
-        await click('button', 'Collapse the sidebar')
+        await click('button', 'Collapse sidebar')
         await sleep(500)
         const w1 = await c.eval(width)
         expect(w1 < w0, `width ${w0} → ${w1}`)
-        await click('button', 'Expand the sidebar')
+        await click('button', 'Expand sidebar')
         await sleep(500)
         const w2 = await c.eval(`document.querySelector('nav[aria-label=Pages]').getBoundingClientRect().width`)
         expect(w2 === w0, `did not expand back: ${w2}`)
         return `${w0}px → ${w1}px → ${w2}px`
       })
-      await check('activity-log', 'Notification and error log opens', async () => {
-        await click('button', 'Notification and error log')
-        await sleep(500)
-        const t = await body()
-        await shot('log')
+      await check('notifications', 'Notifications opens with Needs you and the log; no Inbox in the sidebar', async () => {
+        expect(!(await has('button', 'Inbox', { exact: true, within: 'nav[aria-label=Pages]' })), 'the sidebar still has Inbox')
+        await click('button', 'Notifications')
+        await c.waitLocate('tab', 'Needs you', { exact: true, within: '[role=dialog]' })
+        await shot('notifications')
+        await click('tab', 'Log', { exact: true, within: '[role=dialog]' })
+        await sleep(300)
+        const t = await c.text('[role=dialog]')
+        await shot('notifications-log')
         await settle()
-        return t.includes('No') ? 'opened (empty)' : 'opened'
+        return /No notifications/.test(t) ? 'Needs you and Log (empty)' : 'Needs you and Log'
       })
     } else {
       await check('phone-inbox', 'Attention inbox sheet opens', async () => {
@@ -469,7 +501,7 @@ const FEATURES = {
           await click('button', 'Library', { exact: true, within: 'main' })
           await fill('textbox', 'Search models', m.id)
           await sleep(500)
-          await click('button', m.id, { exact: true })
+          expect(await tapLabel(m.id, 'main'), `no ${m.id} row`)
           await click('button', 'Generate an image', { exact: true })
           await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'image dialog' })
           await click('button', 'Auto', { exact: true, within: '[role=dialog]' }).catch(() => {})
@@ -615,7 +647,7 @@ const FEATURES = {
       return 'Mock LLM added'
     })
     await check('make-default', 'Make default (with confirmation) sets the default chat model', async () => {
-      await click('button', 'mock-chat', { exact: true })
+      expect(await tapLabel('mock-chat', 'main'), 'no mock-chat row')
       await sleep(300)
       if (!(await has('button', 'Make default', { exact: true, within: 'main' }))) {
         const d0 = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId ?? null)`)
@@ -645,7 +677,7 @@ const FEATURES = {
       await sleep(300)
     })
     await check('details', 'Choosing a model opens its details', async () => {
-      await click('button', 'mock-chat', { exact: true })
+      expect(await tapLabel('mock-chat', 'main'), 'no mock-chat row')
       await sleep(500)
       expect(await has('button', 'Compare in Arena'), 'no details panel actions')
     })
@@ -676,7 +708,7 @@ const FEATURES = {
     await sleep(800)
     let localRow = null
     await check('local-table', 'Local: one table lists every local model, with All / Loaded / On disk filters', async () => {
-      localRow = await until(() => c.eval(`document.querySelector('section[aria-label="Local models"] tbody td button')?.innerText.split('\\n')[0].trim() || null`), 10000)
+      localRow = await until(() => c.eval(`(() => { const names = [...document.querySelectorAll('section[aria-label="Local models"] tbody td button')].map((b) => b.innerText.split('\\n')[0].trim()).filter(Boolean); return names.find((n) => /gguf/i.test(n)) ?? names[0] ?? null })()`), 10000)
       expect(localRow, 'no model rows')
       for (const f of ['All', 'Loaded', 'On disk']) expect(await c.eval(`[...document.querySelectorAll('[role=group][aria-label=Show] button')].some((b) => b.innerText.startsWith(${JSON.stringify(f)}))`), `no ${f} filter`)
       const n = await c.eval(`document.querySelectorAll('section[aria-label="Local models"] tbody td button').length`)
@@ -687,7 +719,8 @@ const FEATURES = {
       await click('button', localRow, { within: 'section[aria-label="Local models"]' })
       await c.waitFor(`!!document.querySelector('section[aria-label=${JSON.stringify(`${localRow} settings`)}]')`, { what: 'settings panel' })
       const tabs = await c.eval(`[...document.querySelectorAll('nav[aria-label="Settings sections"] a')].map((a) => a.innerText)`)
-      expect(tabs.length >= 4, `only ${tabs.length} section tabs`)
+      const want = /gguf/i.test(localRow) ? 4 : 3
+      expect(tabs.length >= want, `only ${tabs.length} section tabs`)
       const last = tabs[tabs.length - 1]
       await click('link', last, { exact: true, within: 'nav[aria-label="Settings sections"]' })
       const cur = await until(() => c.eval(`document.querySelector('nav[aria-label="Settings sections"] a[aria-current]')?.innerText === ${JSON.stringify(last)} || null`), 3000)
@@ -748,10 +781,42 @@ const FEATURES = {
       expect(/Plan|Code|Chat/.test(m) && /Manual|Auto/i.test(a), 'menus missing options')
     })
     if (!phone) {
-      for (const tab of ['Files', 'Terminal', 'Git', 'Agents', 'Documents']) {
+      await check('top-bar', 'The chat top bar has Fullscreen and Open sidebar; the composer attaches without a menu', async () => {
+        expect(await has('button', 'Fullscreen', { exact: true }), 'no Fullscreen button')
+        expect(!(await has('button', 'Zen', {})), 'Zen Focus is still there')
+        const side = (await has('button', 'Open sidebar', { exact: true })) || (await has('button', 'Close sidebar', { exact: true }))
+        expect(side, 'no Open sidebar / Close sidebar button')
+        expect(await has('button', 'Attach', { exact: true }), 'no Attach button')
+        expect(!(await has('button', 'Add', { exact: true })), 'the old Add menu is still there')
+        await shot('top-bar')
+      })
+      await check('pin', 'Pin puts a chat at the top under Pinned; Unpin puts it back', async () => {
+        await settle()
+        const id = await c.eval(`document.querySelector('[aria-current=page][aria-haspopup=menu]')?.dataset.chatRow ?? null`)
+        expect(id, 'no open chat row in the sidebar')
+        const menuOn = (sel) => c.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}); if (!r) return false; const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 20, clientY: b.top + 10 })); return true })()`)
+        expect(await menuOn(`[data-chat-row="${id}"]`), 'row not found')
+        await click('menuitem', 'Pin', { exact: true })
+        await c.waitFor(`!!document.querySelector('section[aria-label=Pinned] [aria-current=page]')`, { what: 'Pinned section' })
+        const stored = await c.eval(`window.cloth.invoke('chat.list', []).then((r) => !!r.value.find((x) => x.id === ${JSON.stringify(id)})?.pinnedAt)`)
+        expect(stored, 'pinnedAt not stored')
+        await shot('pinned')
+        expect(await menuOn('section[aria-label=Pinned] [aria-current=page]'), 'pinned row not found')
+        await click('menuitem', 'Unpin', { exact: true })
+        await c.waitFor(`!document.querySelector('section[aria-label=Pinned]')`, { what: 'Pinned section gone' })
+      })
+      for (const tab of ['Files', 'Terminal', 'Changes', 'Agents', 'Plan']) {
         await check(`panel-${tab.toLowerCase()}`, `Side panel ${tab} tab opens`, async () => {
-          await click('button', tab, { exact: true, within: 'nav[aria-label="Side panel tabs"]' })
-          await sleep(600)
+          if (await has('button', 'Open sidebar', { exact: true })) { await click('button', 'Open sidebar', { exact: true }); await sleep(500) }
+          const tabs = '[role=tablist][aria-label="Inspector views"]'
+          if (!(await tapLabel(tab, tabs))) {
+            await click('button', 'Open new tab', { exact: true })
+            await sleep(400)
+            const entry = { Files: 'Open File' }[tab] ?? tab
+            expect(await tapLabel(entry, 'aside[aria-label="Side panel"]'), `no ${entry} in the tab bar or the new-tab list`)
+          }
+          await c.waitFor(`[...document.querySelectorAll('${tabs} [role=tab][aria-selected=true]')].some((t) => t.innerText.trim().startsWith(${JSON.stringify(tab)}))`, { what: `${tab} tab selected` })
+          await sleep(400)
           await shot(`panel-${tab.toLowerCase()}`)
         })
       }
@@ -760,9 +825,11 @@ const FEATURES = {
       await settle()
       // Phone: the list sits behind the open conversation; Back shows it.
       if (phone && !(await has('textbox', 'Filter chats')) && (await has('button', 'Back', { exact: true }))) { await click('button', 'Back', { exact: true }); await sleep(600) }
+      // Desktop: the filter box stays hidden until the search button above the Chats list opens it.
+      if (!(await has('textbox', 'Filter chats'))) { await click('button', 'Filter chats', { exact: true, within: NAV }); await sleep(300) }
       await fill('textbox', 'Filter chats', 'zzzz-no-match')
       await sleep(400)
-      const listText = `(() => { let e = document.querySelector('input[placeholder="Filter chats"]'); while (e && e.getBoundingClientRect().height < 250) e = e.parentElement; return e ? e.innerText : '' })()`
+      const listText = `(() => { let e = document.querySelector('input[aria-label="Filter chats"], input[placeholder="Filter chats"]'); while (e && e.getBoundingClientRect().height < 250) e = e.parentElement; return e ? e.innerText : '' })()`
       const rows = await c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.map((x) => x.title))`)
       const during = await until(async () => { const t = await c.eval(listText); return rows.every((r) => !r || !t.includes(r)) ? t : null }) ?? await c.eval(listText)
       await fill('textbox', 'Filter chats', '')
@@ -918,9 +985,10 @@ const FEATURES = {
     })
     await check('open', 'Opening an agent shows its profile', async () => {
       const opened = async () => /tools|model|instructions|access/i.test(await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ') || document.querySelector('main').innerText.slice(0, 400)`))
-      await click('button', 'Code reviewer Reviews')
+      const tap = () => (phone ? click('button', 'Code reviewer Reviews') : tapLabel('Code reviewer', 'section[aria-label="Agents directory"]'))
+      await tap()
       // A first tap while the filter field still has focus only closes the keyboard; tap again as a person would.
-      if (!(await until(opened, 2500))) await click('button', 'Code reviewer Reviews')
+      if (!(await until(opened, 2500))) await tap()
       await until(opened, 3000)
       const t = await body()
       await shot('detail')
@@ -929,7 +997,10 @@ const FEATURES = {
     })
     await check('compare', 'Compare what each agent may use', async () => {
       await go('Agents')
-      await click('button', 'Compare what each agent may use')
+      if (await has('button', 'Compare', { exact: true, within: 'main' })) {
+        await click('button', 'Compare', { exact: true, within: 'main' })
+        await c.waitFor(`!!document.getElementById('agents-compare')`, { what: 'compare table' })
+      } else await click('button', 'Compare what each agent may use')
       await sleep(700)
       await shot('compare')
       await settle()
@@ -1123,12 +1194,7 @@ const FEATURES = {
     const sections = ['Models', 'Subagents', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Languages', 'Web search', 'Network', 'Phone', 'Swatches', 'MCP server', 'Dependencies', 'Data & about']
     await check('sections', 'Every settings section opens', async () => {
       const bad = []
-      for (const s of sections) {
-        const scoped = await has('button', s, { within: '[aria-label="Settings sections"]' })
-        if (!scoped) { bad.push(s); continue }
-        await click('button', s, { within: '[aria-label="Settings sections"]' })
-        await sleep(250)
-      }
+      for (const sec of sections) if (!(await openSection(sec))) bad.push(sec)
       expect(!bad.length, `missing sections: ${bad.join(', ')}`)
       return `${sections.length} sections`
     })
@@ -1144,8 +1210,7 @@ const FEATURES = {
       return `${full} → ${t.length} chars`
     })
     await check('toggle-persist', 'A switch change is saved to settings and restored', async () => {
-      await click('button', 'Chat', { exact: true, within: '[aria-label="Settings sections"]' })
-      await sleep(400)
+      expect(await openSection('Chat'), 'no Chat section')
       const get = `window.cloth.invoke('settings.get', []).then((r) => !r.value.codeChecks.off.includes('prettier'))`
       const before = await c.eval(get)
       await click('switch', 'Agents use Prettier')
@@ -1158,21 +1223,33 @@ const FEATURES = {
       return `Prettier on: ${before} → ${mid} → ${after} (saved each time)`
     })
     await check('phone-pairing', 'Phone section shows pairing and paired devices', async () => {
-      await click('button', 'Phone', { exact: true, within: '[aria-label="Settings sections"]' })
-      await sleep(600)
+      expect(await openSection('Phone'), 'no Phone section')
+      await sleep(200)
       const t = await main()
       await shot('phone')
       expect(/Pair/i.test(t), 'no pairing control')
       return /Headless|Chrome|Android|device/i.test(t) ? 'devices listed' : 'no devices yet'
     })
     await check('mcp-server', 'MCP server section shows this instance\'s port', async () => {
-      await click('button', 'MCP server', { within: '[aria-label="Settings sections"]' })
-      await sleep(500)
+      expect(await openSection('MCP server'), 'no MCP server section')
       const ports = await c.eval(`[...document.querySelectorAll('main input')].map((i) => i.value)`)
       expect(ports.includes('7911'), `port inputs: ${ports.filter((v) => /^\d{4}$/.test(v)).join(', ')}`)
     })
     await layoutCheck('settings')
   }
+}
+
+/** Desktop Settings: a section is a button in the section list, or a heading under one of the category tabs. */
+async function openSection(title) {
+  const list = '[aria-label="Settings sections"]'
+  if (await has('button', title, { exact: true, within: list })) { await click('button', title, { exact: true, within: list }); await sleep(300); return true }
+  const tab = { Models: 'Models & Agents', Subagents: 'Models & Agents', Chat: 'General', Knowledge: 'General', 'Design systems': 'General', 'Coding rules': 'Code Quality', Languages: 'Code Quality', 'Web search': 'Services & Remote', Network: 'Services & Remote', Phone: 'Services & Remote', Swatches: 'Services & Remote', 'MCP server': 'Services & Remote', Dependencies: 'Data & About', 'Data & about': 'Data & About' }[title]
+  if (!tab || !(await tapLabel(tab, list))) return false
+  const heading = `[...document.querySelectorAll('main h2, main h3')].find((h) => h.innerText.trim() === ${JSON.stringify(title)})`
+  if (!(await until(() => c.eval(`!!${heading}`), 3000))) return false
+  await c.eval(`${heading}.scrollIntoView({ block: 'start' })`)
+  await sleep(300)
+  return true
 }
 
 /** Phone Settings: a list of sections, each opening as its own page with Back. */

@@ -13,6 +13,7 @@ import { useNarrow } from '../run/shared'
 import { Details } from './Details'
 import { ModelsHeader } from './ModelsHeader'
 import { ensureLocal, useLocal } from './local'
+import { openSettingsSection } from '../Settings'
 import { CAP_LABEL, CAP_TONE, CHIPS, ago, buildRows, ctxLabel, fetchedTimes, isLocalUrl, isRunning, markFetched, matchesChip, matchesSource, priceLabel, type CapFilter, type Row } from './rows'
 import { useModelsUi, type SourceFilter } from './ui'
 
@@ -35,7 +36,8 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
   const all = useApp((s) => s.providers)
   const loadProviders = useApp((s) => s.loadProviders)
   const setPage = useApp((s) => s.setPage)
-  const starredList = useApp((s) => s.settings?.starredModels)
+  const settings = useApp((s) => s.settings)
+  const starredList = settings?.starredModels
   const updateSettings = useApp((s) => s.updateSettings)
   const runners = useLocal((s) => s.runners)
   const statuses = useLocal((s) => s.statuses)
@@ -224,16 +226,36 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
                 Connect OpenAI, Anthropic or a server on this PC, or run a model here with llama.cpp.
               </Empty>
             ) : (
-              <div className="grid gap-6 px-5 py-5">
+              <div className="mx-auto max-w-5xl space-y-5 px-5 py-5">
+                <div className="grid grid-cols-1 divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                  {(
+                    [
+                      ['Default Chat', settings?.defaultModel?.modelId ?? 'Not set'],
+                      ['Embeddings', settings?.embeddingModel?.modelId ?? 'BM25 fallback'],
+                      ['Images', settings?.imageModel?.modelId ?? 'Auto']
+                    ] as const
+                  ).map(([label, val]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => openSettingsSection('models')}
+                      className="flex flex-col items-start px-4 py-3 text-left transition-colors hover:bg-elev focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                    >
+                      <span className="text-caption text-dim">{label}</span>
+                      <span className="mt-0.5 max-w-full truncate font-mono text-ui font-medium text-fg">{val}</span>
+                    </button>
+                  ))}
+                </div>
+
                 {lanes.map((lane) => {
                   const open = expanded.has(lane.key) || !!query
                   const more = lane.rows.length - LANE_LIMIT
                   const visible = open || more <= 1 ? lane.rows : lane.rows.slice(0, LANE_LIMIT)
                   return (
-                    <section key={lane.key} aria-label={lane.name}>
-                      <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
+                    <section key={lane.key} aria-label={lane.name} className="overflow-hidden rounded-xl border border-line bg-panel">
+                      <div className="flex flex-wrap items-center gap-2.5 border-b border-line bg-bg/45 px-4 py-2.5">
                         <Initial lane={lane} />
-                        <h2 className="text-body font-semibold">{lane.name}</h2>
+                        <h2 className="text-body font-semibold text-fg">{lane.name}</h2>
                         <span className="flex items-center gap-1.5 text-caption text-dim">
                           <Dot tone={lane.live ? 'ok' : 'dim'} />
                           {lane.status}
@@ -245,23 +267,21 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
                           </button>
                         )}
                       </div>
-                      <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2.5">
+                      <ul className="divide-y divide-line">
                         {visible.map((r) => (
-                          <Tile key={r.key} row={r} on={current?.key === r.key} fav={starred.has(r.starKey)} live={!!r.runner && isRunning(statuses[r.runner.id])} onPick={() => pick(r)} onStar={() => toggleStar(r)} />
+                          <ModelRow key={r.key} row={r} on={current?.key === r.key} fav={starred.has(r.starKey)} live={!!r.runner && isRunning(statuses[r.runner.id])} onPick={() => pick(r)} onStar={() => toggleStar(r)} />
                         ))}
-                        {more > 1 && (
-                          <li>
-                            <button
-                              type="button"
-                              aria-expanded={open}
-                              onClick={() => setExpanded((s) => (s.has(lane.key) ? new Set([...s].filter((k) => k !== lane.key)) : new Set(s).add(lane.key)))}
-                              className="grid h-full min-h-[104px] w-full place-items-center rounded-card border border-dashed border-line text-ui text-muted transition-colors hover:border-line-strong hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                            >
-                              {open ? 'Show fewer' : `Show ${more} more`}
-                            </button>
-                          </li>
-                        )}
                       </ul>
+                      {more > 1 && (
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          onClick={() => setExpanded((s) => (s.has(lane.key) ? new Set([...s].filter((k) => k !== lane.key)) : new Set(s).add(lane.key)))}
+                          className="w-full border-t border-line py-2 text-center text-caption text-muted transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                        >
+                          {open ? 'Show fewer' : `Show ${more} more models`}
+                        </button>
+                      )}
                     </section>
                   )
                 })}
@@ -318,43 +338,51 @@ function Initial({ lane }: { lane: Pick<Lane, 'initial' | 'local'> }) {
   )
 }
 
-function Tile({ row, on, fav, live, onPick, onStar }: { row: Row; on: boolean; fav: boolean; live: boolean; onPick(): void; onStar(): void }) {
+function ModelRow({ row, on, fav, live, onPick, onStar }: { row: Row; on: boolean; fav: boolean; live: boolean; onPick(): void; onStar(): void }) {
   const guess = !!row.model && contextIsGuess(row.model)
   return (
-    <li className={clsx('relative flex min-w-0 flex-col gap-2.5 rounded-card border p-3.5 transition-colors', on ? 'border-crimson-line bg-elev' : 'border-line/70 bg-card hover:border-line-strong')}>
-      <div className="flex min-w-0 items-center gap-2">
-        <button
-          type="button"
-          aria-current={on ? 'true' : undefined}
-          onClick={onPick}
-          className="min-w-0 flex-1 truncate text-left font-mono text-ui font-medium after:absolute after:inset-0 after:rounded-card after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-crimson-line"
-          translate="no"
+    <li className={clsx('flex items-center gap-3 px-4 py-2.5 transition-colors', on ? 'bg-elev-2' : 'hover:bg-elev/60')}>
+      <button
+        type="button"
+        aria-pressed={fav}
+        aria-label={`Favourite ${row.id}`}
+        title={fav ? 'Remove from favourites' : 'Add to favourites'}
+        onClick={onStar}
+        className={clsx('grid h-6 w-6 shrink-0 place-items-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', fav ? 'text-crimson' : 'text-dim hover:text-muted')}
+      >
+        <Star size={14} weight={fav ? 'fill' : 'regular'} />
+      </button>
+
+      <button
+        type="button"
+        aria-current={on ? 'true' : undefined}
+        onClick={onPick}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+        translate="no"
+      >
+        <span className="min-w-0 flex-1 truncate font-mono text-ui font-medium text-fg">{row.id}</span>
+
+        {live && <span className="shrink-0 rounded bg-ok/15 px-1.5 py-px text-micro font-medium text-ok">Running</span>}
+
+        <span className="hidden shrink-0 items-center gap-1 md:flex">
+          {row.caps.map((c) => (
+            <span key={c} className={clsx('rounded px-1.5 py-px text-micro', CAP_TONE[c])}>
+              {CAP_LABEL[c]}
+            </span>
+          ))}
+        </span>
+
+        <span
+          className="w-16 shrink-0 text-right font-mono text-caption tabular-nums text-dim"
+          title={guess ? 'The provider does not report this; Cloth assumes it' : 'Context window'}
         >
-          {row.id}
-        </button>
-        {live && <span className="shrink-0 text-micro text-ok">Running</span>}
-        <button
-          type="button"
-          aria-pressed={fav}
-          aria-label={`Favourite ${row.id}`}
-          title={fav ? 'Remove from favourites' : 'Add to favourites'}
-          onClick={onStar}
-          className={clsx('relative z-[1] -m-1 grid h-6 w-6 shrink-0 place-items-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', fav ? 'text-crimson' : 'text-dim hover:text-muted')}
-        >
-          <Star size={14} weight={fav ? 'fill' : 'regular'} />
-        </button>
-      </div>
-      <div className="flex min-h-5 flex-wrap gap-1">
-        {row.caps.map((c) => (
-          <span key={c} className={clsx('rounded-[5px] px-1.5 text-micro leading-5', CAP_TONE[c])}>
-            {CAP_LABEL[c]}
-          </span>
-        ))}
-      </div>
-      <div className="flex justify-between gap-2 font-mono text-caption tabular-nums text-dim">
-        <span title={guess ? 'The provider does not report this; Cloth assumes it' : 'Context window'}>{guess ? 'Context ?' : ctxLabel(row.ctx)}</span>
-        <span className="truncate">{row.free ? 'Free' : row.price ? priceLabel(row) : 'No price'}</span>
-      </div>
+          {guess ? 'ctx ?' : ctxLabel(row.ctx)}
+        </span>
+
+        <span className="w-24 shrink-0 truncate text-right font-mono text-caption tabular-nums text-muted">
+          {row.free ? 'Free' : row.price ? priceLabel(row) : 'No price'}
+        </span>
+      </button>
     </li>
   )
 }

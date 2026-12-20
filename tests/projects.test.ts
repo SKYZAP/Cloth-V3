@@ -6,6 +6,7 @@ import { fauxAssistantMessage, type TranscriptContext } from '@earendil-works/pi
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import { makeServices } from './helpers'
 import { wait } from '@shared/time'
+import { PROJECT_BLUE } from '@shared/types'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -20,7 +21,7 @@ describe('projects', () => {
     const model = { providerId: 'p1', modelId: 'm1' }
     const p = services.projects.create({ name: '  Billing  ', folder, defaults: { model, fileAccess: 'write', shell: true, webEnabled: true } })
     expect(p).toMatchObject({ name: 'Billing', folder })
-    expect(p.color).toMatch(/^#/)
+    expect(p.color).toBe(PROJECT_BLUE)
 
     const chat = services.chat.create({ projectId: p.id })
     expect(chat).toMatchObject({ projectId: p.id, workspace: folder, model, permissions: 'manual', fileAccess: 'write', shell: true, webEnabled: true })

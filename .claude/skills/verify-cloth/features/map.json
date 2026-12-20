@@ -1,6 +1,6 @@
 {
   "onboarding": ["src/renderer/src/components/Onboarding.tsx"],
-  "shell": ["src/renderer/src/App.tsx", "src/renderer/src/components/CommandPalette.tsx"],
+  "shell": ["src/renderer/src/App.tsx", "src/renderer/src/components/CommandPalette.tsx", "src/renderer/src/components/Notifications.tsx", "src/renderer/src/components/HarnessSidebar.tsx"],
   "models": ["src/renderer/src/pages/models/", "src/renderer/src/pages/Evals.tsx"],
   "local": [
     "src/renderer/src/pages/models/LocalModels.tsx",
@@ -21,6 +21,7 @@
   "dashboard": ["src/renderer/src/pages/Dashboard.tsx"],
   "settings": [
     "src/renderer/src/pages/Settings.tsx",
+    "src/renderer/src/pages/settings/",
     "src/renderer/src/pages/DependencySettings.tsx",
     "src/renderer/src/pages/WebSearchSettings.tsx",
     "src/renderer/src/pages/PhoneSettings.tsx"

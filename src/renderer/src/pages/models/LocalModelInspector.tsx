@@ -2,7 +2,7 @@ import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { CaretDown, CaretRight, ChatCircleDots, DownloadSimple, Play, Stop, Trash, Warning } from '@phosphor-icons/react'
-import { REASONING_LEVELS, RUNNER_LEVELS, type LemonadeModel, type ModelDownloadInfo, type ModelMeta, type Runner, type RunnerBuiltin, type RunnerPatch, type RunnerReasoning, type RunnerSampling, type RunnerStatus } from '@shared/types'
+import { REASONING_LEVELS, RUNNER_LEVELS, type LemonadeModel, type ModelDownloadInfo, type ModelMeta, type Runner, type RunnerBuiltin, type RunnerPatch, type RunnerReasoning, type RunnerSampling, type RunnerStatus, type SystemUsage } from '@shared/types'
 import {
   buildLemonadeLlamaArgs,
   CHAT_MIN_CONTEXT,
@@ -12,13 +12,14 @@ import {
   lemonadeRole,
   parseLemonadeLlamaArgs
 } from '@shared/lemonade'
+import { estimateLemonadeMemory, formatGiB, prismVramView } from '@shared/run-memory'
 import { diffusionKit, IMAGE_MODEL_HINT, isImageArch } from '@shared/diffusion'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
 import { Button, Input, Select, Spinner, confirmAction } from '@/components/ui'
 import { ContextSlider } from '@/components/ContextSlider'
-import { Devices, GB, PathRow, ProgressBar, active, fileSize, live, message, type Progress } from '../run/shared'
+import { Devices, PathRow, ProgressBar, active, fileSize, live, message, type Progress } from '../run/shared'
 import { useLocal } from './local'
 import { useLemonade } from './lemonade'
 import { useModelsUi } from './ui'
@@ -94,11 +95,11 @@ export type LocalInspectorTarget =
   | { kind: 'lemonade'; model: LemonadeModel }
   | { kind: 'prism'; runner: Runner; status: RunnerStatus; download: Progress | null }
 
-export function LocalModelInspector({ target }: { target: LocalInspectorTarget }) {
+export function LocalModelInspector({ target, usage }: { target: LocalInspectorTarget; usage?: SystemUsage | null }) {
   return target.kind === 'lemonade' ? (
     <LemonadeModelPanel model={target.model} />
   ) : (
-    <PrismModelPanel runner={target.runner} status={target.status} download={target.download} />
+    <PrismModelPanel runner={target.runner} status={target.status} download={target.download} usage={usage ?? null} />
   )
 }
 
@@ -252,21 +253,22 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
   const [busy, setBusy] = useState<string | null>(null)
   const dl = active(pull)
   const pullError = pull?.state === 'error' ? pull.error : undefined
-  const gpuGB = hardware?.gpus[0] ? hardware.gpus[0].totalMiB / 1024 : 0
+  const gpuMiB = hardware?.gpus[0]?.totalMiB ?? 0
+  const gpuGB = gpuMiB / 1024
   const gpuName = hardware?.gpus[0]?.name ?? 'GPU'
+  const llamaArgsStr = argsCheck?.ok ? argsCheck.value : ''
 
   const mem = useMemo(() => {
-    const weightsGB = model.sizeGB ?? 0
-    if (!isLlamaCpp || !weightsGB) return { weightsGB, kvGB: 0, bufGB: 0, totalGB: weightsGB, fits: gpuGB ? weightsGB <= gpuGB * 0.92 : true, spillGB: Math.max(0, weightsGB - gpuGB) }
-    const kvScale = draft.kvQuant === 'q4_0' ? 0.28 : draft.kvQuant === 'q8_0' ? 0.52 : 1.0
-    const kvBase32K = Math.min(Math.max(weightsGB * 0.22, 0.5), 4.0)
-    const kvGB = kvBase32K * (draft.ctxSize / 32768) * kvScale
-    const bufGB = 0.45
-    const totalGB = weightsGB + kvGB + bufGB
-    const fits = gpuGB > 0 ? totalGB <= gpuGB * 0.95 : true
+    const lm = estimateLemonadeMemory(model, { ctx_size: draft.ctxSize, llamacpp_args: llamaArgsStr }, fallbackCtx)
+    const weightsGB = lm.weightsMiB / 1024
+    const kvGB = lm.kvMiB / 1024
+    const bufGB = lm.computeMiB / 1024
+    const totalGB = lm.totalMiB / 1024
+    const threshold = isLlamaCpp ? 0.95 : 0.92
+    const fits = gpuGB > 0 ? totalGB <= gpuGB * threshold : true
     const spillGB = gpuGB > 0 ? Math.max(0, totalGB - gpuGB) : 0
     return { weightsGB, kvGB, bufGB, totalGB, fits, spillGB }
-  }, [model.sizeGB, isLlamaCpp, draft.kvQuant, draft.ctxSize, gpuGB])
+  }, [model, isLlamaCpp, draft.ctxSize, llamaArgsStr, fallbackCtx, gpuGB])
 
   const sections: InspectorSection[] = useMemo(() => {
     const out: InspectorSection[] = [{ id: 'memory', label: 'Memory' }]
@@ -438,7 +440,7 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-section font-semibold tabular-nums text-fg">
                 {mem.totalGB.toFixed(1)}
-                <span className="text-ui font-normal text-dim">{gpuGB && isLlamaCpp ? ` of ${gpuGB.toFixed(0)} GB GPU` : ' GB'}</span>
+                <span className="text-ui font-normal text-dim">{gpuMiB && isLlamaCpp ? ` of ${formatGiB(gpuMiB)} GB GPU` : ' GB'}</span>
               </span>
               {gpuGB > 0 && isLlamaCpp && (
                 <span className={clsx('text-caption font-medium tabular-nums', mem.fits ? 'text-ok' : 'text-warn')}>
@@ -775,7 +777,7 @@ const PRISM_SECTIONS: InspectorSection[] = [
   { id: 'model', label: 'Model' }
 ]
 
-function PrismModelPanel({ runner, status, download }: { runner: Runner; status: RunnerStatus; download: Progress | null }) {
+function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; status: RunnerStatus; download: Progress | null; usage: SystemUsage | null }) {
   const hardware = useLocal((s) => s.hardware)
   const loadProviders = useApp((s) => s.loadProviders)
   const openDialog = useModelsUi((s) => s.open)
@@ -807,31 +809,27 @@ function PrismModelPanel({ runner, status, download }: { runner: Runner; status:
   const orig = useMemo(() => prismDraftFrom(runner), [runner])
   const changed = (Object.keys(draft) as (keyof PrismDraft)[]).filter((k) => orig[k] !== draft[k]).map((k) => PRISM_LABELS[k])
   const dirty = changed.length > 0
+  const memDirty = (['contextSize', 'kvQuant', 'parallel', 'gpuLayers', 'mmprojPath', 'modelPath', 'extraArgs'] as const).some((k) => draft[k] !== orig[k])
   const patchDraft = (p: Partial<PrismDraft>) => setDraft((cur) => ({ ...cur, ...p }))
+  const liveEntry = isLoaded && !memDirty ? usage?.loaded.find((l) => l.id === runner.id) : undefined
 
-  const vram = useMemo(() => {
-    const gpuTotalGB = hardware?.gpus[0] ? hardware.gpus[0].totalMiB / 1024 : 0
-    const ramTotalGB = hardware ? hardware.ramMiB / 1024 : 0
-    const weightsGB = meta?.fileBytes ? meta.fileBytes / GB : (builtinMeta?.weightsGB ?? 0)
-    const visionGB = draft.mmprojPath
-      ? meta?.projectorBytes
-        ? meta.projectorBytes / GB
-        : (builtinMeta?.visionGB ?? 0.65)
-      : !runner.modelPath && builtinMeta
-        ? builtinMeta.visionGB
-        : 0
-    const kvScale = draft.kvQuant === 'q4_0' ? 0.28 : draft.kvQuant === 'q8_0' ? 0.52 : 1.0
-    const kvBase32K = meta?.kvBytesPerToken ? (meta.kvBytesPerToken * 32768) / GB : (builtinMeta?.kvPer32K_f16 ?? 1.6)
-    const kvGB = kvBase32K * (draft.contextSize / 32768) * kvScale * Math.max(1, draft.parallel)
-    const bufGB = 0.45
-    const totalGB = weightsGB + visionGB + kvGB + bufGB
-    const gpuLayersNum = Number(draft.gpuLayers)
-    const onGpu = gpuTotalGB > 0 && (!Number.isFinite(gpuLayersNum) || gpuLayersNum > 0)
-    const capGB = onGpu ? gpuTotalGB : ramTotalGB
-    const fits = capGB > 0 ? totalGB <= capGB * 0.95 : true
-    const spillGB = capGB > 0 ? Math.max(0, totalGB - capGB) : 0
-    return { weightsGB, visionGB, kvGB, bufGB, totalGB, capGB, onGpu, fits, spillGB }
-  }, [meta, hardware, builtinMeta, draft, runner.modelPath])
+  const vram = useMemo(
+    () =>
+      prismVramView({
+        liveEntry,
+        meta,
+        hardware,
+        usage,
+        hasModelPath: !!runner.modelPath,
+        contextSize: draft.contextSize,
+        kvQuant: draft.kvQuant,
+        parallel: draft.parallel,
+        gpuLayers: draft.gpuLayers,
+        mmprojPath: draft.mmprojPath,
+        fallback: builtinMeta ? { weightsGB: builtinMeta.weightsGB, visionGB: builtinMeta.visionGB, kvPer32K_f16: builtinMeta.kvPer32K_f16 } : null
+      }),
+    [liveEntry, meta, hardware, usage, builtinMeta, draft, runner.modelPath]
+  )
 
   const mtpOn = /--spec-type\s+draft-mtp\b/i.test(draft.extraArgs)
   const engramOn = /--lazy-mode\s+on\b/i.test(draft.extraArgs)
@@ -1144,11 +1142,11 @@ function PrismModelPanel({ runner, status, download }: { runner: Runner; status:
         </div>
       )}
 
-      <Sec id="memory" title="Memory" aside="estimate for these settings">
+      <Sec id="memory" title="Memory" aside={vram.measured ? 'reported by llama.cpp' : 'estimate for these settings'}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <span className="text-section font-semibold tabular-nums text-fg">
             {vram.totalGB.toFixed(1)}
-            <span className="text-ui font-normal text-dim">{vram.capGB > 0 ? ` of ${vram.capGB.toFixed(0)} GB ${vram.onGpu ? 'GPU' : 'RAM'}` : ' GB'}</span>
+            <span className="text-ui font-normal text-dim">{vram.capMiB > 0 ? ` of ${formatGiB(vram.capMiB)} GB ${vram.onGpu ? 'GPU' : 'RAM'}` : ' GB'}</span>
           </span>
           {vram.capGB > 0 && (
             <span className={clsx('text-caption font-medium tabular-nums', vram.fits ? 'text-ok' : 'text-warn')}>
@@ -1157,12 +1155,12 @@ function PrismModelPanel({ runner, status, download }: { runner: Runner; status:
           )}
         </div>
         <MemoryMeter
-          label="Estimated memory"
+          label={vram.measured ? 'Reported memory' : 'Estimated memory'}
           cap={vram.capGB}
           parts={[
             { name: 'Weights', gb: vram.weightsGB, color: 'bg-crimson' },
             { name: 'Vision', gb: vram.visionGB, color: 'bg-series-7' },
-            { name: `KV (${draft.kvQuant.toUpperCase()} × ${draft.parallel})`, gb: vram.kvGB, color: 'bg-info' },
+            { name: draft.parallel > 1 ? `KV (${draft.kvQuant.toUpperCase()} · ${draft.parallel} slots)` : `KV (${draft.kvQuant.toUpperCase()})`, gb: vram.kvGB, color: 'bg-info' },
             { name: 'Buffers', gb: vram.bufGB, color: 'bg-dim' }
           ]}
         />

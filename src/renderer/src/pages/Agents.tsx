@@ -11,10 +11,10 @@ import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Modal, Spinner, Textarea, confirmAction } from '@/components/ui'
-import { AddTile, CardButton, CardGrid, FilterBar, PageSection, PageShell } from '@/components/Page'
+import { LibraryHeader } from '@/components/LibraryHeader'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
 import { AgentFace } from '@/components/AgentFace'
-import { CLOTH_LOOK, randomLook } from '@shared/agent-look'
+import { randomLook } from '@shared/agent-look'
 import { ModelPicker } from '@/components/ModelPicker'
 import { FOCUS } from './automation/AutomationDetail'
 import { Segmented } from './chat/StatusLine'
@@ -74,62 +74,72 @@ export function AgentsPage() {
   const working = agents.filter((a) => team.live[a.id]?.state === 'working').length
 
   return (
-    <div className="relative h-full">
-      <PageShell
-        title="Agents"
+    <div className="relative flex h-full flex-col bg-bg">
+      <LibraryHeader
+        page="agents"
+        count={loaded ? agents.length : null}
         actions={
           <>
-            <Button className={FOCUS} icon={<UsersThree size={13} aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSquadsOpen(true)}>
+            <Button size="sm" className={FOCUS} icon={<UsersThree size={13} aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSquadsOpen(true)}>
               Squads
             </Button>
-            <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>
+            <Button size="sm" variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>
               New agent
             </Button>
           </>
         }
-      >
-        <section aria-labelledby="team-title" className="flex flex-wrap items-center gap-[18px] rounded-[18px] border border-crimson-line bg-[linear-gradient(100deg,rgb(207_40_69/0.14),var(--color-panel)_55%)] px-[22px] py-5">
-          <AgentFace look={CLOTH_LOOK} size={64} mood={working ? 'working' : 'idle'} />
-          <div className="min-w-[240px] flex-1">
-            <h2 id="team-title" className="text-section font-semibold">Cloth and its team</h2>
-            <p className="text-ui text-muted">
-              Cloth hands each job to the agent that fits and checks what comes back. {loaded ? `${working ? `${working} working now, ` : ''}${plural(jobs, 'job')} this week${failed ? `, ${failed} failed` : ''}.` : ''}
-            </p>
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
+        <div className="mx-auto flex max-w-5xl flex-col gap-4">
+        <section aria-label="Team overview" className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+          <div className="flex flex-wrap items-center gap-2 text-ui text-muted">
+            <span className="tabular-nums font-medium text-fg">{plural(agents.length, 'agent')}</span>
+            {loaded && (
+              <>
+                <span className="text-dim">·</span>
+                <span className="tabular-nums">{working ? `${working} working now` : 'None running'}</span>
+                <span className="text-dim">·</span>
+                <span className="tabular-nums">
+                  {plural(jobs, 'job')} this week{failed ? `, ${failed} failed` : ''}
+                </span>
+              </>
+            )}
+            <span className="hidden text-caption text-dim lg:inline">· Mention with @ in any thread</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {agents.length > 3 && (
+              <div className="relative w-56 max-w-full">
+                <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+                <Input className="h-8 pl-7" placeholder="Filter agents…" aria-label="Filter agents" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              </div>
+            )}
+            {agents.length > 0 && (
+              <Button size="sm" variant="outline" className={FOCUS} aria-expanded={comparing} aria-controls="agents-compare" onClick={() => setComparing(!comparing)}>
+                {comparing ? 'Hide compare' : 'Compare'}
+              </Button>
+            )}
           </div>
         </section>
 
-        <PageSection title="Agents" aside="Mention one with @ in a chat to hand it a job yourself">
-          {agents.length > 3 && (
-            <FilterBar>
-              <div className="relative w-[min(320px,100%)]">
-                <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-                <Input className="pl-7" placeholder="Filter agents" aria-label="Filter agents" value={filter} onChange={(e) => setFilter(e.target.value)} />
-              </div>
-            </FilterBar>
-          )}
-          <CardGrid label="Agents" min={200}>
-            {shown.map((a) => (
-              <AgentCard key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} selected={a.id === selected} onOpen={() => setSelected(a.id)} />
-            ))}
-            {!q && <AddTile label="Describe an agent" hint="Cloth names it and gives it a face" onClick={() => setCreating(true)} />}
-          </CardGrid>
-          {q && !shown.length && <p className="px-0.5 text-ui text-dim">No agent matches “{filter.trim()}”.</p>}
-        </PageSection>
+        <section aria-label="Agents directory" className="min-w-0">
+          {shown.length > 0 ? (
+            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
+              {shown.map((a) => (
+                <AgentRow key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} chats={chatsUsing[a.id] ?? 0} selected={a.id === selected} onOpen={() => setSelected(a.id)} />
+              ))}
+            </ul>
+          ) : q ? (
+            <p className="py-8 text-center text-ui text-dim">No agent matches “{filter.trim()}”.</p>
+          ) : null}
+        </section>
 
-
-        {agents.length > 0 && (
-          <div className="grid gap-3">
-            <Button variant="outline" className={clsx('justify-self-start', FOCUS)} aria-expanded={comparing} aria-controls="agents-compare" onClick={() => setComparing(!comparing)}>
-              {comparing ? 'Hide the comparison' : 'Compare what each agent may use'}
-            </Button>
-            {comparing && (
-              <div id="agents-compare">
-                <CompareTable agents={agents} activity={activity} selected={selected} onOpen={setSelected} />
-              </div>
-            )}
+        {comparing && agents.length > 0 && (
+          <div id="agents-compare">
+            <CompareTable agents={agents} activity={activity} selected={selected} onOpen={setSelected} />
           </div>
         )}
-      </PageShell>
+        </div>
+      </div>
 
       <SquadsModal open={squadsOpen} onClose={() => setSquadsOpen(false)} agents={agents} onOpenAgent={setSelected} />
 
@@ -175,23 +185,41 @@ function status(activity: AgentActivity | undefined, live: Live | undefined): { 
 
 const DOT: Record<string, string> = { 'text-info': 'bg-info', 'text-ok': 'bg-ok', 'text-danger-hi': 'bg-danger' }
 
-function AgentCard({ agent: a, activity, live, selected, onOpen }: { agent: Agent; activity?: AgentActivity; live?: Live; selected: boolean; onOpen(): void }) {
+function AgentRow({ agent: a, activity, live, chats, selected, onOpen }: { agent: Agent; activity?: AgentActivity; live?: Live; chats: number; selected: boolean; onOpen(): void }) {
   const s = status(activity, live)
   const level = accessOf(a)
   return (
-    <CardButton data-focus-key={`agent-${a.id}`} selected={selected} onClick={onOpen} aria-haspopup="dialog" className={clsx('items-center gap-1.5 rounded-[18px] px-3.5 pt-[22px] pb-4 text-center', live?.state === 'working' && 'border-info/40')}>
-      <AgentFace agent={a} size={84} mood={live?.state === 'working' ? 'working' : live?.state === 'failed' ? 'failed' : 'idle'} />
-      <span className="mt-1 block max-w-full truncate text-body font-semibold">{a.name}</span>
-      <span className="line-clamp-2 min-h-[2lh] max-w-full text-caption text-dim">{a.purpose || 'No purpose given yet.'}</span>
-      <span className={clsx('mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-elev-2 px-2 py-0.5 text-caption', s.tone ?? 'text-muted')} title={s.text}>
-        <i aria-hidden className={clsx('size-1.5 shrink-0 rounded-full', (s.tone && DOT[s.tone]) ?? 'bg-line-strong')} />
-        <span className="truncate">{s.text}</span>
-      </span>
-      <span className="flex flex-wrap justify-center gap-1.5 text-micro">
-        <span className={ACCESS_TONE[level]}>{accessLabel(level)}</span>
-        {a.builtin && <span className="text-dim">Built in</span>}
-      </span>
-    </CardButton>
+    <li>
+      <button
+        type="button"
+        data-focus-key={`agent-${a.id}`}
+        onClick={onOpen}
+        aria-haspopup="dialog"
+        aria-current={selected ? 'true' : undefined}
+        className={clsx(
+          'flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
+          selected ? 'bg-elev-2' : 'hover:bg-elev/60'
+        )}
+      >
+        <AgentFace agent={a} size={32} mood={live?.state === 'working' ? 'working' : live?.state === 'failed' ? 'failed' : 'idle'} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-ui font-medium text-fg">{a.name}</span>
+            {a.builtin && <span className="rounded border border-line bg-bg px-1.5 py-px text-micro text-dim">Built-in</span>}
+            <span className={clsx('text-micro', ACCESS_TONE[level])}>{accessLabel(level)}</span>
+          </div>
+          <p className="mt-0.5 truncate text-caption text-dim">{a.purpose || 'No purpose given yet.'}</p>
+        </div>
+        <div className="hidden shrink-0 items-center gap-4 text-caption sm:flex">
+          <span className={clsx('inline-flex items-center gap-1.5 tabular-nums', s.tone ?? 'text-muted')}>
+            <span aria-hidden="true" className={clsx('h-1.5 w-1.5 rounded-full', (s.tone && DOT[s.tone]) ?? 'bg-line-strong')} />
+            <span>{s.text}</span>
+          </span>
+          {chats > 0 && <span className="tabular-nums text-dim">{plural(chats, 'thread')}</span>}
+        </div>
+        <CaretRight size={14} className="shrink-0 text-dim" aria-hidden="true" />
+      </button>
+    </li>
   )
 }
 

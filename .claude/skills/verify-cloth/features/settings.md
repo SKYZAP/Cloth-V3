@@ -1,6 +1,7 @@
 # Settings
 
-All preferences. Desktop: a sectioned page with a section list and "Find a setting". Phones: a list of sections,
+All preferences. Desktop: category tabs (Models & Agents, General, Code Quality, Services & Remote, Data & About, Usage & Cost),
+each holding several sections, and "Find a setting". Phones: a list of sections,
 each opening as its own page with Back, and "Search settings".
 
 ## Sub-features
@@ -21,7 +22,7 @@ Preconditions:
 
 - Isolated instance; defaults (Prettier on).
 
-- **Sections.** Desktop: tap each in `[aria-label="Settings sections"]`. Phones: tap each in main, then `Back`.
+- **Sections.** Desktop: tap the section's category tab in `[aria-label="Settings sections"]`; its heading shows in main. Phones: tap each in main, then `Back`.
 - **Find.** Fill `Find a setting` / `Search settings` with `parallel`; the page shrinks to Subagents.
 - **Persist.** Under Chat (desktop) or Coding rules/Chat (phones) tap switch `Agents use Prettier` twice; `settings.codeChecks.off` gains and loses `prettier`.
 - **MCP port.** Settings › MCP server has an input with `7911`.

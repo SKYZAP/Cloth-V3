@@ -1,41 +1,27 @@
-import { warned } from '@shared/failures'
-import { remember } from '@/lib/prefs'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Archive, ArrowCounterClockwise, ArrowElbowDownRight, CaretRight, ChatCircleDots, ClockCountdown, Export, FolderPlus, FolderSimple, MagnifyingGlass, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react'
-import type { ChatSession, Project } from '@shared/types'
-import { api, useEvent } from '@/lib/api'
-import { lruSet } from '@/lib/cache'
-import { attempt, useApp } from '@/lib/store'
-import { forgetUnsent } from '@/lib/drafts'
-import { Button, Empty, Input, ListPane, chooseAction } from '@/components/ui'
+import { Archive, ArrowElbowDownRight, ClockCountdown, Export, FolderPlus, FolderSimple, MagnifyingGlass, PencilSimple, Plus, PushPin, PushPinSlash, Trash, X } from '@phosphor-icons/react'
+import { warned } from '@shared/failures'
+import type { ChatSession } from '@shared/types'
+import { api } from '@/lib/api'
+import { prefetchChat } from '@/lib/chatCache'
+import { ensureThreadsBridge, LOOSE_GROUP, useThreads } from '@/lib/threads'
+import { useApp } from '@/lib/store'
+import { Button, Empty, Input, ListPane } from '@/components/ui'
 import { Logo } from '@/components/Logo'
 import { SplitDetail, SplitRoot } from '@/components/SplitView'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { ChatsHeader, ProjectDialog, ProjectHeader } from './chat/Projects'
-import { ordered } from '@shared/chat-order'
+import { ordered, splitPinned } from '@shared/chat-order'
 import { ContextMenu, type MenuEntry } from '@/components/ContextMenu'
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
 import { ChatView } from './chat/ChatView'
-import { SPRING_PRESS, chatMessagesCache } from './chat/state'
+import { SPRING_PRESS } from './chat/state'
 
-const COLLAPSED_KEY = 'cloth.projects.collapsed'
-const LOOSE = 'chats'
-const LIST_HIDDEN_KEY = 'cloth.chat.listHidden'
-const ARCHIVED_OPEN_KEY = 'cloth.chat.archivedOpen'
+export { armSpecShip } from './chat/state'
 
-const chatPrefetchInflight = new Set<string>()
-
-function prefetchChat(sessionId: string): void {
-  if (chatMessagesCache.has(sessionId) || chatPrefetchInflight.has(sessionId)) return
-  chatPrefetchInflight.add(sessionId)
-  void api.chat
-    .messages(sessionId)
-    .then((ms) => lruSet(chatMessagesCache, sessionId, ms, 30))
-    .catch(warned('prefetching a chat'))
-    .finally(() => chatPrefetchInflight.delete(sessionId))
-}
+const LOOSE = LOOSE_GROUP
 
 function RowAction({ label, danger, onClick, children }: { label: string; danger?: boolean; onClick(): void; children: ReactNode }) {
   return (
@@ -57,130 +43,68 @@ function RowAction({ label, danger, onClick, children }: { label: string; danger
   )
 }
 
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  remember(key, JSON.stringify(value))
-}
-
 export function ChatPage() {
-  const [sessions, setSessions] = useState<ChatSession[]>([])
-  const [loaded, setLoaded] = useState(false)
-  const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('cloth.chat') || null)
+  const sessions = useThreads((s) => s.sessions)
+  const projects = useThreads((s) => s.projects)
+  const loaded = useThreads((s) => s.loaded)
+  const activeId = useThreads((s) => s.activeId)
+  const open = useThreads((s) => s.mobileOpen)
+  const filter = useThreads((s) => s.filter)
+  const collapsedArr = useThreads((s) => s.collapsed)
+  const editing = useThreads((s) => s.projectDialog)
+
+  const load = useThreads((s) => s.load)
+  const loadProjects = useThreads((s) => s.loadProjects)
+  const setSessions = useThreads((s) => s.setSessions)
+  const setActiveIdRaw = useThreads((s) => s.setActiveId)
+  const setOpen = useThreads((s) => s.setMobileOpen)
+  const setFilter = useThreads((s) => s.setFilter)
+  const setCollapsedKey = useThreads((s) => s.setCollapsed)
+  const openProjectDialog = useThreads((s) => s.openProjectDialog)
+  const closeProjectDialog = useThreads((s) => s.closeProjectDialog)
+  const create = useThreads((s) => s.create)
+  const remove = useThreads((s) => s.remove)
+  const destroy = useThreads((s) => s.destroy)
+  const archive = useThreads((s) => s.archive)
+  const moveTo = useThreads((s) => s.moveTo)
+  const saveOrder = useThreads((s) => s.saveOrder)
+  const pin = useThreads((s) => s.pin)
+  const exportChats = useThreads((s) => s.exportChats)
+  const replaceSession = useThreads((s) => s.replaceSession)
+  const prependSession = useThreads((s) => s.prependSession)
+  const renameSession = useThreads((s) => s.rename)
+
+  const setActiveId = (id: string | null) => setActiveIdRaw(id)
+  const collapsed = useMemo(() => new Set(collapsedArr), [collapsedArr])
+
   const runningIds = useChatRuntime((s) => s.runningIds)
   const running = useMemo(() => new Set(runningIds), [runningIds])
   const runtimeApprovals = useChatRuntime((s) => s.approvals)
   const runtimeQuestions = useChatRuntime((s) => s.questions)
   const reconnectTick = useApp((s) => s.reconnectTick)
-  const [filter, setFilter] = useState('')
-  const [open, setOpen] = useState(false)
   const side = useSideBySide()
-  const [listHidden, setListHidden] = useState(() => readJson<boolean>(LIST_HIDDEN_KEY, false))
-  useEffect(() => writeJson(LIST_HIDDEN_KEY, listHidden), [listHidden])
 
-  const load = async () => {
-    const list = await api.chat.list()
-    setSessions(list)
-    setLoaded(true)
-    if (!activeId || !list.some((s) => s.id === activeId)) setActiveId(list[0]?.id ?? null)
-  }
   useEffect(() => {
-    void load()
+    ensureThreadsBridge()
+    if (!loaded) void load().catch(warned('loading chats'))
+    void loadProjects().catch(warned('loading projects'))
+    // lint-allow react-hooks/exhaustive-deps: mount only
   }, [])
   useEffect(() => {
-    if (reconnectTick > 0) void api.chat.list().then(setSessions).catch(warned('listing chats'))
-  }, [reconnectTick])
+    if (reconnectTick > 0) void load().catch(warned('reloading chats'))
+  }, [reconnectTick, load])
+
   const chatToOpen = useApp((s) => s.chatToOpen)
   useEffect(() => {
     if (!chatToOpen) return
     void api.chat.list().then((list) => {
       setSessions(list)
-      setLoaded(true)
       if (list.some((s) => s.id === chatToOpen)) {
-        setActiveId(chatToOpen)
-        setOpen(true)
+        setActiveIdRaw(chatToOpen, { mobileOpen: true })
       }
       useApp.setState({ chatToOpen: null })
-    })
-  }, [chatToOpen])
-  useEffect(() => {
-    if (activeId) remember('cloth.chat', activeId)
-    useApp.getState().setActiveChatId(activeId)
-    if (!isMobile) void api.chat.setActive(activeId).catch(warned('marking the open chat'))
-  }, [activeId])
-
-  useEvent('chat', (e) => {
-    if (e.type === 'end') {
-      void api.chat.list().then(setSessions)
-    }
-    if (e.type === 'title') setSessions((ss) => ss.map((s) => (s.id === e.sessionId ? { ...s, title: e.title } : s)))
-    if (e.type === 'setup') void api.chat.list().then(setSessions)
-  })
-
-  const create = async (projectId: string | null = null) => {
-    const s = await attempt(() => api.chat.create(projectId ? { projectId } : {}))
-    if (s) {
-      setSessions((ss) => [s, ...ss])
-      setActiveId(s.id)
-      setOpen(true)
-      setCollapsed((c) => toggled(c, projectId ?? LOOSE, false))
-    }
-  }
-
-  const remove = async (id: string) => {
-    const chat = sessions.find((s) => s.id === id)
-    const title = chat?.title ?? 'this chat'
-    const choice = await chooseAction(`“${title}” and its messages are deleted. This can’t be undone.${chat?.archivedAt ? '' : ' Archive it instead to hide it and keep it.'}`, {
-      title: 'Delete chat?',
-      confirmLabel: 'Delete chat',
-      danger: true,
-      ...(chat?.archivedAt ? {} : { alternative: 'Archive instead' })
-    })
-    if (choice === 'alternative') return archive(id, true)
-    if (choice !== 'confirm') return
-    await destroy(id)
-  }
-  const destroy = async (id: string) => {
-    const title = sessions.find((s) => s.id === id)?.title
-    if (!(await attempt(async () => (await api.chat.remove(id), true)))) return
-    const rest = sessions.filter((s) => s.id !== id)
-    setSessions(rest)
-    if (activeId === id) setActiveId(rest.find((s) => !s.archivedAt)?.id ?? rest[0]?.id ?? null)
-    if (title) useApp.getState().toast(`“${title}” deleted`, 'info')
-    setTimeout(() => forgetUnsent(id))
-  }
-
-  const archive = async (id: string, on: boolean) => {
-    const s = await attempt(() => api.chat.update(id, { archivedAt: on ? Date.now() : null }))
-    if (!s) return
-    setSessions((ss) => ss.map((x) => (x.id === id ? s : x)))
-    if (on) {
-      if (activeId === id && side) setActiveId(sessions.find((x) => x.id !== id && !x.archivedAt)?.id ?? id)
-      useApp.getState().toast(`“${s.title}” archived`, 'info', { label: 'Undo', run: () => void archive(id, false).then(() => setActiveId(id)) })
-    }
-  }
-
-  const [projects, setProjects] = useState<Project[]>([])
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(readJson<string[]>(COLLAPSED_KEY, [])))
-  const [editing, setEditing] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null })
-  const loadProjects = async () => setProjects(await api.projects.list())
-  useEffect(() => {
-    void loadProjects().catch(warned('loading the projects'))
-  }, [])
-  useEffect(() => writeJson(COLLAPSED_KEY, [...collapsed]), [collapsed])
-  const toggled = (set: Set<string>, id: string, value = !set.has(id)) => {
-    const next = new Set(set)
-    if (value) next.add(id)
-    else next.delete(id)
-    return next
-  }
+    }, warned('opening chat'))
+  }, [chatToOpen, setSessions, setActiveIdRaw])
 
   const active = sessions.find((s) => s.id === activeId) ?? null
   const q = filter.trim().toLowerCase()
@@ -190,8 +114,8 @@ export function ChatPage() {
   const pageKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
   pageKeyRef.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null
-    const editing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm'))
-    if (!editing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && active && !active.archivedAt && !q) {
+    const isEditing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm'))
+    if (!isEditing && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && active && !active.archivedAt && !q) {
       e.preventDefault()
       const list = ordered(live.filter((c) => groupOf(c) === groupOf(active)))
       const i = list.findIndex((c) => c.id === active.id)
@@ -203,23 +127,8 @@ export function ChatPage() {
     }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return
     const k = e.key.toLowerCase()
-    if (k === 'b' && e.shiftKey && side) {
-      e.preventDefault()
-      setListHidden((h) => !h)
-      return
-    }
-    if (k === 'f' && e.shiftKey) {
-      e.preventDefault()
-      setOpen(false)
-      setListHidden(false)
-      requestAnimationFrame(() => search.current?.focus())
-      return
-    }
     if (e.shiftKey) return
-    if (k === 'n') {
-      e.preventDefault()
-      void create(active?.projectId ?? null)
-    } else if (k === 'e' && active && !editing) {
+    if (k === 'e' && active && !isEditing) {
       e.preventDefault()
       void archive(active.id, !active.archivedAt)
     }
@@ -231,7 +140,6 @@ export function ChatPage() {
   }, [])
   const known = new Set(projects.map((p) => p.id))
   const listed = shown.filter((s) => !s.archivedAt)
-  const archivedChats = shown.filter((s) => !!s.archivedAt)
   const listedIds = new Set(listed.map((s) => s.id))
   const jobParent = (s: ChatSession) => (s.origin?.kind === 'job' && listedIds.has(s.origin.parentId) ? s.origin.parentId : null)
   const jobsOf = new Map<string, ChatSession[]>()
@@ -246,50 +154,28 @@ export function ChatPage() {
       arr.push(s)
     }
   }
-  const live = listed.filter((s) => !jobParent(s))
+  const { pinned, rest: live } = splitPinned(listed.filter((s) => !jobParent(s)))
   const loose = ordered(live.filter((s) => !s.projectId || !known.has(s.projectId)))
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : LOOSE)
-
-  const moveTo = async (c: ChatSession, projectId: string | null) => {
-    const p = projects.find((x) => x.id === projectId)
-    const next = await attempt(() => api.chat.update(c.id, { projectId, sortOrder: null, ...(p?.folder && !c.workspace ? { workspace: p.folder } : {}) }))
-    if (!next) return null
-    setSessions((ss) => ss.map((x) => (x.id === next.id ? next : x)))
-    setCollapsed((cs) => toggled(cs, projectId ?? LOOSE, false))
-    useApp.getState().toast(`Moved to ${p?.name ?? 'Chats'}`, 'info')
-    return next
-  }
-  const saveOrder = async (ids: string[], clear: string[] = []) => {
-    const next = await attempt(() => api.chat.reorder(ids, clear))
-    if (next) setSessions(next)
-  }
 
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; entries: MenuEntry[]; label: string } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const rename = async (c: ChatSession, title: string) => {
     setRenaming(null)
-    const t = title.trim()
-    if (!t || t === c.title) return
-    const next = await attempt(() => api.chat.update(c.id, { title: t }))
-    if (next) setSessions((ss) => ss.map((x) => (x.id === next.id ? next : x)))
-  }
-  const exportChats = async (ids: string[], name: string) => {
-    const file = await attempt(() => api.chat.exportChats(ids, name))
-    if (file) useApp.getState().toast(`Exported to ${file.split(/[\\/]/).pop()}`, 'ok')
+    await renameSession(c, title)
   }
   const chatEntries = (c: ChatSession): MenuEntry[] => {
     const here = groupOf(c) === LOOSE ? null : groupOf(c)
     return [
       { kind: 'item', label: 'Rename', icon: <PencilSimple size={15} />, run: () => setRenaming(c.id) },
+      { kind: 'item', label: c.pinnedAt ? 'Unpin' : 'Pin', icon: c.pinnedAt ? <PushPinSlash size={15} /> : <PushPin size={15} />, run: () => void pin(c.id, !c.pinnedAt) },
       {
         kind: 'sub',
         label: 'Move to project',
         icon: <FolderSimple size={15} />,
         entries: [...projects, null].map((p): MenuEntry => ({ kind: 'item', label: p?.name ?? 'No project', icon: p ? <FolderSimple size={15} weight="fill" style={{ color: p.color }} /> : <X size={13} />, checked: (p?.id ?? null) === here, run: () => void ((p?.id ?? null) !== here && moveTo(c, p?.id ?? null)) }))
       },
-      c.archivedAt
-        ? { kind: 'item', label: 'Unarchive', icon: <ArrowCounterClockwise size={15} />, run: () => void archive(c.id, false) }
-        : { kind: 'item', label: 'Archive', icon: <Archive size={15} />, hint: c.id === activeId && !isMobile ? 'Ctrl+E' : undefined, run: () => void archive(c.id, true) },
+      { kind: 'item', label: 'Archive', icon: <Archive size={15} />, hint: c.id === activeId && !isMobile ? 'Ctrl+E' : undefined, run: () => void archive(c.id, true) },
       { kind: 'item', label: 'Export chat…', icon: <Export size={15} />, run: () => void exportChats([c.id], c.title) },
       { kind: 'sep' },
       { kind: 'confirm', label: 'Delete…', icon: <Trash size={15} />, question: `“${c.title}” and its messages are deleted. This can’t be undone.`, confirmLabel: 'Delete chat', run: () => void destroy(c.id) }
@@ -302,7 +188,7 @@ export function ChatPage() {
     const placed = chats.filter((c) => c.sortOrder !== null && c.sortOrder !== undefined)
     openMenu({ x: e.clientX, y: e.clientY }, [
       { kind: 'item', label: p ? 'New chat in this project' : 'New chat', icon: <Plus size={15} />, run: () => void create(p?.id ?? null) },
-      ...(p ? [{ kind: 'item', label: 'Edit project', icon: <PencilSimple size={15} />, run: () => setEditing({ open: true, project: p }) } as MenuEntry] : []),
+      ...(p ? [{ kind: 'item', label: 'Edit project', icon: <PencilSimple size={15} />, run: () => openProjectDialog(p) } as MenuEntry] : []),
       ...(chats.length ? [{ kind: 'item', label: chats.length === 1 ? 'Export chat…' : `Export ${chats.length} chats…`, icon: <Export size={15} />, run: () => void exportChats(chats.map((c) => c.id), p?.name ?? 'Chats') } as MenuEntry] : []),
       ...(placed.length ? [{ kind: 'sep' } as MenuEntry, { kind: 'item', label: 'Sort by date', icon: <ClockCountdown size={15} />, run: () => void saveOrder([], placed.map((c) => c.id)) } as MenuEntry] : [])
     ], p?.name ?? 'Chats')
@@ -380,8 +266,6 @@ export function ChatPage() {
     window.addEventListener('pointercancel', cancel)
     window.addEventListener('keydown', key, true)
   }
-  const [archivedOpen, setArchivedOpen] = useState(() => readJson<boolean>(ARCHIVED_OPEN_KEY, false))
-  useEffect(() => writeJson(ARCHIVED_OPEN_KEY, archivedOpen), [archivedOpen])
 
   const rows = (s: ChatSession, nested: boolean) => (
     <Fragment key={s.id}>
@@ -391,8 +275,6 @@ export function ChatPage() {
   )
   const row = (s: ChatSession, nested: boolean, job = false) => {
     const on = s.id === activeId
-    const archived = !!s.archivedAt
-    const project = archived && s.projectId ? projects.find((p) => p.id === s.projectId) : undefined
     const drop = drag?.target && (drag.target.before === s.id ? 'before' : drag.target.after === s.id ? 'after' : null)
     if (renaming === s.id)
       return (
@@ -419,12 +301,12 @@ export function ChatPage() {
         aria-current={on && side ? 'true' : undefined}
         aria-haspopup="menu"
         title={s.title}
-        data-chat-row={archived || job ? undefined : s.id}
-        data-group={archived || job ? undefined : groupOf(s)}
+        data-chat-row={job || s.pinnedAt ? undefined : s.id}
+        data-group={job || s.pinnedAt ? undefined : groupOf(s)}
         onClick={() => !dragged.current && (setActiveId(s.id), setOpen(true))}
         onPointerEnter={() => prefetchChat(s.id)}
         onFocus={() => prefetchChat(s.id)}
-        onPointerDown={(e) => !job && startDrag(e, s)}
+        onPointerDown={(e) => !job && !s.pinnedAt && startDrag(e, s)}
         onContextMenu={(e) => (e.preventDefault(), openMenu({ x: e.clientX, y: e.clientY }, chatEntries(s), s.title))}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return
@@ -446,10 +328,7 @@ export function ChatPage() {
         {drop && <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-crimson-hi shadow-[0_0_10px_var(--color-crimson)]', drop === 'before' ? '-top-px' : '-bottom-px')} />}
         {job && <ArrowElbowDownRight size={12} aria-label="Background job" className="-ml-1 shrink-0 text-dim" />}
         {running.has(s.id) && <span className="animate-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-info" title="Working" />}
-        <span className={clsx('min-w-0 flex-1 truncate text-ui mobile:text-body', on && side && 'font-medium', archived && !on && 'text-dim')}>
-          {s.title}
-          {project && <span className="text-dim"> · {project.name}</span>}
-        </span>
+        <span className={clsx('min-w-0 flex-1 truncate text-ui mobile:text-body', on && side && 'font-medium')}>{s.title}</span>
         {(() => {
           const attn = attentionCountFor(runtimeApprovals, runtimeQuestions, s.id)
           return attn > 0 ? (
@@ -461,40 +340,29 @@ export function ChatPage() {
             </span>
           ) : null
         })()}
-        {archived ? (
-          <>
-            <RowAction label="Unarchive" onClick={() => void archive(s.id, false)}>
-              <ArrowCounterClockwise size={14} />
-            </RowAction>
-            <RowAction label="Delete chat" danger onClick={() => void remove(s.id)}>
-              <Trash size={14} />
-            </RowAction>
-          </>
-        ) : (
-          <RowAction label={isMobile ? 'Archive chat' : 'Archive chat (Ctrl+E)'} onClick={() => void archive(s.id, true)}>
-            <Archive size={14} />
-          </RowAction>
-        )}
+        <RowAction label={isMobile ? 'Archive chat' : 'Archive chat (Ctrl+E)'} onClick={() => void archive(s.id, true)}>
+          <Archive size={14} />
+        </RowAction>
       </div>
     )
   }
 
   return (
     <SplitRoot open={open} onBack={() => setOpen(false)}>
-      {!(side && listHidden) && (
+      {isMobile && (
       <ListPane
-        frame={!isMobile}
+        frame={false}
         width={280}
         header={
           <div className="flex gap-2">
             <div className="relative flex-1">
               <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" />
-              <Input ref={search} className="pl-7" placeholder="Filter chats" title={isMobile ? 'Filter chats' : 'Filter chats (Ctrl+Shift+F)'} aria-label="Filter chats" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setFilter(''), e.currentTarget.blur())} />
+              <Input ref={search} className="pl-7" placeholder="Filter chats" title="Filter chats" aria-label="Filter chats" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (setFilter(''), e.currentTarget.blur())} />
             </div>
             <motion.button
               whileTap={{ scale: 0.9 }}
               transition={SPRING_PRESS}
-              onClick={() => setEditing({ open: true, project: null })}
+              onClick={() => openProjectDialog(null)}
               title="New project"
               aria-label="New project"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line text-muted hover:border-line-strong hover:text-fg"
@@ -505,7 +373,7 @@ export function ChatPage() {
               whileTap={{ scale: 0.9 }}
               transition={SPRING_PRESS}
               onClick={() => void create()}
-              title={isMobile ? 'New chat' : 'New chat (Ctrl+N)'}
+              title="New chat"
               aria-label="New chat"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-crimson text-white hover:bg-crimson-hi"
             >
@@ -514,6 +382,15 @@ export function ChatPage() {
           </div>
         }
       >
+        {pinned.length > 0 && (
+          <section aria-label="Pinned">
+            <div className="flex h-7 items-center gap-1.5 px-2 text-caption font-medium text-dim">
+              <PushPin size={12} weight="fill" />
+              Pinned
+            </div>
+            {pinned.map((s) => rows(s, true))}
+          </section>
+        )}
         {projects.map((p) => {
           const chats = ordered(live.filter((s) => s.projectId === p.id))
           if (filter && !chats.length) return null
@@ -526,9 +403,9 @@ export function ChatPage() {
                 count={chats.length}
                 collapsed={isCollapsed}
                 running={chats.some((s) => running.has(s.id))}
-                onToggle={chats.length ? () => setCollapsed((c) => toggled(c, p.id)) : undefined}
+                onToggle={chats.length ? () => setCollapsedKey(p.id) : undefined}
                 onNewChat={() => void create(p.id)}
-                onEdit={() => setEditing({ open: true, project: p })}
+                onEdit={() => openProjectDialog(p)}
               />
               </div>
               <AnimatePresence initial={false}>
@@ -548,7 +425,7 @@ export function ChatPage() {
               count={loose.length}
               collapsed={!filter && collapsed.has(LOOSE)}
               running={loose.some((s) => running.has(s.id))}
-              onToggle={() => setCollapsed((c) => toggled(c, LOOSE))}
+              onToggle={() => setCollapsedKey(LOOSE)}
               onNewChat={() => void create(null)}
             />
             </div>
@@ -563,55 +440,30 @@ export function ChatPage() {
         ) : (
           loose.map((s) => rows(s, false))
         )}
-        {archivedChats.length > 0 && (
-          <div className="mt-1.5 border-t border-line pt-1.5">
-            <button
-              onClick={() => setArchivedOpen((o) => !o)}
-              aria-expanded={!!filter || archivedOpen}
-              className="flex h-8 w-full items-center gap-1.5 rounded-[8px] px-2 text-left text-ui font-medium text-dim transition-colors hover:bg-elev hover:text-muted"
-            >
-              <CaretRight size={11} className={clsx('shrink-0 transition-transform', (filter || archivedOpen) && 'rotate-90')} />
-              <Archive size={14} className="shrink-0" />
-              <span className="flex-1">Archived</span>
-              <span className="text-micro tabular-nums">{archivedChats.length}</span>
-            </button>
-            <AnimatePresence initial={false}>
-              {(!!filter || archivedOpen) && (
-                <motion.div key="archived" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 38 }} className="overflow-hidden">
-                  {archivedChats.map((s) => row(s, false))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        )}
-        {loaded && !sessions.length && !projects.length && <div className="p-4 text-center text-caption text-dim">No chats yet</div>}
+        {loaded && !listed.length && !projects.length && <div className="p-4 text-center text-caption text-dim">No chats yet</div>}
       </ListPane>
       )}
-      {menu && <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={() => setMenu(null)} />}
-      {drag && (
-        <div className="pointer-events-none fixed z-[70] flex h-8 max-w-64 -rotate-2 items-center gap-2 rounded-[8px] border border-line-strong bg-elev-2 px-3 text-ui text-fg shadow-[0_16px_40px_-10px_rgb(0_0_0/0.9)]" style={{ left: drag.x + 12, top: drag.y - 16 }}>
-          <ChatCircleDots size={13} className="shrink-0 text-dim" />
-          <span className="truncate">{drag.title}</span>
-        </div>
-      )}
+      {isMobile && menu && <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={() => setMenu(null)} />}
 
+      {isMobile && (
       <ProjectDialog
         open={editing.open}
         project={editing.project}
         from={active}
-        onClose={() => setEditing((e) => ({ ...e, open: false }))}
+        onClose={closeProjectDialog}
         onSaved={(p) => {
-          setEditing({ open: false, project: null })
+          closeProjectDialog()
           void loadProjects()
           void load()
-          setCollapsed((c) => toggled(c, p.id, false))
+          setCollapsedKey(p.id, false)
         }}
         onDeleted={() => {
-          setEditing({ open: false, project: null })
+          closeProjectDialog()
           void loadProjects()
           void load()
         }}
       />
+      )}
 
       <SplitDetail>
         {active ? (
@@ -620,20 +472,14 @@ export function ChatPage() {
             session={active}
             project={projects.find((p) => p.id === active.projectId) ?? null}
             running={running.has(active.id)}
-            listHidden={side && listHidden}
-            onToggleList={() => setListHidden((h) => !h)}
-            onChange={(s) => setSessions((ss) => ss.map((x) => (x.id === s.id ? s : x)))}
+            onChange={(s) => replaceSession(s)}
             projects={projects}
             onArchive={(on) => void archive(active.id, on)}
             onDelete={() => void remove(active.id)}
             chats={sessions}
             onOpen={(id) => (setActiveId(id), setOpen(true))}
             onNewChat={(pid) => void create(pid)}
-            onFork={(forked) => {
-              setSessions((ss) => [forked, ...ss])
-              setActiveId(forked.id)
-              setOpen(true)
-            }}
+            onFork={(forked) => prependSession(forked)}
           />
         ) : (
           <Empty icon={<Logo size={22} />} title="Start a conversation" action={<Button variant="primary" onClick={() => void create()}>New chat</Button>}>
@@ -644,4 +490,3 @@ export function ChatPage() {
     </SplitRoot>
   )
 }
-

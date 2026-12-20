@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { createContext, memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowClockwise, Books, CaretLeft, CaretRight, Check, ChatCircleDots, Copy, GitFork, NotePencil, PencilSimple } from '@phosphor-icons/react'
@@ -150,6 +150,8 @@ export const UserBubble = memo(
   (a, b) => a.message === b.message && a.fresh === b.fresh && !!a.onEdit === !!b.onEdit && !!a.onFork === !!b.onFork
 )
 
+export const OlderSwatches = createContext<ReadonlySet<string>>(new Set())
+
 export const AssistantTurn = memo(
   AssistantTurnView,
   (a, b) =>
@@ -231,6 +233,7 @@ function AssistantTurnView({
   const items = useMemo(() => groupTurn(all, lastTodoIdx, run), [all, lastTodoIdx, run])
   const traces = useMemo(() => all.flatMap((b) => (b.type === 'tool' ? [b.trace] : [])), [all])
 
+  const olderSwatches = useContext(OlderSwatches)
   const own = message.usage?.cost ?? 0
   const agents = useMemo(() => agentCost(message), [message])
 
@@ -256,7 +259,7 @@ function AssistantTurnView({
           if (block.type === 'tool' && block.trace.stageGate)
             return <StageGateCard key={block.trace.id} gate={block.trace.stageGate} actionable={!!workflow?.actionable && i === lastFlowIdx} onApprove={() => workflow?.onApprove() ?? Promise.resolve()} onRevise={() => workflow?.onRevise()} onFix={workflow?.onFix} flow={workflow?.flow} onAutoContinue={workflow?.onAutoContinue} docs={workflow?.docs} />
           if (block.type === 'tool' && block.trace.openspecStep) return <OpenSpecStepCard key={block.trace.id} trace={block.trace} fresh={fresh} />
-          if (block.type === 'tool' && block.trace.swatch && block.trace.status !== 'error') return <SwatchBlock key={block.trace.id} swatch={block.trace.swatch} />
+          if (block.type === 'tool' && block.trace.swatch && block.trace.status !== 'error') return olderSwatches.has(block.trace.id) ? null : <SwatchBlock key={block.trace.id} swatch={block.trace.swatch} />
           if (block.type === 'tool' && block.trace.subagent) return block.trace.subagent.chatId ? <BackgroundJobLine key={block.trace.id} trace={block.trace} fresh={fresh} /> : <AgentRunLine key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting} onUndo={onUndo} />
           if (block.type === 'tool') return <ToolTraceCard key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting.has(block.trace.id)} onUndo={onUndo} superseded={block.trace.name === 'todo_write' && i !== lastTodoIdx} />
           return <Markdown key={i} text={block.text} references={refs} streaming={streaming && i === lastTextIdx && i === all.length - 1} className="mb-1" />

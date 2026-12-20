@@ -3,12 +3,12 @@ import { existsSync, watch, type Dirent, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import type { EventMap } from '@shared/api'
-import type { GitBranch, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
+import type { GitBranch, GitRepo, GitStatus, GitWorktree, WorkspaceRoot } from '@shared/types'
 import type { ChatService } from '../agent/chat'
 import type { ContainerService } from '../agent/containers'
 import type { ProviderService } from '../providers/providers'
 import { inside, invalidateWorkspaceIndex, listDir, readWorkspaceFile, searchWorkspaceFiles } from './files'
-import { diffForMessage, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitSwitch, gitUnstage, repoRoot } from './git'
+import { diffForMessage, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitSwitch, gitUnstage, gitWorktrees, repoRoot } from './git'
 import type { TerminalService } from './terminals'
 
 const COMMIT_SYSTEM = `You write git commit messages. Given a diff, answer with ONLY the message:
@@ -271,13 +271,19 @@ export class PanelService {
     return gitBranches(await this.repo(sessionId, repo))
   }
 
+  async gitWorktrees(sessionId: string, repo?: string): Promise<GitWorktree[]> {
+    return gitWorktrees(await this.repo(sessionId, repo))
+  }
+
   async gitSwitch(sessionId: string, name: string, remote: boolean, repo?: string): Promise<GitStatus> {
     await gitSwitch(await this.repo(sessionId, repo), name, remote)
+    this.emit?.('panel', { type: 'files-changed', sessionId, paths: [] })
     return this.gitStatus(sessionId, repo)
   }
 
   async gitCreateBranch(sessionId: string, name: string, repo?: string): Promise<GitStatus> {
     await gitCreateBranch(await this.repo(sessionId, repo), name)
+    this.emit?.('panel', { type: 'files-changed', sessionId, paths: [] })
     return this.gitStatus(sessionId, repo)
   }
 

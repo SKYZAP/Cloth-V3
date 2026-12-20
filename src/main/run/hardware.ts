@@ -84,3 +84,22 @@ export function parseNvidiaSmi(stdout: string): Hardware['gpus'] {
 export function hardwareFrom(gpus: Hardware['gpus'], source: Hardware['source'], ramMiB = Math.round(totalmem() / 1024 / 1024), platform: NodeJS.Platform = process.platform): Hardware {
   return { gpus, ramMiB, recommendedBackend: recommendedBackend(gpus, platform), source: gpus.length ? source : 'none' }
 }
+
+function statPages(stdout: string, label: string): number | null {
+  const m = new RegExp(`${label}:\\s+(\\d+)\\.`, 'i').exec(stdout)
+  return m ? Number(m[1]) : null
+}
+
+export function parseMacVmStat(stdout: string): { usedMiB: number } | null {
+  const pageMatch = /page size of (\d+) bytes/i.exec(stdout)
+  const pageSize = pageMatch ? Number(pageMatch[1]) : 4096
+  const wired = statPages(stdout, 'Pages wired down')
+  if (wired === null || !Number.isFinite(pageSize) || pageSize <= 0) return null
+  const anonymous = statPages(stdout, 'Anonymous pages')
+  const purgeable = statPages(stdout, 'Pages purgeable') ?? 0
+  const active = statPages(stdout, 'Pages active') ?? 0
+  const compressor = statPages(stdout, 'Pages occupied by compressor') ?? 0
+  const app = anonymous !== null ? Math.max(0, anonymous - purgeable) : active
+  const usedMiB = Math.round(((app + wired + compressor) * pageSize) / 1024 / 1024)
+  return usedMiB > 0 ? { usedMiB } : null
+}

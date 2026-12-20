@@ -1,14 +1,14 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { LayoutGroup, motion } from 'motion/react'
-import { Archive, ArrowCounterClockwise, DotsThree, Books, CaretRight, Check, FileText, FolderSimple, GitBranch, GitFork, GlobeHemisphereWest, PencilSimple, TerminalWindow, Trash, X } from '@phosphor-icons/react'
+import { Archive, ArrowCounterClockwise, DotsThree, Books, CaretRight, Check, FileText, FolderSimple, GitBranch, GitFork, GlobeHemisphereWest, PencilSimple, SlidersHorizontal, TerminalWindow, Trash, X } from '@phosphor-icons/react'
 import type { Agent, Project, Skill } from '@shared/types'
 import { Tooltip } from '@/components/Tooltip'
 import { isMobile } from '@/lib/platform'
 import { AgentFace } from '@/components/AgentFace'
 import { Key } from './SendControls'
 
-export function ChatMenu({ archived, projects, projectId, onRename, onMove, onArchive, onDelete }: { archived: boolean; projects: Project[]; projectId: string | null; onRename(): void; onMove(p: Project | null): void; onArchive(on: boolean): void; onDelete(): void }) {
+export function ChatMenu({ archived, projects, projectId, onRename, onSetup, onMove, onArchive, onDelete }: { archived: boolean; projects: Project[]; projectId: string | null; onRename(): void; onSetup?(): void; onMove(p: Project | null): void; onArchive(on: boolean): void; onDelete(): void }) {
   const [open, setOpen] = useState<'menu' | 'move' | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -32,13 +32,14 @@ export function ChatMenu({ archived, projects, projectId, onRename, onMove, onAr
     <div ref={ref} className="relative shrink-0">
       <Tooltip content="More">
         <button
+          type="button"
           onClick={() => setOpen((o) => (o ? null : 'menu'))}
           aria-haspopup="menu"
           aria-expanded={!!open}
           aria-label="Chat actions"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-dim transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
         >
-          <DotsThree size={18} weight="bold" />
+          <DotsThree size={16} weight="bold" />
         </button>
       </Tooltip>
       {open && (
@@ -48,6 +49,11 @@ export function ChatMenu({ archived, projects, projectId, onRename, onMove, onAr
               <button role="menuitem" className={item} onClick={run(onRename)}>
                 <PencilSimple size={15} className="text-muted" /> Rename
               </button>
+              {onSetup && (
+                <button role="menuitem" className={item} onClick={run(onSetup)}>
+                  <SlidersHorizontal size={15} className="text-muted" /> Thread setup
+                </button>
+              )}
               <button role="menuitem" className={item} onClick={() => setOpen('move')}>
                 <FolderSimple size={15} className="text-muted" /> <span className="flex-1">Move to project</span> <CaretRight size={11} className="text-dim" />
               </button>

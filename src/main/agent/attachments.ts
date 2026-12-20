@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
@@ -84,4 +84,47 @@ export function parseFileBlock(text: string): UiAttachment | null {
   const name = /name="([^"]*)"/.exec(head)?.[1] ?? 'file'
   const chars = Number(/chars="(\d+)"/.exec(head)?.[1] ?? 0)
   return { kind: 'file', name, chars, ...(/truncated="true"/.test(head) ? { truncated: true } : {}) }
+}
+
+const MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.heic': 'image/heic',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.json': 'application/json',
+  '.md': 'text/markdown',
+  '.csv': 'text/csv'
+}
+const SKIP_DIRS = new Set(['node_modules', '.git'])
+
+export async function readPickedFiles(paths: string[], max = MAX_ATTACHMENTS): Promise<ChatAttachment[]> {
+  const files: string[] = []
+  const walk = async (path: string): Promise<void> => {
+    if (files.length >= max) return
+    const info = await stat(path)
+    if (info.isFile()) return void files.push(path)
+    if (!info.isDirectory()) return
+    const entries = (await readdir(path, { withFileTypes: true })).filter((e) => !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)).sort((a, b) => Number(a.isDirectory()) - Number(b.isDirectory()) || a.name.localeCompare(b.name))
+    for (const e of entries) await walk(join(path, e.name))
+  }
+  for (const p of paths) await walk(p)
+  const out: ChatAttachment[] = []
+  for (const path of files.slice(0, max)) {
+    const info = await stat(path)
+    if (info.size > MAX_FILE_BYTES) throw new Error(`${basename(path)} is larger than 100 MB`)
+    const ext = extname(path).toLowerCase()
+    out.push({ name: basename(path), mimeType: MIME[ext] ?? 'application/octet-stream', data: (await readFile(path)).toString('base64') })
+  }
+  return out
 }

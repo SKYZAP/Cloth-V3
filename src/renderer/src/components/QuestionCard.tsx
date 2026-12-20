@@ -45,21 +45,16 @@ export function QuestionCard({ question, onAnswer }: { question: PendingQuestion
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.18 } }}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -6, transition: { duration: 0.16 } }}
       transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-      className="mb-4 ml-11 overflow-hidden rounded-[14px] border border-crimson-line bg-panel shadow-[0_0_0_4px_rgb(220_38_69/0.06)] mobile:ml-0"
+      className="mb-4 overflow-hidden rounded-xl border border-line bg-elev"
     >
-      <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">
-        <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg bg-elev-2 text-muted">
-          <ChatCircleDots size={15} weight="fill" />
-        </span>
-        <span className="flex-1 text-ui font-semibold">Question for you</span>
-        <span className="flex items-center gap-1 rounded-full bg-crimson-soft px-2 py-0.5 text-micro font-medium text-crimson-text">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-crimson-hi" />
-          waiting for your answer
-        </span>
+      <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
+        <ChatCircleDots size={14} className="shrink-0 text-warn" />
+        <span className="flex-1 text-caption font-medium text-warn">Question for you</span>
+        <span className="font-mono text-micro text-dim">Waiting</span>
       </div>
       <div className="space-y-3 p-3">
         <div className="selectable whitespace-pre-wrap text-body leading-relaxed text-fg">{question.question}</div>

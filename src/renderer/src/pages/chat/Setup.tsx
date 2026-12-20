@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowSquareOut, Books, CaretLeft, CaretRight, FolderSimple, Gauge, MagnifyingGlass, Monitor, NotePencil, PlugsConnected, Robot, Sparkle, Wrench, X, type Icon as PhosphorIcon } from '@phosphor-icons/react'
+import { ArrowSquareOut, CaretLeft, CaretRight, FolderSimple, Gauge, MagnifyingGlass, Monitor, NotePencil, Robot, X } from '@phosphor-icons/react'
 import { contextIsGuess, type Agent, type AgentSetup, type ChatSession, type ChatSetup, type McpClientStatus, type Project, type SkillMode } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { pickedServers, withServer } from '@shared/mcp-select'
@@ -9,6 +9,7 @@ import { Segmented } from './StatusLine'
 import { filterOnOff, firstSentence, matches, nothingMatches, onOffCounts, serverMatches, type OnOff } from './setupFilter'
 import { takeSetupSection, useSetupNav, type SetupSection } from './setupNav'
 import { ContextSlider } from '@/components/ContextSlider'
+import { agentInitials, BentoTile, Caption, Legend, Toggle } from './SetupCards'
 
 export type Target = Pick<AgentSetup, 'skillsEnabled' | 'skillsOff' | 'skillsAlways' | 'webEnabled' | 'customTools' | 'subagents' | 'codeIntel' | 'imagesEnabled' | 'knowledgeEnabled' | 'collectionIds' | 'mcpServers' | 'disabledTools'>
 export type Update = (p: Partial<AgentSetup>) => Promise<void>
@@ -19,14 +20,14 @@ export const AGENT_KEYS: (keyof AgentSetup)[] = ['skillsEnabled', 'skillsOff', '
 const PART = { servers: '#6cb2ec', builtin: '#bdbdc5', skills: '#c9a3f5', knowledge: '#5ccb89' }
 
 type FlagKey = 'webEnabled' | 'subagents' | 'imagesEnabled' | 'codeIntel' | 'customTools'
-interface Group {
+interface ToolGroup {
   id: string
   label: string
   names?: string[]
   flag?: FlagKey
   note?: string
 }
-const GROUPS: Group[] = [
+const GROUPS: ToolGroup[] = [
   { id: 'files', label: 'Files', names: ['read', 'ls', 'find', 'grep', 'ast_grep', 'write', 'edit', 'ast_edit', 'read_file', 'list_dir'] },
   { id: 'shell', label: 'Commands', names: ['bash', 'powershell', 'shell_output', 'shell_stop', 'terminal_read'] },
   { id: 'code', label: 'Code intelligence', names: ['lsp'], flag: 'codeIntel' },
@@ -194,162 +195,209 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
         : `${externalOn} tool${externalOn === 1 ? '' : 's'} from ${serversOn} server${serversOn === 1 ? '' : 's'}`
   const instructions = session.systemPrompt.trim().split('\n')[0]
   const contextValue = session.contextLimit ? `${tokensLabel(session.contextLimit)}, set for all chats` : modelWindow ? `${tokensLabel(modelWindow)}, the model’s` : 'The model’s'
-  return (
-    <div ref={root} className="h-full overflow-y-auto">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-3">
-        <button
-          onClick={() => setView('agent')}
-          aria-label={`Agent: ${agent ? agent.name : 'Default'}${changed ? ', changed in this chat' : ''}`}
-          className="flex items-center gap-2.5 rounded-xl border border-line p-2.5 text-left transition-colors hover:border-line-strong hover:bg-elev"
-        >
-          {agent ? (
-            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-agent-soft text-caption font-semibold text-agent">
-              {agentInitials(agent.name)}
-            </span>
-          ) : (
-            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-crimson-soft text-crimson-text">
-              <Robot size={16} weight="fill" />
-            </span>
-          )}
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-ui font-semibold text-fg">{agent ? agent.name : 'Default'}</span>
-            <span className="block truncate text-caption text-dim">{agent ? (changed ? 'Changed in this chat' : agent.purpose || 'Saved agent') : 'Cloth’s assistant with this chat’s own setup'}</span>
-          </span>
-          <CaretRight size={12} className="shrink-0 text-dim" />
-        </button>
+  const overheadPct = modelWindow || session.contextLimit ? Math.min(100, Math.round((total / (session.contextLimit ?? modelWindow ?? 200_000)) * 1000) / 10) : 0
 
-        <div
-          className={clsx(
-            'flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-caption',
-            session.agentId ? 'border-agent/25 bg-agent-soft/40 text-muted' : 'border-line bg-elev/60 text-muted'
-          )}
-        >
-          <span
+  return (
+    <div ref={root} className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
+          <button
+            type="button"
+            onClick={() => setView('agent')}
+            aria-label={`Agent: ${agent ? agent.name : 'Default'}${changed ? ', changed in this chat' : ''}`}
+            className="flex items-center gap-2.5 rounded-xl border border-line bg-elev/60 p-2.5 text-left transition-colors hover:border-line-strong hover:bg-elev focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+          >
+            {agent ? (
+              <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-agent-soft text-caption font-semibold text-agent">
+                {agentInitials(agent.name)}
+              </span>
+            ) : (
+              <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-crimson-soft text-crimson-text">
+                <Robot size={15} weight="fill" />
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-ui font-semibold text-fg">{agent ? agent.name : 'Default'}</span>
+              <span className="block truncate text-[11px] text-dim">{agent ? (changed ? 'Changed in this chat' : agent.purpose || 'Saved agent') : 'Coding Agent Profile'}</span>
+            </span>
+            <CaretRight size={12} className="shrink-0 text-dim" />
+          </button>
+
+          <div
             className={clsx(
-              'shrink-0 rounded-full px-1.5 py-0.5 text-micro font-medium',
-              session.agentId ? 'bg-agent-soft text-agent' : 'bg-elev-2 text-fg'
+              'flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-caption',
+              session.agentId ? 'border-agent/25 bg-agent-soft/40 text-muted' : 'border-line bg-elev/60 text-muted'
             )}
           >
-            This chat only
-          </span>
-          <span className="min-w-0 flex-1 truncate text-dim">
-            {session.agentId ? 'Agent chat — stays local.' : 'Changes apply only here.'}
-          </span>
-          {!session.agentId && (
+            <span
+              className={clsx(
+                'shrink-0 rounded-full px-1.5 py-0.5 text-micro font-medium',
+                session.agentId ? 'bg-agent-soft text-agent' : 'bg-elev-2 text-fg'
+              )}
+            >
+              This chat only
+            </span>
+            <span className="min-w-0 flex-1 truncate text-dim">
+              {session.agentId ? 'Agent chat — stays local.' : 'Changes apply only here.'}
+            </span>
+            {!session.agentId && (
+              <button
+                type="button"
+                disabled={savingDefault}
+                onClick={async () => {
+                  setSavingDefault(true)
+                  try {
+                    await attempt(() => api.chat.saveAsDefault(session.id), 'Saved as default for default chats')
+                  } finally {
+                    setSavingDefault(false)
+                  }
+                }}
+                className="shrink-0 rounded-md border border-line-strong bg-bg px-2 py-0.5 text-micro font-medium text-fg transition-colors hover:border-crimson-line hover:text-crimson-hi disabled:opacity-50"
+              >
+                {savingDefault ? 'Saving…' : 'Save as default'}
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={savingDefault}
-              onClick={async () => {
-                setSavingDefault(true)
-                try {
-                  await attempt(() => api.chat.saveAsDefault(session.id), 'Saved as default for default chats')
-                } finally {
-                  setSavingDefault(false)
-                }
-              }}
-              className="shrink-0 rounded-md border border-line-strong bg-bg px-2 py-0.5 text-micro font-medium text-fg transition-colors hover:border-crimson-line hover:text-crimson-hi disabled:opacity-50"
+              onClick={() => setView('instructions')}
+              className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-line bg-elev p-2.5 text-left transition-colors hover:border-line-strong hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
             >
-              {savingDefault ? 'Saving…' : 'Save as default'}
+              <div className="flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-fg">
+                  <NotePencil size={13} className="text-muted" aria-hidden="true" />
+                  Instructions
+                </span>
+              </div>
+              <div className="line-clamp-2 text-[11px] leading-snug text-dim">{instructions || 'None'}</div>
             </button>
-          )}
-        </div>
 
-        <Group>
-          <SetupRow icon={NotePencil} label="Instructions" sub={instructions || 'None'} onOpen={() => setView('instructions')} />
-          <SetupRow icon={Gauge} label="Context window" sub={contextValue} onOpen={() => setView('context')} />
-        </Group>
-
-        <Caption>What the chat can use</Caption>
-        <Group>
-          <SetupRow icon={Books} label="Knowledge" sub={selected.length ? `${selected.length} collection${selected.length === 1 ? '' : 's'} on` : 'Off'} meta={cost(parts.knowledge)} on={selected.length > 0} onOpen={() => setView('knowledge')} />
-          <SetupRow icon={Sparkle} label="Skills" sub={`${skillsOn.length} on · ${session.skillsEnabled ? 'the agent picks Auto skills' : 'picked by you only'}`} meta={cost(parts.skills)} on={skillsOn.length > 0} onOpen={() => setView('skills')} />
-          <SetupRow icon={Wrench} label="Tools" sub={`${builtinOn} of ${builtin.length} on`} meta={cost(parts.builtin)} on={builtinOn > 0} onOpen={() => setView('tools')} />
-          <SetupRow icon={PlugsConnected} label="MCP" sub={mcpSub} meta={cost(parts.servers)} on={serversOn > 0} onOpen={() => setView('mcp')} />
-          {computerSupported && <SetupToggle icon={Monitor} label="Computer Use" sub="Screen, mouse and keyboard" on={session.computerUse} onChange={() => void update({ computerUse: !session.computerUse })} />}
-          <SetupToggle icon={Robot} label="Automatic reasoning levels" sub="Each subagent job gets the reasoning level it needs" on={session.autoTiers} onChange={() => void update({ autoTiers: !session.autoTiers })} />
-        </Group>
-
-        <div className="grid gap-2" role="group" aria-label="Added to each request">
-          <Caption aside={setup ? `${k(total)} tokens` : '…'}>Added to each request</Caption>
-          <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-elev-2" aria-hidden="true">
-            {(Object.keys(PART) as (keyof typeof PART)[]).map((p) => (total ? <span key={p} style={{ width: `${(parts[p] / total) * 100}%`, background: PART[p] }} className="h-full transition-[width] duration-300" /> : null))}
+            <button
+              type="button"
+              onClick={() => setView('context')}
+              className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-line bg-elev p-2.5 text-left transition-colors hover:border-line-strong hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-fg">
+                  <Gauge size={13} className="text-muted" aria-hidden="true" />
+                  Context
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-fg">{tokensLabel(session.contextLimit ?? modelWindow ?? 32_768)}</span>
+              </div>
+              <div className="truncate text-[11px] text-dim">{contextValue}</div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.07]" aria-hidden="true">
+                <div className="h-full rounded-full bg-agent" style={{ width: `${Math.min(100, overheadPct * 3)}%` }} />
+              </div>
+            </button>
           </div>
-          <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-x-3 gap-y-1 text-caption text-muted">
-            {(
-              [
-                ['servers', 'MCP servers'],
-                ['builtin', 'Built-in tools'],
-                ['skills', 'Skills'],
-                ['knowledge', 'Knowledge']
-              ] as const
-            ).map(([p, label]) => (
-              <Legend key={p} color={PART[p]} label={label} value={k(parts[p])} />
-            ))}
+
+          <Caption>What the chat can use</Caption>
+
+          <div className="grid grid-cols-2 gap-2">
+            <BentoTile
+              dot={PART.knowledge}
+              label="Knowledge"
+              count={selected.length ? `${selected.length} coll.` : 'Off'}
+              meta={cost(parts.knowledge)}
+              on={session.knowledgeEnabled && selected.length > 0}
+              toggle={{
+                on: session.knowledgeEnabled,
+                onChange: () => void update({ knowledgeEnabled: !session.knowledgeEnabled }),
+                label: 'Toggle Knowledge'
+              }}
+              onOpen={() => setView('knowledge')}
+            />
+            <BentoTile
+              dot={PART.skills}
+              label="Skills"
+              count={`${skillsOn.length} on`}
+              meta={cost(parts.skills)}
+              on={skillsOn.length > 0}
+              toggle={{
+                on: session.skillsEnabled,
+                onChange: () => void update({ skillsEnabled: !session.skillsEnabled }),
+                label: 'Toggle Auto Skills'
+              }}
+              onOpen={() => setView('skills')}
+            />
+            <BentoTile
+              dot="#ef3d5c"
+              label="Tools"
+              count={`${builtinOn}/${builtin.length}`}
+              meta={cost(parts.builtin)}
+              on={builtinOn > 0}
+              onOpen={() => setView('tools')}
+            />
+            <BentoTile
+              dot={PART.servers}
+              label="MCP"
+              count={mcpSub}
+              meta={cost(parts.servers)}
+              on={serversOn > 0}
+              toggle={
+                configs.length
+                  ? {
+                      on: serversOn > 0,
+                      onChange: () =>
+                        void update({
+                          mcpServers: serversOn > 0 ? [] : configs.map((c) => c.id)
+                        }),
+                      label: 'Toggle MCP servers'
+                    }
+                  : undefined
+              }
+              onOpen={() => setView('mcp')}
+            />
+          </div>
+
+          <div className={clsx('grid gap-2', computerSupported ? 'grid-cols-2' : 'grid-cols-1')}>
+            {computerSupported && (
+              <div className="flex flex-col justify-between gap-1.5 rounded-xl border border-line bg-elev p-2.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-fg">
+                    <Monitor size={13} className="text-muted" aria-hidden="true" />
+                    Computer Use
+                  </span>
+                  <Toggle on={session.computerUse} onChange={() => void update({ computerUse: !session.computerUse })} label="Computer Use" />
+                </div>
+                <div className="truncate text-[10.5px] text-dim">{session.computerUse ? 'GUI control active' : 'Sandboxed off'}</div>
+              </div>
+            )}
+            <div className="flex flex-col justify-between gap-1.5 rounded-xl border border-line bg-elev p-2.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-fg">
+                  <Robot size={13} className="text-muted" aria-hidden="true" />
+                  Auto reasoning
+                </span>
+                <Toggle on={session.autoTiers} onChange={() => void update({ autoTiers: !session.autoTiers })} label="Automatic reasoning levels" />
+              </div>
+              <div className="truncate text-[10.5px] text-dim">{session.autoTiers ? 'Adaptive per subagent' : 'Fixed model tier'}</div>
+            </div>
           </div>
         </div>
       </div>
+
+      <div className="grid shrink-0 gap-2 border-t border-line-strong bg-panel p-3" role="group" aria-label="Added to each request">
+        <Caption aside={setup ? `${k(total)} tokens` : '…'}>Added to each request</Caption>
+        <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-elev-2" aria-hidden="true">
+          {(Object.keys(PART) as (keyof typeof PART)[]).map((p) => (total ? <span key={p} style={{ width: `${(parts[p] / total) * 100}%`, background: PART[p] }} className="h-full transition-[width] duration-300" /> : null))}
+        </div>
+        <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-x-3 gap-y-1 text-caption text-muted">
+          {(
+            [
+              ['servers', 'MCP servers'],
+              ['builtin', 'Built-in tools'],
+              ['skills', 'Skills'],
+              ['knowledge', 'Knowledge']
+            ] as const
+          ).map(([p, label]) => (
+            <Legend key={p} color={PART[p]} label={label} value={k(parts[p])} />
+          ))}
+        </div>
+      </div>
     </div>
-  )
-}
-
-const agentInitials = (name: string) =>
-  name
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase()
-
-function Group({ children }: { children: ReactNode }) {
-  return <div className="overflow-hidden rounded-xl border border-line [&>*+*]:border-t [&>*+*]:border-line">{children}</div>
-}
-
-function Caption({ children, aside }: { children: ReactNode; aside?: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-2 px-0.5 text-micro font-semibold uppercase tracking-[0.07em] text-dim">
-      <span>{children}</span>
-      {aside && <b className="font-mono text-caption font-medium normal-case tracking-normal tabular-nums text-muted">{aside}</b>}
-    </div>
-  )
-}
-
-function SetupRow({ icon: Icon, label, sub, meta, on, onOpen }: { icon: PhosphorIcon; label: string; sub: string; meta?: string; on?: boolean; onOpen(): void }) {
-  return (
-    <button onClick={onOpen} aria-label={`${label}: ${sub}${meta ? `, adds about ${meta.slice(1)} tokens` : ''}`} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-elev">
-      <Icon size={16} className={clsx('shrink-0', on ? 'text-muted' : 'text-dim')} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-ui font-medium text-fg">{label}</span>
-        <span className="block truncate text-caption text-dim">{sub}</span>
-      </span>
-      {meta && <span className="shrink-0 font-mono text-caption tabular-nums text-muted">{meta}</span>}
-      <CaretRight size={12} className="shrink-0 text-dim" />
-    </button>
-  )
-}
-
-function SetupToggle({ icon: Icon, label, sub, on, onChange }: { icon: PhosphorIcon; label: string; sub: string; on: boolean; onChange(): void }) {
-  return (
-    <div className="flex items-center gap-2.5 px-3 py-2.5">
-      <Icon size={16} className={clsx('shrink-0', on ? 'text-muted' : 'text-dim')} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-ui font-medium text-fg">{label}</span>
-        <span className="block truncate text-caption text-dim">{sub}</span>
-      </span>
-      <Toggle on={on} onChange={onChange} label={label} />
-    </div>
-  )
-}
-
-function Legend({ color, label, value }: { color: string; label: string; value: string }) {
-  return (
-    <>
-      <span className="flex min-w-0 items-center gap-1.5 truncate">
-        <i className="h-[7px] w-[7px] shrink-0 rounded-[2px]" style={{ background: color }} />
-        {label}
-      </span>
-      <b className="text-right font-mono text-micro font-normal tabular-nums text-dim">{value}</b>
-    </>
   )
 }
 
@@ -490,25 +538,6 @@ function OnOffChips({ value, onChange, counts }: { value: OnOff; onChange(v: OnO
         { value: 'off', label: 'Off', count: counts.off }
       ]}
     />
-  )
-}
-
-function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange(): void; label: string; disabled?: boolean }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={(e) => {
-        e.stopPropagation()
-        onChange()
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
-      className={clsx('relative h-[18px] w-8 shrink-0 rounded-full transition-colors disabled:opacity-40', on ? 'bg-crimson' : 'bg-line-strong')}
-    >
-      <span className={clsx('absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all', on ? 'left-[16px]' : 'left-[2px]')} />
-    </button>
   )
 }
 

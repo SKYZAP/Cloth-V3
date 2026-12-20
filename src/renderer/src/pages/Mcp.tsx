@@ -40,7 +40,6 @@ export function McpPage() {
 
   const calls = useMemo(() => [...(status?.recent ?? []).map((c) => ({ ...c, direction: 'in' as const })), ...outCalls].sort((a, b) => b.at - a.at).slice(0, 60), [status?.recent, outCalls])
   const select = useCallback((id: string | null) => setSelected(id), [])
-  if (!status || !settings) return null
 
   const openAdd = (tab: AddTab = 'registry', s?: AddSeed) => {
     setAddTab(tab)
@@ -59,33 +58,34 @@ export function McpPage() {
   const empty = servers.configs.length === 0
 
   return (
-    <div className="relative flex h-full flex-col">
-      <div className="mx-auto flex min-h-0 w-[calc(100%-48px)] max-w-[2200px] flex-1 flex-col gap-4 pt-6 mobile:w-[calc(100%-24px)] mobile:pt-4">
-        <ExtensionsHeader
-          view={section}
-          action={
-            section === 'servers' && (
-              <Button variant="primary" icon={<Plus size={13} />} onClick={() => openAdd()} data-focus-key="add">
-                Add server
-              </Button>
-            )
-          }
-        />
-
-        {section === 'activity' ? (
-          <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+    <div className="relative flex h-full flex-col bg-bg">
+      <ExtensionsHeader
+        view={section}
+        action={
+          section === 'servers' && (
+            <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => openAdd()} data-focus-key="add">
+              Add server
+            </Button>
+          )
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
+        <div className="mx-auto flex h-full max-w-5xl flex-col gap-4">
+          {section === 'activity' ? (
             <Activity calls={calls} />
-          </div>
-        ) : empty ? (
-          <ServersEmpty servers={servers} onOpen={openAdd} onAdded={added} side={<ShareCard status={status} setStatus={setStatus} foldByDefault={false} />} />
-        ) : (
-          <ServerBoard servers={servers} selected={selected} onSelect={select} top={<ShareCard status={status} setStatus={setStatus} foldByDefault />} />
-        )}
+          ) : status && settings ? (
+            empty ? (
+              <ServersEmpty servers={servers} onOpen={openAdd} onAdded={added} side={<ShareCard status={status} setStatus={setStatus} foldByDefault={false} />} />
+            ) : (
+              <ServerBoard servers={servers} selected={selected} onSelect={select} top={<ShareCard status={status} setStatus={setStatus} foldByDefault />} />
+            )
+          ) : null}
+        </div>
       </div>
 
       <AddServers open={adding} tab={addTab} onTab={setAddTab} onClose={closeAdd} servers={servers} onAdded={added} seed={seed} />
 
-      {status.error && <PortProblem status={status} setStatus={setStatus} onUsePort={(p) => void updateSettings({ mcpPort: p })} />}
+      {status?.error && <PortProblem status={status} setStatus={setStatus} onUsePort={(p) => void updateSettings({ mcpPort: p })} />}
     </div>
   )
 }

@@ -1,11 +1,12 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowCounterClockwise, Brain, CaretRight, CircleNotch, Wrench } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Brain, CaretRight, Check, CircleNotch, FileText, WarningCircle, Wrench } from '@phosphor-icons/react'
 import type { ToolTrace, UiBlock } from '@shared/types'
 import { duration, formatCost, formatTokens } from '@/lib/format'
 import { activityStats, changedFiles } from '@/lib/activity'
 import { blocksKey, startOf, useSince } from '@/lib/since'
+import { useHarness } from '@/lib/harness'
 import { describeTools, ICONS, liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
@@ -46,12 +47,15 @@ export const ActivityGroup = memo(function ActivityGroup({
   awaiting: Set<string>
   onUndo?(toolCallId: string): Promise<void>
 }) {
-  const [open, setOpen] = useState(false)
+  const density = useHarness((s) => s.density)
+  const [openOverride, setOpenOverride] = useState<boolean | null>(null)
   const [rows, setRows] = useState<Set<string>>(new Set())
   const traces = useMemo(() => blocks.flatMap((b) => (b.type === 'tool' ? [b.trace] : [])), [blocks])
   const stats = useMemo(() => activityStats(traces), [traces])
   const waiting = traces.some((t) => awaiting.has(t.id))
-  const shown = open || waiting
+  const defaultOpen = density === 'verbose'
+  const shown = waiting || (openOverride !== null ? openOverride : defaultOpen)
+  const setOpen = (next: boolean) => setOpenOverride(next)
   const toggleRow = (id: string) =>
     setRows((cur) => {
       const next = new Set(cur)
@@ -59,23 +63,25 @@ export const ActivityGroup = memo(function ActivityGroup({
       return next
     })
 
-  const caret = (
-    <motion.span animate={{ rotate: shown ? 90 : 0 }} transition={{ duration: 0.18, ease: EASE }} className="flex shrink-0">
+  const chevron = (
+    <motion.span animate={{ rotate: shown ? 90 : 0 }} transition={{ duration: 0.18, ease: EASE }} className="flex shrink-0 text-dim">
       <CaretRight size={11} />
     </motion.span>
   )
+  const failed = traces.some((t) => t.status === 'error')
 
   return (
     <motion.div initial={fresh ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 28 }} className="mb-3.5 mt-0.5">
       {live ? (
-        <LiveLine blocks={blocks} start={startOf(traces)} open={shown} onToggle={() => setOpen(!open)} />
+        <LiveLine blocks={blocks} start={startOf(traces)} open={shown} onToggle={() => setOpen(!shown)} />
       ) : (
         <button
-          onClick={() => setOpen(!open)}
+          type="button"
+          onClick={() => setOpen(!shown)}
           aria-expanded={shown}
-          className="-ml-1 inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-[3px] text-left text-ui text-dim transition-colors hover:bg-panel hover:text-muted"
+          className="group -ml-2 inline-flex max-w-full items-center gap-2 rounded-lg border border-transparent px-2 py-1 text-left text-caption text-dim transition-colors hover:border-line hover:bg-panel hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
         >
-          {caret}
+          {failed ? <WarningCircle size={13} className="shrink-0 text-danger-hi" /> : <Check size={12} weight="bold" className="shrink-0 text-ok" />}
           <span className="min-w-0 truncate">
             {!traces.length ? (
               'Thought it through'
@@ -90,24 +96,25 @@ export const ActivityGroup = memo(function ActivityGroup({
             )}
           </span>
           {stats.changed && (
-            <span className="shrink-0 font-mono text-caption">
-              <span className="text-ok">+{stats.added}</span> <span className="text-danger-hi">-{stats.removed}</span>
+            <span className="shrink-0 font-mono text-caption tabular-nums">
+              <span className="text-ok">+{stats.added}</span> <span className="text-danger">-{stats.removed}</span>
             </span>
           )}
+          {chevron}
         </button>
       )}
       <AnimatePresence initial={false}>
         {shown && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25, ease: EASE }} className="overflow-hidden">
-            <div className="my-1.5 ml-1.5 border-l border-line pl-4">
+            <div className="mt-1.5 space-y-0.5 rounded-[10px] border border-line bg-panel p-1.5">
               {blocks.map((b, i) =>
                 b.type === 'thinking' ? (
                   <ThinkingRow key={`think:${i}`} text={b.text} />
                 ) : b.type === 'tool' ? (
-                  <div key={b.trace.id}>
-                    <ToolRow trace={b.trace} open={rows.has(b.trace.id)} awaiting={awaiting.has(b.trace.id)} onToggle={() => toggleRow(b.trace.id)} />
-                    {rows.has(b.trace.id) && (
-                      <div className="mb-2 ml-[26px] [&>div]:mb-0">
+                  <div key={b.trace.id} className={clsx('rounded-md', (density === 'verbose' || rows.has(b.trace.id)) && 'bg-bg/45')}>
+                    <ToolRow trace={b.trace} open={density === 'verbose' || rows.has(b.trace.id)} awaiting={awaiting.has(b.trace.id)} onToggle={() => toggleRow(b.trace.id)} />
+                    {(density === 'verbose' || rows.has(b.trace.id)) && (
+                      <div className="px-2 pb-1.5 pt-0.5 [&>div]:mb-0">
                         <ToolTraceCard trace={b.trace} awaiting={awaiting.has(b.trace.id)} onUndo={onUndo} compact defaultOpen />
                       </div>
                     )}
@@ -160,8 +167,8 @@ export function ThinkingRow({ text: raw }: { text: string }) {
     setFull(!full)
   }
   return (
-    <div className="-ml-1.5 grid grid-cols-[16px_minmax(0,1fr)] gap-2.5 px-1.5 py-1 text-ui">
-      <span className="mt-[4px] flex text-dim">
+    <div className="flex items-start gap-2 rounded-md px-2 py-1.5 text-caption transition-colors hover:bg-elev/60">
+      <span className="mt-0.5 flex shrink-0 text-dim">
         <Brain size={13} />
       </span>
       <div
@@ -175,7 +182,7 @@ export function ThinkingRow({ text: raw }: { text: string }) {
             setFull(!full)
           }
         }}
-        className={clsx('selectable cursor-pointer whitespace-pre-wrap italic text-dim', !full && 'line-clamp-2')}
+        className={clsx('selectable min-w-0 flex-1 cursor-pointer whitespace-pre-wrap italic text-dim', !full && 'line-clamp-2')}
       >
         {text}
       </div>
@@ -189,25 +196,26 @@ export const ToolRow = memo(function ToolRow({ trace, open, awaiting, onToggle }
   const failed = trace.status === 'error'
   return (
     <button
+      type="button"
       onClick={onToggle}
       aria-expanded={open}
-      className={clsx('-ml-1.5 grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-baseline gap-2.5 rounded-[7px] px-1.5 py-1 text-left text-ui text-muted transition-colors hover:bg-panel', open && 'bg-panel')}
+      className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-caption text-muted transition-colors hover:bg-elev/60', open && 'text-fg')}
     >
-      <span className={clsx('flex self-center', failed ? 'text-danger-hi' : 'text-dim')}>
+      <span className={clsx('flex shrink-0', failed ? 'text-danger-hi' : 'text-dim')}>
         <Icon size={13} />
       </span>
-      <span className="min-w-0 truncate">
-        <span className="font-medium text-fg">{verb}</span> <span className="font-mono text-caption text-dim">{target}</span>
-      </span>
+      <span className="shrink-0 font-medium text-fg">{verb}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-dim">{target}</span>
       {awaiting ? (
-        <span className="self-center rounded-full bg-warn/10 px-2 py-px text-micro text-warn">{trace.name === 'ask_user' ? 'waiting for you' : 'awaiting approval'}</span>
+        <span className="shrink-0 rounded-full bg-warn/10 px-2 py-px text-micro text-warn">{trace.name === 'ask_user' ? 'waiting for you' : 'awaiting approval'}</span>
       ) : trace.status === 'running' ? (
-        <CircleNotch size={12} className="self-center animate-spin text-dim motion-reduce:animate-none" />
+        <CircleNotch size={12} className="shrink-0 animate-spin text-dim motion-reduce:animate-none" />
       ) : (
-        <span className={clsx('font-mono text-caption', failed ? 'text-danger-hi' : 'text-dim')}>
+        <span className={clsx('shrink-0 font-mono tabular-nums', failed ? 'text-danger-hi' : 'text-dim')}>
           {failed ? `failed${trace.durationMs !== null ? ` · ${duration(trace.durationMs)}` : ''}` : duration(trace.durationMs)}
         </span>
       )}
+      <CaretRight size={11} className={clsx('shrink-0 text-dim transition-transform duration-150', open && 'rotate-90')} aria-hidden="true" />
     </button>
   )
 })
@@ -226,13 +234,13 @@ export const ChangedFiles = memo(function ChangedFiles({ traces, onUndo }: { tra
     }
   }
   return (
-    <div className="mb-2.5 mt-1.5 overflow-hidden rounded-[12px] border border-line">
-      <div className="flex items-center gap-2.5 border-b border-line px-3 py-2 text-ui text-dim">
-        <b className="font-semibold text-fg">
+    <div className="my-2.5 space-y-1.5">
+      <div className="flex items-center gap-2 px-0.5 text-caption text-dim">
+        <span className="tabular-nums font-medium text-muted">
           {files.length} {files.length === 1 ? 'file' : 'files'} changed
-        </b>
-        <span className="font-mono text-ok">+{added}</span>
-        <span className="font-mono text-danger-hi">-{removed}</span>
+        </span>
+        <span className="font-mono tabular-nums text-ok">+{added}</span>
+        <span className="font-mono tabular-nums text-danger">-{removed}</span>
         {onUndo && undoable.length > 0 ? (
           <button
             disabled={busy}
@@ -247,16 +255,27 @@ export const ChangedFiles = memo(function ChangedFiles({ traces, onUndo }: { tra
           !undoable.length && <span className="ml-auto text-caption text-dim">undone</span>
         )}
       </div>
-      {files.map((f, i) => (
-        <div key={f.path} className={clsx('flex items-center gap-2.5 px-3 py-[7px] text-ui', i > 0 && 'border-t border-line', f.undone && 'line-through opacity-50')}>
-          <span className="min-w-0 truncate font-mono text-caption" title={f.path}>
-            {f.path}
-          </span>
-          <span className="ml-auto shrink-0 font-mono text-caption">
-            <span className="text-ok">+{f.added}</span> <span className="text-danger-hi">-{f.removed}</span>
-          </span>
-        </div>
-      ))}
+      <div className="space-y-1">
+        {files.map((f) => (
+          <button
+            key={f.path}
+            type="button"
+            onClick={() => useHarness.getState().requestToggleInspector('git')}
+            className={clsx(
+              'flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-elev px-3 py-2 text-left transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+              f.undone && 'line-through opacity-50'
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2 font-mono text-caption text-fg">
+              <FileText size={13} className="shrink-0 text-dim" aria-hidden="true" />
+              <span className="truncate" title={f.path}>{f.path}</span>
+            </span>
+            <span className="shrink-0 font-mono text-caption tabular-nums">
+              <span className="text-ok">+{f.added}</span> <span className="text-danger">-{f.removed}</span>
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   )
 })

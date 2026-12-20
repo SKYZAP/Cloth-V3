@@ -1,4 +1,4 @@
-import type { SubagentRun, TodoItem, ToolTrace, UiBlock } from '@shared/types'
+import { isMcpTool, type SubagentRun, type TodoItem, type ToolTrace, type UiBlock, type UiMessage } from '@shared/types'
 
 export type TurnItem = { kind: 'block'; i: number } | { kind: 'group'; key: string; indices: number[] } | { kind: 'run'; key: string; plan: RunPlan }
 
@@ -165,4 +165,36 @@ export function runState(trace: Pick<ToolTrace, 'status'> & { subagent?: Pick<Su
   if (trace.subagent?.running || trace.status === 'running') return 'running'
   const o = trace.subagent?.outcome
   return o === 'partial' ? 'partial' : o === 'blocked' ? 'blocked' : 'done'
+}
+
+export function olderSwatchTraces(messages: UiMessage[]): Set<string> {
+  const latest = new Map<string, string>()
+  const older = new Set<string>()
+  for (const m of messages)
+    for (const b of m.blocks) {
+      if (b.type !== 'tool' || !b.trace.swatch || b.trace.status === 'error') continue
+      const prev = latest.get(b.trace.swatch.id)
+      if (prev) older.add(prev)
+      latest.set(b.trace.swatch.id, b.trace.id)
+    }
+  return older
+}
+
+export interface BackgroundTask {
+  id: string
+  label: string
+  status: ToolTrace['status']
+  hasRun: boolean
+}
+
+export function backgroundTasks(messages: UiMessage[]): BackgroundTask[] {
+  const out: BackgroundTask[] = []
+  for (const m of messages) {
+    if (m.role !== 'assistant') continue
+    for (const b of m.blocks) {
+      if (b.type !== 'tool' || b.trace.name === 'todo_write' || isMcpTool(b.trace.name)) continue
+      out.push({ id: b.trace.id, label: b.trace.subagent?.description || b.trace.name, status: b.trace.status, hasRun: !!b.trace.subagent })
+    }
+  }
+  return out.reverse()
 }

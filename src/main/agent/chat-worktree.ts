@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import type { ChatWorktree, PlanFileChange, WorktreeFinish, WorktreeStatus } from '@shared/types'
-import { git } from '../panel/git'
+import { join, relative } from 'node:path'
+import type { ChatSession, ChatWorktree, PlanFileChange, WorktreeFinish, WorktreeStatus } from '@shared/types'
+import { git, gitWorktrees, repoRoot } from '../panel/git'
 import type { Ctx } from '../core/context'
-import { createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, sweepLeftovers, type WorkerTree } from './worktrees'
+import { canonicalPath, createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, sweepLeftovers, type WorkerTree } from './worktrees'
 import type { ChatService } from './chat'
 import { warned } from '@shared/failures'
 
@@ -42,6 +42,27 @@ export class ChatWorktrees {
     this.chat.update(id, { workspace: t.workspace, worktree })
     this.changed(id)
     return this.status(id)
+  }
+
+  async switch(id: string, targetPath: string): Promise<ChatSession> {
+    const cur = this.chat.get(id)
+    if (this.chat.isRunning(id)) throw new Error('Wait for the agent to finish first')
+    if (cur.container) throw new Error('A container chat already works on a copy of its folder')
+    if (!cur.workspace) throw new Error('Choose the chat’s folder first')
+    const root = await repoRoot(cur.workspace)
+    if (!root) throw new Error('The folder isn’t in a git repository')
+    const trees = await gitWorktrees(root)
+    const key = (p: string) => (process.platform === 'win32' ? canonicalPath(p).toLowerCase() : canonicalPath(p))
+    const want = key(targetPath)
+    const target = trees.find((w) => key(w.path) === want)
+    if (!target) throw new Error('That worktree is no longer available')
+    const sub = relative(canonicalPath(root), canonicalPath(cur.workspace))
+    const subPath = sub && !sub.startsWith('..') ? join(target.path, sub) : target.path
+    const nextWorkspace = sub && !sub.startsWith('..') && existsSync(subPath) ? subPath : target.path
+    const nextWorktree = cur.worktree && key(cur.worktree.dir) === want ? cur.worktree : null
+    const updated = this.chat.update(id, { workspace: nextWorkspace, worktree: nextWorktree })
+    this.changed(id)
+    return updated
   }
 
   offered(id: string): boolean {

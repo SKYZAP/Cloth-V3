@@ -18,6 +18,7 @@ model, and the Local, Arena and Evals tabs.
 - `local-settings` choosing a model opens its settings panel beside the table (stacked under it on narrow windows
   and phones): llama.cpp models get Memory, Context, Hardware, Speed, Reasoning, Sampling, Server; Lemonade models
   get Memory, Load options, Model, Lemonade server. The section tabs jump and follow the scroll; Save is pinned.
+  The check picks a GGUF row when there is one and wants 4 section tabs for it, 3 for any other model.
 - `local-log` the log is docked under both: the selected llama.cpp model's output and Lemonade Server's, as tabs,
   with a line filter, Follow, Copy and Hide (remembered across launches).
 

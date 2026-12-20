@@ -1,4 +1,4 @@
-import { remember } from '@/lib/prefs'
+import { recall, remember } from '@/lib/prefs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -23,7 +23,6 @@ import {
   Plus,
   Robot,
   SlidersHorizontal,
-  Tray,
   Wrench,
   X,
   ChatCircleDots,
@@ -32,6 +31,7 @@ import {
   DownloadSimple,
   FolderOpen,
   GitBranch,
+  MagnifyingGlass,
   PencilSimple,
   Trash
 } from '@phosphor-icons/react'
@@ -41,32 +41,16 @@ import { api, useAsync, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { leaveDraft } from '@/lib/drafts'
 import { Badge, Button, confirmAction, Empty, Field, IconButton, Input, Modal, PageHeader, PageTitle, Segmented, Select, Spinner, Switch, Textarea } from '@/components/ui'
-import { HoloCard, LIVE_LIMIT } from './boards/HoloCard'
 import { ConfidenceRow, LinkedPrBox, TicketDetailsBox } from './boards/Details'
 import { BoardSetup } from './boards/Setup'
+import { inCopy, SettingRow, TicketListRow, ticketPrompt } from './boards/TicketList'
+export { ticketPrompt }
 import { MergeLedger } from '@/components/MergeLedger'
 import { BOARD_KEY_RULE, boardKeyError, normaliseBoardKey, suggestBoardKey } from '@shared/board-key'
 
-type Layout = 'gather' | 'columns'
-const LAYOUT_KEY = 'cloth.boards.layout'
 const SETUP_KEY = 'cloth.boards.setup'
-const stored = (k: string) => {
-  try {
-    return localStorage.getItem(k)
-  } catch {
-    return null
-  }
-}
+const stored = recall
 const store = remember
-const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-
-const STAGE_LOOK: Record<Stage, { icon: ReactNode; color: string }> = {
-  new: { icon: <Tray size={15} />, color: 'text-dim' },
-  req: { icon: <FileText size={15} />, color: 'text-skill' },
-  rev: { icon: <Eye size={15} />, color: 'text-warn' },
-  build: { icon: <Hammer size={15} />, color: 'text-agent' },
-  pr: { icon: <GitPullRequest size={15} />, color: 'text-ok' }
-}
 
 const TRACKER_NAME = TRACKER_NAMES
 const TRACKER_KINDS: TrackerKind[] = ['cloth', 'plane', 'jira']
@@ -84,8 +68,6 @@ const GIT_MODES: { value: GitMode; label: string; hint: string }[] = [
   { value: 'pr', label: 'Commit and open a PR', hint: 'The branch is pushed and a pull request opened through the GitHub CLI. Failing checks get fixed and the PR waits for you.' }
 ]
 
-const inCopy = (m: string | undefined) => m === 'none' || m === 'copy'
-
 type Filter = 'all' | 'agents' | 'you'
 
 const waitingForYou = (t: BoardTicket) => t.pipeline?.status === 'needsYou' || t.pipeline?.status === 'error'
@@ -96,14 +78,11 @@ export function BoardsPage() {
   const agents = useAsync(() => api.agents.list(), [], 'boards:agents')
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+  const [stageFilter, setStageFilter] = useState<Stage | 'all'>('all')
+  const [query, setQuery] = useState('')
   const [modal, setModal] = useState<'new' | 'settings' | 'connect' | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [switchTo, setSwitchTo] = useState<TrackerKind>('cloth')
-  const [layout, setLayoutState] = useState<Layout>(() => (stored(LAYOUT_KEY) === 'columns' ? 'columns' : 'gather'))
-  const setLayout = (l: Layout) => {
-    setLayoutState(l)
-    store(LAYOUT_KEY, l)
-  }
   const [setup, setSetup] = useState(() => stored(SETUP_KEY) === 'open')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEvent('boards', () => {
@@ -151,10 +130,16 @@ export function BoardsPage() {
   const project = o.projects.find((p) => p.id === o.projectId) ?? null
   const ticket = o.tickets.find((t) => t.id === selected) ?? null
   const working = o.tickets.filter((t) => t.pipeline?.status === 'running' && t.pipeline.stage !== 'pr').length
-  const shown = o.tickets.filter((t) => filter === 'all' || (filter === 'agents' && t.pipeline) || (filter === 'you' && waitingForYou(t)))
+  const q = query.trim().toLowerCase()
+  const shown = o.tickets.filter((t) => {
+    if (filter === 'agents' && !t.pipeline) return false
+    if (filter === 'you' && !waitingForYou(t)) return false
+    if (stageFilter !== 'all' && t.stage !== stageFilter) return false
+    if (q && !`${t.key} ${t.title} ${t.pipeline?.branch ?? ''}`.toLowerCase().includes(q)) return false
+    return true
+  })
   const local = conn.kind === 'cloth'
   const writes = !!o.settings && writesTo(conn.kind, o.settings)
-  const still = o.tickets.length > LIVE_LIMIT || reducedMotion()
   const addTicket = () => setModal('new')
 
   return (
@@ -174,16 +159,53 @@ export function BoardsPage() {
       />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-2.5 text-caption text-dim">
+          <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-2.5 text-caption text-dim">
+            <div className="relative w-56 max-w-full">
+              <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter tickets…"
+                aria-label="Filter tickets"
+                className="h-8 pl-7"
+              />
+            </div>
             <Segmented<Filter> value={filter} onChange={setFilter} items={[{ value: 'all', label: 'All' }, { value: 'agents', label: 'With agents' }, { value: 'you', label: `Waiting for you${o.tickets.some(waitingForYou) ? ` · ${o.tickets.filter(waitingForYou).length}` : ''}` }]} />
-            <Segmented<Layout> value={layout} onChange={setLayout} items={[{ value: 'gather', label: 'Gathered' }, { value: 'columns', label: 'Columns' }]} />
+            <div role="group" aria-label="Stage filter" className="hidden items-center gap-1 md:inline-flex">
+              <button
+                type="button"
+                aria-pressed={stageFilter === 'all'}
+                onClick={() => setStageFilter('all')}
+                className={clsx(
+                  'h-7 rounded-md border px-2 text-caption transition-colors',
+                  stageFilter === 'all' ? 'border-line-strong bg-elev-2 font-medium text-fg' : 'border-line text-muted hover:text-fg'
+                )}
+              >
+                All stages
+              </button>
+              {STAGES.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  aria-pressed={stageFilter === st}
+                  onClick={() => setStageFilter(stageFilter === st ? 'all' : st)}
+                  className={clsx(
+                    'h-7 rounded-md border px-2 text-caption transition-colors',
+                    stageFilter === st ? 'border-line-strong bg-elev-2 font-medium text-fg' : 'border-line text-muted hover:text-fg'
+                  )}
+                >
+                  {stageLabel(st, o.settings)}
+                </button>
+              ))}
+            </div>
             <span className="ml-auto flex items-center gap-3">
               {local && <Badge tone="dim"><Desktop size={11} />On this PC</Badge>}
               {!local && o.settings && !o.settings.trackerUpdates && <Badge tone="dim" title={`Cloth reads ${tracker} but changes nothing there. Turn on ticket updates in Project settings.`}>Read-only in {tracker}</Badge>}
               {o.settings && o.repoGit === false && <Badge tone="dim" title="The code folder isn't a git repository: agents build in a copy of it, and you apply the changes">No git: builds in a copy</Badge>}
               {o.settings && o.repoGit !== false && o.settings.git !== 'pr' && <Badge tone="dim" title="Project settings → Commits and pull requests">{o.settings.git === 'none' ? 'No commits' : 'Local commits only'}</Badge>}
               {o.settings?.autoMerge && <Badge tone="warn"><Flask size={11} />Auto-merge on</Badge>}
-              {working > 0 && <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-agent" />{working} agent{working === 1 ? '' : 's'} working</span>}
+              {working > 0 && <span className="flex items-center gap-1.5 tabular-nums"><span className="h-1.5 w-1.5 rounded-full bg-agent" />{working} agent{working === 1 ? '' : 's'} working</span>}
               {!local && (
                 <>
                   {o.error ? <span className="text-danger-hi" title={o.error}>Sync failed</span> : <span>{o.syncedAt ? `Synced ${ago(o.syncedAt)}` : 'Syncing…'}</span>}
@@ -205,25 +227,33 @@ export function BoardsPage() {
                 <p className="text-caption text-dim">{writes ? 'Describe what you want built. Agents write the requirements, build it and bring it back to you.' : `Ticket updates are off for this project, so Cloth won't create tickets in ${tracker}. Turn them on in Project settings, or add tickets in ${tracker} and sync.`}</p>
               </div>
             </div>
-          ) : project && o.settings && layout === 'gather' ? (
-            <div className="min-h-0 flex-1 overflow-auto">
+          ) : project && o.settings ? (
+            <div className="min-h-0 flex-1 overflow-auto p-5 mobile:p-3">
               {shown.length ? (
-                <ul aria-label="Tickets" className="flex min-h-full list-none flex-wrap content-center items-stretch justify-center gap-4 p-8 mobile:p-4">
-                  {shown.map((t) => (
-                    <li key={t.id} className="flex mobile:w-full">
-                      <HoloCard ticket={t} agents={agents.data ?? []} active={t.id === selected} still={still} onOpen={() => setSelected(t.id)} />
-                    </li>
-                  ))}
-                </ul>
+                <div className="mx-auto max-w-5xl overflow-hidden rounded-xl border border-line bg-panel">
+                  <div className="grid grid-cols-[100px_1fr_110px_150px_150px] items-center gap-3 border-b border-line px-4 py-2 text-caption font-medium text-dim mobile:grid-cols-[84px_1fr_90px]">
+                    <span>Key</span>
+                    <span>Title</span>
+                    <span>Stage</span>
+                    <span className="mobile:hidden">Branch / PR</span>
+                    <span className="text-right mobile:hidden">Status</span>
+                  </div>
+                  <ul aria-label="Tickets" className="divide-y divide-line">
+                    {shown.map((t) => (
+                      <TicketListRow
+                        key={t.id}
+                        ticket={t}
+                        stageText={stageLabel(t.stage, o.settings!)}
+                        agents={agents.data ?? []}
+                        active={t.id === selected}
+                        onOpen={() => setSelected(t.id)}
+                      />
+                    ))}
+                  </ul>
+                </div>
               ) : (
                 <p className="flex min-h-full items-center justify-center p-8 text-ui text-dim">No tickets match this filter.</p>
               )}
-            </div>
-          ) : project && o.settings ? (
-            <div className="grid min-h-0 flex-1 auto-cols-[minmax(220px,1fr)] grid-flow-col gap-3 overflow-auto px-5 pt-3.5 pb-5">
-              {STAGES.map((st) => (
-                <Column key={st} stage={st} label={stageLabel(st, o.settings)} tracker={local || !writes ? null : tracker} stateName={o.states.find((s) => s.id === o.settings!.stateMap[st])?.name ?? 'not mapped'} tickets={shown.filter((t) => t.stage === st)} selected={selected} onSelect={setSelected} agents={agents.data ?? []} still={still} />
-              ))}
             </div>
           ) : (
             <Empty icon={<Kanban size={20} />} title="No project yet">{local ? 'Make a project from the project menu.' : `Create a project in ${tracker}, then sync.`}</Empty>
@@ -483,41 +513,6 @@ function ConnectForm({ onConnected, compact, initialKind = 'cloth', current }: {
       </div>
     </div>
   )
-}
-
-function Column({ stage, label, tracker, stateName, tickets, selected, onSelect, agents, still }: { stage: Stage; label: string; tracker: string | null; stateName: string; tickets: BoardTicket[]; selected: string | null; onSelect(id: string): void; agents: Agent[]; still: boolean }) {
-  const look = STAGE_LOOK[stage]
-  return (
-    <section aria-label={label} className="flex min-h-0 min-w-0 flex-col rounded-xl border border-line bg-card">
-      <div className="border-b border-line px-3 pt-2.5 pb-2">
-        <div className="flex items-center gap-1.5 font-semibold">
-          <span className={look.color}>{stage === 'pr' && label === 'Ready' ? <CheckCircle size={15} /> : look.icon}</span>
-          {label}
-          <span className="font-medium text-dim tabular-nums">{tickets.length}</span>
-        </div>
-        {tracker && <div className="mt-0.5 flex items-center gap-1 text-micro text-dim"><ArrowRight size={11} />{tracker}: {stateName}</div>}
-      </div>
-      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-2">
-        {tickets.map((t) => <HoloCard key={t.id} ticket={t} agents={agents} active={t.id === selected} still={still} compact onOpen={() => onSelect(t.id)} />)}
-        {!tickets.length && <div className="px-1 py-2.5 text-center text-caption text-dim">Nothing here</div>}
-      </div>
-    </section>
-  )
-}
-
-export function ticketPrompt(t: BoardTicket, tracker: string): string {
-  const p = t.pipeline
-  const lines = [`Let's work on ${t.key}: ${t.title}`, ...(t.url ? [`${tracker} ticket: ${t.url}`] : [])]
-  const goal = p?.goal || t.description
-  if (goal) lines.push('', `Goal: ${goal}`)
-  if (p?.requirements.length) lines.push('', 'Requirements:', ...p.requirements.map((r) => `- ${r}`))
-  if (p?.outOfScope.length) lines.push('', 'Out of scope:', ...p.outOfScope.map((r) => `- ${r}`))
-  if (p?.pr) {
-    lines.push('', `Pull request: ${p.pr.url}${p.branch ? ` (branch ${p.branch})` : ''}`)
-    if (p.pr.checks === 'fail') lines.push(`Failing checks: ${p.pr.failing?.length ? p.pr.failing.join(', ') : 'see the PR'}`)
-  } else if (inCopy(p?.local?.mode) && p?.local?.dir && !p.local.applied) lines.push('', p.local.mode === 'copy' ? `The changes are in ${p.local.dir} (a copy of the code folder).` : `The changes are uncommitted in ${p.local.dir} (a worktree off ${p.local.base}).`)
-  else if (p?.branch) lines.push('', `Branch: ${p.branch}${p.local ? ' (local, not pushed)' : ''}`)
-  return lines.join('\n')
 }
 
 function TicketPanel({ ticket: t, tracker, kind, settings, chatProjectId, agents, onClose, run }: { ticket: BoardTicket; tracker: string; kind: TrackerKind; settings: BoardProjectSettings; chatProjectId: string | null; agents: Agent[]; onClose(): void; run(fn: () => Promise<BoardOverview>, done?: string): Promise<void> }) {
@@ -1152,17 +1147,5 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
         )}
       </div>
     </Modal>
-  )
-}
-
-function SettingRow({ title, hint, children }: { title: string; hint: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 border-t border-line p-3">
-      <div className="flex-1">
-        <div className="font-semibold">{title}</div>
-        <div className="mt-0.5 text-[12.5px] leading-relaxed text-muted">{hint}</div>
-      </div>
-      {children}
-    </div>
   )
 }

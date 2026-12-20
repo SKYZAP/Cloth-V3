@@ -1,8 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
 import type { ReactNode } from 'react'
-import { CaretRight, ChatsCircle, Check, FolderDashed, FolderOpen, FolderSimple, Kanban, Palette, PencilSimple, Plus } from '@phosphor-icons/react'
-import { PROJECT_COLORS, type ChatSession, type Project, type ProjectDefaults, type ProjectInput } from '@shared/types'
+import { CaretRight, ChatsCircle, FolderDashed, FolderOpen, FolderSimple, Kanban, Palette, PencilSimple, Plus } from '@phosphor-icons/react'
+import { PROJECT_BLUE, type ChatSession, type Project, type ProjectDefaults, type ProjectInput } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
@@ -53,7 +53,6 @@ export function ProjectDialog({
 }) {
   const [name, setName] = useState('')
   const [folder, setFolder] = useState<string | null>(null)
-  const [color, setColor] = useState(PROJECT_COLORS[0])
   const [instructions, setInstructions] = useState('')
   const [defaults, setDefaults] = useState<ProjectDefaults>({})
   const [designId, setDesignId] = useState<string | null>(null)
@@ -79,7 +78,6 @@ export function ProjectDialog({
     )
     setName(project?.name ?? '')
     setFolder(project?.folder ?? null)
-    setColor(project?.color ?? PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)])
     setInstructions(project?.instructions ?? '')
     setDefaults(project?.defaults ?? {})
     setDesignId(project?.designId ?? null)
@@ -95,7 +93,7 @@ export function ProjectDialog({
 
   const save = async () => {
     setSaving(true)
-    const input: ProjectInput = { name, folder, color, instructions, defaults, designId }
+    const input: ProjectInput = { name, folder, instructions, defaults, designId }
     const saved = await attempt(() => (project ? api.projects.update(project.id, input) : api.projects.create(input)), project ? 'Project saved' : 'Project created')
     if (saved && tracker && wantLink && !link) {
       const l = await attempt(() => api.boards.linkChatProject(saved.id))
@@ -147,22 +145,13 @@ export function ProjectDialog({
       }
     >
       <div className="space-y-4">
-        <div className="flex items-end gap-3">
-          <Field label="Name" className="flex-1">
-            <Input value={name} autoFocus={!isMobile} placeholder="e.g. Billing service" onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <div className="flex gap-1 pb-1.5" role="radiogroup" aria-label="Colour">
-            {PROJECT_COLORS.map((c) => (
-              <button key={c} role="radio" aria-checked={c === color} aria-label={c} onClick={() => setColor(c)} className="flex h-5 w-5 items-center justify-center rounded-full" style={{ background: c }}>
-                {c === color && <Check size={11} weight="bold" className="text-white" />}
-              </button>
-            ))}
-          </div>
-        </div>
+        <Field label="Name">
+          <Input value={name} autoFocus={!isMobile} placeholder="e.g. Billing service" onChange={(e) => setName(e.target.value)} />
+        </Field>
 
         <Field label="Folder" hint="Optional.">
           <div className={clsx('flex items-center gap-2.5 rounded-[10px] border px-3 py-2', folder ? 'border-line bg-elev' : 'border-dashed border-line-strong')}>
-            {folder ? <FolderSimple size={17} weight="fill" style={{ color }} /> : <FolderDashed size={17} className="text-dim" />}
+            {folder ? <FolderSimple size={17} weight="fill" style={{ color: project?.color ?? PROJECT_BLUE }} /> : <FolderDashed size={17} className="text-dim" />}
             <span className={clsx('min-w-0 flex-1 truncate font-mono text-caption', folder ? 'text-fg' : 'text-dim')}>{folder ?? 'No folder'}</span>
             {folder && (
               <Button size="sm" variant="ghost" onClick={() => setFolder(null)}>
@@ -274,7 +263,7 @@ export function ProjectHeader({
       {...rest}
       name={project.name}
       title={project.folder ?? undefined}
-      icon={<Icon size={16} weight="fill" className="shrink-0" style={{ color: project.color }} />}
+      icon={<Icon size={14} weight="regular" className="shrink-0 text-dim" />}
       newChatLabel="New chat in this project"
       onDesign={() => useApp.getState().openDesign({ designId: project.designId ?? undefined, projectId: project.id })}
     />
@@ -282,7 +271,7 @@ export function ProjectHeader({
 }
 
 export function ChatsHeader(props: { count: number; collapsed: boolean; running: boolean; onToggle(): void; onNewChat(): void }) {
-  return <GroupHeader {...props} name="Chats" icon={<ChatsCircle size={16} weight="fill" className="shrink-0 text-dim" />} newChatLabel="New chat" />
+  return <GroupHeader {...props} name="Chats" icon={<ChatsCircle size={14} weight="regular" className="shrink-0 text-dim" />} newChatLabel="New chat" />
 }
 
 function GroupHeader({
@@ -319,17 +308,17 @@ function GroupHeader({
         role: 'button',
         'aria-expanded': !collapsed
       })}
-      className="group mx-0.5 mt-2 flex h-9 cursor-default items-center gap-1.5 rounded-[10px] pl-1.5 pr-1 outline-none hover:bg-elev focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-11"
+      className="group mx-0.5 mt-1.5 flex h-7 cursor-default items-center gap-1.5 rounded-md pl-1.5 pr-1 text-dim outline-none transition-colors hover:bg-white/[0.04] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-10"
     >
       <span className={clsx('flex text-dim transition-transform duration-200', !collapsed && 'rotate-90', !onToggle && 'invisible')} aria-hidden="true">
-        <CaretRight size={11} weight="bold" />
+        <CaretRight size={10} weight="bold" />
       </span>
       {icon}
-      <span className="min-w-0 flex-1 truncate text-ui font-semibold mobile:text-body" title={title}>
+      <span className="min-w-0 flex-1 truncate text-caption font-medium mobile:text-body" title={title}>
         {name}
       </span>
-      {running && <span className="animate-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-info" />}
-      <span className="font-mono text-micro text-dim group-focus-within:hidden group-hover:hidden mobile:hidden">{count}</span>
+      {running && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-fg" />}
+      <span className="font-mono text-micro tabular-nums text-dim group-focus-within:hidden group-hover:hidden mobile:hidden">{count}</span>
       <div className="hidden items-center group-focus-within:flex group-hover:flex mobile:flex" onClick={(e) => e.stopPropagation()}>
         {onEdit && (
           <button onClick={onEdit} title="Edit project" aria-label="Edit project" className="flex h-7 w-7 items-center justify-center rounded-lg text-dim hover:bg-hover hover:text-fg mobile:h-9 mobile:w-9">

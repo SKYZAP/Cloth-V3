@@ -18,6 +18,7 @@ export interface Project {
 }
 
 export const PROJECT_COLORS = ['#dc2645', '#6b9cf0', '#3fb97a', '#e0a43a', '#c084fc', '#fb923c', '#22b8cf', '#f472b6']
+export const PROJECT_BLUE = PROJECT_COLORS[1]
 
 export type ProjectInput = Partial<Pick<Project, 'name' | 'folder' | 'color' | 'instructions' | 'defaults' | 'designId'>>
 
