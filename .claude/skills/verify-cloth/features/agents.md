@@ -8,7 +8,7 @@ compare what each may use; Squads.
 - `list` the four built-in agents are listed.
 - `filter` Filter agents narrows the list.
 - `open` an agent's profile opens (tools, model, access).
-- `compare` `Compare` on the Agents page shows the compare table.
+- `compare` "Compare what each agent may use" opens.
 - `squads` the Squads view opens (experimental).
 
 ## How to get to it (user POV)
@@ -22,9 +22,8 @@ Preconditions:
 - Any instance.
 
 - **Filter.** Fill `Filter agents` with `review`; the list shows Code reviewer, not Designer.
-- **Open.** Desktop: tap the `Code reviewer` row in `section[aria-label="Agents directory"]`. Phones: tap `Code reviewer Reviews…`.
-  The profile shows tools/model/access text.
-- **Compare.** Tap `Compare`; `#agents-compare` appears.
+- **Open.** Tap `Code reviewer Reviews…`; the profile shows tools/model/access text.
+- **Compare.** Tap `Compare what each agent may use`; a view opens; close.
 - **Squads.** Tap `Squads`; "No squads yet" / Make a squad.
 
 ## Gotchas

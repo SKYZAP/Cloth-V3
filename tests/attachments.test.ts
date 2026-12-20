@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fauxAssistantMessage, type Context } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { makeServices } from './helpers'
-import { readPickedFiles } from '../src/main/agent/attachments'
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64')
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
@@ -88,26 +84,5 @@ describe('chat attachments', () => {
     } finally {
       faux.unregister()
     }
-  })
-})
-
-describe('picked attachments', () => {
-  it('reads picked files and the files inside picked folders, skipping hidden ones, up to the limit', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cloth-pick-'))
-    writeFileSync(join(dir, 'photo.png'), Buffer.from(PIXEL, 'base64'))
-    writeFileSync(join(dir, 'clip.mp4'), 'video')
-    mkdirSync(join(dir, 'sub'))
-    writeFileSync(join(dir, 'sub', 'notes.txt'), 'hello')
-    writeFileSync(join(dir, '.secret'), 'no')
-    mkdirSync(join(dir, 'node_modules'))
-    writeFileSync(join(dir, 'node_modules', 'x.js'), 'no')
-    const out = await readPickedFiles([dir])
-    expect(out.map((f) => [f.name, f.mimeType])).toEqual([
-      ['clip.mp4', 'video/mp4'],
-      ['photo.png', 'image/png'],
-      ['notes.txt', 'application/octet-stream']
-    ])
-    expect(Buffer.from(out[2].data, 'base64').toString()).toBe('hello')
-    expect(await readPickedFiles([join(dir, 'photo.png'), dir], 2)).toHaveLength(2)
   })
 })

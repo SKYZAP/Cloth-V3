@@ -5,13 +5,14 @@ import clsx from 'clsx'
 import { CaretRight, ChatCircleDots, Play, Stop, Trash, Warning } from '@phosphor-icons/react'
 import type { EnginesState, Hardware, ModelMeta, ReasoningLevel, Runner, RunnerPatch, RunnerReasoning, RunnerSampling, RunnerStatus } from '@shared/types'
 import { RUNNER_LEVELS } from '@shared/types'
-import { estimateRunnerMemory, KV_QUANT_SCALE, MIB } from '@shared/run-memory'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Segmented, Spinner, Switch, confirmAction } from '@/components/ui'
 import { FLAVOUR, engineStatus, tagLabel } from './Engine'
 import { ContextSlider } from '@/components/ContextSlider'
 import { CommitInput, Devices, GB, LogCard, MiB, PathRow, ProgressBar, Row, Section, active, fileSize, live, message, progressKey, tokens, type Progress } from './shared'
+
+const BUFFERS = 0.45 * GB
 
 type Save = (patch: RunnerPatch) => Promise<boolean>
 
@@ -253,25 +254,13 @@ function Setup({
 export function usage(meta: ModelMeta | null, hardware: Hardware | null, runner: Runner, context: number) {
   const gpu = runner.gpuLayers > 0 ? hardware?.gpus[0] : undefined
   const cap = gpu ? gpu.totalMiB * MiB : (hardware?.ramMiB ?? 0) * MiB
-  const est = estimateRunnerMemory({
-    fileBytes: meta?.fileBytes,
-    projectorBytes: meta?.projectorBytes,
-    kvBytesPerToken: meta?.kvBytesPerToken,
-    contextSize: context,
-    kvQuant: runner.kvQuant ?? 'f16',
-    parallel: runner.parallel ?? 1,
-    gpuLayers: runner.gpuLayers,
-    hasVision: !!runner.mmprojPath
-  })
-  const weights = est.weightsMiB * MIB
-  const vision = est.visionMiB * MIB
-  const cache = est.kvMiB * MIB
-  const compute = est.computeMiB * MIB
-  const total = est.totalMiB * MIB
-  const scaledKv = meta?.kvBytesPerToken ? meta.kvBytesPerToken * KV_QUANT_SCALE[runner.kvQuant ?? 'f16'] : null
-  const room = cap * 0.95 - weights - vision - compute
-  const maxFit = scaledKv && room > 0 ? Math.floor(room / scaledKv) : null
-  return { gpu, cap, weights, vision, cache, compute, total, maxFit }
+  const weights = meta?.fileBytes ?? 0
+  const vision = meta?.projectorBytes ?? 0
+  const cache = meta?.kvBytesPerToken ? meta.kvBytesPerToken * context : 0
+  const total = weights + vision + cache + BUFFERS
+  const room = cap * 0.95 - weights - vision - BUFFERS
+  const maxFit = meta?.kvBytesPerToken && room > 0 ? Math.floor(room / meta.kvBytesPerToken) : null
+  return { gpu, cap, weights, vision, cache, total, maxFit }
 }
 
 export function MemoryMeter({ meta, hardware, runner, context }: { meta: ModelMeta | null; hardware: Hardware | null; runner: Runner; context: number }) {
@@ -288,18 +277,18 @@ export function MemoryMeter({ meta, hardware, runner, context }: { meta: ModelMe
     { label: 'Model', bytes: u.weights, color: 'bg-crimson' },
     { label: 'Vision', bytes: u.vision, color: 'bg-info' },
     { label: 'Context cache', bytes: u.cache, color: 'bg-warn' },
-    { label: 'Buffers', bytes: u.compute, color: 'bg-line-strong' }
+    { label: 'Buffers', bytes: BUFFERS, color: 'bg-line-strong' }
   ].filter((p) => p.bytes > 0)
   const over = u.total > u.cap * 0.95
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-caption">
         <span className="font-medium">
-          {(u.total / GB).toFixed(1)} GB <span className="font-normal text-dim">of {(u.cap / GB).toFixed(1)} GB {u.gpu ? `on the ${u.gpu.name}` : 'system memory'}</span>
+          {(u.total / GB).toFixed(1)} GB <span className="font-normal text-dim">of {(u.cap / GB).toFixed(0)} GB {u.gpu ? `on the ${u.gpu.name}` : 'system memory'}</span>
         </span>
         {over && <span className="text-warn">{u.gpu ? 'Over the GPU: the rest spills into slower system memory' : 'More than this PC has'}</span>}
       </div>
-      <div className="relative flex h-2.5 overflow-hidden rounded-full bg-line" role="meter" aria-label="Memory use" aria-valuemin={0} aria-valuemax={Math.round(u.cap / MiB)} aria-valuenow={Math.round(u.total / MiB)} aria-valuetext={`${(u.total / GB).toFixed(1)} of ${(u.cap / GB).toFixed(1)} GB`}>
+      <div className="relative flex h-2.5 overflow-hidden rounded-full bg-line" role="meter" aria-label="Memory use" aria-valuemin={0} aria-valuemax={Math.round(u.cap / MiB)} aria-valuenow={Math.round(u.total / MiB)} aria-valuetext={`${(u.total / GB).toFixed(1)} of ${(u.cap / GB).toFixed(0)} GB`}>
         {parts.map((p) => (
           <div key={p.label} className={clsx('h-full transition-[width] duration-200 motion-reduce:transition-none', p.color)} style={{ width: `${(p.bytes / scale) * 100}%` }} />
         ))}

@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from 'motion/react'
 import { FileText, X } from '@phosphor-icons/react'
 import type { ChatAttachment, UiAttachment } from '@shared/types'
 import { useBackHandler } from '@/lib/back'
-import { api } from '@/lib/api'
 
 export const MAX_ATTACHMENTS = 10
 const MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -34,11 +33,6 @@ export async function readAttachments(files: File[]): Promise<{ ok: Pending[]; e
     }
   }
   return { ok, errors }
-}
-
-export async function pickFiles(): Promise<File[]> {
-  const picked = await api.app.pickAttachments()
-  return picked.map((f) => new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name, { type: f.mimeType === 'application/octet-stream' ? '' : f.mimeType }))
 }
 
 export function restorePending(f: { name: string; mimeType: string; data: string; size: number }): Pending {

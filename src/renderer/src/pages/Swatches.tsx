@@ -314,27 +314,41 @@ function SwatchLibrary({
   const narrowed = !!items && visibleItems.length !== items.length;
 
   return (
-    <main className="flex h-full min-h-0 flex-col bg-bg">
-      <SwatchesHeader
-        page="swatches"
-        count={items?.length ?? null}
-        actions={
-          <>
-              <ShareToggle status={status} network={network} busy={networkBusy} compact={compact} onChange={onNetworkChange} />
+    <main className="h-full min-h-0 overflow-y-auto bg-bg">
+      <div className="mx-auto grid w-[calc(100%-48px)] max-w-[2200px] gap-4 py-6 mobile:w-[calc(100%-24px)] mobile:py-4">
+        <SwatchesHeader
+          page="swatches"
+          count={items?.length ?? null}
+          actions={
+            <>
+              <ShareToggle
+                status={status}
+                network={network}
+                busy={networkBusy}
+                compact={compact}
+                onChange={onNetworkChange}
+              />
               {compact ? (
-                <IconButton aria-label="Ask a chat to make a swatch" title="Ask a chat to make a swatch" onClick={onOpenChat} className="h-8 w-8 border border-line text-muted">
+                <IconButton
+                  aria-label="Ask a chat to make a swatch"
+                  title="Ask a chat to make a swatch"
+                  onClick={onOpenChat}
+                  className="h-8 w-8 border border-line text-muted"
+                >
                   <ChatCircleDots size={16} />
                 </IconButton>
               ) : (
-                <Button size="sm" variant="primary" icon={<ChatCircleDots size={14} />} onClick={onOpenChat}>
+                <Button
+                  variant="primary"
+                  icon={<ChatCircleDots size={14} />}
+                  onClick={onOpenChat}
+                >
                   Ask a chat to make one
                 </Button>
               )}
-          </>
-        }
-      />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
-        <div className="mx-auto grid max-w-5xl gap-4">
+            </>
+          }
+        />
 
         {status?.error && (
           <div
@@ -499,7 +513,6 @@ function SwatchLibrary({
             )}
           </>
         )}
-        </div>
       </div>
     </main>
   );

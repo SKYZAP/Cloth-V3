@@ -1,50 +1,56 @@
 import { warned } from '@shared/failures'
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, Paperclip } from '@phosphor-icons/react'
+import { Archive, ArrowDown, Brain, CaretRight, SidebarSimple, NotePencil, Paperclip, Sparkle } from '@phosphor-icons/react'
 import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, ContextUsage, PendingApproval, PendingQuestion, Skill, UiMessage } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { lruSet } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { openSwatchInPanel } from '@/lib/swatchNav'
-import { resolveOverviewToggle, resolveOverviewUnpin, resolveSidebarToggle, useDiffComment, useHarness } from '@/lib/harness'
-import { useSessionGitInfo } from '@/lib/gitInfo'
-import { loadUnsent, loadUnsentFiles, saveUnsentFiles, takeDraft, useUnsentDraftSync } from '@/lib/drafts'
-import { useThreads } from '@/lib/threads'
+import { loadUnsent, loadUnsentFiles, saveUnsent, saveUnsentFiles, takeDraft } from '@/lib/drafts'
 import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
 import { confirmAction } from '@/components/ui'
+import { LiveUsage } from '@/components/Activity'
+import { JobBranchPanel, JobReportsLine } from '@/components/JobLine'
+import { Tooltip } from '@/components/Tooltip'
+import { ApprovalCard } from '@/components/ApprovalCard'
+import { QuestionCard } from '@/components/QuestionCard'
 import { WorkBar } from '@/components/WorkBar'
 import { buildWorkBar } from '@/lib/workbar'
 import { stageRecords } from '@/lib/stages'
-import { isMobile } from '@/lib/platform'
-import { MAX_ATTACHMENTS, PendingAttachments, pickFiles, readAttachments, restorePending, type Pending } from './Attachments'
-import { SidePanel, usePanelState } from './SidePanel'
-import { SideChat } from './SideChat'
-import { ThreadHeader } from './ThreadHeader'
-import { ComposerHeader } from './ComposerHeader'
+import { SplitBack } from '@/components/SplitView'
+import { isMobile, useSideBySide } from '@/lib/platform'
+import { Breadcrumb } from './Switcher'
+import { ContainerPill } from './ContainerChanges'
+import { MAX_ATTACHMENTS, PendingAttachments, readAttachments, restorePending, type Pending } from './Attachments'
+import { PanelDock, SidePanel, usePanelState } from './SidePanel'
 import { FileLinks } from '@/components/FileLink'
 import { ChatBackdrop } from '@/components/ChatBackdrop'
 import { showTab, shownTabs } from '@shared/panel-stack'
 import { ComposerBar } from './ComposerBar'
 import { OpenSpecBar } from './OpenSpec'
-import { squadHint, useSquadRoom } from './SquadRoom'
+import { PlanApprovalLine } from './PlanCard'
+import { StageDivider } from './Workflow'
+import { SquadRoom, squadHint, useSquadRoom } from './SquadRoom'
 import { openSpecDocs } from './setupNav'
 import { docsVersion, ticketProgress } from '@/lib/tickets'
-import { cyclesPermission, nextModePatch } from '@/lib/permissions'
+import { cyclesPermission, nextModePatch, planStatus } from '@/lib/permissions'
 import { drain, enqueue, promote, requeue, setNudges, unqueue, useQueue, type QueuedMessage } from '@/lib/queue'
 import { agentSlug, invokedSkills, mentionAt, mentionedAgents, SkillText, slashAt, unknownSkills } from './slash'
-import { chatMessagesCache, chatUsageCache, specWaiting } from './state'
-import { type BuiltinSlash, type SlashItem, type MentionItem, SlashMenu, AgentMenu } from './Menus'
+import { AgentFace } from '@/components/AgentFace'
+import { CLOTH_LOOK } from '@shared/agent-look'
+import { SPRING_PRESS, ENTER, chatMessagesCache, chatUsageCache, specWaiting } from './state'
+import { ChatMenu, type BuiltinSlash, type SlashItem, type MentionItem, SlashMenu, AgentMenu } from './Menus'
 import { SendButton, NO_QUEUE, NO_NUDGES, NudgeList, QueuedList } from './SendControls'
-import { TranscriptLog } from './TranscriptLog'
-
-const ThreadOverview = lazy(() => import('./ThreadOverview').then((m) => ({ default: m.ThreadOverview })))
+import { Welcome, UserBubble, AssistantTurn, SummaryDivider, liveUsage, WritingLine } from './Transcript'
 
 export function ChatView({
   session,
   project,
   running,
+  listHidden,
+  onToggleList,
   onChange,
   projects,
   onArchive,
@@ -57,6 +63,8 @@ export function ChatView({
   session: ChatSession
   project: Project | null
   running: boolean
+  listHidden: boolean
+  onToggleList(): void
   onChange(s: ChatSession): void
   projects: Project[]
   onArchive(on: boolean): void
@@ -66,29 +74,35 @@ export function ChatView({
   onNewChat(projectId: string | null): void
   onFork(session: ChatSession): void
 }) {
-  const overviewOpen = useHarness((s) => s.overviewOpen)
-  const setOverviewOpen = useHarness((s) => s.setOverviewOpen)
-  const zenMode = useHarness((s) => s.zenMode)
-  const setZenMode = useHarness((s) => s.setZenMode)
-  const gitInfo = useSessionGitInfo(session)
   const titleInput = useRef<HTMLInputElement>(null)
   const [renamingTitle, setRenamingTitle] = useState(false)
   useEffect(() => setRenamingTitle(false), [session.id])
+  const side = useSideBySide()
   const cachedMsgs = chatMessagesCache.get(session.id)
   const [messages, setMessages] = useState<UiMessage[]>(() => cachedMsgs ?? [])
   const msgsSynced = useRef(cachedMsgs !== undefined)
-  const setDraftPresent = useThreads((s) => s.setDraftPresent)
-  const markKept = useThreads((s) => s.markKept)
-  const [attachments, setAttachments] = useState<Pending[]>([])
   const [draft, setDraft] = useState(() => loadUnsent(session.id))
   useEffect(() => {
     const text = takeDraft(session.id)
     if (text) setDraft(text)
   }, [session.id])
-  useUnsentDraftSync(session.id, draft, attachments.length > 0, setDraftPresent)
+  const latestDraft = useRef(draft)
+  latestDraft.current = draft
+  useEffect(() => {
+    const t = setTimeout(() => saveUnsent(session.id, draft), 300)
+    return () => clearTimeout(t)
+  }, [draft, session.id])
+  useEffect(() => {
+    const id = session.id
+    const flush = () => saveUnsent(id, latestDraft.current)
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
+  }, [session.id])
   const [approvals, setApprovals] = useState<PendingApproval[]>([])
   const [questions, setQuestions] = useState<PendingQuestion[]>([])
-  const [workOpen, setWorkOpen] = useState(false)
   const [usage, setUsage] = useState<ContextUsage | null>(() => chatUsageCache.get(session.id) ?? null)
   const [compacting, setCompacting] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -103,6 +117,7 @@ export function ChatView({
   const pendingRegenUser = useRef<string | null>(null)
   const lastEscRef = useRef(0)
   const reconnectTick = useApp((s) => s.reconnectTick)
+  const [attachments, setAttachments] = useState<Pending[]>([])
   const filesLoaded = useRef(false)
   useEffect(() => {
     let cancelled = false
@@ -348,7 +363,6 @@ export function ChatView({
 
   const [titling, setTitling] = useState(false)
   const update = async (patch: Partial<ChatSession>) => {
-    if (patch.title && patch.title !== session.title) markKept(session.id)
     onChange({ ...session, ...patch })
     const s = await attempt(() => api.chat.update(session.id, patch, { local: true }))
     onChange(s ?? session)
@@ -367,7 +381,6 @@ export function ChatView({
     const withSkills = invokedSkills(t, known)
     const withAgents = mentionedAgents(t, slugs).map((slug) => agentsBySlug.get(slug)!)
     if (!t && !files.length) return
-    markKept(session.id)
     if (running) {
       const m = { text: t, skills: withSkills, agents: withAgents, attachments: files.map(({ name, mimeType, data }) => ({ name, mimeType, data })) }
       if (later) enqueue(session.id, m)
@@ -408,43 +421,9 @@ export function ChatView({
     textarea.current?.focus()
   }
   const [panel, setPanel] = usePanelState()
-  const prevPanelBeforeZen = useRef(false)
-  const toggleSidebarExclusive = () => {
-    const res = resolveSidebarToggle(panel.open, panel.tabs, overviewOpen)
-    setOverviewOpen(res.overviewOpen)
-    if (res.panelOpen && zenMode) setZenMode(false)
-    if (res.tabs && res.activeTab) {
-      setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker ?? false })
-    } else {
-      setPanel({ open: res.panelOpen })
-    }
-  }
-  const toggleOverviewExclusive = () => {
-    const res = resolveOverviewToggle(panel.open, panel.tabs, shownTabs(panel, isMobile)[0], !!panel.picker, overviewOpen)
-    setOverviewOpen(res.overviewOpen)
-    if (res.tabs && res.activeTab) {
-      setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker ?? false })
-    }
-  }
-  const unpinOverview = () => {
-    const res = resolveOverviewUnpin(panel.tabs)
-    setOverviewOpen(res.overviewOpen)
-    setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker })
-  }
-  const toggleZenFocus = () => {
-    if (!zenMode) {
-      prevPanelBeforeZen.current = panel.open
-      setOverviewOpen(false)
-      setPanel({ open: false })
-      setZenMode(true)
-    } else {
-      setZenMode(false)
-      if (prevPanelBeforeZen.current) setPanel({ open: true })
-    }
-  }
   const prevPanelOpen = useRef(panel.open)
   useEffect(() => {
-    if (panel.open && !prevPanelOpen.current && !isMobile && window.innerWidth <= 1220) {
+    if (panel.open && !prevPanelOpen.current && !isMobile && window.innerWidth <= 1440) {
       useApp.getState().setSidebarFolded(true)
     }
     prevPanelOpen.current = panel.open
@@ -453,31 +432,18 @@ export function ChatView({
   panelKeyRef.current = (e: KeyboardEvent) => {
     if (e.key === '.' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !isMobile) {
       e.preventDefault()
-      toggleSidebarExclusive()
+      setPanel({ open: !panel.open })
       return
     }
-    if (isMobile && e.key === '`' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault()
-      setPanel(panel.open && shownTabs(panel, true).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', true) })
-    }
+    if (e.key !== '`' || !(e.ctrlKey || e.metaKey)) return
+    e.preventDefault()
+    setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => panelKeyRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  useDiffComment(session.id, ({ file, line, code, text }) => {
-    const loc = line ? `${file}:${line}` : file
-    const snippet = code.trim() ? `\n> \`${code.trim().slice(0, 140)}\`\n\n` : '\n\n'
-    const formatted = `Review comment on \`${loc}\`:${snippet}${text}`
-    if (session.model) {
-      void send(formatted)
-      useApp.getState().toast(`Sent review comment on ${file.split('/').pop()}`, 'ok')
-    } else {
-      setDraft((d) => (d.trim() ? `${d}\n\n${formatted}` : formatted))
-      textarea.current?.focus()
-    }
-  })
   const cyclePermission = () => {
     if (specArmed) return setSpecArmed(false)
     const patch = nextModePatch(session)
@@ -515,7 +481,6 @@ export function ChatView({
   const startSpec = async (idea: string, hasFiles: boolean) => {
     if (!idea) return void useApp.getState().toast('Describe what you want to build to start Spec → Ship', 'error')
     if (hasFiles) return void useApp.getState().toast('Spec → Ship starts from text: remove the attachments, then send', 'error')
-    markKept(session.id)
     stick.current = true
     setDraft('')
     setHint(null)
@@ -551,7 +516,6 @@ export function ChatView({
     setHint('Say what to change in the plan')
     textarea.current?.focus()
   }
-  const pickAttachments = async () => (isMobile ? fileInput.current?.click() : attach((await attempt(pickFiles)) ?? []))
   const attachWorkspaceFile = async (f: WorkspaceFile) => {
     const bytes = f.kind === 'image' && f.data ? Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)) : new TextEncoder().encode(f.text ?? '')
     await attach([new File([bytes], f.path.split('/').pop() || 'file', { type: f.mimeType ?? 'text/plain' })])
@@ -626,7 +590,7 @@ export function ChatView({
       {
         id: 'terminal',
         name: 'terminal',
-        description: 'Open the terminal in the sidebar (Ctrl+`)',
+        description: 'Toggle the workspace terminal (Ctrl+`)',
         run: () => setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
       },
       { id: 'export', name: 'export', description: 'Copy this conversation as Markdown', run: () => exportMarkdown() },
@@ -895,15 +859,12 @@ export function ChatView({
   const waiting = running && messages.at(-1)?.role === 'user'
   const noVision = !!provider && !provider.models.find((m) => m.id === session.model?.modelId)?.vision
   const fileLinks = useMemo(() => (session.workspace ? { root: session.workspace } : null), [session.workspace])
-  const isMac = !isMobile && window.cloth.platform === 'darwin'
-  const overviewControlActive = !panel.open ? overviewOpen : !panel.picker && shownTabs(panel, isMobile)[0] === 'overview'
 
   return (
     <FileLinks.Provider value={fileLinks}>
-    <div className={clsx('relative flex h-full min-w-0', isMobile ? 'bg-bg' : 'gap-2 bg-shell')}>
-    <div className={clsx('flex h-full min-w-0 flex-1 flex-col overflow-hidden', !isMobile && 'atelier-pane bg-bg')}>
+    <div className={clsx('relative flex h-full min-w-0', !isMobile && 'gap-2 pb-2')}>
     <div
-      className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg"
+      className={clsx('relative isolate flex h-full min-w-0 flex-1 flex-col overflow-hidden', !isMobile && 'rounded-xl border border-line bg-bg')}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
@@ -936,68 +897,92 @@ export function ChatView({
           </motion.div>
         )}
       </AnimatePresence>
-      <ThreadHeader
-        session={session}
-        project={project}
-        projects={projects}
-        chats={chats}
-        running={running}
-        isMac={isMac}
-        zenMode={zenMode}
-        panelOpen={panel.open}
-        overviewControlActive={overviewControlActive}
-        gitChanges={gitInfo.changes}
-        renamingTitle={renamingTitle}
-        setRenamingTitle={setRenamingTitle}
-        titleInput={titleInput}
-        titling={titling}
-        onRetitle={async () => {
-          setTitling(true)
-          await attempt(() => api.chat.retitle(session.id))
-          setTitling(false)
-        }}
-        onArchive={onArchive}
-        onDelete={onDelete}
-        onOpen={onOpen}
-        onNewChat={onNewChat}
-        onUpdate={(patch) => void update(patch)}
-        onToggleOverview={toggleOverviewExclusive}
-        onToggleSidebar={toggleSidebarExclusive}
-        onToggleZen={toggleZenFocus}
-        onToggleMobilePanel={() => setPanel({ open: !panel.open })}
-      />
-
-      {!isMobile && overviewOpen && !panel.open && (
-        <section
-          aria-label="Floating Thread Overview"
-          className="absolute right-3.5 top-14 z-30 flex max-h-[calc(100%-72px)] w-[320px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-panel/95 shadow-[0_24px_56px_-12px_rgb(0_0_0/0.85)] backdrop-blur-xl"
-        >
-          <Suspense fallback={null}>
-            <ThreadOverview
-              session={session}
-              messages={messages}
-              gitChanges={gitInfo.changes}
-              running={running}
-              pinned={false}
-              onPinToggle={() => {
-                const res = resolveSidebarToggle(false, panel.tabs, true)
-                setOverviewOpen(false)
-                setPanel({
-                  open: true,
-                  tabs: res.tabs ?? [...panel.tabs, 'overview'],
-                  stack: [res.activeTab ?? 'overview'],
-                  picker: false
-                })
+      <header className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-3 bg-gradient-to-b from-bg from-55% to-transparent px-5 mobile:gap-1.5 mobile:px-3">
+        <SplitBack />
+        {side && (
+          <Tooltip content={listHidden ? 'Show the chat list (Ctrl+Shift+B)' : 'Hide the chat list (Ctrl+Shift+B)'}>
+            <motion.button
+              whileTap={{ scale: 0.88 }}
+              transition={SPRING_PRESS}
+              onClick={onToggleList}
+              aria-pressed={!listHidden}
+              aria-label="Show the chat list"
+              className="-ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg"
+            >
+              <SidebarSimple size={17} weight={listHidden ? 'regular' : 'fill'} />
+            </motion.button>
+          </Tooltip>
+        )}
+        {renamingTitle ? (
+          <input
+            ref={titleInput}
+            autoFocus
+            aria-label="Chat title"
+            className="min-w-0 flex-1 truncate rounded-md border border-crimson-line bg-bg px-2 py-1 text-body font-semibold tracking-tight outline-none"
+            defaultValue={session.title}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={(e) => {
+              setRenamingTitle(false)
+              if (e.target.value.trim() && e.target.value !== session.title) void update({ title: e.target.value.trim() })
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') (e.preventDefault(), (e.currentTarget.value = session.title), e.currentTarget.blur())
+            }}
+          />
+        ) : (
+          <Breadcrumb session={session} project={project} projects={projects} chats={chats} showProject={listHidden || !isMobile} onOpen={onOpen} onNewChat={onNewChat} />
+        )}
+        {session.titleSource && (
+          <Tooltip content={titling ? 'Writing a title…' : 'Write a new title with AI'}>
+            <button
+              onClick={async () => {
+                setTitling(true)
+                await attempt(() => api.chat.retitle(session.id))
+                setTitling(false)
               }}
-              onClose={() => setOverviewOpen(false)}
-              onOpenTab={(tab) => {
-                setOverviewOpen(false)
-                setPanel({ open: true, ...showTab(panel, tab, false) })
-              }}
-            />
-          </Suspense>
-        </section>
-      )}
+              disabled={titling}
+              aria-label="Write a new title with AI"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-dim transition-colors hover:bg-elev-2 hover:text-fg disabled:opacity-60 mobile:hidden"
+            >
+              <Sparkle size={14} className={titling ? 'animate-pulse text-fg' : undefined} />
+            </button>
+          </Tooltip>
+        )}
+        {session.archivedAt && (
+          <button
+            onClick={() => onArchive(false)}
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-caption text-muted transition-colors hover:border-line-strong hover:text-fg"
+            title="Bring this chat back to its project"
+          >
+            <Archive size={13} /> Archived · Unarchive
+          </button>
+        )}
+        {session.container && <ContainerPill session={session} running={running} />}
+        <ChatMenu
+          archived={!!session.archivedAt}
+          projects={projects}
+          projectId={session.projectId}
+          onRename={() => setRenamingTitle(true)}
+          onMove={(p) => void update({ projectId: p?.id ?? null, sortOrder: null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) })}
+          onArchive={onArchive}
+          onDelete={onDelete}
+        />
+        {isMobile && (
+        <Tooltip content={panel.open ? 'Hide the side panel' : 'Setup, files, terminal, git and agents'}>
+          <motion.button
+            whileTap={{ scale: 0.88 }}
+            transition={SPRING_PRESS}
+            onClick={() => setPanel({ open: !panel.open })}
+            aria-pressed={panel.open}
+            aria-label="Toggle side panel"
+            className={clsx('flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-elev-2', panel.open ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg')}
+          >
+            <SidebarSimple size={17} weight={panel.open ? 'fill' : 'regular'} className="-scale-x-100" />
+          </motion.button>
+        </Tooltip>
+        )}
+      </header>
 
       <div
         ref={scroller}
@@ -1017,33 +1002,110 @@ export function ChatView({
           if (stick.current && unseen) setUnseen(false)
         }}
       >
-        <TranscriptLog
-          session={session}
-          project={project}
-          agent={agent}
-          hasKnowledge={collections.length > 0 && session.knowledgeEnabled}
-          running={running}
-          messages={messages}
-          archived={archived}
-          live={live}
-          waiting={waiting}
-          compacting={compacting}
-          approvals={approvals}
-          questions={questions}
-          awaiting={awaiting}
-          usage={usage}
-          showBar={showBar}
-          showArchived={showArchived}
-          setShowArchived={setShowArchived}
-          altVersions={altVersions}
-          setAltVersions={setAltVersions}
-          initialIds={initialIds}
-          squadRoom={squadRoom}
-          specDocs={specDocs}
-          turnActions={turnActions}
-          decide={decide}
-          send={send}
-        />
+        <div role="log" aria-label="Conversation" aria-live="polite" aria-busy={running} className={clsx('mx-auto w-[min(var(--chat-col),calc(100%-64px))] pt-[84px] mobile:w-[calc(100%-28px)] mobile:pt-[64px]', showBar ? 'pb-[300px] mobile:pb-[240px]' : 'pb-[250px] mobile:pb-[190px]')}>
+          {squadRoom && session.workflow && <SquadRoom room={squadRoom} flow={session.workflow} />}
+          {!messages.length && <Welcome onPick={(t) => void send(t)} session={session} project={project} agent={agent} hasKnowledge={collections.length > 0 && session.knowledgeEnabled} />}
+          {archived.length > 0 && (
+            <div className="mb-6">
+              <button onClick={() => setShowArchived(!showArchived)} className="mx-auto flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-caption text-dim transition-colors hover:border-line-strong hover:text-muted">
+                <CaretRight size={11} className={clsx('transition-transform', showArchived && 'rotate-90')} />
+                {showArchived ? 'Hide' : 'Show'} {archived.length} earlier message{archived.length === 1 ? '' : 's'}
+              </button>
+              {showArchived && (
+                <div className="mt-6 opacity-55">
+                  {archived.map((m) =>
+                    m.role === 'user' ? <UserBubble key={m.id} message={m} fresh={false} /> : <AssistantTurn key={m.id} message={m} fresh={false} streaming={false} onRegenerate={() => undefined} awaiting={awaiting} />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          <LiveUsage.Provider value={running ? liveUsage(live.at(-1), usage?.cost ?? 0) : null}>
+          {live.map((m, i) => {
+            const fresh = !!initialIds.current && !initialIds.current.has(m.id)
+            const isTail = i === live.length - 1
+            const offscreenOpt = !isTail && !fresh ? { contentVisibility: 'auto' as const, containIntrinsicSize: 'auto 180px' } : undefined
+            return m.role === 'user' ? (
+              <div key={m.id} style={offscreenOpt}>
+                {m.summary !== undefined && !m.workflowStage && <SummaryDivider summary={m.summary} />}
+                {m.workflowStage ? (
+                  <StageDivider message={m} fresh={fresh} />
+                ) : m.jobReports ? (
+                  <JobReportsLine message={m} fresh={fresh} />
+                ) : m.planApproval ? (
+                  <PlanApprovalLine message={m} fresh={fresh} />
+                ) : (
+                  <UserBubble message={m} fresh={fresh} onEdit={running ? undefined : () => turnActions.editAndResend(m)} onFork={() => turnActions.forkFrom(m.id)} />
+                )}
+              </div>
+            ) : (
+              (() => {
+                const prevUser = live[i - 1]?.role === 'user' ? live[i - 1] : undefined
+                const alt = prevUser ? altVersions[prevUser.id] : undefined
+                const shownMsg = !running && alt && alt.versions.length > 1 ? (alt.versions[alt.index] ?? m) : m
+                const version =
+                  !running && alt && alt.versions.length > 1 && prevUser
+                    ? {
+                        index: alt.index,
+                        total: alt.versions.length,
+                        onSelect: (nextIdx: number) =>
+                          setAltVersions((prev) => {
+                            const cur = prev[prevUser.id]
+                            return cur ? { ...prev, [prevUser.id]: { ...cur, index: nextIdx } } : prev
+                          })
+                      }
+                    : undefined
+                return (
+                  <div key={m.id} style={offscreenOpt}>
+                    <AssistantTurn
+                      message={shownMsg}
+                      invoked={prevUser?.skills}
+                      tagged={prevUser?.agents}
+                      fresh={fresh}
+                      streaming={running && isTail}
+                      onRegenerate={() => turnActions.regenerate(m.id)}
+                      awaiting={awaiting}
+                      onUndo={running || m.archived ? undefined : turnActions.undo}
+                      version={version}
+                      plan={{ actionable: planStatus(live, i, running) === 'open', onApprove: turnActions.approvePlan, onRevise: turnActions.revisePlan }}
+                      workflow={{ actionable: !running && isTail && !!session.workflow && session.workflow.stage !== 'done', onAnswer: turnActions.answerRound, onApprove: turnActions.approveStage, onRevise: turnActions.reviseStage, onFix: turnActions.fixFindings, flow: session.workflow, onAutoContinue: turnActions.setAutoContinue, docs: specDocs }}
+                    />
+                  </div>
+                )
+              })()
+            )
+          })}
+          {session.origin?.kind === 'job' && session.worktree && <JobBranchPanel chatId={session.id} />}
+          <AnimatePresence>
+            {approvals.map((a) => (
+              <ApprovalCard key={a.id} approval={a} permissions={session.permissions} onDecide={(d, reason) => decide(a, d, reason)} />
+            ))}
+            {questions.map((q) => (
+              <QuestionCard key={q.id} question={q} onAnswer={(answer) => attempt(() => api.chat.answerQuestion(q.id, answer)).then(() => undefined)} />
+            ))}
+          </AnimatePresence>
+          <AnimatePresence>
+            {compacting && (
+              <motion.div key="compacting" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mb-9 flex items-center justify-center gap-2 text-ui text-dim">
+                <NotePencil size={14} />
+                <span className="shimmer-text">Summarising earlier conversation</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {waiting && (
+              <motion.div key="thinking" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ENTER} className="mb-9 grid grid-cols-[28px_1fr] gap-4">
+                <AgentFace look={CLOTH_LOOK} size={28} mood="working" />
+                <div className="flex items-center gap-2 pt-1 text-ui text-dim">
+                  <Brain size={14} />
+                  <span className="shimmer-text">Thinking</span>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          {running && <WritingLine tail={live.at(-1)} />}
+          </LiveUsage.Provider>
+        </div>
       </div>
 
       <AnimatePresence>
@@ -1067,10 +1129,10 @@ export function ChatView({
         )}
       </AnimatePresence>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 has-[[role=menu]]:z-40 has-[[role=dialog]]:z-40 has-[[role=listbox]]:z-40 bg-gradient-to-b from-transparent via-bg/90 via-40% to-bg pb-[22px] pt-12 mobile:pb-2.5 mobile:pt-8">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 has-[[role=menu]]:z-40 has-[[role=dialog]]:z-40 bg-gradient-to-b from-transparent via-bg/90 via-40% to-bg pb-[22px] pt-12 mobile:pb-2.5 mobile:pt-8">
         <AnimatePresence>
           {openspecRun && (
-            <div key="openspec" className="pointer-events-auto mx-auto mb-2 w-[min(var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
+            <div key="openspec" className="pointer-events-auto mx-auto mb-2 w-[min(calc(var(--chat-col)-16px),calc(100%-80px))] mobile:w-[calc(100%-36px)]">
               <OpenSpecBar
                 run={openspecRun}
                 running={running}
@@ -1082,42 +1144,18 @@ export function ChatView({
               />
             </div>
           )}
-          {isMobile && (!!workBar || flowBar) && (
-            <div key="workbar" className="pointer-events-auto mx-auto mb-2 w-[min(var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
+          {(!!workBar || flowBar) && (
+            <div key="workbar" className="pointer-events-auto mx-auto mb-2 w-[min(calc(var(--chat-col)-16px),calc(100%-80px))] mobile:w-[calc(100%-36px)]">
               <WorkBar bar={workBar} flow={session.workflow} stages={stages} onAutoContinue={(on) => void setAutoContinue(on)} />
             </div>
           )}
         </AnimatePresence>
         <div
           className={clsx(
-            'group/composer pointer-events-auto relative mx-auto w-[min(var(--chat-col),calc(100%-48px))] rounded-[14px] mobile:w-[calc(100%-20px)] border transition-all duration-200',
-            'bg-gradient-to-b from-[#1e1e23] via-elev to-[#19191d]',
-            running
-              ? 'border-crimson/30 shadow-[0_24px_56px_-12px_rgb(0_0_0/0.8),0_0_28px_-10px_rgb(239_61_92/0.28),inset_0_1px_0_rgb(255_255_255/0.06)]'
-              : 'border-line-strong shadow-[0_20px_48px_-12px_rgb(0_0_0/0.72),0_4px_14px_rgb(0_0_0/0.45),inset_0_1px_0_rgb(255_255_255/0.055)] focus-within:border-white/20 focus-within:shadow-[0_24px_56px_-12px_rgb(0_0_0/0.78),0_4px_16px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_255_255/0.07)]'
+            'group/composer pointer-events-auto relative mx-auto w-[min(var(--chat-col),calc(100%-64px))] rounded-[20px] mobile:w-[calc(100%-20px)] border border-line-strong bg-panel shadow-[0_12px_40px_-12px_rgb(0_0_0/0.7)] transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(.32,.72,0,1)]',
+            'focus-within:-translate-y-px focus-within:border-crimson-line focus-within:shadow-[0_16px_44px_-14px_rgb(0_0_0/0.8),0_0_0_4px_rgb(220_38_69/0.10)]'
           )}
         >
-          <div className="loom-orbit-ring" data-streaming={running ? 'true' : 'false'} aria-hidden="true" />
-          {!isMobile && (
-            <ComposerHeader
-              session={session}
-              project={project}
-              running={running}
-              workBar={workBar}
-              flowBar={flowBar}
-              stages={stages}
-              workOpen={workOpen}
-              onToggleWork={() => setWorkOpen((o) => !o)}
-              onAutoContinue={(on) => void setAutoContinue(on)}
-              gitInfo={gitInfo}
-              onUpdate={update}
-              onSessionChange={(s) => {
-                onChange(s)
-                gitInfo.refresh()
-              }}
-              onReview={() => setPanel({ open: true, stack: ['git'], sizes: [1], focus: 0 })}
-            />
-          )}
           <AnimatePresence>
             {slash && <SlashMenu key="slash" items={slashItems} totalSkills={skills.length} index={slashIndex} query={slash.query} onPick={pickSlash} onHover={setSlashIndex} />}
             {mention && <AgentMenu key="mention" items={mentionItems} totalAgents={taggable.length} hasWorkspace={!!session.workspace} index={mentionIndex} query={mention.query} onPick={pickMention} onHover={setMentionIndex} />}
@@ -1249,7 +1287,7 @@ export function ChatView({
             compacting={compacting}
             onCompact={() => void compactNow()}
             onStrip={() => void stripNow()}
-            attach={{ count: attachments.length, onClick: () => void pickAttachments() }}
+            attach={{ count: attachments.length, onClick: () => fileInput.current?.click() }}
             onWorkflow={workflowAction}
             specArmed={specArmed}
             send={<SendButton running={running} queue={running && (!!draft.trim() || attachments.length > 0)} disabled={!running && ((!draft.trim() && !attachments.length) || !session.model)} onSend={() => void send()} onLater={() => void send(draft, true)} onStop={() => void api.chat.abort(session.id)} />}
@@ -1257,23 +1295,8 @@ export function ChatView({
         </div>
       </div>
     </div>
-    </div>
-    {panel.open && (
-      <SidePanel
-        session={session}
-        messages={messages}
-        update={update}
-        state={panel}
-        set={setPanel}
-        gitChanges={gitInfo.changes}
-        running={running}
-        onUnpinOverview={unpinOverview}
-        onAttach={(f) => void attachWorkspaceFile(f)}
-        onInsert={insertPath}
-        onPickFolder={() => void pickFolder()}
-      />
-    )}
-    {!isMobile && <SideChat sessionId={session.id} sessionTitle={session.title} />}
+    {panel.open && <SidePanel session={session} messages={messages} update={update} state={panel} set={setPanel} onAttach={(f) => void attachWorkspaceFile(f)} onInsert={insertPath} onPickFolder={() => void pickFolder()} />}
+    {!isMobile && <PanelDock session={session} messages={messages} state={panel} set={setPanel} />}
     </div>
     </FileLinks.Provider>
   )

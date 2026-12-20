@@ -223,19 +223,6 @@ Per-device conveniences live in `localStorage`:
 
 Losing them never loses data.
 
-## App shell (renderer)
-
-- **Sidebar** (`components/HarnessSidebar.tsx`): New chat, the work pages, the **Chats** list (see
-  [chat](../chat/README.md)), then Models, Library, Extensions, Settings and the Notifications bell. There is no
-  Inbox page.
-- **Notifications** (`components/Notifications.tsx`), opened from the bell or Quick jump, has two tabs:
-  - **Needs you**: pending approvals (Approve once, Allow for session, Deny), questions (pick, type a reply, Skip),
-    chats with uncommitted changes (Review changes, Continue thread), board tickets that need review or failed, and
-    recent automation runs. Filters: All, Needs approval, Ready for review, Automations. Each row opens in place.
-  - **Log**: this session's toasts and errors, with their actions.
-  The bell's badge counts waiting approvals and questions plus unread log entries. It opens on Needs you when
-  something is waiting, otherwise on the Log if it has entries.
-
 ## Startup
 
 `src/main/index.ts`, in order. `core/startup-trace.ts › mark()` stamps each step, and `CLOTH_STARTUP_TRACE`

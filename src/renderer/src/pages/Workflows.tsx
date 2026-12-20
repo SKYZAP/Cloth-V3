@@ -1,23 +1,17 @@
 import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
-import { Play, Plus, Search } from 'lucide-react'
-import clsx from 'clsx'
-import type { Agent, Workflow, WorkflowOverview, WorkflowRun, WorkflowRunSummary } from '@shared/types'
-import { CLOTH_LOOK } from '@shared/agent-look'
+import { Plus } from 'lucide-react'
+import type { Agent, Workflow, WorkflowOverview, WorkflowRun } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
-import { attempt, useApp } from '@/lib/store'
-import { Badge, Button, Input, PageHeader, PageTitle } from '@/components/ui'
-import { EmptyCard, PanelCard } from '@/components/Page'
+import { Button } from '@/components/ui'
+import { AddTile, EmptyCard, PageShell, PanelCard } from '@/components/Page'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
-import { AgentFace } from '@/components/AgentFace'
 import { AutomationDetail, FOCUS, useNow } from './automation/AutomationDetail'
 import { Compose } from './automation/Compose'
-import { relativeIn, runWhen, scheduleSentence, shortWhen } from './automation/schedule'
+import { FlowLane } from './automation/FlowLane'
 
 const isActive = (w: Workflow) => w.cronEnabled && (!!w.cron || !!w.automation?.watch)
-
-type StatusFilter = 'all' | 'active' | 'paused'
 
 export function WorkflowsPage() {
   const [flows, setFlows] = useCachedState<Workflow[]>('workflows:flows', [])
@@ -27,8 +21,6 @@ export function WorkflowsPage() {
   const [composing, setComposing] = useState(false)
   const [drafted, setDrafted] = useState<Set<string>>(new Set())
   const [retired, setRetired] = useCachedState<string[]>('workflows:retired', [])
-  const [query, setQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [live, setLive] = useState<Record<string, WorkflowRun['status']>>({})
   const now = useNow(30_000)
   const [agents, setAgents] = useCachedState<Map<string, Agent>>('workflows:agents', () => new Map())
@@ -51,22 +43,9 @@ export function WorkflowsPage() {
     }
   })
 
-  const ordered = useMemo(() => {
-    const sorted = [...flows].sort((a, b) => b.createdAt - a.createdAt)
-    return [...sorted.filter(isActive), ...sorted.filter((f) => !isActive(f))]
-  }, [flows])
-
-  const q = query.trim().toLowerCase()
-  const shown = useMemo(
-    () =>
-      ordered.filter((f) => {
-        if (statusFilter === 'active' && !isActive(f)) return false
-        if (statusFilter === 'paused' && isActive(f)) return false
-        if (q && !f.name.toLowerCase().includes(q)) return false
-        return true
-      }),
-    [ordered, statusFilter, q]
-  )
+  const ordered = useMemo(() => [...flows].sort((a, b) => b.createdAt - a.createdAt), [flows])
+  const onList = ordered.filter(isActive)
+  const pausedList = ordered.filter((f) => !isActive(f))
   const info = new Map(overview?.flows.map((f) => [f.id, f]) ?? [])
   const lastStatus = (id: string) => live[id] ?? info.get(id)?.runs[0]?.status
   const current = flows.find((f) => f.id === selected) ?? null
@@ -80,122 +59,65 @@ export function WorkflowsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col bg-bg">
-      <PageHeader
-        title={<PageTitle>Automations</PageTitle>}
+    <div className="relative h-full">
+      <PageShell
+        title="Automations"
         actions={
           <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
             New automation
           </Button>
         }
-      />
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 mobile:px-3 mobile:py-4">
-        <div className="mx-auto max-w-4xl space-y-4">
-          {retired.length > 0 && (
-            <PanelCard role="status" className="flex-row flex-wrap items-center gap-3 border-warn/40">
-              <p className="min-w-[240px] flex-1 text-ui text-muted">
-                Automations no longer run when files change.{' '}
-                {retired.length === 1 ? (
-                  <>
-                    <b className="text-fg">{retired[0]}</b> now runs on its schedule or when you run it.
-                  </>
-                ) : (
-                  <>
-                    These now run on their schedule or when you run them: <b className="text-fg">{retired.join(', ')}</b>.
-                  </>
-                )}
-              </p>
-              <Button
-                size="sm"
-                className={FOCUS}
-                onClick={() => {
-                  setRetired([])
-                  void api.workflows.dismissRetiredWatches()
-                }}
-              >
-                Got it
-              </Button>
-            </PanelCard>
-          )}
-
-          {!loaded ? null : !flows.length ? (
-            <EmptyCard
-              title="Nothing runs by itself yet"
-              action={
-                <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
-                  Describe an automation
-                </Button>
-              }
-            >
-              Say what should happen and when, like “every weekday at 8:30, summarise the issues opened yesterday”. Cloth drafts it for you to check.
-            </EmptyCard>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="relative w-64 max-w-full">
-                  <Search size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-                  <Input
-                    type="search"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={`Search ${flows.length} automations…`}
-                    aria-label="Search automations"
-                    className="h-8 pl-7"
-                  />
-                </div>
-                <div role="group" aria-label="Status filter" className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel p-0.5 text-caption">
-                  {(
-                    [
-                      ['all', 'All', flows.length],
-                      ['active', 'Active', flows.filter(isActive).length],
-                      ['paused', 'Paused', flows.filter((f) => !isActive(f)).length]
-                    ] as const
-                  ).map(([val, label, count]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      aria-pressed={statusFilter === val}
-                      onClick={() => setStatusFilter(val)}
-                      className={clsx(
-                        'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 transition-colors',
-                        statusFilter === val ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:text-fg'
-                      )}
-                    >
-                      <span>{label}</span>
-                      <span className="tabular-nums text-dim">{count}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {shown.length > 0 ? (
-                <ul aria-label="Automations" className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
-                  {shown.map((f) => (
-                    <AutomationRow
-                      key={f.id}
-                      flow={f}
-                      active={isActive(f)}
-                      selected={f.id === selected}
-                      status={lastStatus(f.id)}
-                      runs={info.get(f.id)?.runs ?? []}
-                      agents={agents}
-                      now={now}
-                      onOpen={() => setSelected(f.id)}
-                      onSaved={(w) => {
-                        upsert(w)
-                        refreshOverview()
-                      }}
-                    />
-                  ))}
-                </ul>
+      >
+        {retired.length > 0 && (
+          <PanelCard role="status" className="flex-row flex-wrap items-center gap-3 border-warn/40">
+            <p className="min-w-[240px] flex-1 text-ui text-muted">
+              Automations no longer run when files change.{' '}
+              {retired.length === 1 ? (
+                <>
+                  <b className="text-fg">{retired[0]}</b> now runs on its schedule or when you run it.
+                </>
               ) : (
-                <p className="py-10 text-center text-ui text-dim">No automations match this filter.</p>
+                <>
+                  These now run on their schedule or when you run them: <b className="text-fg">{retired.join(', ')}</b>.
+                </>
               )}
-            </>
-          )}
-        </div>
-      </div>
+            </p>
+            <Button
+              size="sm"
+              className={FOCUS}
+              onClick={() => {
+                setRetired([])
+                void api.workflows.dismissRetiredWatches()
+              }}
+            >
+              Got it
+            </Button>
+          </PanelCard>
+        )}
+
+        {!loaded ? null : !flows.length ? (
+          <EmptyCard
+            title="Nothing runs by itself yet"
+            action={
+              <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
+                Describe an automation
+              </Button>
+            }
+          >
+            Say what should happen and when, like “every weekday at 8:30, summarise the issues opened yesterday”. Cloth drafts it for you to check.
+          </EmptyCard>
+        ) : (
+          <>
+            <p className="-mt-2 text-ui text-dim">Read each line left to right: when it starts, who does the work, and where the result goes.</p>
+            <ul aria-label="Automations" className="grid gap-3">
+              {[...onList, ...pausedList].map((f) => (
+                <FlowLane key={f.id} flow={f} active={isActive(f)} selected={f.id === selected} status={lastStatus(f.id)} runs={info.get(f.id)?.runs ?? []} agents={agents} now={now} onOpen={() => setSelected(f.id)} onSaved={(w) => { upsert(w); refreshOverview() }} />
+              ))}
+            </ul>
+            <AddTile label="New automation" hint="Describe what should happen and when" onClick={() => setComposing(true)} />
+          </>
+        )}
+      </PageShell>
 
       <Inspector open={!!current || composing} label={composing ? 'New automation' : (current?.name ?? 'Automation')} onClose={close} width={820}>
         <InspectorHead title={composing ? 'New automation' : 'Automation'} onClose={close} />
@@ -234,114 +156,5 @@ export function WorkflowsPage() {
         </div>
       </Inspector>
     </div>
-  )
-}
-
-function AutomationRow({
-  flow,
-  active,
-  selected,
-  status,
-  runs,
-  agents,
-  now,
-  onOpen,
-  onSaved
-}: {
-  flow: Workflow
-  active: boolean
-  selected: boolean
-  status: WorkflowRun['status'] | undefined
-  runs: WorkflowRunSummary[]
-  agents: Map<string, Agent>
-  now: number
-  onOpen(): void
-  onSaved(w: Workflow): void
-}) {
-  const [busy, setBusy] = useState(false)
-  const a = flow.automation
-  const agent = a?.agentId ? agents.get(a.agentId) : undefined
-  const running = status === 'running'
-  const failed = status === 'error'
-  const last = runs[0]
-  const nextAt = active && flow.cron ? flow.nextRunAt : null
-  const when = flow.cron || a?.watch ? scheduleSentence(flow.cron, a?.watch ?? null) : 'On demand'
-  const timing = running
-    ? 'Running now'
-    : failed && last
-      ? `Failed ${runWhen(last.startedAt, now)}`
-      : nextAt
-        ? `Next ${shortWhen(nextAt, now)}, ${relativeIn(nextAt, now)}`
-        : last
-          ? `Last ran ${runWhen(last.startedAt, now)}`
-          : 'Not run yet'
-
-  const toggle = async () => {
-    setBusy(true)
-    const w = await attempt(() => api.workflows.saveAutomation(flow.id, { cronEnabled: !flow.cronEnabled }))
-    if (w) onSaved(w)
-    setBusy(false)
-  }
-  const runNow = async () => {
-    useApp.getState().toast(`Running ${flow.name}`, 'info')
-    await attempt(() => api.workflows.run(flow.id))
-  }
-
-  return (
-    <li className={clsx('flex items-center justify-between gap-4 px-4 py-3 transition-colors', selected ? 'bg-elev-2' : 'hover:bg-elev/60', !active && 'opacity-75')}>
-      <button
-        type="button"
-        data-focus-key={`automation-${flow.id}`}
-        onClick={onOpen}
-        aria-haspopup="dialog"
-        className={clsx('flex min-w-0 flex-1 items-center gap-3 rounded text-left', FOCUS)}
-      >
-        <span
-          aria-hidden="true"
-          className={clsx(
-            'h-2 w-2 shrink-0 rounded-full',
-            running ? 'bg-warn animate-pulse' : failed ? 'bg-danger' : active ? 'bg-ok' : 'bg-dim/40'
-          )}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-ui font-medium text-fg">{flow.name}</span>
-            <span className="hidden shrink-0 items-center gap-1 rounded border border-line bg-bg px-1.5 py-px text-micro text-muted sm:inline-flex">
-              {agent ? <AgentFace agent={agent} size={13} /> : <AgentFace look={CLOTH_LOOK} size={13} />}
-              <span>{agent?.name ?? 'Cloth'}</span>
-            </span>
-          </div>
-          <div className={clsx('mt-0.5 truncate text-caption', failed ? 'text-danger-hi' : running ? 'text-warn' : 'text-dim')}>
-            {when} · {timing}
-          </div>
-        </div>
-      </button>
-
-      <div className="flex shrink-0 items-center gap-2.5">
-        {runs.length > 0 && (
-          <Badge tone={failed ? 'danger' : 'dim'} className="hidden tabular-nums md:inline-flex">
-            {runs.length} {runs.length === 1 ? 'run' : 'runs'}
-          </Badge>
-        )}
-        <Button size="sm" variant="outline" icon={<Play size={11} />} disabled={running} onClick={() => void runNow()}>
-          Run now
-        </Button>
-        {flow.cron || a?.watch ? (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={flow.cronEnabled}
-            aria-label={`${flow.name} runs by itself`}
-            disabled={busy}
-            onClick={() => void toggle()}
-            className={clsx('relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-60', flow.cronEnabled ? 'bg-crimson' : 'bg-line-strong', FOCUS)}
-          >
-            <span aria-hidden className={clsx('absolute top-0.5 size-4 rounded-full transition-[left] motion-reduce:transition-none', flow.cronEnabled ? 'left-[18px] bg-white' : 'left-0.5 bg-muted')} />
-          </button>
-        ) : (
-          <span className="w-9" />
-        )}
-      </div>
-    </li>
   )
 }

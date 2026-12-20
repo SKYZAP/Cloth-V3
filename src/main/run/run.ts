@@ -2,7 +2,7 @@ import { spawn as nodeSpawn } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { cpus, homedir } from 'node:os'
+import { cpus, freemem, homedir, totalmem } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { Readable } from 'node:stream'
 import type {
@@ -48,7 +48,6 @@ import { isTarGz, untarGz } from './untar'
 import { isPrismTernaryGguf, modelMeta } from './gguf'
 import { groupFiles, listRepoFiles, searchHub, HF_BASE } from './hub'
 import { fromDevices, hardwareFrom, parseMacSysctl, parseNvidiaSmi, parseWindowsGpus, WINDOWS_GPU_SCRIPT } from './hardware'
-import { createMemoryTracker, feedMemoryLine, readSystemRamUsage, runnerUsageEntry, type LlamaMemoryTracker } from './memory-tracker'
 import { assetPatterns, ENGINE_BACKENDS, ENGINE_REPOS, isNewer, newestRelease, type EngineAssets, type EngineTarget, type ReleaseJson as EngineReleaseJson } from './engines'
 import { BUILTIN_SPECS, builtinRequiresPrism, featuredLocalModels, loadBuiltinPreset, PINNED_BUILTINS, stripMtpArgs, type BuiltinSpec, type RunnerConfig } from './presets'
 import { absent, isMissing, warn, warned } from '@shared/failures'
@@ -182,8 +181,6 @@ export function buildCommand(runner: Runner, server: string, info: ReasoningInfo
   return { file: server, args, cwd: dirname(server) }
 }
 
-export { createMemoryTracker, feedMemoryLine, snapshotMemory, type LlamaMemoryTracker } from './memory-tracker'
-
 export function parseTokensPerSecond(line: string): number | null {
   const m =
     /\btg\s*=\s*([\d.]+)\s*t\/s/i.exec(line) ??
@@ -302,7 +299,6 @@ interface Live {
   status: RunnerStatus
   stopping: boolean
   partial: { out: string; err: string }
-  memory: LlamaMemoryTracker
 }
 
 interface RunnerRow {
@@ -431,7 +427,7 @@ export class RunService {
       return this.fail(id, `Couldn't start llama-server: ${errorMessage(err)}`)
     }
     const url = `http://127.0.0.1:${runner.port}`
-    const live: Live = { child, stopping: false, partial: { out: '', err: '' }, memory: createMemoryTracker(), status: { id, state: 'starting', pid: child.pid, url, startedAt: Date.now() } }
+    const live: Live = { child, stopping: false, partial: { out: '', err: '' }, status: { id, state: 'starting', pid: child.pid, url, startedAt: Date.now() } }
     this.live.set(id, live)
     this.lastUsed.set(id, Date.now())
     this.ensureReaper()
@@ -536,7 +532,6 @@ export class RunService {
     if (!lines.length) return
     this.pushLines(id, lines)
     for (const l of lines) {
-      feedMemoryLine(live.memory, l)
       const tps = parseTokensPerSecond(l)
       if (tps !== null) {
         this.touch(id)
@@ -1135,18 +1130,21 @@ export class RunService {
     this.cpuSample = { idle, total }
     const cpuPct = prev && total > prev.total ? Math.round((1 - (idle - prev.idle) / (total - prev.total)) * 100) : 0
     const hw = await this.hardware()
-    const { ramUsedMiB, ramTotalMiB } = await readSystemRamUsage(this.deps.platform, this.deps.home, this.deps.exec)
     const loaded = this.list()
       .filter((r) => this.live.has(r.id))
-      .map((r) => runnerUsageEntry(r, this.metaOf(r), this.live.get(r.id)!.memory))
+      .map((r) => {
+        const meta = this.metaOf(r)
+        const bytes = meta ? meta.fileBytes + meta.projectorBytes + (meta.kvBytesPerToken ?? 0) * r.contextSize + 0.45 * 1024 ** 3 : 0
+        return { id: r.id, name: r.name, aboutMiB: Math.round(bytes / 1024 / 1024), onGpu: r.gpuLayers > 0 }
+      })
     const gpu = hw.gpus[0]
     return {
       cpuPct: Math.max(0, Math.min(100, cpuPct)),
       cores: all.length,
-      ramUsedMiB,
-      ramTotalMiB,
+      ramUsedMiB: Math.round((totalmem() - freemem()) / 1024 / 1024),
+      ramTotalMiB: Math.round(totalmem() / 1024 / 1024),
       gpu: gpu ? { name: gpu.name, totalMiB: gpu.totalMiB, usedMiB: Math.min(gpu.totalMiB, loaded.filter((l) => l.onGpu).reduce((n, l) => n + l.aboutMiB, 0)) } : null,
-      loaded
+      loaded: loaded.map(({ id, name, aboutMiB }) => ({ id, name, aboutMiB }))
     }
   }
 
@@ -1463,9 +1461,30 @@ function toRunner(r: RunnerRow): Runner {
 }
 
 const CONFIG_KEYS: (keyof RunnerConfig)[] = [
-  'serverPath', 'modelPath', 'mmprojPath', 'device', 'gpuLayers', 'contextSize', 'port', 'flashAttention',
-  'sampling', 'extraArgs', 'alias', 'useInChats', 'reasoning', 'source', 'mode', 'parallel', 'kvQuant',
-  'cacheReuse', 'draftModelPath', 'draftMax', 'idleMinutes', 'threads', 'batchSize', 'reasoningBudget'
+  'serverPath',
+  'modelPath',
+  'mmprojPath',
+  'device',
+  'gpuLayers',
+  'contextSize',
+  'port',
+  'flashAttention',
+  'sampling',
+  'extraArgs',
+  'alias',
+  'useInChats',
+  'reasoning',
+  'source',
+  'mode',
+  'parallel',
+  'kvQuant',
+  'cacheReuse',
+  'draftModelPath',
+  'draftMax',
+  'idleMinutes',
+  'threads',
+  'batchSize',
+  'reasoningBudget'
 ]
 const REASONING: RunnerReasoning[] = ['default', 'off', 'on', 'low', 'medium', 'high', 'xhigh']
 

@@ -7,7 +7,7 @@ import { attempt, useApp } from '@/lib/store'
 import { confirmAction } from '@/components/ui'
 import { plural } from '@shared/text'
 
-export function WorktreeOptions({ session, refreshKey, onFinished }: { session: ChatSession; refreshKey?: string; onFinished?: () => void }) {
+export function WorktreeOptions({ session, refreshKey }: { session: ChatSession; refreshKey?: string }) {
   const w = session.worktree
   const [status, setStatus] = useState<WorktreeStatus | null>(null)
   const [busy, setBusy] = useState<WorktreeFinish['action'] | null>(null)
@@ -23,7 +23,6 @@ export function WorktreeOptions({ session, refreshKey, onFinished }: { session: 
     setBusy(null)
     if (!r) return
     useApp.getState().toast(r.message, r.ok ? 'ok' : 'error')
-    if (r.ok && action !== 'pr') onFinished?.()
   }
 
   const row = 'flex h-8 items-center gap-2 rounded-lg px-2 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg disabled:opacity-50'

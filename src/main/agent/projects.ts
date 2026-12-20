@@ -1,4 +1,4 @@
-import { PROJECT_BLUE, PROJECT_COLORS, type ChatSession, type Project, type ProjectDefaults, type ProjectInput } from '@shared/types'
+import { PROJECT_COLORS, type ChatSession, type Project, type ProjectDefaults, type ProjectInput } from '@shared/types'
 import { json } from '../core/db'
 import { newId, type Ctx } from '../core/context'
 import type { ChatService } from './chat'
@@ -66,7 +66,7 @@ export class ProjectService {
     if (!name) throw new Error('Give the project a name')
     const id = newId('prj_')
     const now = Date.now()
-    const color = input.color ?? PROJECT_BLUE
+    const color = input.color ?? PROJECT_COLORS[this.list().length % PROJECT_COLORS.length]
     this.ctx.db
       .prepare('INSERT INTO projects (id, name, folder, color, instructions, defaults, design_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, name, input.folder || null, color, input.instructions ?? '', JSON.stringify(input.defaults ?? {}), input.designId === undefined ? (this.designs?.find(this.defaultDesign())?.id ?? null) : input.designId, now, now)

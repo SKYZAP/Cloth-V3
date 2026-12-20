@@ -32,8 +32,7 @@ import type { UsageService } from '../core/usage'
 import { OPENSPEC_SECTION, openspecSection } from './openspec'
 import type { NudgeInput, PendingNudge } from '@shared/types'
 import { toSession, previewOf, toUiMessages, contentChars } from './chat-messages'
-import { runSideAsk, buildTitleExcerpt } from './side-ask'
-import { autoAdvances, workflowReport, SLICE_LABELS, TITLE_SYSTEM, cleanTitle, SKILL_OPEN, SKILL_CLOSE, AGENT_OPEN, AGENT_CLOSE, PLAN_OPEN, PLAN_CLOSE, PLAN_APPROVED_TEXT, JOB_BRIEF_OPEN, JOB_BRIEF_CLOSE, type PendingJobReport, jobReportMessage, PERMISSIONS_SECTION, permissionSection } from './chat-text'
+import { autoAdvances, workflowReport, SLICE_LABELS, TITLE_SYSTEM, cleanTitle, SKILL_OPEN, SKILL_CLOSE, AGENT_OPEN, AGENT_CLOSE, PLAN_OPEN, PLAN_CLOSE, PLAN_APPROVED_TEXT, JOB_BRIEF_OPEN, JOB_BRIEF_CLOSE, type PendingJobReport, jobReportMessage, hidden, PERMISSIONS_SECTION, permissionSection } from './chat-text'
 import { type JobStart, latestTodos, AgentRuntime } from './runtime'
 import { type SessionConfig, type SessionInput, resolvePermissions, withoutCaps, type SessionRow, DEFAULT_CONFIG, SETUP_KEYS, type SharedSetup, SHARED_KV, EFFORT_KV, modelKey, pickShared, agentScope } from './session-config'
 import { warned } from '@shared/failures'
@@ -321,7 +320,6 @@ export class ChatService {
       origin: cur.origin,
       workflow: cur.workflow ?? null,
       archivedAt: cur.archivedAt ?? null,
-      pinnedAt: cur.pinnedAt ?? null,
       sortOrder: cur.sortOrder ?? null,
       openspec: cur.openspec ?? null,
       ...config
@@ -439,18 +437,21 @@ export class ChatService {
     if (changed) this.ctx.emit('chat', { sessionId: from, type: 'setup' } satisfies ChatEvent)
   }
 
-  private patchConfig(id: string, patch: Partial<SessionConfig>): void {
-    const row = this.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?').get(id) as { config: string } | undefined
-    if (row) this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(row.config), ...patch }), id)
-  }
-
-  pin(id: string, on: boolean): ChatSession {
-    this.patchConfig(id, { pinnedAt: on ? (this.get(id).pinnedAt ?? Date.now()) : null })
-    return this.get(id)
-  }
-
   reorder(ids: string[], clear: string[] = []): ChatSession[] {
-    tx(this.ctx.db, () => [...ids.map((id, i) => ({ id, sortOrder: i })), ...clear.map((id) => ({ id, sortOrder: null }))].forEach(({ id, sortOrder }) => this.patchConfig(id, { sortOrder })))
+    tx(this.ctx.db, () => {
+      const read = this.ctx.db.prepare('SELECT config FROM sessions WHERE id = ?')
+      const write = this.ctx.db.prepare('UPDATE sessions SET config = ? WHERE id = ?')
+      const set = (id: string, order: number | null) => {
+        const row = read.get(id) as { config: string } | undefined
+        if (!row) return
+        const config = JSON.parse(row.config) as SessionConfig
+        if ((config.sortOrder ?? null) === order) return
+        config.sortOrder = order
+        write.run(JSON.stringify(config), id)
+      }
+      ids.forEach((id, i) => set(id, i))
+      for (const id of clear) set(id, null)
+    })
     return this.list()
   }
 
@@ -1424,34 +1425,40 @@ export class ChatService {
     const session = this.get(id)
     if ((!cfg.aiTitles && !opts.force) || (session.titleSource === 'user' && !opts.force) || this.titling.has(id)) return null
     const raw = this.rawMessages(id)
-    const excerpt = buildTitleExcerpt(raw)
-    if (!excerpt) return null
+    const said = (m: AgentMessage) => {
+      const c = (m as { content?: unknown }).content
+      const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b?.type === 'text' && !hidden(String(b.text))).map((b) => String(b.text)) : []
+      return parts.join('\n').replace(/\s+/g, ' ').trim()
+    }
+    const users = raw.filter((m) => m.role === 'user').map(said).filter(Boolean)
     const done = session.titleTurns ?? 0
-    const due = opts.force || (done === 0 ? excerpt.turns >= 1 : done < 4 && excerpt.turns >= 4)
+    const due = opts.force || (done === 0 ? users.length >= 1 : done < 4 && users.length >= 4)
     const model = cfg.titleModel ?? session.model
-    if (!due || !model) return null
+    if (!due || !model || !users.length) return null
+    const reply = raw.filter((m) => m.role === 'assistant').map(said).find(Boolean) ?? ''
+    const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
+    const excerpt = [
+      ...users.slice(0, 2).map((u) => `User: ${clip(u, 700)}`),
+      reply ? `Assistant: ${clip(reply, 700)}` : '',
+      ...(users.length > 2 ? users.slice(-2).map((u) => `User (later): ${clip(u, 400)}`) : [])
+    ]
+      .filter(Boolean)
+      .join('\n\n')
     this.titling.add(id)
     try {
-      const { text } = await this.runtime.providers.complete(model, { system: TITLE_SYSTEM, prompt: `Conversation:\n\n${excerpt.text}\n\nTitle:`, maxTokens: 400, temperature: 0.3, thinking: 'off' })
+      const { text } = await this.runtime.providers.complete(model, { system: TITLE_SYSTEM, prompt: `Conversation:\n\n${excerpt}\n\nTitle:`, maxTokens: 400, temperature: 0.3, thinking: 'off' })
       const title = cleanTitle(text)
       if (!title) {
         this.ctx.log('chat', `title: ${model.modelId} replied without a usable title`, JSON.stringify(text.slice(0, 200)))
         return null
       }
       if (this.get(id).titleSource === 'user' && !opts.force) return null
-      this.update(id, { title, titleSource: 'ai', titleTurns: excerpt.turns })
+      this.update(id, { title, titleSource: 'ai', titleTurns: users.length })
       this.ctx.emit('chat', { sessionId: id, type: 'title', title } satisfies ChatEvent)
       return title
     } finally {
       this.titling.delete(id)
     }
-  }
-
-  async sideAsk(id: string, question: string, history: { role: 'user' | 'assistant'; text: string }[] = []): Promise<string> {
-    const session = this.get(id)
-    const model = session.model ?? this.settings.get().defaultModel
-    if (!model) throw new Error('Pick a model in the composer or Settings first')
-    return runSideAsk({ providers: this.runtime.providers, model, workspace: session.workspace, rawMessages: this.rawMessages(id), question, history })
   }
 
   private rawMessages(id: string): AgentMessage[] {

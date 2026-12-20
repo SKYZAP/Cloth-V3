@@ -24,8 +24,6 @@ export function mcpToolName(server: string, tool: string): string {
   return `mcp__${clean(server)}__${clean(tool)}`.slice(0, 64)
 }
 
-export const isMcpTool = (name: string): boolean => name.startsWith('mcp__')
-
 export interface McpClientStatus {
   id: string
   state: 'off' | 'starting' | 'ready' | 'error' | 'auth'

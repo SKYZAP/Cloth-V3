@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, GlobeHemisphereWest, X } from '@phosphor-icons/react'
+import { Code, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, GlobeHemisphereWest, X } from '@phosphor-icons/react'
 import { DEFAULT_CONTAINER } from '@shared/types'
 import type { ChatSession, ContainerStatus, Project } from '@shared/types'
 import { effortFor, effortLabel, effortOptions, type Effort } from '@shared/effort'
@@ -147,6 +147,13 @@ export function FolderMenu({ session, update }: { session: ChatSession; update: 
         />
       </Field>
       {session.container && <ContainerOptions session={session} update={update} />}
+      {(session.workspace || session.container) && (
+        <label className="flex cursor-pointer items-center gap-2 text-caption text-muted">
+          <input type="checkbox" checked={session.codeIntel} onChange={(e) => void update({ codeIntel: e.target.checked })} className="accent-crimson" />
+          <Code size={13} />
+          Code intelligence <span className="text-dim">(TypeScript, Python)</span>
+        </label>
+      )}
     </div>
   )
 }

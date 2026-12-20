@@ -53,27 +53,19 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
   const step = now.kind === 'tool' ? (now.trace.status === 'running' ? liveStep(now.trace) : toolVerb(now.trace)) : null
 
   return (
-    <motion.div id={runCardId(trace.id)} initial={fresh ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 28 }} className="mb-2 rounded-lg border border-line bg-elev">
-      <button onClick={() => setOpen(!open)} aria-expanded={shown} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-white/[0.03]">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <StateIcon state={state} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span title={runAbout(run)} className="truncate text-caption font-medium text-fg">
-                {runName(run)}
-              </span>
-              {waiting && <span className="shrink-0 rounded-full bg-warn/15 px-1.5 py-px text-[10px] text-warn">awaiting approval</span>}
-            </div>
-            <div className="truncate text-caption text-dim">{run.description}</div>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2.5">
-          <span className="hidden whitespace-nowrap font-mono text-[11px] tabular-nums text-dim sm:inline">{numbers}</span>
-          {!running && <span className={clsx('font-mono text-caption', RESULT[state as Exclude<RunState, 'running'>].cls)}>{RESULT[state as Exclude<RunState, 'running'>].word.toLowerCase()}</span>}
-          <motion.span animate={{ rotate: shown ? 90 : 0 }} transition={{ duration: 0.18, ease: EASE }} className="flex shrink-0 text-dim">
-            <CaretRight size={11} />
-          </motion.span>
-        </div>
+    <motion.div id={runCardId(trace.id)} initial={fresh ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 28 }} className="mb-1.5 rounded-lg">
+      <button onClick={() => setOpen(!open)} aria-expanded={shown} className="-ml-1 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-panel">
+        <motion.span animate={{ rotate: shown ? 90 : 0 }} transition={{ duration: 0.18, ease: EASE }} className="flex shrink-0 text-dim">
+          <CaretRight size={11} />
+        </motion.span>
+        <StateIcon state={state} />
+        <span title={runAbout(run)} className={clsx('shrink-0 text-ui font-semibold', run.agent ? 'text-agent' : 'text-fg')}>
+          {runName(run)}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-ui text-muted">{run.description}</span>
+        {!running && <span className={clsx('shrink-0 text-caption font-semibold', RESULT[state as Exclude<RunState, 'running'>].cls)}>{RESULT[state as Exclude<RunState, 'running'>].word}</span>}
+        {waiting && <span className="shrink-0 rounded-full bg-warn/10 px-2 py-px text-micro text-warn">awaiting approval</span>}
+        <span className="shrink-0 whitespace-nowrap font-mono text-caption text-dim">{numbers}</span>
       </button>
       {running && !shown && (
         <div aria-live="polite" className="ml-[26px] flex min-w-0 items-center gap-2">

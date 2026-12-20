@@ -6,7 +6,6 @@ import { ArrowClockwise, ArrowDown, ArrowLeft, ArrowUp, ArrowUUpLeft, CaretDown,
 import type { ChatSession, GitBranch as Branch, GitCommit, GitFile, GitRepo, GitStatus, WorkspaceRoot } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { useHarness } from '@/lib/harness'
 import { Button, confirmAction } from '@/components/ui'
 import { DiffView } from '@/components/DiffView'
 import { WorktreeOptions } from './Worktree'
@@ -221,14 +220,7 @@ export function GitPanel({ sessionId, session, visible }: { sessionId: string; s
             </>
           )}
         </div>
-        <DiffView
-          diff={diff.text}
-          fill
-          filePath={diff.file.path}
-          onCommentLine={(line, code, text) => {
-            useHarness.getState().sendDiffComment({ sessionId, file: diff.file.path, line, code, text })
-          }}
-        />
+        <DiffView diff={diff.text} fill />
       </div>
     )
 

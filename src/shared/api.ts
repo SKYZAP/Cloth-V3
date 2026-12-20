@@ -78,7 +78,6 @@ export interface ClothApi {
   app: {
     info(): Promise<AppInfo>
     pickPaths(opts: { directory?: boolean; multiple?: boolean; title?: string; filters?: { name: string; extensions: string[] }[] }): Promise<string[]>
-    pickAttachments(): Promise<ChatAttachment[]>
     certificateInfo(path: string): Promise<CertificateInfo>
     openPath(path: string): Promise<void>
     showInFolder(path: string): Promise<void>
@@ -251,7 +250,6 @@ export interface ClothApi {
     gitPush(sessionId: string, repo?: string): Promise<string>
     gitPull(sessionId: string, repo?: string): Promise<string>
     gitBranches(sessionId: string, repo?: string): Promise<import('./types').GitBranch[]>
-    gitWorktrees(sessionId: string, repo?: string): Promise<import('./types').GitWorktree[]>
     gitSwitch(sessionId: string, name: string, remote: boolean, repo?: string): Promise<GitStatus>
     gitCreateBranch(sessionId: string, name: string, repo?: string): Promise<GitStatus>
     commitMessage(sessionId: string, all: boolean, repo?: string): Promise<string>
@@ -265,7 +263,6 @@ export interface ClothApi {
     setActive(id: string | null): Promise<void>
     active(): Promise<{ id: string; title: string } | null>
     reorder(ids: string[], clear?: string[]): Promise<ChatSession[]>
-    pin(id: string, on: boolean): Promise<ChatSession>
     remove(id: string): Promise<void>
     messages(id: string): Promise<UiMessage[]>
     sharedSkills(): Promise<import('./types').SharedSkills>
@@ -288,7 +285,6 @@ export interface ClothApi {
     compact(id: string, instructions?: string): Promise<UiMessage[]>
     stripToolResults(id: string): Promise<{ messages: UiMessage[]; count: number }>
     retitle(id: string): Promise<string | null>
-    sideAsk(id: string, question: string, history?: { role: 'user' | 'assistant'; text: string }[]): Promise<string>
     contextUsage(id: string): Promise<ContextUsage>
     setup(id: string): Promise<ChatSetup>
     useAgent(id: string, agentId: string | null): Promise<ChatSession>
@@ -421,7 +417,6 @@ export interface ClothApi {
     start(sessionId: string): Promise<import('./types').WorktreeStatus>
     status(sessionId: string): Promise<import('./types').WorktreeStatus>
     finish(sessionId: string, action: import('./types').WorktreeFinish['action'], message?: string): Promise<import('./types').WorktreeFinish>
-    switch(sessionId: string, path: string): Promise<ChatSession>
   }
   containers: {
     status(force?: boolean): Promise<ContainerStatus>

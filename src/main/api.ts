@@ -6,7 +6,6 @@ import { certificateInfo, checkNetwork, saveSystemCertificate } from './web/trus
 import { formatterStatuses, installFormatter, INSTALLABLE, uninstallFormatter, type InstallableFormatter } from './agent/formatter-install'
 import { runOpenSpec } from './agent/openspec'
 import { chatsJson, chatsMarkdown } from './agent/chat-export'
-import { readPickedFiles } from './agent/attachments'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog, shell, BrowserWindow } from 'electron'
@@ -69,13 +68,6 @@ export function createApi(s: Services): ClothApi {
         const opts = { title, properties: props, ...(filters?.length && !directory ? { filters } : {}) }
         const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
         return res.canceled ? [] : res.filePaths
-      },
-      pickAttachments: async () => {
-        const win = BrowserWindow.getFocusedWindow()
-        const props: ('openFile' | 'openDirectory' | 'multiSelections')[] = process.platform === 'darwin' ? ['openFile', 'openDirectory', 'multiSelections'] : ['openFile', 'multiSelections']
-        const opts = { title: 'Attach files', properties: props }
-        const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
-        return res.canceled ? [] : readPickedFiles(res.filePaths)
       },
       certificateInfo: async (path) => certificateInfo(path),
       showInFolder: async (path) => shell.showItemInFolder(path),
@@ -276,7 +268,6 @@ export function createApi(s: Services): ClothApi {
       gitPush: (id, repo) => s.panel.gitPush(id, repo),
       gitPull: (id, repo) => s.panel.gitPull(id, repo),
       gitBranches: (id, repo) => s.panel.gitBranches(id, repo),
-      gitWorktrees: (id, repo) => s.panel.gitWorktrees(id, repo),
       gitSwitch: (id, name, remote, repo) => s.panel.gitSwitch(id, name, remote, repo),
       gitCreateBranch: (id, name, repo) => s.panel.gitCreateBranch(id, name, repo),
       commitMessage: (id, all, repo) => s.panel.commitMessage(id, all, repo)
@@ -287,7 +278,6 @@ export function createApi(s: Services): ClothApi {
       sharedSkills: async () => s.chat.sharedSkills(),
       setSharedSkills: async (names, mode) => s.chat.setSharedSkills(names, mode),
       reorder: async (ids, clear) => s.chat.reorder(ids, clear),
-      pin: async (id, on) => s.chat.pin(id, on),
       update: async (id, patch, opts) => {
         const share = opts?.local ? false : true
         const next = s.chat.update(id, s.chat.rememberPicks(id, patch), { share })
@@ -342,7 +332,6 @@ export function createApi(s: Services): ClothApi {
       answerQuestion: async (questionId, answer) => s.chat.answerQuestion(questionId, answer),
       undoChange: (id, toolCallId, force) => s.chat.undoChange(id, toolCallId, force),
       retitle: (id) => s.chat.retitle(id, { force: true }),
-      sideAsk: (id, question, history) => s.chat.sideAsk(id, question, history),
       compact: (id, instructions) => s.chat.compact(id, { instructions, splitTurns: true }),
       stripToolResults: async (id) => s.chat.stripToolResults(id),
       contextUsage: (id) => s.chat.contextUsage(id),
@@ -541,8 +530,7 @@ export function createApi(s: Services): ClothApi {
     worktrees: {
       start: (id) => s.worktrees.start(id),
       status: (id) => s.worktrees.status(id),
-      finish: (id, action, message) => s.worktrees.finish(id, action, message),
-      switch: (id, path) => s.worktrees.switch(id, path)
+      finish: (id, action, message) => s.worktrees.finish(id, action, message)
     },
     plans: {
       list: async () => listPlans(join(s.ctx.configDir, PLANS_DIR)),

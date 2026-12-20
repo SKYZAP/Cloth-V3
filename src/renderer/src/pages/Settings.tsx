@@ -34,10 +34,7 @@ import {
 import type { SwatchServerStatus } from '@shared/swatches'
 import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type AppInfo, type CertificateInfo, type NetworkCheck, type Settings, type UpdateStatus, type SubagentSettings, type ThinkingLevel } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
-import { preloadPage } from '@/lib/preload'
 import { useApp } from '@/lib/store'
-import { ArchivedChatsGroup } from './settings/ArchivedChatsGroup'
-import { HighlightMatch, OutputDensityRow, SpendGuardrailsGroup } from './settings/DisplayAndGuardrails'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { Button, Card, IconButton, Input, ListPane, RowLabel, Select, Spinner, Switch, Textarea, chooseAction, confirmAction } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
@@ -73,7 +70,7 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: 'models', group: 'Models & Agents', title: 'Models', icon: Cpu, blurb: 'Which model does each job, plus optional spend guardrails. Add or edit providers on the Models page.', keywords: 'default model embedding image llm provider spend budget guardrail cost limit' },
   { id: 'subagents', group: 'Models & Agents', title: 'Subagents', icon: Robot, blurb: 'Helpers a chat can hand parts of a task to, what they may do, and the reasoning levels they run at.', keywords: 'task delegate reader writer operator access reasoning tier parallel turns agent' },
-  { id: 'chat', group: 'General & Chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, output density, archived chats, how long ones stay within the model’s limit, and how agents tidy code.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact normal verbose output density summarise summarize context window title name rename ai titles background theme shader animation flow waves strength archived archive unarchive restore chats threads' },
+  { id: 'chat', group: 'General & Chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, how long ones stay within the model’s limit, the background behind them, and how agents tidy the code they write.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact summarise summarize context window title name rename ai titles background theme shader animation flow waves strength' },
   { id: 'knowledge', group: 'General & Chat', title: 'Knowledge', icon: Books, blurb: 'How documents are split before they’re indexed. Changes apply to documents added afterwards.', keywords: 'chunk chunking overlap rag index' },
   { id: 'design', group: 'General & Chat', title: 'Design systems', icon: Palette, blurb: 'Palettes, type and shape that projects follow (also available under Swatches → Design Systems).', keywords: 'design system palette colours colors fonts theme tokens tailwind shadcn DESIGN.md' },
   { id: 'coding', group: 'Code Quality', title: 'Coding rules', icon: Code, blurb: 'Rule checks on the code agents write.', keywords: 'style conventions lint ast-grep sgconfig agents.md claude.md preferences rules' },
@@ -145,23 +142,10 @@ const TRACKED = new Map<string, Tracked>([
 ])
 const changedKeys = (s: Settings) => [...TRACKED].filter(([, t]) => t.changed(s)).map(([k]) => k)
 
-const SECTION_GROUPS: { id: SectionGroup; label: string }[] = [
-  { id: 'Models & Agents', label: 'Models & Agents' },
-  { id: 'General & Chat', label: 'General' },
-  { id: 'Code Quality', label: 'Code Quality' },
-  { id: 'Services & Network', label: 'Services & Remote' },
-  { id: 'Data & About', label: 'Data & About' }
-]
-
 function SettingsDocument({ settings }: { settings: Settings }) {
-  const setPage = useApp((s) => s.setPage)
   const update = useApp((s) => s.updateSettings)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState<SectionId>(savedSection)
-  const [activeGroup, setActiveGroup] = useState<SectionGroup>(() => {
-    const cur = SECTIONS.find((s) => s.id === savedSection())
-    return cur?.group ?? 'Models & Agents'
-  })
   const [savedNotice, setSavedNotice] = useState(false)
   const firstSettings = useRef(true)
   useEffect(() => {
@@ -177,42 +161,20 @@ function SettingsDocument({ settings }: { settings: Settings }) {
   const search = useRef<HTMLInputElement>(null)
   const q = query.trim().toLowerCase()
   const sections = useMemo(() => SECTIONS.filter((s) => !(s.desktopOnly && isMobile)), [])
+  const shown = sections.filter((s) => matches(s, q))
   const changed = changedKeys(settings)
-  const countInGroup = (g: SectionGroup) =>
-    changed.filter((k) => {
-      const sec = TRACKED.get(k)?.section
-      return sections.find((s) => s.id === sec)?.group === g
-    }).length
+  const countIn = (id: SectionId) => changed.filter((k) => TRACKED.get(k)!.section === id).length
 
-  const shown = useMemo(
-    () => (q ? sections.filter((s) => matches(s, q)) : sections.filter((s) => s.group === activeGroup)),
-    [sections, q, activeGroup]
-  )
-
-  const selectGroup = (group: SectionGroup) => {
-    setQuery('')
-    setActiveGroup(group)
-    const first = sections.find((s) => s.group === group)
-    if (first) {
-      setActive(first.id)
-      saveSection(first.id)
-    }
-    scroller.current?.scrollTo({ top: 0 })
+  const jump = (id: SectionId, behavior?: ScrollBehavior) => {
+    setActive(id)
+    saveSection(id)
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: behavior ?? (reduce ? 'auto' : 'smooth'), block: 'start' })
   }
   useEffect(() => {
-    preloadPage('dashboard')
     const id = savedSection()
-    const target = sections.find((s) => s.id === id)
-    if (target) {
-      setActive(target.id)
-      setActiveGroup(target.group)
-      if (target.id !== 'models') {
-        requestAnimationFrame(() => {
-          document.getElementById(`settings-${target.id}`)?.scrollIntoView({ behavior: 'auto', block: 'start' })
-        })
-      }
-    }
-  }, [sections])
+    if (id !== 'models') requestAnimationFrame(() => jump(id, 'auto'))
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
@@ -224,7 +186,21 @@ function SettingsDocument({ settings }: { settings: Settings }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-
+  const onScroll = () => {
+    const box = scroller.current
+    if (!box) return
+    const line = box.getBoundingClientRect().top + 56
+    let current = shown[0]?.id
+    for (const s of shown) {
+      const el = document.getElementById(`settings-${s.id}`)
+      if (el && el.getBoundingClientRect().top <= line) current = s.id
+    }
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) current = shown.at(-1)?.id ?? current
+    if (current && current !== active) {
+      setActive(current)
+      saveSection(current)
+    }
+  }
   const resetAll = async () => {
     const n = changed.length
     if (!(await confirmAction(`${n} ${n === 1 ? 'setting goes' : 'settings go'} back to the default. Models, instructions and reasoning levels stay as they are.`, { title: 'Reset changed settings?', confirmLabel: 'Reset' }))) return
@@ -234,119 +210,89 @@ function SettingsDocument({ settings }: { settings: Settings }) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-bg">
-      <header className="shrink-0 border-b border-line bg-bg/95 px-6 pt-4 pb-3 backdrop-blur-sm">
-        <div className="mx-auto max-w-[780px] space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-title font-semibold tracking-tight text-fg">Settings</h1>
-              {savedNotice && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-micro font-medium text-ok">
-                  <CheckCircle size={11} weight="fill" aria-hidden="true" /> Saved
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              {changed.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void resetAll()}
-                  className="h-8 rounded-md border border-line px-2.5 text-caption tabular-nums text-muted transition-colors hover:border-line-strong hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                >
-                  Reset {changed.length} changed
-                </button>
-              )}
-              <div className="relative w-64 max-w-full">
-                <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-[9px] text-dim" aria-hidden="true" />
-                <Input
-                  ref={search}
-                  className="pl-8 pr-14"
-                  placeholder="Find a setting"
-                  aria-label="Find a setting"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-                />
-                {query ? (
-                  <button type="button" onClick={() => setQuery('')} className="absolute right-2 top-[9px] text-dim hover:text-fg" aria-label="Clear search">
-                    <X size={14} />
-                  </button>
-                ) : (
-                  <kbd className="pointer-events-none absolute right-2 top-[7px] rounded border border-line px-1.5 font-mono text-micro text-dim">Ctrl F</kbd>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <nav aria-label="Settings categories" className="flex items-center gap-1 overflow-x-auto pb-0.5">
-            <div role="tablist" aria-label="Settings sections" className="inline-flex items-center gap-1">
-              {SECTION_GROUPS.map((g) => {
-                const on = !q && activeGroup === g.id
-                const n = countInGroup(g.id)
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => selectGroup(g.id)}
-                    className={clsx(
-                      'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                      on ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:bg-elev hover:text-fg'
-                    )}
-                  >
-                    <span>{g.label}</span>
-                    {n > 0 && (
-                      <span className="grid h-4 min-w-4 place-items-center rounded-full bg-panel px-1 text-micro font-medium tabular-nums text-muted">
-                        {n}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={false}
-                onClick={() => setPage('dashboard')}
-                onPointerEnter={() => preloadPage('dashboard')}
-                onFocus={() => preloadPage('dashboard')}
-                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-caption text-muted transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-              >
-                Usage &amp; Cost
-              </button>
-            </div>
-          </nav>
-        </div>
-      </header>
-
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[780px] space-y-8 px-6 pb-24 pt-6">
-          {q && shown.length > 0 && (
-            <div className="text-caption text-dim tabular-nums">
-              {shown.length} matching {shown.length === 1 ? 'section' : 'sections'} across Settings
-            </div>
+    <div className="flex h-full">
+      <aside className="flex w-[240px] shrink-0 flex-col gap-4 border-r border-line/60 px-3 pb-4 pt-6">
+        <div className="flex items-center justify-between gap-2 px-2">
+          <h1 className="text-title font-semibold tracking-tight">Settings</h1>
+          {savedNotice && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-micro font-medium text-ok">
+              <CheckCircle size={11} weight="fill" /> Saved
+            </span>
           )}
-          {shown.map((s) => (
-            <section
-              key={s.id}
-              id={`settings-${s.id}`}
-              aria-labelledby={`settings-${s.id}-title`}
-              className={clsx('scroll-mt-4 border-b border-line/60 pb-7 last:border-b-0', active === s.id && q && 'border-crimson-line/40')}
-            >
-              <div className="mb-4">
-                <h2 id={`settings-${s.id}-title`} className="text-section font-semibold text-fg">
-                  <HighlightMatch text={s.title} query={q} />
-                </h2>
-                <p className="mt-0.5 max-w-[64ch] text-ui text-dim">
-                  <HighlightMatch text={s.blurb} query={q} />
-                </p>
+        </div>
+        <div className="relative">
+          <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-[9px] text-dim" />
+          <Input ref={search} className="pl-8 pr-14" placeholder="Find a setting" aria-label="Find a setting" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQuery('')} />
+          {query ? (
+            <button onClick={() => setQuery('')} className="absolute right-2 top-[9px] text-dim hover:text-fg" aria-label="Clear search">
+              <X size={14} />
+            </button>
+          ) : (
+            <kbd className="pointer-events-none absolute right-2 top-[7px] rounded border border-line px-1.5 font-mono text-micro text-dim">Ctrl F</kbd>
+          )}
+        </div>
+        <nav aria-label="Settings sections" className="-mx-0.5 flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
+          {sections.map((s, idx) => {
+            const hit = matches(s, q)
+            const on = hit && s.id === active
+            const n = countIn(s.id)
+            const showGroup = idx === 0 || sections[idx - 1].group !== s.group
+            return (
+              <div key={s.id} className="flex flex-col">
+                {showGroup && (
+                  <div className={clsx('px-2 pb-1 text-micro font-semibold uppercase tracking-[0.08em] text-dim', idx > 0 ? 'pt-3' : 'pt-0.5')}>
+                    {s.group}
+                  </div>
+                )}
+                <button
+                  onClick={() => jump(s.id)}
+                  disabled={!hit}
+                  aria-current={on ? 'true' : undefined}
+                  className={clsx(
+                    'flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 text-left text-ui font-medium transition-colors',
+                    on ? 'bg-elev text-fg' : 'text-dim hover:bg-elev hover:text-fg',
+                    !hit && 'pointer-events-none opacity-35'
+                  )}
+                >
+                  <s.icon size={16} weight={on ? 'fill' : 'regular'} />
+                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  {n > 0 && (
+                    <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-elev-2 px-1.5 text-micro font-semibold text-muted" title={`${n} changed from the default`}>
+                      {n}
+                    </span>
+                  )}
+                </button>
               </div>
+            )
+          })}
+        </nav>
+        {changed.length > 0 && (
+          <div className="flex items-center justify-between border-t border-line/60 px-2 pt-3 text-caption text-dim">
+            <span>
+              {changed.length} {changed.length === 1 ? 'setting' : 'settings'} changed
+            </span>
+            <button className="rounded px-1.5 py-0.5 hover:bg-elev hover:text-fg" onClick={() => void resetAll()}>
+              Reset all
+            </button>
+          </div>
+        )}
+      </aside>
+
+      <div ref={scroller} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto">
+        <div className="px-12 pb-[40vh] pt-7">
+          {shown.map((s) => (
+            <section key={s.id} id={`settings-${s.id}`} aria-labelledby={`settings-${s.id}-title`} className="scroll-mt-4 pb-6 pt-3">
+              <h2 id={`settings-${s.id}-title`} className="text-section font-semibold">
+                <HighlightMatch text={s.title} query={q} />
+              </h2>
+              <p className="mb-4 mt-0.5 max-w-[60ch] text-ui text-dim">
+                <HighlightMatch text={s.blurb} query={q} />
+              </p>
               <SectionBody id={s.id} settings={settings} />
             </section>
           ))}
           {!shown.length && (
-            <p className="py-12 text-center text-ui text-dim">
+            <p className="py-10 text-ui text-dim">
               Nothing matches <span className="text-fg">“{query}”</span>. Try a word like “model”, “port” or “summarise”.
             </p>
           )}
@@ -460,7 +406,6 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
       return (
         <>
         <Group>
-          <OutputDensityRow />
           <Row label="Summarise long conversations" track="autoCompact" hint="When a chat nears the model's limit, older turns are replaced by a summary.">
             <Switch checked={settings.autoCompact} onChange={(autoCompact) => void update({ autoCompact })} />
           </Row>
@@ -475,7 +420,6 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
           <BackgroundRows settings={settings} />
         </Group>
         <FormattingSection settings={settings} />
-        <ArchivedChatsGroup />
         </>
       )
     case 'coding':
@@ -1267,7 +1211,7 @@ function NetworkSection({ settings }: { settings: Settings }) {
   )
 }
 
-export function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
+function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section className="mb-6">
       {title && <div className="mb-2 px-1 text-caption font-medium text-dim">{title}</div>}
@@ -1277,7 +1221,7 @@ export function Group({ title, note, children }: { title?: string; note?: ReactN
   )
 }
 
-export function Row({ label, hint, children, stacked, track }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean; track?: string }) {
+function Row({ label, hint, children, stacked, track }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean; track?: string }) {
   const settings = useApp((s) => s.settings)
   const update = useApp((s) => s.updateSettings)
   const t = track ? TRACKED.get(track) : undefined
@@ -1317,5 +1261,80 @@ function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: n
       <Input type="number" className="w-28" min={min} max={max} step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
       {suffix && <span className="text-caption text-dim">{suffix}</span>}
     </div>
+  )
+}
+
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  if (!query) return <>{text}</>
+  const idx = text.toLowerCase().indexOf(query)
+  if (idx < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded bg-crimson-soft px-0.5 text-fg">{text.slice(idx, idx + query.length)}</mark>
+      {text.slice(idx + query.length)}
+    </>
+  )
+}
+
+function SpendGuardrailsGroup({ settings, onUpdate }: { settings: Settings; onUpdate(patch: Partial<Settings>): Promise<void> }) {
+  const g = settings.spendGuardrails ?? { dailyLimitUsd: null, runLimitUsd: null }
+  const [daily, setDaily] = useState(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')
+  const [perRun, setPerRun] = useState(g.runLimitUsd != null ? String(g.runLimitUsd) : '')
+  useEffect(() => {
+    setDaily(g.dailyLimitUsd != null ? String(g.dailyLimitUsd) : '')
+    setPerRun(g.runLimitUsd != null ? String(g.runLimitUsd) : '')
+  }, [g.dailyLimitUsd, g.runLimitUsd])
+
+  const parse = (raw: string): number | null => {
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    const n = Number(trimmed)
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
+  }
+  const commit = (field: 'dailyLimitUsd' | 'runLimitUsd', raw: string) => {
+    const val = parse(raw)
+    if (field === 'dailyLimitUsd') setDaily(val != null ? String(val) : '')
+    else setPerRun(val != null ? String(val) : '')
+    if (g[field] !== val) void onUpdate({ spendGuardrails: { ...g, [field]: val } })
+  }
+
+  return (
+    <Group title="Spend guardrails">
+      <Row label="Daily spend warning" hint="Notify once per day when total API spend crosses this USD threshold. Leave blank for no limit.">
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-caption text-dim">$</span>
+          <Input
+            type="number"
+            min={0}
+            step={0.5}
+            placeholder="Off"
+            aria-label="Daily spend warning in USD"
+            className="w-28"
+            value={daily}
+            onChange={(e) => setDaily(e.target.value)}
+            onBlur={() => commit('dailyLimitUsd', daily)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+        </div>
+      </Row>
+      <Row label="Pause autonomous runs at" hint="Pauses Spec → Ship auto-continue and notifies you when a single chat crosses this USD limit.">
+        <div className="flex items-center gap-1.5">
+          <span className="font-mono text-caption text-dim">$</span>
+          <Input
+            type="number"
+            min={0}
+            step={0.25}
+            placeholder="Off"
+            aria-label="Per-run spend pause in USD"
+            className="w-28"
+            value={perRun}
+            onChange={(e) => setPerRun(e.target.value)}
+            onBlur={() => commit('runLimitUsd', perRun)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+        </div>
+      </Row>
+    </Group>
   )
 }

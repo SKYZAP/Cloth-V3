@@ -138,28 +138,13 @@ export interface EnginesState {
   autoCheck: boolean
 }
 
-export interface LoadedMemoryBreakdown {
-  weightsMiB: number
-  visionMiB: number
-  kvMiB: number
-  computeMiB: number
-  hostMiB: number
-}
-
 export interface SystemUsage {
   cpuPct: number
   cores: number
   ramUsedMiB: number
   ramTotalMiB: number
   gpu: { name: string; totalMiB: number; usedMiB: number } | null
-  loaded: {
-    id: string
-    name: string
-    aboutMiB: number
-    onGpu?: boolean
-    measured?: boolean
-    breakdown?: LoadedMemoryBreakdown
-  }[]
+  loaded: { id: string; name: string; aboutMiB: number }[]
 }
 
 export interface LocalModelFile {
