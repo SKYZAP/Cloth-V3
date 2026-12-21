@@ -81,13 +81,3 @@ export interface GitBranch {
   upstream: string | null
   when: string
 }
-
-export interface GitWorktree {
-  path: string
-  branch: string | null
-  head: string
-  main: boolean
-  current: boolean
-  bare?: boolean
-  prunable?: boolean
-}

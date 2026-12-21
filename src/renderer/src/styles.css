@@ -25,22 +25,21 @@
      card 10px: list rows, cards · xl 12px: panels and boards · 2xl 16px: dialogs and sheets · full: pills and dots. */
   --radius-card: 10px;
 
-  --color-shell: #0b0b0d;
-  --color-bg: #111113;
-  --color-panel: #161619;
-  /* Elevated cards, composer & popovers matching the next-gen mockup hierarchy. */
-  --color-card: #1c1c20;
-  --color-elev: #1c1c20;
-  --color-elev-2: #242429;
-  --color-hover: #2a2a30;
-  --color-line: rgb(255 255 255 / 0.09);
-  --color-line-strong: rgb(255 255 255 / 0.16);
-  --color-fg: #f2f2f5;
-  --color-muted: #a9a9b7;
-  --color-dim: #9191a0;
+  --color-bg: #09090c;
+  --color-panel: #141518;
+  /* The chat's side panel: a card on the frame, a step above the conversation's black. */
+  --color-card: #0f0f12;
+  --color-elev: #1e1e22;
+  --color-elev-2: #26262b;
+  --color-hover: #2d2d33;
+  --color-line: #36363c;
+  --color-line-strong: #494a51;
+  --color-fg: #f1f1f4;
+  --color-muted: #bdbdc5;
+  --color-dim: #94949e;
 
   --color-crimson: #cf2845;
-  --color-crimson-hi: #e03a56;
+  --color-crimson-hi: #e54056;
   --color-crimson-lo: #97182f;
   --color-crimson-soft: rgb(207 40 69 / 0.12);
   --color-crimson-line: rgb(207 40 69 / 0.35);
@@ -49,19 +48,19 @@
 
   /* Errors, failures, deletions and destructive actions: Cloth's crimson red, a step lighter so small text stays
      over 4.5:1 on the panels. Always pair with an icon, so an error never relies on colour alone. */
-  --color-danger: #e55365;
+  --color-danger: #ef4a5f;
   --color-danger-hi: #f88d96;
   --color-danger-lo: #b01c36;
-  --color-danger-soft: rgb(229 83 101 / 0.14);
-  --color-danger-line: rgb(229 83 101 / 0.45);
+  --color-danger-soft: rgb(207 40 69 / 0.14);
+  --color-danger-line: rgb(229 64 86 / 0.45);
 
   /* Cancelled or stopped by the user: neutral, not a failure. Pair with a slashed-circle icon. */
-  --color-cancel: #8e8e98;
-  --color-cancel-text: #a6a6b0;
+  --color-cancel: #94949e;
+  --color-cancel-text: #bdbdc5;
 
-  --color-ok: #38b26f;
+  --color-ok: #5ccb89;
   /* Amber, kept clear of the red danger colour. */
-  --color-warn: #e09c38;
+  --color-warn: #f6b84d;
   --color-info: #6cb2ec;
 
   /* Chart series (lib/chart-colors.ts): Cloth's hues stepped for the dark panel, in an order that keeps every
@@ -116,16 +115,16 @@
   :root {
     color-scheme: dark;
     /* The chat column (messages and message box): wider as the window grows, still capped by the space beside the panels. */
-    --chat-col: 720px;
+    --chat-col: 740px;
   }
   @media (min-width: 1440px) {
     :root {
-      --chat-col: 740px;
+      --chat-col: 880px;
     }
   }
   @media (min-width: 1800px) {
     :root {
-      --chat-col: 780px;
+      --chat-col: 1000px;
     }
   }
 
@@ -133,13 +132,6 @@
   body,
   #root {
     height: 100%;
-  }
-
-  @media (pointer: fine) {
-    html,
-    body {
-      overscroll-behavior: none;
-    }
   }
 
   body {
@@ -447,51 +439,6 @@
   filter: drop-shadow(0 0 8px rgb(239 61 92 / 0.45));
 }
 
-@property --loom-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
-.loom-orbit-ring {
-  position: absolute;
-  inset: -1px;
-  padding: 1.5px;
-  border-radius: 15px;
-  background: conic-gradient(
-    from var(--loom-angle),
-    transparent 0deg,
-    transparent 190deg,
-    rgb(207 40 69 / 0.25) 245deg,
-    rgb(207 40 69 / 0.75) 300deg,
-    #ef3d5c 338deg,
-    #ff99ab 352deg,
-    rgb(239 61 92 / 0.4) 360deg
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 5;
-  transition: opacity 220ms ease;
-}
-
-.loom-orbit-ring[data-streaming='true'] {
-  opacity: 1;
-  filter: drop-shadow(0 0 6px rgb(239 61 92 / 0.55));
-  animation: loom-orbit 2.4s linear infinite;
-}
-
-@keyframes loom-orbit {
-  0% {
-    --loom-angle: 0deg;
-  }
-  100% {
-    --loom-angle: 360deg;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -765,13 +712,4 @@ html.mobile .holo-full { width: 100%; aspect-ratio: auto; min-height: 280px; }
 .arena-ring { animation: arena-draw 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) {
   .arena-ring { animation: none; }
-}
-
-/* Atelier Floating Stage panes (Layout Concept #1) */
-.atelier-pane {
-  border-radius: 14px;
-  border: 1px solid var(--color-line);
-  box-shadow:
-    0 10px 30px -10px rgb(0 0 0 / 0.65),
-    inset 0 1px 0 rgb(255 255 255 / 0.045);
 }

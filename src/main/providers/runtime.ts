@@ -426,9 +426,6 @@ export class ClothModelRuntime {
         }
       },
       prompt: (prompt: AuthPrompt) => {
-        if (prompt.type === 'select' && this.openUrl && prompt.options.some((o) => o.id === 'browser')) {
-          return Promise.resolve('browser')
-        }
         return new Promise<string>((resolve, reject) => {
           const promptId = newId('oauth_')
           const cleanup = () => {
@@ -458,8 +455,7 @@ export class ClothModelRuntime {
             promptId,
             message: prompt.message,
             placeholder: 'placeholder' in prompt ? prompt.placeholder : undefined,
-            secret: prompt.type === 'secret',
-            options: prompt.type === 'select' ? prompt.options.map((o) => ({ id: o.id, label: o.label })) : undefined
+            secret: prompt.type === 'secret'
           })
         })
       }

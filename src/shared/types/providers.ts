@@ -105,7 +105,6 @@ export type ProviderEvent =
       promptId?: string
       placeholder?: string
       secret?: boolean
-      options?: { id: string; label: string }[]
     }
   | { type: 'changed'; providerId: string }
 

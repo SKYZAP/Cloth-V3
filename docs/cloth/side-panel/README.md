@@ -36,7 +36,6 @@ Documents, Swatches**.
   its grid row. So moving a tab never remounts it: terminals keep running and trees stay expanded.
 - `openSetupSection()` and `openAgentRun()` (the `useSetupNav` store) open the panel at a given Setup section or
   agent run from anywhere in the chat.
-- The width is set by dragging the panel's left edge; there's no widen button.
 
 ## The chat's root
 
@@ -81,10 +80,6 @@ The same views edit saved agents on the Agents page (`Target`/`Update` types).
 - "Reveal" opens the file in the system file manager; "Copy path" copies it.
 
 ## Terminal tab
-
-This is Cloth's only terminal (the bottom drawer is gone). **Ctrl+`**, **⌘J**, `/terminal` and Quick jump's
-Terminal open or close it (`useHarness.requestToggleInspector('terminal')`).
-
 
 - `TerminalService.create(target, {cols, rows})` spawns a PTY with `@lydell/node-pty` (ConPTY on Windows):
   - **Host:** PowerShell 7 (`pwsh.exe`) if installed, else Windows PowerShell; `$SHELL` on macOS and Linux.

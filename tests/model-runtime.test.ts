@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
-import { makeServices, until } from './helpers'
+import { makeServices } from './helpers'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -123,19 +123,5 @@ describe('ModelRuntime direct adoption', () => {
       .prepare('SELECT reasoning_tokens, cache_write_1h, cost_from_provider, duration_ms FROM usage_events WHERE kind = ? ORDER BY id DESC LIMIT 1')
       .get('llm') as { reasoning_tokens: number; cache_write_1h: number; cost_from_provider: number; duration_ms: number }
     expect(row).toEqual({ reasoning_tokens: 42, cache_write_1h: 100, cost_from_provider: 1, duration_ms: 321 })
-  })
-
-  it('auto-selects browser login for Anthropic OAuth and opens the claude.ai authorize URL', async () => {
-    const opened: string[] = []
-    const { services, events } = makeServices({ openUrl: (url) => opened.push(url) })
-    const loginPromise = services.providers.modelRuntime.loginOAuth('anthropic').catch((err: unknown) => err)
-
-    await until(() => opened.length > 0)
-    expect(opened[0]).toMatch(/^https:\/\/claude\.ai\/oauth\/authorize\?/)
-    expect(events.some((e) => e.channel === 'providers' && (e.payload as { status?: string; url?: string }).status === 'auth_url' && (e.payload as { url?: string }).url === opened[0])).toBe(true)
-
-    services.providers.modelRuntime.cancelOAuth('anthropic')
-    const res = await loginPromise
-    expect(res).toBeInstanceOf(Error)
   })
 })

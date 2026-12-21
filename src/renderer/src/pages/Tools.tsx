@@ -7,7 +7,6 @@ import { mcpToolName, type BuiltinToolInfo, type CustomTool, type CustomToolInpu
 import { api, useEvent } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
-import { useSideBySide } from '@/lib/platform'
 import { Inspector, refocus } from '@/components/Inspector'
 import { duration, timeAgo } from '@/lib/format'
 import { Badge, Button, Field, IconButton, Input, Select, Textarea, confirmAction } from '@/components/ui'
@@ -156,8 +155,7 @@ export function ToolsPage() {
     })
   ].filter((s) => s.items.length || s.note)
 
-  const side = useSideBySide()
-  const sel = items.find((i) => i.key === selKey) ?? (side ? (shown[0] ?? items[0] ?? null) : null)
+  const sel = items.find((i) => i.key === selKey) ?? null
   const close = () => {
     const key = selKey
     setSelKey(null)
@@ -217,7 +215,6 @@ export function ToolsPage() {
     <ToolDetails
       key={sel.key}
       item={sel}
-      embedded={side}
       usage={usage[sel.name]}
       usedBy={usedBy[sel.name] ?? []}
       agentNames={agentNames}
@@ -237,128 +234,125 @@ export function ToolsPage() {
   ]
 
   return (
-    <div className="flex h-full flex-col bg-bg">
-      <ExtensionsHeader
-        view="tools"
-        action={
-          <>
-            <div className="relative w-[220px] mobile:w-full">
-              <Search size={13} className="pointer-events-none absolute left-2.5 top-2 text-dim" aria-hidden="true" />
-              <Input id="tools-search" className="h-7 pl-7" placeholder="Search tools…" aria-label="Search tools" spellCheck={false} autoComplete="off" value={filter} onChange={(e) => setFilter(e.target.value)} />
-            </div>
-            <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setMaking({ id: null })}>
-              Add tool
-            </Button>
-          </>
-        }
-      />
+    <div className="relative h-full">
+      <div className="h-full overflow-y-auto">
+        <div className="grid gap-4 px-6 py-6 mobile:px-3 mobile:py-4">
+          <ExtensionsHeader
+            view="tools"
+            action={
+              <>
+                <div className="relative w-[260px] mobile:w-full">
+                  <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+                  <Input id="tools-search" className="pl-7" placeholder="Search tools…" aria-label="Search tools" spellCheck={false} autoComplete="off" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                </div>
+                <Button variant="primary" icon={<Plus size={13} />} onClick={() => setMaking({ id: null })}>
+                  Add tool
+                </Button>
+              </>
+            }
+          />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-5 py-2">
-            <div role="tablist" aria-label="Show" className="inline-flex flex-wrap items-center gap-1">
+          <div className="sticky top-0 z-[5] flex items-center gap-3 border-b border-line bg-bg py-2">
+            <div role="tablist" aria-label="Show" className="flex flex-wrap gap-0.5">
               {FILTERS.map((f) => (
                 <button
                   key={f.value}
                   role="tab"
                   aria-selected={show === f.value}
                   onClick={() => setShow(f.value)}
-                  className={clsx(
-                    'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-caption transition-colors',
-                    show === f.value ? 'bg-white/[0.1] font-medium text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
-                  )}
+                  className={clsx('flex h-8 items-center gap-1.5 rounded-lg px-3 text-ui', show === f.value ? 'bg-elev-2 font-medium text-fg' : 'text-muted hover:bg-elev hover:text-fg')}
                 >
                   {f.label}
-                  <span className="tabular-nums text-dim">{count(f.value)}</span>
+                  <span className="text-caption tabular-nums text-dim">{count(f.value)}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3">
-            <div className="mx-auto max-w-4xl space-y-5">
-              {sections.map((s) => (
-                <section key={s.id} aria-label={s.title} className="overflow-hidden rounded-xl border border-line bg-elev">
-                  <div className="flex items-center justify-between border-b border-line bg-white/[0.02] px-4 py-2 text-caption font-medium text-dim">
-                    <span>{s.title}</span>
-                    <span className="font-mono tabular-nums">{s.items.length}</span>
-                  </div>
-                  {s.items.length > 0 && (
-                    <ul className="divide-y divide-line">
-                      {s.items.map((i) => (
-                        <ToolRow key={i.key} item={i} usage={usage[i.name]} selected={sel?.key === i.key} onOpen={() => setSelKey(i.key)} />
-                      ))}
-                    </ul>
-                  )}
-                  {s.note && <div className="border-t border-line p-2">{s.note}</div>}
-                </section>
-              ))}
-              {!shown.length && builtins.length > 0 && (
-                <div className="grid justify-items-center gap-2 rounded-xl border border-dashed border-line-strong px-4 py-8 text-center">
-                  <div className="text-body font-semibold">{q ? `No tool matches “${filter.trim()}”` : 'Nothing here yet'}</div>
-                  <div className="text-ui text-dim">Make one: describe what it should do and Cloth drafts it.</div>
-                  <Button size="sm" icon={<Plus size={12} />} onClick={() => setMaking({ id: null })}>
-                    Add tool
-                  </Button>
+          <div className="grid min-w-0 gap-6">
+            {sections.map((s) => (
+              <section key={s.id} aria-label={s.title}>
+                <h2 className="mb-3 border-b border-line pb-2 text-caption font-semibold text-fg/90">
+                  {s.title}
+                  <span className="ml-2 text-caption font-normal tabular-nums text-dim">{s.items.length}</span>
+                </h2>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2.5">
+                  {s.items.map((i) => (
+                    <ToolCard key={i.key} item={i} usage={usage[i.name]} selected={selKey === i.key} onOpen={() => setSelKey(i.key)} />
+                  ))}
+                  {s.note && <div className="col-span-full">{s.note}</div>}
                 </div>
-              )}
-            </div>
+              </section>
+            ))}
+            {!shown.length && builtins.length > 0 && (
+              <div className="grid justify-items-center gap-2 rounded-2xl border border-dashed border-line-strong px-4 py-7 text-center">
+                <div className="text-body font-semibold">{q ? `No tool matches “${filter.trim()}”` : 'Nothing here yet'}</div>
+                <div className="text-ui text-dim">Make one: describe what it should do and Cloth drafts it.</div>
+                <Button size="sm" icon={<Plus size={12} />} onClick={() => setMaking({ id: null })}>
+                  Add tool
+                </Button>
+              </div>
+            )}
           </div>
         </div>
-
-        {side && sel && (
-          <aside aria-label={sel.label} className="w-[380px] shrink-0 overflow-y-auto border-l border-line bg-panel/60">
-            {details}
-          </aside>
-        )}
       </div>
-
-      {!side && (
-        <Inspector open={!!selKey && !!sel} label={sel?.label ?? 'Tool'} onClose={close} width={440}>
-          <div className="min-h-0 flex-1 overflow-y-auto">{details}</div>
-        </Inspector>
-      )}
+      <Inspector open={!!sel} label={sel?.label ?? 'Tool'} onClose={close} width={440}>
+        <div className="min-h-0 flex-1 overflow-y-auto">{details}</div>
+      </Inspector>
     </div>
   )
 }
 
-function ToolRow({ item: i, usage, selected, onOpen }: { item: Item; usage?: ToolUsage; selected: boolean; onOpen(): void }) {
+function ToolCard({ item: i, usage, selected, onOpen }: { item: Item; usage?: ToolUsage; selected: boolean; onOpen(): void }) {
   const pending = i.custom && waiting(i.custom)
+  const daily = usage?.daily ?? []
+  const peak = Math.max(1, ...daily)
   return (
-    <li>
-      <button
-        type="button"
-        data-focus-key={i.key}
-        onClick={onOpen}
-        aria-current={selected ? 'true' : undefined}
-        className={clsx(
-          'flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
-          selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
-        )}
-      >
-        <span aria-hidden="true" className={clsx('flex h-7 w-7 shrink-0 items-center justify-center rounded-md', SOURCE_TILE[i.source])}>
-          <i.icon size={14} />
+    <button
+      data-focus-key={i.key}
+      onClick={onOpen}
+      aria-pressed={selected}
+      className={clsx(
+        'group flex flex-col overflow-hidden rounded-xl border text-left transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
+        selected ? 'border-crimson-line bg-elev ring-1 ring-crimson-line' : 'border-line bg-panel hover:border-line-strong'
+      )}
+    >
+      <span className="flex gap-3 p-3.5">
+        <span aria-hidden="true" className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', SOURCE_TILE[i.source])}>
+          <i.icon size={15} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
-            <span className="shrink-0 text-ui font-medium text-fg">{i.label}</span>
+            <span className="shrink-0 text-body font-semibold">{i.label}</span>
             <span className="truncate font-mono text-caption text-dim" translate="no">
               {i.source === 'mcp' ? i.name.replace(/^mcp__/, '').replace('__', ' / ') : i.name}
             </span>
           </span>
-          <span className="mt-0.5 block truncate text-caption text-dim">{i.description}</span>
+          <span className="mt-1 line-clamp-2 text-ui leading-snug text-muted">{i.description}</span>
         </span>
-        <span className="shrink-0 text-right font-mono text-micro tabular-nums text-dim">
-          {pending ? (
-            <Badge pill tone="warn">Needs OK</Badge>
-          ) : usage ? (
-            <span>{usage.calls} calls</span>
-          ) : (
-            <span>—</span>
-          )}
-        </span>
-      </button>
-    </li>
+      </span>
+      <span className="mt-auto flex items-center gap-2 border-t border-line px-3.5 py-2 text-caption text-dim">
+        <span className="min-w-0 truncate">{i.source === 'builtin' ? 'Built in' : i.source === 'mcp' ? i.server : i.kindLabel}</span>
+        {pending ? (
+          <Badge pill tone="warn" className="ml-auto shrink-0">Needs your OK</Badge>
+        ) : usage ? (
+          <>
+            <span className="ml-auto shrink-0 tabular-nums">
+              {usage.calls} use{usage.calls === 1 ? '' : 's'} this month
+            </span>
+            {daily.length > 0 && (
+              <span aria-hidden="true" className="inline-flex h-3 shrink-0 items-end gap-px">
+                {daily.map((n, d) => (
+                  <i key={d} style={{ height: `${Math.max(1, (n / peak) * 12)}px` }} className={clsx('w-[2px] rounded-[1px]', selected ? 'bg-dim' : 'bg-line-strong group-hover:bg-dim')} />
+                ))}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="ml-auto shrink-0">Not used yet</span>
+        )}
+      </span>
+    </button>
   )
 }
 
@@ -366,7 +360,6 @@ type SchemaProps = { properties?: Record<string, { type?: string; description?: 
 
 function ToolDetails({
   item: i,
-  embedded = false,
   usage,
   usedBy,
   agentNames,
@@ -377,7 +370,6 @@ function ToolDetails({
   onNext
 }: {
   item: Item
-  embedded?: boolean
   usage?: ToolUsage
   usedBy: string[]
   agentNames: string[]
@@ -415,11 +407,9 @@ function ToolDetails({
           <IconButton aria-label="Next tool" title="Next tool (↓ or J)" onClick={onNext}>
             <ChevronDown size={15} />
           </IconButton>
-          {!embedded && (
-            <IconButton aria-label="Close" title="Close (Esc)" onClick={onClose}>
-              <X size={15} />
-            </IconButton>
-          )}
+          <IconButton aria-label="Close" title="Close (Esc)" onClick={onClose}>
+            <X size={15} />
+          </IconButton>
         </div>
       </div>
       <p className="text-ui leading-relaxed text-fg/90">{i.description}</p>

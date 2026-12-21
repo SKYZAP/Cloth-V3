@@ -1,10 +1,8 @@
 import { useEffect, type ReactNode } from 'react'
-import { warned } from '@shared/failures'
 import { create } from 'zustand'
 import { api, useEvent } from '@/lib/api'
-import { setCache, useCachedState } from '@/lib/cache'
-import { useSyncEffect } from '@/lib/hooks'
-import { preloadPage, preloadPages } from '@/lib/preload'
+import { useCachedState } from '@/lib/cache'
+import { preloadPage } from '@/lib/preload'
 import { useApp } from '@/lib/store'
 import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
 
@@ -22,15 +20,11 @@ export function ExtensionsHeader({ view, action }: { view: ExtensionsView; actio
   const [tools, setTools] = useCachedState<number | null>('extensions:toolsCount', null)
   const loadTools = () =>
     void api.tools.list().then(
-      (t) => {
-        setCache('tools:custom', t)
-        setTools(t.length)
-      },
-      warned('counting tools')
+      (t) => setTools(t.length),
+      () => undefined
     )
   useEffect(loadTools, [setTools])
   useEvent('tools', loadTools)
-  useSyncEffect(() => preloadPages(['mcp', 'tools']), [])
 
   const tabs: SectionTab[] = [
     { id: 'servers', label: 'MCP servers', count: servers || null, open: () => (setSection('servers'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') },
@@ -38,9 +32,5 @@ export function ExtensionsHeader({ view, action }: { view: ExtensionsView; actio
     { id: 'activity', label: 'Activity', open: () => (setSection('activity'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') }
   ]
 
-  return (
-    <header className="shrink-0 border-b border-line bg-bg px-5 py-2 mobile:px-3">
-      <SectionHeader title="Extensions" tabs={tabs} current={view} actions={action} />
-    </header>
-  )
+  return <SectionHeader title="Extensions" tabs={tabs} current={view} actions={action} />
 }

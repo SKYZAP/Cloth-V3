@@ -98,7 +98,7 @@ export function ServerBoard({ servers, selected, onSelect, top }: { servers: Ext
       </div>
 
       {open && (
-        <aside aria-label={open.name} className="mb-6 flex w-[340px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-elev max-[960px]:w-full max-[960px]:flex-none">
+        <aside aria-label={open.name} className="mb-6 flex w-[420px] shrink-0 flex-col overflow-hidden rounded-2xl border border-line bg-elev max-[960px]:w-full max-[960px]:flex-none">
           <ServerDrawer key={open.id} config={open} servers={servers} />
         </aside>
       )}
@@ -118,8 +118,8 @@ function ServerLine({ m, selected, onPick }: { m: Match; selected: boolean; onPi
       aria-current={selected ? 'true' : undefined}
       aria-label={`${c.name}: ${look.short}`}
       className={clsx(
-        'grid w-full grid-cols-[10px_minmax(0,1fr)_48px_minmax(0,150px)_64px] items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line max-[720px]:grid-cols-[10px_minmax(0,1fr)_auto]',
-        selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
+        'grid w-full grid-cols-[10px_minmax(0,1fr)_48px_minmax(0,150px)_64px] items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line max-[720px]:grid-cols-[10px_minmax(0,1fr)_auto]',
+        selected ? 'bg-elev-2 shadow-[inset_2px_0_0_var(--color-crimson)]' : 'hover:bg-elev-2/60'
       )}
     >
       <span className={clsx('h-2 w-2 rounded-full', look.dot)} aria-hidden="true" />

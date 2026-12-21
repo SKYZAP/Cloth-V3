@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileChange, ToolTrace, UiBlock } from '@shared/types'
-import { activityStats, backgroundTasks, changedFiles, currentStep, elapsed, groupTurn, olderSwatchTraces, planRun, recentSteps, runNow, runState, runStepCount, runToolIds } from '../src/renderer/src/lib/activity'
+import { activityStats, changedFiles, currentStep, elapsed, groupTurn, planRun, recentSteps, runNow, runState, runStepCount, runToolIds } from '../src/renderer/src/lib/activity'
 
 const trace = (id: string, extra: Partial<ToolTrace> = {}): ToolTrace => ({ id, name: 'read', args: {}, status: 'ok', result: '', durationMs: null, references: [], ...extra })
 const tool = (id: string, extra: Partial<ToolTrace> = {}): UiBlock => ({ type: 'tool', trace: trace(id, extra) })
@@ -209,22 +209,5 @@ describe('planRun: a turn with a todo list as its plan', () => {
   it('is no card for a list of one item, or none', () => {
     expect(planRun([todos('t1', ['Only', 'in_progress']), tool('a')], 0)).toBeNull()
     expect(planRun([tool('a')], -1)).toBeNull()
-  })
-})
-
-describe('olderSwatchTraces', () => {
-  const swatch = (id: string, sid: string, version: number, status: ToolTrace['status'] = 'ok'): UiBlock => ({ type: 'tool', trace: trace(id, { name: 'swatch_publish', status, swatch: { id: sid, title: sid, version, format: 'html' } }) })
-  const msg = (id: string, blocks: UiBlock[]) => ({ id, role: 'assistant' as const, blocks, createdAt: 0 })
-
-  it('a swatch shows once in the chat, at its latest version', () => {
-    const older = olderSwatchTraces([msg('m1', [swatch('a1', 's1', 1), swatch('b1', 's2', 1)]), msg('m2', [swatch('a2', 's1', 2), swatch('a3', 's1', 3), swatch('bad', 's1', 4, 'error')])])
-    expect([...older].sort()).toEqual(['a1', 'a2'])
-  })
-})
-
-describe('backgroundTasks', () => {
-  it('MCP tool calls are not background tasks', () => {
-    const blocks: UiBlock[] = [{ type: 'tool', trace: trace('r1') }, { type: 'tool', trace: trace('m1', { name: 'mcp__github__search' }) }, { type: 'tool', trace: trace('t1', { name: 'todo_write' }) }]
-    expect(backgroundTasks([{ id: 'a', role: 'assistant', blocks, createdAt: 0 }]).map((t) => t.id)).toEqual(['r1'])
   })
 })

@@ -8,7 +8,7 @@ A project groups chats. It can give them a shared folder, instructions, a design
 |---|---|
 | `src/main/agent/projects.ts` | `ProjectService`: CRUD, `chatConfig`, `instructions`, the built-in Automation project, migrations |
 | `src/shared/types/projects.ts` | `Project`, `ProjectDefaults`, `PROJECT_COLORS` |
-| `src/renderer/src/pages/chat/Projects.tsx` | Project editor (name, folder, instructions, design system, defaults) |
+| `src/renderer/src/pages/chat/Projects.tsx` | Project editor (name, colour, folder, instructions, design system, defaults) |
 | `src/renderer/src/pages/Chat.tsx` | Project groups in the chat list: headings, collapse, heading menu, drop target |
 | `src/renderer/src/pages/chat/Switcher.tsx` | Project picker in the chat header |
 
@@ -74,8 +74,7 @@ collapse, and the state is remembered.
 
 ### Project editor
 
-Name, folder picker, instructions, design system, and default chat settings. There's no colour picker: new
-projects are blue (`PROJECT_BLUE`), and a project keeps the colour it already has.
+Name, colour (from `PROJECT_COLORS`), folder picker, instructions, design system, and default chat settings.
 
 ### Order
 

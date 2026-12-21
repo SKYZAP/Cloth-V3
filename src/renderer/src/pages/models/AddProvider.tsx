@@ -15,8 +15,7 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
   const [busy, setBusy] = useState(false)
   const [oauthBusy, setOauthBusy] = useState(false)
   const [oauthNote, setOauthNote] = useState<string | null>(null)
-  const [oauthUrl, setOauthUrl] = useState<string | null>(null)
-  const [oauthPrompt, setOauthPrompt] = useState<{ id: string; message: string; placeholder?: string; secret?: boolean; options?: { id: string; label: string }[] } | null>(null)
+  const [oauthPrompt, setOauthPrompt] = useState<{ id: string; message: string; placeholder?: string; secret?: boolean } | null>(null)
   const [oauthInput, setOauthInput] = useState('')
 
   const choose = (p: ProviderPreset) => {
@@ -24,7 +23,6 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
     setName(p.label)
     setBaseUrl(p.baseUrl)
     setOauthNote(null)
-    setOauthUrl(null)
     setOauthPrompt(null)
   }
 
@@ -32,7 +30,6 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
     if (!open) return
     setApiKey('')
     setOauthNote(null)
-    setOauthUrl(null)
     setOauthPrompt(null)
     setOauthInput('')
     void api.providers.presets().then((list) => {
@@ -46,18 +43,15 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
   useEvent('providers', (e: ProviderEvent) => {
     if (!open || e.type !== 'oauth') return
     if (e.status === 'device_code' && e.userCode) {
-      if (e.verificationUri) setOauthUrl(e.verificationUri)
       setOauthNote(`Code: ${e.userCode} — opened ${e.verificationUri ?? 'browser'}`)
     } else if (e.status === 'auth_url') {
-      if (e.url) setOauthUrl(e.url)
       setOauthNote(e.message || 'Complete sign-in in your browser…')
     } else if (e.status === 'progress' || e.status === 'info') {
       if (e.message) setOauthNote(e.message)
     } else if (e.status === 'prompt' && e.promptId) {
-      setOauthPrompt({ id: e.promptId, message: e.message || 'Paste sign-in code', placeholder: e.placeholder, secret: e.secret, options: e.options })
+      setOauthPrompt({ id: e.promptId, message: e.message || 'Paste sign-in code', placeholder: e.placeholder, secret: e.secret })
     } else if (e.status === 'done' || e.status === 'error') {
       setOauthPrompt(null)
-      setOauthUrl(null)
       if (e.status === 'error' && e.message) setOauthNote(e.message)
     }
   })
@@ -91,7 +85,6 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
   const signInOAuth = async () => {
     if (!preset?.builtinProviderId) return
     setOauthBusy(true)
-    setOauthUrl(null)
     setOauthNote('Opening browser for sign-in…')
     const p = await attempt(() => api.providers.loginOAuth(preset.builtinProviderId!))
     setOauthBusy(false)
@@ -101,9 +94,9 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
     }
   }
 
-  const submitPrompt = async (value = oauthInput.trim()) => {
-    if (!oauthPrompt || !value) return
-    await attempt(() => api.providers.submitOAuthInput(oauthPrompt.id, value))
+  const submitPrompt = async () => {
+    if (!oauthPrompt || !oauthInput.trim()) return
+    await attempt(() => api.providers.submitOAuthInput(oauthPrompt.id, oauthInput.trim()))
     setOauthPrompt(null)
     setOauthInput('')
   }
@@ -186,41 +179,18 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
                   </Button>
                 </div>
                 {oauthNote && <p className="font-mono text-micro text-dim">{oauthNote}</p>}
-                {oauthUrl && (
-                  <div>
-                    <Button size="sm" variant="outline" onClick={() => void api.app.openExternal(oauthUrl)}>
-                      Open in browser
+                {oauthPrompt && (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type={oauthPrompt.secret ? 'password' : 'text'}
+                      value={oauthInput}
+                      onChange={(e) => setOauthInput(e.target.value)}
+                      placeholder={oauthPrompt.placeholder || oauthPrompt.message}
+                    />
+                    <Button size="sm" variant="primary" onClick={() => void submitPrompt()}>
+                      Submit
                     </Button>
                   </div>
-                )}
-                {oauthPrompt && (
-                  oauthPrompt.options?.length ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {oauthPrompt.options.map((opt) => (
-                        <Button key={opt.id} size="sm" variant="outline" onClick={() => void submitPrompt(opt.id)}>
-                          {opt.label}
-                        </Button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <Input
-                        type={oauthPrompt.secret ? 'password' : 'text'}
-                        value={oauthInput}
-                        onChange={(e) => setOauthInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            void submitPrompt()
-                          }
-                        }}
-                        placeholder={oauthPrompt.placeholder || oauthPrompt.message}
-                      />
-                      <Button size="sm" variant="primary" onClick={() => void submitPrompt()}>
-                        Submit
-                      </Button>
-                    </div>
-                  )
                 )}
               </div>
             )}

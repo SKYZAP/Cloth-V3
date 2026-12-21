@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
+import { motion } from 'motion/react'
+import { PageTitle } from '@/components/ui'
 
 export interface SectionTab {
   id: string
@@ -8,6 +10,8 @@ export interface SectionTab {
   open(): void
   onPrefetch?(): void
 }
+
+const TAB_SPRING = { type: 'spring' as const, stiffness: 540, damping: 38, mass: 0.7 }
 
 export function SectionHeader({
   title,
@@ -23,9 +27,9 @@ export function SectionHeader({
   className?: string
 }) {
   return (
-    <div className={clsx('flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2', className)}>
-      <h1 className="truncate text-[15px] font-semibold tracking-tight text-fg">{title}</h1>
-      <nav aria-label={title} className="flex flex-wrap items-center gap-1">
+    <div className={clsx('flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3', className)}>
+      <PageTitle>{title}</PageTitle>
+      <nav aria-label={title} className="flex gap-0.5 rounded-card border border-line bg-panel p-[3px]">
         {tabs.map((t) => {
           const on = t.id === current
           return (
@@ -37,13 +41,21 @@ export function SectionHeader({
               onPointerEnter={t.onPrefetch}
               onFocus={t.onPrefetch}
               className={clsx(
-                'relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-caption whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
-                on ? 'bg-white/[0.1] font-medium text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
+                'relative flex h-8 items-center gap-2 rounded-lg px-3.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
+                on ? 'font-medium text-fg' : 'text-muted hover:text-fg'
               )}
             >
-              <span className="flex items-center gap-1.5">
+              {on && (
+                <motion.span
+                  layoutId={`section-tab-${title}`}
+                  transition={TAB_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-lg bg-elev-2"
+                />
+              )}
+              <span className="relative z-[1] flex items-center gap-2">
                 {t.label}
-                {t.count !== null && t.count !== undefined && <span className="tabular-nums text-dim">{t.count}</span>}
+                {t.count !== null && t.count !== undefined && <span className="text-caption tabular-nums text-dim">{t.count}</span>}
               </span>
             </button>
           )

@@ -245,7 +245,7 @@ export function MemoryMeter({
         aria-valuemin={0}
         aria-valuemax={Math.round(scale)}
         aria-valuenow={Number(Math.min(scale, total).toFixed(1))}
-        aria-valuetext={`${total.toFixed(1)} GB of ${(cap || scale).toFixed(1)} GB`}
+        aria-valuetext={`${total.toFixed(1)} GB of ${Math.round(cap || scale)} GB`}
       >
         {parts
           .filter((p) => p.gb > 0)

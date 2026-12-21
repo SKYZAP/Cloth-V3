@@ -172,109 +172,6 @@ function Meter({ bar }: { bar: Bar }) {
   )
 }
 
-export function WorkBarTrigger({
-  bar,
-  flow,
-  open,
-  onToggle
-}: {
-  bar: Bar | null
-  flow?: SpecWorkflow | null
-  open: boolean
-  onToggle(): void
-}) {
-  const stage = flow && flow.stage !== 'done' ? flow.stage : null
-  const stages = FLOW_STAGES
-  const at = stage ? flowIndex(stage) : -1
-  const title = bar ? (bar.mode === 'todos' ? (bar.current ?? 'All steps done') : 'Agents at work') : ''
-  const dotClass = stage
-    ? 'bg-mode animate-pulse motion-reduce:animate-none'
-    : bar?.rows.some((r) => r.status === 'failed')
-      ? 'bg-danger'
-      : bar?.rows.some((r) => r.status === 'in_progress')
-        ? 'bg-warn animate-pulse motion-reduce:animate-none'
-        : 'bg-ok'
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      className={clsx(
-        'inline-flex h-6 max-w-full items-center gap-2 rounded px-1.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-        open ? 'bg-white/[0.07] text-fg' : 'text-muted hover:bg-white/[0.05] hover:text-fg'
-      )}
-    >
-      <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', dotClass)} aria-hidden="true" />
-      {stage ? (
-        <>
-          <span className="max-w-[190px] truncate text-fg">
-            <span className="font-medium text-mode">Spec</span> · {STAGE_LABEL[stage]}
-          </span>
-          <span className="font-mono text-micro tabular-nums text-dim">
-            {at + 1}/{stages.length}
-          </span>
-        </>
-      ) : (
-        bar && (
-          <>
-            <span className="max-w-[190px] truncate text-fg">{title}</span>
-            <span className="font-mono text-micro tabular-nums text-dim">
-              {bar.mode === 'todos' ? `${bar.done}/${bar.total}` : `${bar.runCount} agent${bar.runCount === 1 ? '' : 's'}`}
-            </span>
-          </>
-        )
-      )}
-      {bar && bar.cost > 0 && <span className="font-mono text-micro tabular-nums text-dim">{formatCost(bar.cost)}</span>}
-      <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }} className="flex shrink-0 text-dim">
-        <CaretDown size={11} />
-      </motion.span>
-    </button>
-  )
-}
-
-export function WorkBarBody({
-  bar,
-  flow,
-  stages: records,
-  onAutoContinue
-}: {
-  bar: Bar | null
-  flow?: SpecWorkflow | null
-  stages?: Partial<Record<WorkflowStage, StageRecord>>
-  onAutoContinue?(on: boolean): void
-}) {
-  const stage = flow && flow.stage !== 'done' ? flow.stage : null
-  const stages = FLOW_STAGES
-  const at = stage ? flowIndex(stage) : -1
-  const autoContinue = flow?.autoContinue !== false
-  return (
-    <div className="max-h-72 overflow-y-auto px-2 py-1.5">
-      {stage &&
-        stages.map((s, i) => (
-          <StageRow
-            key={s}
-            n={i + 1}
-            stage={s}
-            status={i < at ? 'completed' : i === at ? 'in_progress' : 'pending'}
-            record={i <= at ? records?.[s] : undefined}
-            live={i === at ? bar : null}
-            note={i > at && autoContinue && s === 'review' ? 'continues on its own' : ''}
-          />
-        ))}
-      {stage && onAutoContinue && (
-        <label className="mx-1.5 mt-1 flex cursor-pointer items-center gap-2 border-t border-line px-1.5 pb-0.5 pt-2 text-caption text-muted">
-          <input type="checkbox" checked={autoContinue} onChange={(e) => onAutoContinue(e.target.checked)} className="size-[13px] shrink-0 accent-crimson" />
-          Build, check and fix on its own, then report back
-        </label>
-      )}
-      {!stage &&
-        bar?.rows.map((row) => (
-          <Row key={row.key} row={row} />
-        ))}
-    </div>
-  )
-}
-
 export function WorkBar({
   bar,
   flow,
@@ -290,6 +187,7 @@ export function WorkBar({
   const stage = flow && flow.stage !== 'done' ? flow.stage : null
   const stages = FLOW_STAGES
   const at = stage ? flowIndex(stage) : -1
+  const autoContinue = flow?.autoContinue !== false
   const title = bar ? (bar.mode === 'todos' ? (bar.current ?? 'All steps done') : 'Agents at work') : ''
   return (
     <motion.div
@@ -297,9 +195,9 @@ export function WorkBar({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 6 }}
       transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-      className="overflow-hidden rounded-xl border border-line bg-elev transition-colors duration-150"
+      className="overflow-hidden rounded-[12px] border border-line bg-panel"
     >
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex h-9 w-full items-center gap-3 bg-white/[0.02] px-3.5 text-left transition-colors hover:bg-white/[0.04]">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex h-9 w-full items-center gap-3 px-3 text-left">
         {stage ? (
           <>
             <span className="min-w-0 flex-1 truncate text-ui text-fg">
@@ -332,8 +230,31 @@ export function WorkBar({
       </button>
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 32 }} className="overflow-hidden border-t border-line">
-            <WorkBarBody bar={bar} flow={flow} stages={records} onAutoContinue={onAutoContinue} />
+          <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 32 }} className="overflow-hidden">
+            <div className="max-h-80 overflow-y-auto px-1.5 py-1.5">
+              {stage &&
+                stages.map((s, i) => (
+                  <StageRow
+                    key={s}
+                    n={i + 1}
+                    stage={s}
+                    status={i < at ? 'completed' : i === at ? 'in_progress' : 'pending'}
+                    record={i <= at ? records?.[s] : undefined}
+                    live={i === at ? bar : null}
+                    note={i > at && autoContinue && s === 'review' ? 'continues on its own' : ''}
+                  />
+                ))}
+              {stage && onAutoContinue && (
+                <label className="mx-1.5 mt-1 flex cursor-pointer items-center gap-2 border-t border-line px-1.5 pb-0.5 pt-2 text-caption text-muted">
+                  <input type="checkbox" checked={autoContinue} onChange={(e) => onAutoContinue(e.target.checked)} className="size-[13px] shrink-0 accent-crimson" />
+                  Build, check and fix on its own, then report back
+                </label>
+              )}
+              {!stage &&
+                bar?.rows.map((row) => (
+                  <Row key={row.key} row={row} />
+                ))}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
