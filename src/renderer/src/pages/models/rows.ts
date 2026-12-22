@@ -1,6 +1,9 @@
 import { remember } from '@/lib/prefs'
 import type { ModelInfo, ModelRef, Provider, Runner, RunnerStatus } from '@shared/types'
+import { SORT_START, type Cap, type ModelSort, type Row } from './table'
 import type { SourceFilter } from './ui'
+
+export type { Row } from './table'
 
 export const runnerRef = (r: Runner): ModelRef => ({ providerId: `run-${r.id}`, modelId: r.alias })
 
@@ -8,7 +11,6 @@ export const isLocalUrl = (url: string) => /\/\/(localhost|127\.0\.0\.1|0\.0\.0\
 export const isOllama = (p: Provider) => /ollama/i.test(p.name) || /:11434\b/.test(p.baseUrl)
 export const isLemonade = (p: Provider) => p.id === 'run-lemonade' || /lemonade/i.test(p.name) || /:13305\b/.test(p.baseUrl)
 
-export type Cap = 'reasoning' | 'vision' | 'tools' | 'embedding' | 'image'
 export const CAP_LABEL: Record<Cap, string> = { reasoning: 'Reasoning', vision: 'Vision', tools: 'Tools', embedding: 'Embeddings', image: 'Images' }
 export const CAPS: Cap[] = ['reasoning', 'vision', 'tools', 'image', 'embedding']
 export const CAP_HINT: Record<Cap, string> = {
@@ -24,22 +26,6 @@ export const CAP_TONE: Record<Cap, string> = {
   tools: 'text-[#7dd3c0] bg-[#7dd3c0]/10',
   image: 'text-warn bg-warn/10',
   embedding: 'text-[#c9a3f5] bg-[#c9a3f5]/12'
-}
-
-export interface Row {
-  key: string
-  id: string
-  source: string
-  kind: 'cloud' | 'server' | 'runner'
-  ctx: number | null
-  caps: Cap[]
-  price: { input: number; output: number } | null
-  free: boolean
-  ref: ModelRef
-  starKey: string
-  provider?: Provider
-  model?: ModelInfo
-  runner?: Runner
 }
 
 export const starKeyOf = (ref: ModelRef) => `${ref.providerId}::${ref.modelId}`
@@ -112,12 +98,14 @@ export function matchesSource(row: Row, source: SourceFilter, starred: Set<strin
   }
 }
 
-export type CapFilter = 'any' | 'reasoning' | 'vision' | 'tools' | 'free'
+export type CapFilter = 'any' | 'reasoning' | 'vision' | 'tools' | 'embedding' | 'image' | 'free'
 export const CHIPS: { id: CapFilter; label: string }[] = [
   { id: 'any', label: 'Any' },
   { id: 'reasoning', label: 'Reasoning' },
   { id: 'vision', label: 'Vision' },
   { id: 'tools', label: 'Tools' },
+  { id: 'embedding', label: 'Embeddings' },
+  { id: 'image', label: 'Images' },
   { id: 'free', label: 'Free' }
 ]
 
@@ -140,6 +128,18 @@ export function priceLabel(row: Row): string {
   if (!row.price) return '—'
   return `$${money(row.price.input)} / $${money(row.price.output)}`
 }
+
+const SORT = 'cloth.models.sort'
+export function savedSort(): ModelSort {
+  try {
+    const s = JSON.parse(localStorage.getItem(SORT) ?? 'null') as ModelSort | null
+    if (s && s.key in SORT_START && (s.dir === 1 || s.dir === -1)) return s
+  } catch {
+    return { key: 'id', dir: 1 }
+  }
+  return { key: 'id', dir: 1 }
+}
+export const saveSort = (s: ModelSort) => remember(SORT, JSON.stringify(s))
 
 export function capsLabel(caps: Cap[]): string {
   if (!caps.length) return '—'

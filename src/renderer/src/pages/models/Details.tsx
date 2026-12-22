@@ -12,6 +12,7 @@ import { ConfigureDialog } from './Configure'
 import { ImagePlayground, PriceCell } from './extras'
 import { useLocal } from './local'
 import { CAPS, CAP_HINT, CAP_LABEL, CAP_TONE, capsLabel, ctxLabel, isRunning, priceLabel, type Row } from './rows'
+import { priceCell, providerName, sameModel } from './table'
 import { useModelsUi } from './ui'
 
 type DetailDialog = 'default' | 'compare' | 'eval' | 'conn' | 'configure' | null
@@ -32,6 +33,7 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
     sameRef(settings?.embeddingModel, row.ref) && 'default for embeddings',
     sameRef(settings?.imageModel, row.ref) && 'default for images'
   ].filter(Boolean)
+  const offers = sameModel(rows, row)
   const missing = CAPS.filter((c) => !row.caps.includes(c))
 
   return (
@@ -69,6 +71,27 @@ export function Details({ row, rows, evals, onEvalsChanged }: { row: Row; rows: 
           )}
         </ul>
       </div>
+
+      {offers.length > 1 && (
+        <div>
+          <h3 className="mb-1 text-ui font-medium text-muted">Available from</h3>
+          <ul aria-label="Available from">
+            {offers.map((o) => (
+              <li key={o.key} className="border-b border-line/60">
+                <button
+                  type="button"
+                  aria-pressed={o.key === row.key}
+                  onClick={() => useModelsUi.getState().select(o.key)}
+                  className={clsx('flex w-full items-center gap-3 rounded py-2 text-left text-ui hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', o.key === row.key ? 'font-medium text-fg' : 'text-muted')}
+                >
+                  <span className="min-w-0 flex-1 truncate">{providerName(o)}</span>
+                  <span className="tabular-nums text-dim">{o.free || !o.price ? priceCell(o, 'input') : `${priceCell(o, 'input')} / ${priceCell(o, 'output')}`}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {row.runner && (
         <RunBox

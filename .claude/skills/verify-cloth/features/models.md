@@ -7,8 +7,11 @@ model, and the Local, Arena and Evals tabs.
 
 - `add-provider` Add provider › Custom (OpenAI-compatible) › Test and add connects a server and lists its models.
 - `make-default` Make default (with a confirmation) sets the default chat model.
-- `library` the provider's models are listed.
+- `library` one table lists every model, cloud and local.
 - `search` the search box narrows the list.
+- `sort` a column heading sorts the table; pressing it again flips the order (desktop only).
+- `provider-rail` on a wide window, a rail filters the table by provider (desktop only; narrower windows have a menu).
+- `models-wide` the table and details fill a 2560x1440 window.
 - `details` choosing a model opens its details (panel on desktop, sheet on phones).
 - `add-provider-dialog` the dialog lists provider kinds (OpenAI, Anthropic, LM Studio, Ollama, …) and cancels.
 - `tab-local`, `tab-arena`, `tab-evals`, `tab-library` each tab renders.
@@ -35,6 +38,10 @@ Preconditions:
 - **Add provider.** `Add provider` › `Custom (OpenAI-compatible)`; fill `Name` = `Mock LLM`, `Address` = the mock URL; `Test and add`. The dialog closes and `mock-chat`, `mock-embed` are listed.
 - **Default.** Choose `mock-chat`, `Make default`, confirm `Make default` in the dialog; `settings.defaultModel.modelId` is `mock-chat`. (When it already is, the button reads "Default model" and is disabled.)
 - **Search.** Type `embed` in `Search models`; `Favourite mock-embed` visible, `Favourite mock-chat` gone.
+- **Sort.** Press `Model` in `[role=table][aria-label=Models]`; its column heading's `aria-sort` flips and so does the
+  first row. The order is remembered.
+- **Rail.** At 1920x1080, `nav[aria-label=Providers]` › `Mock LLM` leaves only the `mock-` models; `All models` brings
+  the rest back.
 - **Details.** Choose `mock-chat`; `Compare in Arena` is visible.
 - **Tabs.** `Local`, `Arena`, `Evals`, `Library` each render content.
 - **Local (read-only).** On `Local`: rows are buttons inside `section[aria-label="Local models"]`; choose the first,

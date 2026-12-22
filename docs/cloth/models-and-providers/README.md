@@ -14,7 +14,10 @@ Local models that Cloth downloads and runs itself are in [run-local-models](../r
 | `src/main/providers/catalog.ts` | pi-ai's built-in model catalogue: limits and prices by provider, by host, or by a normalised model key |
 | `src/shared/effort.ts` | The four effort levels and how they're normalised and rounded |
 | `src/main/core/usage.ts` | `UsageService`: every call's tokens and cost; see [dashboard](../dashboard/README.md) |
-| `src/renderer/src/pages/models/Library.tsx` | Models › Library: the rail, the one list of cloud and local models, the log panel |
+| `src/renderer/src/pages/models/Library.tsx` | Models › Library: the filter bar, the details pane, the log panel |
+| `src/renderer/src/pages/models/ModelTable.tsx` | The one table of cloud and local models |
+| `src/renderer/src/pages/models/SourceRail.tsx` | The provider rail beside the table on wide windows |
+| `src/renderer/src/pages/models/table.ts` | The table's sorting, price cells, and the same model at other providers |
 | `src/renderer/src/pages/models/ModelsHeader.tsx` | The section's header (title, PC meter, Add local model, Add provider, Library/Arena/Evals) and the dialogs it opens: This PC, Add a model, Add a provider, llama.cpp engine |
 | `src/renderer/src/pages/models/Details.tsx` | The selected model's panel and its dialogs: Make default, Compare in Arena, Run an eval suite, Edit connection |
 | `src/renderer/src/pages/models/rows.ts` | One `Row` per model (provider models and runners), the filters, labels and the fetch times |
@@ -175,17 +178,21 @@ old `run` page opens the Library on llama.cpp). The header (`ModelsHeader`) carr
   models.
 
 **Library** (`Library.tsx`):
-- **Rail:** a filter box; Library (All models, Favourites); Cloud (each provider: a dot for on, off or no models,
-  and its model count); On this PC (llama.cpp's runners, then servers on this PC added as providers, like Ollama;
-  Ollama shows Connect when it isn't added); **Manage llama.cpp** with a dot when an update is out. Below about
-  1000 px the rail folds into a Source menu beside the chips.
-- **Above the list:** chips Any, Reasoning, Vision, Tools and Free; when the lists in view were fetched here
-  (kept in `localStorage`, `cloth.models.fetchedAt`); **Refresh** fetches them again (and reloads the runners).
-  "Tools" means a chat model: Cloth offers tools to every chat model, and model lists don't say more.
-- **The list:** every model, cloud and local, one row each: star, id, source, context, what it can do, and in/out
-  price per 1M (`pricing`, else the provider's `listPrice`; servers on this PC and runners show "Free, on device").
+- **Filter bar:** search; chips Any, Reasoning, Vision, Tools, Embeddings, Images and Free; the default chat,
+  embeddings and image models (opens Settings › Models); when the lists in view were fetched here (kept in
+  `localStorage`, `cloth.models.fetchedAt`); **Refresh** fetches them again (and reloads the runners). "Tools" means
+  a chat model: Cloth offers tools to every chat model, and model lists don't say more.
+- **Provider rail** (`SourceRail`): All models and Favourites; Cloud (each provider); On this PC (llama.cpp's
+  runners, then servers on this PC added as providers) with **Manage in Local**. Counts follow the search and chip.
+  Below 1280 px of page width it is a menu in the filter bar.
+- **The table** (`ModelTable`): every model, cloud and local, one row each: star, id, provider, what it can do,
+  context, and in and out price per 1M (`pricing`, else the provider's `listPrice`; servers on this PC and runners
+  show "Free"; "?" is a context the provider doesn't report). Every heading sorts, and the order is kept in
+  `localStorage` (`cloth.models.sort`); models without a value come last either way. Below 780 px "Can do" goes;
+  below 560 px, and on the phone, provider and context move under the id and only the out price stays.
 - **Details** (a column on the right; an inspector when narrow): context, price (editable for cloud models), what
-  it can do, the last eval that included it. **Make default** (asks first; sets the chat, embeddings or image
+  it can do, **Available from** (the same model at other providers, matched by id without its prefix; choosing one
+  switches to it), the last eval that included it. **Make default** (asks first; sets the chat, embeddings or image
   model by kind), **Compare in Arena** (up to 3 models that can answer now; the Arena opens with them through
   `useModelsUi.arenaSeed`), **Run an eval suite** (runs in the background; a notification with Open Evals when it
   finishes). A provider's model has **Edit <provider> connection** (name, address, key, extra headers, on/off,
@@ -215,6 +222,6 @@ heading (favourites, search matches) name the provider there too. Keyboard movem
 
 ## Tests
 
-`model-catalog`, `litellm`, `effort`, `context-limit`, `core`, `network-trust` and `model-list` (the picker's
-sections) (all `tests/<name>.test.ts`).
+`model-catalog`, `litellm`, `effort`, `context-limit`, `core`, `network-trust`, `models-table` (the Library's
+sorting and prices) and `model-list` (the picker's sections) (all `tests/<name>.test.ts`).
 `scripts/mock-llm.mjs` serves an OpenAI-compatible fake for tests and smoke runs.

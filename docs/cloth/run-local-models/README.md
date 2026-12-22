@@ -2,7 +2,7 @@
 
 Cloth downloads llama.cpp builds and GGUF models, starts `llama-server` processes ("runners"), and makes each
 running model available to chats as a free, local provider. In the UI, runners are rows in **Models › Library**
-(source "llama.cpp, this PC"); see [models-and-providers](../models-and-providers/README.md#the-models-section).
+(provider "llama.cpp"); see [models-and-providers](../models-and-providers/README.md#the-models-section).
 
 ## Code map
 

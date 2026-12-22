@@ -705,6 +705,41 @@ const FEATURES = {
       await sleep(500)
       expect(await has('button', 'Compare in Arena'), 'no details panel actions')
     })
+    if (!phone) {
+      await check('sort', 'Library: a column heading sorts the table and flips on a second press', async () => {
+        const state = () => c.eval(`(() => { const t = document.querySelector('[role=table][aria-label=Models]'); return { sort: [...t.querySelectorAll('[role=columnheader]')].find((h) => h.innerText.trim().startsWith('Model'))?.getAttribute('aria-sort'), ids: [...t.querySelectorAll('[aria-label^="Favourite "]')].map((b) => b.getAttribute('aria-label').slice(10)) } })()`)
+        await click('button', 'Model', { exact: true, within: '[role=table][aria-label=Models]' })
+        await sleep(300)
+        const one = await state()
+        await click('button', 'Model', { exact: true, within: '[role=table][aria-label=Models]' })
+        await sleep(300)
+        const two = await state()
+        if (two.sort === 'descending') {
+          await click('button', 'Model', { exact: true, within: '[role=table][aria-label=Models]' })
+          await sleep(300)
+        }
+        expect(one.sort !== two.sort && [one.sort, two.sort].every((s) => /^(a|de)scending$/.test(s)), `aria-sort ${one.sort}, then ${two.sort}`)
+        expect(one.ids.length > 1 && one.ids[0] !== two.ids[0], `first row stayed ${one.ids[0]}`)
+        return `${one.ids.length} rows; ${one.ids[0]} first, then ${two.ids[0]}`
+      })
+      await check('provider-rail', 'Library: on a wide window the provider rail filters the table', async () => {
+        try {
+          await c.viewport(1920, 1080)
+          await sleep(600)
+          await click('button', 'Mock LLM', { within: 'nav[aria-label=Providers]' })
+          await sleep(300)
+          const ids = await c.eval(`[...document.querySelectorAll('[role=table][aria-label=Models] [aria-label^="Favourite "]')].map((b) => b.getAttribute('aria-label').slice(10))`)
+          await shot('library-rail')
+          await click('button', 'All models', { within: 'nav[aria-label=Providers]' })
+          expect(ids.length > 0 && ids.every((id) => id.startsWith('mock-')), `Mock LLM shows ${ids.join(', ')}`)
+          return ids.join(', ')
+        } finally {
+          await c.send('Emulation.clearDeviceMetricsOverride')
+          await sleep(400)
+        }
+      })
+      await wideCheck('models')
+    }
     await check('add-provider-dialog', 'Add provider dialog opens with kinds and cancels', async () => {
       await settle()
       await click('button', 'Add provider')
