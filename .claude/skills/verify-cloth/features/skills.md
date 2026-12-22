@@ -5,7 +5,7 @@ instructions, and writing a new one.
 
 ## Sub-features
 
-- `list` built-ins 3d-modeling, threejs-environments, verify-guide are listed.
+- `list` built-ins 3d-modeling, threejs-environments, 3d-webgl-environments, verify-guide are listed.
 - `search` the search box filters.
 - `usage-filter` All / Used / Never used.
 - `toggle` "Use <skill> in chats" turns off, stays off after navigating away, and turns back on.
@@ -22,7 +22,7 @@ Preconditions:
 
 - Fresh instance (built-ins added on first start).
 
-- **Search.** Fill the `Search` box in main with `three`; only `threejs-environments` remains.
+- **Search.** Fill the `Search` box in main with `three`; skills that mention it remain (`threejs-environments` and others) and `verify-guide` goes.
 - **Filter.** `Never used` shows unused skills; `All` restores.
 - **Toggle.** Switch `Use verify-guide in chats`: aria-checked flips, survives Agents → Skills, then flip back.
 - **Open.** Tap `verify-guide How to write…`; the instructions mention the verification guide. Phones: Back.

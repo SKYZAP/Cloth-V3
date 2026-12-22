@@ -977,8 +977,8 @@ const FEATURES = {
     await go('Skills')
     await check('list', 'Lists the built-in skills', async () => {
       const t = await main()
-      const n = ['3d-modeling', 'threejs-environments', 'verify-guide'].filter((s) => t.includes(s)).length
-      expect(n === 3, `only ${n}/3 built-ins shown`)
+      const n = ['3d-modeling', 'threejs-environments', '3d-webgl-environments', 'verify-guide'].filter((s) => t.includes(s)).length
+      expect(n === 4, `only ${n}/4 built-ins shown`)
     })
     await check('search', 'Search filters skills', async () => {
       await fill('textbox', 'Search', 'three', { within: 'main' })
