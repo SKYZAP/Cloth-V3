@@ -10,7 +10,7 @@ import { clamp01, mulberry32, smoothstep, tileFbm, tileNoise } from './noise'
 import { decodeImageRgba } from './pbr'
 import { encodePngRgba } from './png'
 
-export const DECAL_KINDS = ['stain', 'drip', 'scuff', 'crack', 'grime', 'mould', 'sign', 'image'] as const
+export const DECAL_KINDS = ['stain', 'drip', 'scuff', 'crack', 'grime', 'mould', 'puddle', 'sign', 'image'] as const
 export type DecalKind = (typeof DECAL_KINDS)[number]
 export const DECAL_SURFACES = ['floor', 'wall', 'ceiling'] as const
 export type DecalSurface = (typeof DECAL_SURFACES)[number]
@@ -48,7 +48,8 @@ const LOOK: Record<Exclude<DecalKind, 'sign' | 'image'>, { color: string; size: 
   scuff: { color: '#25211e', size: [0.7, 0.35], surface: 'wall', opacity: 0.45 },
   crack: { color: '#1f1c1a', size: [0.8, 0.8], surface: 'wall', opacity: 0.7 },
   grime: { color: '#38301f', size: [1.4, 1], surface: 'floor', opacity: 0.45 },
-  mould: { color: '#262c22', size: [0.8, 0.8], surface: 'wall', opacity: 0.65 }
+  mould: { color: '#262c22', size: [0.8, 0.8], surface: 'wall', opacity: 0.65 },
+  puddle: { color: '#120e0c', size: [1.6, 1.3], surface: 'floor', opacity: 0.6 }
 }
 
 function coverage(kind: keyof typeof LOOK, x: number, y: number, seed: number): number {
@@ -70,6 +71,7 @@ function coverage(kind: keyof typeof LOOK, x: number, y: number, seed: number): 
     return smoothstep(1, 0.75, Math.abs(u)) * Math.max(smoothstep(0.02, 0.006, main), v > 0 ? smoothstep(0.014, 0.004, branch) * smoothstep(0.8, 0.3, v) : 0)
   }
   if (kind === 'grime') return fade * smoothstep(1, 0.2, Math.hypot(u, v)) * smoothstep(0.35, 0.7, tileFbm(x, y, 5, 5, seed))
+  if (kind === 'puddle') return fade * smoothstep(0.78, 0.55, r)
   return fade * smoothstep(0.95, 0.3, r) * smoothstep(0.52, 0.66, tileFbm(x, y, 18, 4, seed + 5))
 }
 
@@ -195,13 +197,13 @@ class DecalMesh {
     }
   }
 
-  add(doc: Document, name: string, png: Uint8Array): void {
+  add(doc: Document, name: string, png: Uint8Array, roughness: number): void {
     if (!this.position.length) return
     const root = doc.getRoot()
     const scene = root.getDefaultScene() ?? root.listScenes()[0]
     const buffer = root.listBuffers()[0] ?? doc.createBuffer()
     const texture = doc.createTexture(name).setImage(png).setMimeType('image/png')
-    const material = doc.createMaterial(name).setBaseColorTexture(texture).setAlphaMode('BLEND').setRoughnessFactor(0.85).setMetallicFactor(0)
+    const material = doc.createMaterial(name).setBaseColorTexture(texture).setAlphaMode('BLEND').setRoughnessFactor(roughness).setMetallicFactor(0)
     const prim = doc
       .createPrimitive()
       .setMaterial(material)
@@ -280,7 +282,7 @@ export async function decalPlace(args: DecalArgs, io: ToolkitIoOpts): Promise<To
       const turn = d.rotation !== undefined ? (d.rotation * Math.PI) / 180 : upright && surfaceOf(p.normal) === 'wall' ? 0 : d.at ? 0 : rand() * Math.PI * 2
       meshes[n % meshes.length].project(tri, usable, p, [size[0] * k, size[1] * k], turn, 0.0015 + (layer++ % 12) * 0.0002)
     })
-    meshes.forEach((m, n) => m.add(doc, `decal-${i}-${d.kind}-${n}`, pictures[n]))
+    meshes.forEach((m, n) => m.add(doc, `decal-${i}-${d.kind}-${n}`, pictures[n], d.kind === 'puddle' ? 0.12 : 0.85))
     const first = places[0]
     lines.push(`- ${places.length} × ${d.kind} on the ${surfaceOf(first.normal) ?? 'slope'}, ${places.length > 1 ? 'first ' : ''}at ${first.center.map((v) => v.toFixed(2)).join(', ')}`)
   }

@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Document, Node, Primitive } from '@gltf-transform/core'
-import { prune, unpartition } from '@gltf-transform/functions'
+import { dedup, flatten, join as joinMeshes, prune, unpartition } from '@gltf-transform/functions'
 import { buildAtlas, smoothTexels, spreadImage, type Atlas } from './bake-atlas'
 import { bakeKernel, type KernelScene } from './bake-kernel'
 import { BakePool } from './bake-pool'
@@ -308,7 +308,7 @@ export async function lightBake(args: LightBakeArgs, io: ToolkitIoOpts): Promise
     data: encodeHdr(atlas.width, atlas.height, spreadImage(atlas, scene.light.subarray(g * atlas.texels * 3, (g + 1) * atlas.texels * 3), 3, hidden))
   }))
   writeUv1(doc, tri, atlas)
-  await doc.transform(prune({ keepAttributes: true }), unpartition())
+  await doc.transform(dedup(), flatten(), joinMeshes(), prune({ keepAttributes: true }), unpartition())
   const glb = await gltf.writeBinary(doc)
   const info: BakeInfo = { scene: 'scene.glb', size: [atlas.width, atlas.height], texel, direction: 'direction.png', lightmaps: maps.map(({ group, file }) => ({ group, file })), probes: [] }
   const preview = panorama(pano, pw, ph)

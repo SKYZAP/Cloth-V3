@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { lightBake, reflectionCapture, type BakeInfo } from '../src/main/toolkit3d/bake'
-import { gltfInspect } from '../src/main/toolkit3d/gltf'
+import { createIo, gltfInspect } from '../src/main/toolkit3d/gltf'
 import { decodeHdr, encodeHdr } from '../src/main/toolkit3d/hdr'
 import { levelLayout, type LevelInfo } from '../src/main/toolkit3d/level'
 import { buildPlan, planBoxes } from '../src/main/toolkit3d/level-plan'
@@ -154,6 +154,18 @@ describe('level layout and light baking', () => {
     const baked = await lightBake({ path: 'office/level.glb', outDir: 'office-baked', texel: 0.4, quality: 'draft' }, io())
     expect(baked.text).toContain("lightmap-flicker.hdr")
     expect(baked.text).toContain("level.setGroup('flicker'")
+  }, 60_000)
+
+  it('puts lamps and props exactly where asked and merges repeated props in the bake', async () => {
+    const rooms = [{ x: 0, z: 0, width: 9, depth: 6 }]
+    await levelLayout({ outDir: 'crate', rooms: [{ x: 0, z: 0, width: 2, depth: 2 }], height: 0.5, lights: { at: [] } }, io())
+    await levelLayout({ outDir: 'exact', rooms, lights: { at: [[2, 2]], flickerAt: [[6, 4]] }, props: [{ path: 'crate/level.glb', on: 'floor', at: [[2, 4], [4, 4], [7, 2]] }] }, io())
+    const level = await json<LevelInfo>(join(workspace, 'exact/level.json'))
+    expect(level.lights.map((l) => [l.center[0], l.center[2], l.group])).toEqual([[2, 2, 'steady'], [6, 4, 'flicker']])
+    await expect(levelLayout({ outDir: 'bad', rooms, lights: { flickerAt: [[20, 4]] } }, io())).rejects.toThrow('does not fit')
+    await lightBake({ path: 'exact/level.glb', outDir: 'exact-baked', texel: 0.4, quality: 'draft' }, io())
+    const draws = async (path: string): Promise<number> => (await createIo().readBinary(new Uint8Array(await readFile(join(workspace, path))))).getRoot().listNodes().filter((n) => n.getMesh()).length
+    expect(await draws('exact-baked/scene.glb')).toBeLessThan(await draws('exact/level.glb'))
   }, 60_000)
 
   it('explains a scene without lamps and stops when cancelled', async () => {

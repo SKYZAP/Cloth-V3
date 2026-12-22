@@ -38,6 +38,10 @@ Cloth ships a built-in, offline-first 3D & game-asset toolkit alongside Sculta u
 
 - **Lamps** are materials with an emissive color; `KHR_materials_emissive_strength` sets the brightness. The material's
   `extras.lightGroup` names its group. Each group (at most 5) gets its own lightmap, so a page can dim it with `setGroup`.
+- **Exact places:** `level_layout` takes `lights.at`, `lights.flickerAt` and `props[].at`; without them it spaces lights
+  and props itself.
+- **Draw calls:** `light_bake` merges static parts that share a material, so repeated props cost one draw.
+- **Single-file pages:** `loadBake({ files })` reads the baked files from memory instead of fetching them.
 - **Light direction:** `direction.png` stores the average direction light arrives from. `bake.js` uses it to keep normal
   maps visible.
 - **What blocks light:** every opaque triangle. Blended materials (decals) receive light but do not block it.

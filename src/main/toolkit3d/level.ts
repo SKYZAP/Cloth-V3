@@ -26,6 +26,7 @@ export interface LevelLights {
   color?: string
   at?: Vec2[]
   flicker?: number
+  flickerAt?: Vec2[]
 }
 
 export interface LevelProp {
@@ -34,6 +35,7 @@ export interface LevelProp {
   spacing?: number
   height?: number
   max?: number
+  at?: Vec2[]
 }
 
 export interface LevelArgs extends LevelPlanArgs {
@@ -82,21 +84,22 @@ function clearAround(p: LevelPlan, x: number, z: number, halfX: number, halfZ: n
 function placeLights(p: LevelPlan, l: LevelLights, seed: number): LevelInfo['lights'] {
   const size: Vec2 = [Math.max(0.05, l.size?.[0] ?? 1.2), Math.max(0.05, l.size?.[1] ?? 0.6)]
   const spacing = Math.max(size[0], size[1], l.spacing ?? 3)
-  const points: Vec2[] = l.at ?? []
-  if (!l.at) {
+  const exact = !!(l.at ?? l.flickerAt)
+  const points: Vec2[] = [...(l.at ?? []), ...(l.flickerAt ?? [])]
+  if (!exact) {
     const [w, d] = [p.nx * p.cell, p.nz * p.cell]
     for (let z = spacing / 2; z < d; z += spacing) for (let x = spacing / 2; x < w; x += spacing) points.push([p.origin[0] + x, p.origin[1] + z])
   }
   const rand = mulberry32(seed + 71)
   const snap = (v: number, half: number): number => Math.round((v - half) / 0.6) * 0.6 + half
   const lights: LevelInfo['lights'] = []
-  for (const [x, z] of points) {
-    const at: Vec2 = l.at ? [x, z] : [snap(x, size[0] / 2), snap(z, size[1] / 2)]
+  for (const [i, [x, z]] of points.entries()) {
+    const at: Vec2 = exact ? [x, z] : [snap(x, size[0] / 2), snap(z, size[1] / 2)]
     if (!clearAround(p, at[0], at[1], size[0] / 2, size[1] / 2)) {
-      if (l.at) throw new Error(`The light at ${x}, ${z} does not fit: a wall is in the way or it is outside the rooms.`)
+      if (exact) throw new Error(`The light at ${x}, ${z} does not fit: a wall is in the way or it is outside the rooms.`)
       continue
     }
-    lights.push({ center: [at[0], p.height - 0.01, at[1]], size, group: rand() < (l.flicker ?? 0) ? 'flicker' : 'steady' })
+    lights.push({ center: [at[0], p.height - 0.01, at[1]], size, group: rand() < (l.flicker ?? 0) || (exact && i >= (l.at?.length ?? 0)) ? 'flicker' : 'steady' })
   }
   return lights
 }
@@ -271,8 +274,11 @@ async function addProps(doc: Document, scene: Scene, props: LevelProp[], p: Leve
     if (!copied) throw new Error(`'${prop.path}' has no scene to place.`)
     const bounds = getBounds(copied)
     const children = copied.listChildren()
-    const free = spots[prop.on].filter((s) => prop.on === 'wall' || placed.every((o) => Math.hypot(o.at[0] - s.at[0], o.at[1] - s.at[1], o.at[2] - s.at[2]) > 0.5))
-    const picks = spaced(free, Math.max(0.1, prop.spacing ?? 4), Math.max(1, Math.min(500, prop.max ?? 60)), mulberry32(seed + i * 131 + 7))
+    const all = spots[prop.on]
+    const near = (x: number, z: number): Spot[] => [...all].sort((a, b) => Math.hypot(a.at[0] - x, a.at[2] - z) - Math.hypot(b.at[0] - x, b.at[2] - z)).slice(0, 1)
+    const exact = prop.at?.flatMap(([x, z]): Spot[] => (prop.on === 'wall' || prop.on === 'corner' ? near(x, z) : [{ at: [x, prop.on === 'floor' ? 0 : p.height, z], normal: [0, 1, 0] }]))
+    const free = all.filter((s) => prop.on === 'wall' || placed.every((o) => Math.hypot(o.at[0] - s.at[0], o.at[1] - s.at[1], o.at[2] - s.at[2]) > 0.5))
+    const picks = exact ?? spaced(free, Math.max(0.1, prop.spacing ?? 4), Math.max(1, Math.min(500, prop.max ?? 60)), mulberry32(seed + i * 131 + 7))
     placed.push(...picks)
     const middle: Vec3 = [(bounds.min[0] + bounds.max[0]) / 2, 0, (bounds.min[2] + bounds.max[2]) / 2]
     const label = prop.path.split('/').pop()!.replace(/\.glb$/i, '')

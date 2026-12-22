@@ -339,7 +339,7 @@ window.clothWalk = { position: () => ({ x: me.x, y: 1.6, z: me.z }), turn: (radi
 - \`walk_test({ path, level: "level/level.json", start: "#start" })\` needs \`window.clothWalk\` and movement on \`KeyW\`.
 - Mouse look works in swatches: call \`canvas.requestPointerLock()\` on click, and keep drag-to-look for touch.
 - Keep \`texel\` at half the wall thickness or less, or light bleeds past walls. \`setGroup\` only works for groups baked apart.
-- A \`publish_swatch\` page is one file of at most 5 MB, so inline the baked files as data URLs and lower \`textureSize\`, or leave the level in the workspace.
+- A \`publish_swatch\` page is one file of at most 5 MB, so embed the baked files as base64, pass them as \`loadBake({ …, files: { 'bake.json': bytes, 'scene.glb': bytes, … } })\` (Uint8Array each) and lower \`textureSize\`, or leave the level in the workspace.
 
 ### Path-Traced Lightmaps (\`createLightBake\`)
 Use this only when the level must be built at run time in the page; otherwise \`light_bake\` above is better: it takes any \`.glb\` and keeps normal maps visible.

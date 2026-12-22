@@ -1,4 +1,5 @@
-export const BAKE_RUNTIME = String.raw`const pull = async (url, as) => {
+export const BAKE_RUNTIME = String.raw`const pull = async (url, as, held) => {
+  if (held) return as === 'json' ? JSON.parse(new TextDecoder().decode(held)) : new Uint8Array(held);
   const r = await fetch(url);
   if (!r.ok) throw new Error('Could not load ' + url + ' (' + r.status + ')');
   return as === 'json' ? r.json() : new Uint8Array(await r.arrayBuffer());
@@ -31,15 +32,18 @@ function readHdr(THREE, buf, flip) {
   return t;
 }
 
-export async function loadBake({ THREE, GLTFLoader, renderer, url = './', reflections = 1 }) {
+export async function loadBake({ THREE, GLTFLoader, renderer, url = './', files = {}, reflections = 1 }) {
   const base = url.endsWith('/') ? url : url + '/';
-  const info = await pull(base + 'bake.json', 'json');
+  const get = (name, as) => pull(base + name, as, files[name]);
+  const info = await get('bake.json', 'json');
+  const picture = files[info.direction] ? URL.createObjectURL(new Blob([files[info.direction]], { type: 'image/png' })) : base + info.direction;
   const [gltf, direction, maps, pictures] = await Promise.all([
-    new GLTFLoader().loadAsync(base + info.scene),
-    new THREE.TextureLoader().loadAsync(base + info.direction),
-    Promise.all(info.lightmaps.map(async (l) => readHdr(THREE, await pull(base + l.file), false))),
-    Promise.all(info.probes.map(async (p) => readHdr(THREE, await pull(base + p.file), true)))
+    get(info.scene).then((b) => new GLTFLoader().parseAsync(b.buffer, base)),
+    new THREE.TextureLoader().loadAsync(picture),
+    Promise.all(info.lightmaps.map(async (l) => readHdr(THREE, await get(l.file), false))),
+    Promise.all(info.probes.map(async (p) => readHdr(THREE, await get(p.file), true)))
   ]);
+  if (files[info.direction]) URL.revokeObjectURL(picture);
   direction.flipY = false;
   direction.colorSpace = THREE.NoColorSpace;
   direction.generateMipmaps = false;

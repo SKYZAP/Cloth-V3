@@ -65,10 +65,10 @@ export const LEVEL_SPECS: ToolkitBuiltinSpec[] = [
       colors: Type.Optional(Type.Object({ wall: text('Color'), floor: text('Color'), ceiling: text('Color'), trim: text('Color') }, { description: 'Plain colors where there is no texture.' })),
       baseboard: optional('Baseboard height in metres (default 0.1, 0 for none).'),
       lights: Type.Optional(
-        Type.Object({ spacing: optional('Metres between panels (default 3)'), size: Type.Optional(Point), strength: optional('Brightness (default 15)'), color: text('Color'), at: Type.Optional(Type.Array(Point, { description: 'Exact [x, z] panel centers instead of a grid' })), flicker: optional('Share of panels put in the separate light group "flicker" (0–1, default 0)') }, { description: 'Glowing ceiling panels, lined up with a 0.6 m ceiling grid (default size 1.2 × 0.6).' })
+        Type.Object({ spacing: optional('Metres between panels (default 3)'), size: Type.Optional(Point), strength: optional('Brightness (default 15)'), color: text('Color'), at: Type.Optional(Type.Array(Point, { description: 'Exact [x, z] panel centers instead of a grid' })), flicker: optional('Share of panels put in the separate light group "flicker" (0–1, default 0)'), flickerAt: Type.Optional(Type.Array(Point, { description: 'Exact [x, z] centers of panels that belong to "flicker"' })) }, { description: 'Glowing ceiling panels, lined up with a 0.6 m ceiling grid (default size 1.2 × 0.6).' })
       ),
       props: Type.Optional(
-        Type.Array(Type.Object({ path: Type.String({ description: 'Workspace .glb, front facing +z' }), on: Type.Union(PROP_SURFACES.map((s) => Type.Literal(s))), spacing: optional('Minimum metres between copies (default 4)'), height: optional('Center height on a wall (default 0.3)'), max: optional('Most copies (default 60)') }), { description: 'Models to scatter over floors, corners, walls or ceilings, clear of lights and walls.' })
+        Type.Array(Type.Object({ path: Type.String({ description: 'Workspace .glb, front facing +z' }), on: Type.Union(PROP_SURFACES.map((s) => Type.Literal(s))), spacing: optional('Minimum metres between copies (default 4)'), height: optional('Center height on a wall (default 0.3)'), max: optional('Most copies (default 60)'), at: Type.Optional(Type.Array(Point, { description: 'Exact [x, z] places instead of scattering; on a wall or corner, the nearest free one' })) }), { description: 'Models to scatter over floors, corners, walls or ceilings, clear of lights and walls.' })
       ),
       spawn: Type.Optional(Point),
       textureSize: optional('Largest embedded texture in pixels (default 1024).'),
@@ -92,7 +92,7 @@ export const LEVEL_SPECS: ToolkitBuiltinSpec[] = [
       outPath: Type.String({ description: 'Relative workspace output .glb.' }),
       decals: Type.Array(
         Type.Object({
-          kind: Type.Union(DECAL_KINDS.map((k) => Type.Literal(k)), { description: 'stain, drip, scuff, crack, grime, mould, sign (needs text) or image (needs image).' }),
+          kind: Type.Union(DECAL_KINDS.map((k) => Type.Literal(k)), { description: 'stain, drip, scuff, crack, grime, mould, puddle (a wet, reflecting patch), sign (needs text) or image (needs image).' }),
           at: Type.Optional(Spot),
           surface: Type.Optional(Type.Union(DECAL_SURFACES.map((k) => Type.Literal(k)), { description: 'Where to scatter when at is not given.' })),
           count: optional('How many to scatter (1–200, default 1)'),
@@ -127,7 +127,7 @@ export const LEVEL_SPECS: ToolkitBuiltinSpec[] = [
       quality: Type.Optional(Type.Union(BAKE_QUALITY.map((q) => Type.Literal(q)), { description: 'draft for layout checks, normal (default) or high for the final bake.' }))
     }),
     description: () =>
-      'Path-trace the light in a static .glb into lightmaps: soft shadows, light through doorways, color bouncing between surfaces. It also stores the direction light comes from, so normal maps still show. Each material extras.lightGroup gets its own lightmap that the page can dim or flicker. bake.js loads the result into Three.js (WebGLRenderer) in one call. Moving objects are not baked.',
+      'Path-trace the light in a static .glb into lightmaps: soft shadows, light through doorways, color bouncing between surfaces. It also stores the direction light comes from, so normal maps still show. Each material extras.lightGroup gets its own lightmap that the page can dim or flicker. bake.js loads the result into Three.js (WebGLRenderer) in one call. Static parts that share a material are merged, so many props stay cheap to draw. Moving objects are not baked: keep them out of this file.',
     when: () => true,
     async run(p, ctx, signal) {
       const res = await lightBake({ ...p, quality: p.quality as BakeQuality | undefined }, toolkitIo(ctx, signal))

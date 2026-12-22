@@ -92,6 +92,9 @@ describe('generated surfaces, decals and image input', () => {
       expect(tri.position[i]).toBeLessThan(2.26)
       expect(tri.position[i + 2]).toBeCloseTo(0.102, 2)
     }
+    await decalPlace({ path: 'room/level.glb', outPath: 'room/wet.glb', decals: [{ kind: 'puddle', at: [2, 0, 2] }] }, io())
+    const wet = await createIo().readBinary(new Uint8Array(await readFile(join(workspace, 'room/wet.glb'))))
+    expect(wet.getRoot().listMaterials().find((m) => m.getName().includes('puddle'))?.getRoughnessFactor()).toBeLessThan(0.2)
     await expect(decalPlace({ path: 'room/level.glb', outPath: 'x.glb', decals: [{ kind: 'stain', at: [2, 1.3, 30] }] }, io())).rejects.toThrow('from the nearest surface')
     await expect(decalPlace({ path: 'room/level.glb', outPath: 'x.glb', decals: [{ kind: 'sign' }] }, io())).rejects.toThrow('needs text')
   })
