@@ -10,6 +10,7 @@ compare what each may use; Squads.
 - `open` an agent's profile opens (tools, model, access).
 - `compare` `Compare` on the Agents page shows the compare table.
 - `squads` the Squads view opens (experimental).
+- `agents-wide` (desktop) at 2560x1440 the page fills the window, lines up with its header and doesn't scroll sideways.
 
 ## How to get to it (user POV)
 

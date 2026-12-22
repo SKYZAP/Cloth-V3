@@ -56,6 +56,7 @@ import { MockupCanvas } from "@/components/MockupCanvas";
 import { SwatchViewer } from "@/components/SwatchViewer";
 import { SwatchesHeader } from "@/components/SwatchesHeader";
 import { openSettingsSection } from "./Settings";
+import { PageBody } from "@/components/Page";
 
 type FilterFormat = "all" | Swatch["format"];
 type SortOrder = "updated" | "name" | "created";
@@ -333,8 +334,7 @@ function SwatchLibrary({
           </>
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
-        <div className="mx-auto grid max-w-5xl gap-4">
+      <PageBody className="grid content-start gap-4">
 
         {status?.error && (
           <div
@@ -482,7 +482,7 @@ function SwatchLibrary({
           <>
             <div
               aria-label="Swatches"
-              className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4"
+              className="grid grid-cols-[repeat(auto-fill,minmax(max(280px,calc((100%-80px)/6)),1fr))] gap-4"
             >
               {visibleItems.map((swatch) => (
                 <SwatchCard
@@ -499,8 +499,7 @@ function SwatchLibrary({
             )}
           </>
         )}
-        </div>
-      </div>
+      </PageBody>
     </main>
   );
 }
@@ -592,7 +591,7 @@ function SwatchSkeleton({ compact }: { compact: boolean }) {
   }
   return (
     <div
-      className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4"
+      className="grid grid-cols-[repeat(auto-fill,minmax(max(280px,calc((100%-80px)/6)),1fr))] gap-4"
       aria-label="Loading swatches"
     >
       {Array.from({ length: 6 }, (_, index) => (

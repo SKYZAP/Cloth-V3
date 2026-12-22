@@ -10,6 +10,7 @@ MCP servers Cloth's chats can use (presets, registry, import, paste), Cloth's ow
 - `paste-config` Paste a config opens and cancels.
 - `tools` the Tools tab lists tools.
 - `activity` the Activity tab renders.
+- `extensions-wide` (desktop) at 2560x1440 the page fills the window, lines up with its header and doesn't scroll sideways.
 - `registry-search` (SKIPPED) searching the public MCP registry.
 
 ## How to get to it (user POV)

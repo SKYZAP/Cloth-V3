@@ -14,6 +14,7 @@ import { ShareCard, appName } from './mcp/ShareCard'
 import { ServerBoard } from './mcp/ServerBoard'
 import { AddServers, type AddSeed, type AddTab } from './mcp/AddServers'
 import { ServersEmpty } from './mcp/ServersEmpty'
+import { PageBody } from '@/components/Page'
 
 type Filter = 'all' | 'out' | 'in'
 
@@ -69,8 +70,7 @@ export function McpPage() {
           )
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
-        <div className="mx-auto flex h-full max-w-5xl flex-col gap-4">
+      <PageBody className="flex h-full flex-col gap-4">
           {section === 'activity' ? (
             <Activity calls={calls} />
           ) : status && settings ? (
@@ -80,8 +80,7 @@ export function McpPage() {
               <ServerBoard servers={servers} selected={selected} onSelect={select} top={<ShareCard status={status} setStatus={setStatus} foldByDefault />} />
             )
           ) : null}
-        </div>
-      </div>
+      </PageBody>
 
       <AddServers open={adding} tab={addTab} onTab={setAddTab} onClose={closeAdd} servers={servers} onAdded={added} seed={seed} />
 
@@ -130,20 +129,23 @@ function Activity({ calls }: { calls: McpCallLog[] }) {
       </div>
       <div role="log" aria-label="MCP tool calls">
         {shown.length > 0 && (
-          <div className="grid grid-cols-[80px_minmax(0,200px)_minmax(0,1fr)_64px_84px] gap-3 border-b border-line px-4 py-1.5 text-caption text-dim max-[760px]:hidden" aria-hidden="true">
+          <div className="grid grid-cols-[80px_minmax(0,200px)_minmax(0,1fr)_64px_84px] gap-3 @min-[1100px]:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2.6fr)_80px_100px] @min-[1100px]:gap-x-6 border-b border-line px-4 py-1.5 text-caption text-dim max-[760px]:hidden" aria-hidden="true">
             <span>Time</span>
             <span>Who called</span>
-            <span>Tool and input</span>
+            <span className="@min-[1100px]:hidden">Tool and input</span>
+            <span className="hidden @min-[1100px]:block">Tool</span>
+            <span className="hidden @min-[1100px]:block">Input</span>
             <span className="text-right">Took</span>
             <span className="text-right">Result</span>
           </div>
         )}
         {shown.map((c, i) => (
-          <div key={`${c.at}-${i}`} className="grid grid-cols-[80px_minmax(0,200px)_minmax(0,1fr)_64px_84px] items-center gap-3 border-t border-line px-4 py-1.5 text-caption first:border-0 max-[760px]:grid-cols-[minmax(0,1fr)_84px]">
+          <div key={`${c.at}-${i}`} className="grid grid-cols-[80px_minmax(0,200px)_minmax(0,1fr)_64px_84px] items-center gap-3 @min-[1100px]:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2.6fr)_80px_100px] @min-[1100px]:gap-x-6 border-t border-line px-4 py-1.5 text-caption first:border-0 max-[760px]:grid-cols-[minmax(0,1fr)_84px]">
             <span className="tabular-nums text-dim max-[760px]:hidden">{clock.format(c.at)}</span>
             <span className="truncate text-muted max-[760px]:hidden">{c.direction === 'out' ? `A chat → ${c.peer ?? 'server'}` : `${appName(c.peer ?? 'An app')} → Cloth`}</span>
-            <span className="min-w-0 truncate font-mono text-caption" title={c.error ?? preview(c.args, 400)} translate="no">
-              {c.tool} <span className="text-dim">{c.error ?? preview(c.args, 140)}</span>
+            <span className="min-w-0 truncate font-mono text-caption @min-[1100px]:contents" title={c.error ?? preview(c.args, 400)} translate="no">
+              <span className="@min-[1100px]:truncate">{c.tool} </span>
+              <span className="text-dim @min-[1100px]:truncate" title={c.error ?? preview(c.args, 400)}>{c.error ?? preview(c.args, 140)}</span>
             </span>
             <span className="text-right tabular-nums text-dim max-[760px]:hidden">{duration(c.durationMs)}</span>
             <span className={clsx('flex items-center justify-end gap-1.5', c.ok ? 'text-dim' : 'text-danger-hi')}>

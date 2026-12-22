@@ -25,6 +25,7 @@ import { CompareTable, WeekStrip, alwaysSkills } from './agents/Compare'
 import { SquadsModal } from './agents/Squads'
 import { AgentHistory } from './agents/History'
 import { plural } from '@shared/text'
+import { PageBody, RowGrid } from '@/components/Page'
 
 export { initials } from './agents/Tile'
 
@@ -89,8 +90,7 @@ export function AgentsPage() {
           </>
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
-        <div className="mx-auto flex max-w-5xl flex-col gap-4">
+      <PageBody className="flex flex-col gap-4">
         <section aria-label="Team overview" className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
           <div className="flex flex-wrap items-center gap-2 text-ui text-muted">
             <span className="tabular-nums font-medium text-fg">{plural(agents.length, 'agent')}</span>
@@ -123,11 +123,13 @@ export function AgentsPage() {
 
         <section aria-label="Agents directory" className="min-w-0">
           {shown.length > 0 ? (
-            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
-              {shown.map((a) => (
-                <AgentRow key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} chats={chatsUsing[a.id] ?? 0} selected={a.id === selected} onOpen={() => setSelected(a.id)} />
-              ))}
-            </ul>
+            <div className="overflow-hidden rounded-xl border border-line bg-panel">
+              <RowGrid>
+                {shown.map((a) => (
+                  <AgentRow key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} chats={chatsUsing[a.id] ?? 0} selected={a.id === selected} onOpen={() => setSelected(a.id)} />
+                ))}
+              </RowGrid>
+            </div>
           ) : q ? (
             <p className="py-8 text-center text-ui text-dim">No agent matches “{filter.trim()}”.</p>
           ) : null}
@@ -138,8 +140,7 @@ export function AgentsPage() {
             <CompareTable agents={agents} activity={activity} selected={selected} onOpen={setSelected} />
           </div>
         )}
-        </div>
-      </div>
+      </PageBody>
 
       <SquadsModal open={squadsOpen} onClose={() => setSquadsOpen(false)} agents={agents} onOpenAgent={setSelected} />
 
@@ -197,7 +198,7 @@ function AgentRow({ agent: a, activity, live, chats, selected, onOpen }: { agent
         aria-haspopup="dialog"
         aria-current={selected ? 'true' : undefined}
         className={clsx(
-          'flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
+          'flex h-full w-full items-center gap-3.5 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
           selected ? 'bg-elev-2' : 'hover:bg-elev/60'
         )}
       >
@@ -208,7 +209,7 @@ function AgentRow({ agent: a, activity, live, chats, selected, onOpen }: { agent
             {a.builtin && <span className="rounded border border-line bg-bg px-1.5 py-px text-micro text-dim">Built-in</span>}
             <span className={clsx('text-micro', ACCESS_TONE[level])}>{accessLabel(level)}</span>
           </div>
-          <p className="mt-0.5 truncate text-caption text-dim">{a.purpose || 'No purpose given yet.'}</p>
+          <p className="mt-0.5 line-clamp-1 text-caption text-dim @min-[1080px]:line-clamp-2">{a.purpose || 'No purpose given yet.'}</p>
         </div>
         <div className="hidden shrink-0 items-center gap-4 text-caption sm:flex">
           <span className={clsx('inline-flex items-center gap-1.5 tabular-nums', s.tone ?? 'text-muted')}>

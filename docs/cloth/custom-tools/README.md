@@ -64,7 +64,8 @@ Each written file is reported (`onWrite`) so automations list it.
 ## The Tools page
 
 Extensions → Tools, under the shared Extensions header (MCP servers, Tools, Activity; see
-[mcp](../mcp/README.md)). The header holds the search and **Add tool**.
+[mcp](../mcp/README.md)). The header holds the search and **Add tool**. Each group's tools run in up to three
+columns beside the open tool's details, which start on the first tool shown.
 
 - **Built-ins:** each built-in with where it's available (chats, automations, exported apps), its description,
   and **Try it** for the read-only ones (`runtime.tryTool`; see [agent-runtime](../agent-runtime/README.md)).

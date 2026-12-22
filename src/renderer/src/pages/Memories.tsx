@@ -8,6 +8,7 @@ import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
 import { Button, Input, Segmented, Textarea, confirmAction } from '@/components/ui'
 import { KnowledgeHeader } from '@/components/KnowledgeHeader'
+import { PageBody } from '@/components/Page'
 
 const SCOPES: Record<MemoryScopeKind, { label: string; plural: string; tone: string }> = {
   global: { label: 'Every chat', plural: 'Every chat', tone: 'text-info' },
@@ -22,7 +23,19 @@ const origin = (m: MemoryRecord) => (m.tags.includes(DISTILLED) ? 'Learned from 
 
 const shortTarget = (id: string) => id.split(/[\\/]/).filter(Boolean).pop() ?? id
 
-const COLS = 'grid grid-cols-[180px_minmax(0,1fr)_170px_90px] items-center gap-3.5 px-4 mobile:grid-cols-[minmax(0,1fr)_auto]'
+const COLS = 'grid grid-cols-[180px_minmax(0,1fr)_170px_90px] items-center gap-3.5 px-4 @min-[1100px]:grid-cols-[200px_minmax(0,2.4fr)_minmax(0,1fr)_180px_90px] @min-[1100px]:gap-x-8 mobile:grid-cols-[minmax(0,1fr)_auto]'
+
+function Tags({ tags, className }: { tags: string[]; className: string }) {
+  return (
+    <span className={clsx('flex-wrap gap-1', className)}>
+      {tags.map((t) => (
+        <span key={t} className="rounded-full border border-line bg-elev px-2 py-0.5 text-micro text-muted">
+          {t}
+        </span>
+      ))}
+    </span>
+  )
+}
 
 export function MemoriesPage() {
   const settings = useApp((s) => s.settings)
@@ -94,8 +107,7 @@ export function MemoriesPage() {
           </Button>
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
-        <div className="mx-auto grid max-w-5xl gap-4">
+      <PageBody className="grid content-start gap-4">
 
         {adding && (
           <form
@@ -177,6 +189,7 @@ export function MemoriesPage() {
               <div className={clsx(COLS, 'border-b border-line py-2 text-caption text-dim')}>
                 <span className="mobile:hidden">Applies to</span>
                 <span>Memory</span>
+                <span className="hidden @min-[1100px]:block">Tags</span>
                 <span className="mobile:hidden">Added</span>
                 <span />
               </div>
@@ -194,20 +207,13 @@ export function MemoriesPage() {
                       )}
                     </span>
                     <span className="grid min-w-0 gap-1">
-                      <span className="selectable break-words text-fg">{m.content}</span>
-                      {extra.length > 0 && (
-                        <span className="flex flex-wrap gap-1">
-                          {extra.map((t) => (
-                            <span key={t} className="rounded-full border border-line bg-elev px-2 py-0.5 text-micro text-muted">
-                              {t}
-                            </span>
-                          ))}
-                        </span>
-                      )}
+                      <span className="selectable max-w-[90ch] break-words text-fg">{m.content}</span>
+                      {extra.length > 0 && <Tags tags={extra} className="flex @min-[1100px]:hidden" />}
                       <span className="hidden text-caption text-dim mobile:block">
                         <span className={scope.tone}>{scope.label}</span>, {origin(m).toLowerCase()} {timeAgo(m.updatedAt)}
                       </span>
                     </span>
+                    <Tags tags={extra} className="hidden @min-[1100px]:flex" />
                     <span className="grid gap-0.5 text-caption mobile:hidden">
                       <span className={m.tags.includes(DISTILLED) ? 'text-skill' : 'text-muted'}>{origin(m)}</span>
                       <span className="text-dim">{timeAgo(m.updatedAt)}</span>
@@ -221,8 +227,7 @@ export function MemoriesPage() {
             </>
           )}
         </section>
-        </div>
-      </div>
+      </PageBody>
     </div>
   )
 }

@@ -11,6 +11,7 @@ each opening as its own page with Back, and "Search settings".
 - `toggle-persist` "Agents use Prettier" saves to the PC each time it flips, and is restored.
 - `phone-pairing` Settings › Phone shows pairing and devices (desktop).
 - `mcp-server` Settings › MCP server shows this instance's port.
+- `settings-wide` (desktop) at 2560x1440 the page fills the window, lines up with its header and doesn't scroll sideways.
 
 ## How to get to it (user POV)
 
@@ -29,5 +30,6 @@ Preconditions:
 
 ## Gotchas
 
+- On a wide window each section's title sits in a column beside its settings, and longer sections split into two columns; on a normal window everything is one 780px column.
 - A `Switch` inside a settings `Row` takes the row's label as its name (`RowLabel` context); the layout check also counts a wrapping `<label>` as a name and ignores `aria-hidden` handles.
 - The settings page scrolls smoothly to a section; clicks wait for the target to stop moving.

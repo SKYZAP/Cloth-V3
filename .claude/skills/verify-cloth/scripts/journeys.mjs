@@ -172,6 +172,30 @@ async function layoutCheck(name) {
   await shot('page')
 }
 
+/** Desktop at 2560x1440: the page uses the window's width, lines up with its header and nothing scrolls sideways. */
+async function wideCheck(name) {
+  if (phone) return
+  await check(`${name}-wide`, `${name}: fills a 2560x1440 window`, async () => {
+    try {
+      await c.viewport(2560, 1440)
+      await sleep(900)
+      const o = await c.overflow()
+      const m = await c.eval(`(() => {
+        const box = document.querySelector('main').getBoundingClientRect()
+        const seen = [...document.querySelectorAll('main *')].filter((e) => !e.closest('header') && !e.children.length && (e.textContent.trim() || e.tagName === 'INPUT') && !e.closest('svg, .sr-only')).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1)
+        return { left: Math.round(Math.min(...seen.map((r) => r.left)) - box.left), right: Math.round(box.right - Math.max(...seen.map((r) => r.right))), width: Math.round(box.width) }
+      })()`)
+      await shot('wide')
+      expect(!o.docOverflow, `page scrolls sideways: scrollWidth ${o.scrollWidth} > ${o.width}`)
+      expect(m.left < 80 && m.right < 80, `content leaves ${m.left}px on the left and ${m.right}px on the right of ${m.width}px`)
+      return `${m.left}px left, ${m.right}px right of ${m.width}px`
+    } finally {
+      await c.send('Emulation.clearDeviceMetricsOverride')
+      await sleep(400)
+    }
+  })
+}
+
 const FEATURES = {
   async onboarding() {
     // A fresh install opens setup a moment after the window is ready.
@@ -911,6 +935,7 @@ const FEATURES = {
       await settle()
     })
     await layoutCheck('knowledge')
+    await wideCheck('knowledge')
   },
 
   async skills() {
@@ -1013,6 +1038,7 @@ const FEATURES = {
       await shot('squads')
     })
     await layoutCheck('agents')
+    await wideCheck('agents')
   },
 
   async automations() {
@@ -1037,6 +1063,25 @@ const FEATURES = {
       await settle()
     })
     await layoutCheck('automations')
+    if (!phone) {
+      const made = await c.eval(`window.cloth.invoke('workflows.createAutomation', [{ name: 'Wide window check', cron: '0 9 * * 1', cronEnabled: false, automation: { prompt: 'Say hello.', agentId: null, tools: ['notify'], servers: [], collectionIds: [], skills: [], watch: null, commands: null } }]).then((r) => r.value?.id ?? null)`)
+      await go('Chat')
+      await go('Automations')
+      await wideCheck('automations')
+      await check('columns', 'A wide window lists automations in columns', async () => {
+        try {
+          expect(made, 'could not make an automation')
+          await c.viewport(2560, 1440)
+          await sleep(700)
+          const t = await main()
+          expect(['Agent', 'Schedule', 'Next run', 'Last run'].every((h) => t.includes(h)) && t.includes('Wide window check'), 'columns missing')
+        } finally {
+          await c.send('Emulation.clearDeviceMetricsOverride')
+          if (made) await c.eval(`window.cloth.invoke('workflows.remove', [${JSON.stringify(made)}]).then((r) => r.ok)`)
+          await sleep(400)
+        }
+      })
+    }
   },
 
   async boards() {
@@ -1149,6 +1194,7 @@ const FEATURES = {
     })
     skip('registry-search', 'Search the MCP registry', 'reaches the public registry over the internet; left to a networked run')
     await layoutCheck('extensions')
+    await wideCheck('extensions')
   },
 
   async dashboard() {
@@ -1236,6 +1282,7 @@ const FEATURES = {
       expect(ports.includes('7911'), `port inputs: ${ports.filter((v) => /^\d{4}$/.test(v)).join(', ')}`)
     })
     await layoutCheck('settings')
+    await wideCheck('settings')
   }
 }
 

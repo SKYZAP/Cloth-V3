@@ -21,7 +21,7 @@ export function ServersEmpty({ servers, onOpen, onAdded, side }: { servers: Exte
   }
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_360px] items-start gap-4 overflow-y-auto pb-6 max-[960px]:grid-cols-[minmax(0,1fr)]">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(360px,26%,560px)] items-start gap-4 overflow-y-auto pb-6 max-[960px]:grid-cols-[minmax(0,1fr)]">
       <section aria-labelledby="mcp-empty" className="grid gap-5 rounded-xl border border-line bg-elev p-6 mobile:p-4">
         <div className="grid max-w-[62ch] gap-1.5">
           <h2 id="mcp-empty" className="text-title font-semibold">

@@ -139,7 +139,8 @@ the `mcpCalls` event. The MCP page shows it.
   name with Local or Web, what it does, its state, Sign in or Restart / Try again / Start now / Turn on, Use in
   chats, Before a tool runs (Ask first / Just run), the error in full, **Tools available** (Reads only where the
   server marks a tool `readOnlyHint`; a filter past 8), and the connection with Edit (fields or JSON) and Remove….
-- **Activity**: every tool call either way (Cloth's chats calling servers, other apps calling Cloth), filterable.
+- **Activity**: every tool call either way (Cloth's chats calling servers, other apps calling Cloth), filterable. On a
+  wide window the tool and its input are separate columns.
 - **Add servers** (a dialog like Add skills): MCP registry (with Cloth's own presets as Ready to add before a search),
   Import, and Add new server (paste, or field by field). The server added opens in the sidebar.
 

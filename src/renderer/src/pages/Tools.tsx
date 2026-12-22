@@ -14,6 +14,7 @@ import { Badge, Button, Field, IconButton, Input, Select, Textarea, confirmActio
 import { ExtensionsHeader } from '@/components/ExtensionsHeader'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
+import { RowGrid } from '@/components/Page'
 
 type Icon = typeof Globe
 
@@ -157,7 +158,7 @@ export function ToolsPage() {
   ].filter((s) => s.items.length || s.note)
 
   const side = useSideBySide()
-  const sel = items.find((i) => i.key === selKey) ?? (side ? (shown[0] ?? items[0] ?? null) : null)
+  const sel = items.find((i) => i.key === selKey) ?? (side ? (sections.find((s) => s.items.length)?.items[0] ?? items[0] ?? null) : null)
   const close = () => {
     const key = selKey
     setSelKey(null)
@@ -276,7 +277,7 @@ export function ToolsPage() {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3">
-            <div className="mx-auto max-w-4xl space-y-5">
+            <div className="@container mx-auto max-w-[2400px] space-y-5">
               {sections.map((s) => (
                 <section key={s.id} aria-label={s.title} className="overflow-hidden rounded-xl border border-line bg-elev">
                   <div className="flex items-center justify-between border-b border-line bg-white/[0.02] px-4 py-2 text-caption font-medium text-dim">
@@ -284,13 +285,13 @@ export function ToolsPage() {
                     <span className="font-mono tabular-nums">{s.items.length}</span>
                   </div>
                   {s.items.length > 0 && (
-                    <ul className="divide-y divide-line">
+                    <RowGrid>
                       {s.items.map((i) => (
                         <ToolRow key={i.key} item={i} usage={usage[i.name]} selected={sel?.key === i.key} onOpen={() => setSelKey(i.key)} />
                       ))}
-                    </ul>
+                    </RowGrid>
                   )}
-                  {s.note && <div className="border-t border-line p-2">{s.note}</div>}
+                  {s.note && <div className="p-2">{s.note}</div>}
                 </section>
               ))}
               {!shown.length && builtins.length > 0 && (
@@ -307,7 +308,7 @@ export function ToolsPage() {
         </div>
 
         {side && sel && (
-          <aside aria-label={sel.label} className="w-[380px] shrink-0 overflow-y-auto border-l border-line bg-panel/60">
+          <aside aria-label={sel.label} className="w-[clamp(380px,22vw,520px)] shrink-0 overflow-y-auto border-l border-line bg-panel/60">
             {details}
           </aside>
         )}
@@ -332,7 +333,7 @@ function ToolRow({ item: i, usage, selected, onOpen }: { item: Item; usage?: Too
         onClick={onOpen}
         aria-current={selected ? 'true' : undefined}
         className={clsx(
-          'flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
+          'flex h-full w-full items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
           selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
         )}
       >
@@ -346,7 +347,7 @@ function ToolRow({ item: i, usage, selected, onOpen }: { item: Item; usage?: Too
               {i.source === 'mcp' ? i.name.replace(/^mcp__/, '').replace('__', ' / ') : i.name}
             </span>
           </span>
-          <span className="mt-0.5 block truncate text-caption text-dim">{i.description}</span>
+          <span className="mt-0.5 line-clamp-1 text-caption text-dim @min-[1080px]:line-clamp-2">{i.description}</span>
         </span>
         <span className="shrink-0 text-right font-mono text-micro tabular-nums text-dim">
           {pending ? (
@@ -738,7 +739,7 @@ function ToolMaker({ tool, taken, onBack, onSaved, onDeleted }: { tool: CustomTo
             </Step>
 
             <Step n={2} title="How does it work?">
-              <div role="radiogroup" aria-label="How it works" className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5">
+              <div role="radiogroup" aria-label="How it works" className="grid grid-cols-2 mobile:grid-cols-1 gap-2.5">
                 {(Object.keys(KINDS) as CustomToolKind[]).map((k) => {
                   const K = KINDS[k]
                   const on = draft.kind === k

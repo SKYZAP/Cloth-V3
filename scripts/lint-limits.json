@@ -109,7 +109,7 @@
     "src/main/agent/tools.ts": 1485,
     "src/main/agent/chat.ts": 1476,
     "src/main/boards/boards.ts": 1472,
-    "src/renderer/src/pages/Swatches.tsx": 1430,
+    "src/renderer/src/pages/Swatches.tsx": 1429,
     "src/renderer/src/pages/Settings.tsx": 1321,
     "src/renderer/src/pages/models/LocalModelInspector.tsx": 1303,
     "src/renderer/src/pages/chat/ChatView.tsx": 1280,
@@ -118,7 +118,7 @@
     "src/renderer/src/components/Onboarding.tsx": 1061,
     "src/main/agent/runtime.ts": 1044,
     "src/main/workflows/workflows.ts": 1014,
-    "src/renderer/src/pages/Knowledge.tsx": 1004
+    "src/renderer/src/pages/Knowledge.tsx": 1003
   },
   "tests/no-fixed-sleep": {
     "tests/tiers.test.ts": 6,

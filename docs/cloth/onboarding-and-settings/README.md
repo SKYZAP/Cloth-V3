@@ -86,6 +86,10 @@ Hand edits apply at once. See the config folder in [architecture](../architectur
 | Design | `defaultDesignId` | [design-systems](../design-systems/README.md) |
 | Updates | update check settings | [updates-and-releases](../updates-and-releases/README.md) |
 
+On desktop (`SettingsDocument`) the page is one 780px column. From 1200px of page width each section's title and
+description move to a column on the left that stays in view, and from 1500px a section's groups flow in two columns.
+Phones list the sections and open one at a time (`SettingsSplit`).
+
 `settings.update(patch)` saves and notifies listeners. `services.ts` restarts what depends on a changed key.
 
 ## Dependencies (Settings › Dependencies)

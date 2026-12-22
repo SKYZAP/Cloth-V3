@@ -236,6 +236,12 @@ Losing them never loses data.
   The bell's badge counts waiting approvals and questions plus unread log entries. It opens on Needs you when
   something is waiting, otherwise on the Log if it has entries.
 
+- **Page width** (`components/Page.tsx`): `PageBody` is the scroll area under a page's header. It lines up with the
+  header, fills the window up to 2400px, and is the container that column changes measure, so they follow the space
+  the page has and not the window. `RowGrid` shows a directory of rows in 1, 2 or 3 columns (from 1080px and
+  1640px). Automations, Library, Extensions and Settings follow this width. Tables gain columns when there is room;
+  text to read stays at about 100 characters a line.
+
 ## Startup
 
 `src/main/index.ts`, in order. `core/startup-trace.ts › mark()` stamps each step, and `CLOTH_STARTUP_TRACE`

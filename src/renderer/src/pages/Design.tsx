@@ -15,6 +15,7 @@ import { ProjectsSync } from './design/ProjectsSync'
 import { GuidedSetup } from './design/Guided'
 import { SampleScreen } from './design/Sample'
 import { SimpleControls, UseInProject } from './design/Simple'
+import { PageBody } from '@/components/Page'
 
 export function DesignPage() {
   const focus = useApp((s) => s.designFocus)
@@ -87,11 +88,10 @@ export function DesignPage() {
   return (
     <div className="flex h-full flex-col bg-bg">
       <SwatchesHeader page="design" count={loaded ? designs.length : null} actions={actions} />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
-        <div className="mx-auto grid max-w-5xl gap-4">
+      <PageBody className="grid content-start gap-4">
         {hint}
         {empty ? (
-          <div className="grid justify-items-center gap-3 rounded-[14px] border border-dashed border-line-strong px-5 py-14 text-center">
+          <div className="mx-auto grid w-full max-w-4xl justify-items-center gap-3 rounded-[14px] border border-dashed border-line-strong px-5 py-14 text-center">
             <div className="mb-2 flex gap-2.5" aria-hidden="true">
               {[
                 ['#f1f6f3', '#059669'],
@@ -113,14 +113,13 @@ export function DesignPage() {
             </div>
           </div>
         ) : (
-          <div aria-label="Design systems" className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
+          <div aria-label="Design systems" className="grid grid-cols-[repeat(auto-fill,minmax(max(300px,calc((100%-64px)/5)),1fr))] gap-4">
             {ordered.map((d) => (
               <DesignCard key={d.id} design={d} isDefault={d.id === defaultId} projects={projects.filter((p) => p.designId === d.id).length} onOpen={() => openDesign(d.id)} />
             ))}
           </div>
         )}
-        </div>
-      </div>
+      </PageBody>
     </div>
   )
 }

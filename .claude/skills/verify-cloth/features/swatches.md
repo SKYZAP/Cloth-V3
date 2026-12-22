@@ -24,4 +24,5 @@ Preconditions:
 
 ## Gotchas
 
+- The gallery adds columns as the window widens, up to 6 swatches or 5 design systems in a row.
 - "Share swatches on your network" opens a port (7941 in verification); the journeys leave it off.

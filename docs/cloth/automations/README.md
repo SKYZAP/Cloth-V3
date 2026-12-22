@@ -123,14 +123,12 @@ You can **reply** in the report chat, which carries on as a normal chat with the
 
 ## The page
 
-Each automation is a flow lane (`pages/automation/FlowLane.tsx`), read left to right, the ones that are on first:
-- Its name (opens it) and a status line: running, the last failure, the next run, or the last run.
-- **When** (the schedule or watch in words, or "When you run it") → **Uses** (commands, tools, servers, knowledge,
-  skills; left out when there's nothing) → **Agent** (its face and name, or Cloth Agent) → **Reports to** (a chat,
-  a notification or knowledge, from its reporting tools; else its run history). After a failed run the last box
-  says which step failed.
-- **Run now**, and a switch that turns the schedule or watch on and off (`saveAutomation` with `cronEnabled`).
-- **New automation** is the last row. On narrow widths the steps wrap under the name.
+`pages/Workflows.tsx` lists the automations with a search and an All, Active, Paused filter. Each row has a state
+dot, the name (opens it), the agent, the schedule or watch in words, the next run, the number of runs, **Run now**
+and a switch that turns the schedule or watch on and off (`saveAutomation` with `cronEnabled`).
+- When the page is at least 1240px wide the rows are a table: Automation, Agent, Schedule, Next run, Last run.
+  Narrower, and on phones, each row is two lines.
+- **New automation** is in the header.
 - The one-time notice about retired file watches, when there is one.
 - An automation, or a new one (`Compose`), opens in the inspector.
 - **History** (`runs(id)`): runs with input, status, files written and the report chat.

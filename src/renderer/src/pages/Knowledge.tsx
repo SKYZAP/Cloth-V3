@@ -12,6 +12,7 @@ import { Markdown } from '@/components/Markdown'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
 import { KnowledgeHeader } from '@/components/KnowledgeHeader'
 import { plural } from '@shared/text'
+import { PageBody } from '@/components/Page'
 
 type Open = { kind: 'add' } | { kind: 'doc'; id: string } | { kind: 'settings' } | null
 type Source = { key: string; label: string; kind: 'folder' | 'site' | 'text'; docs: RagDocument[] }
@@ -168,8 +169,7 @@ export function KnowledgePage() {
           }
         />
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-4">
-        <div className="mx-auto flex max-w-5xl flex-col gap-4">
+      <PageBody className="flex flex-col gap-4">
           {active ? (
             <CollectionPage
               key={active.id}
@@ -187,8 +187,7 @@ export function KnowledgePage() {
               <CollectionTable collections={collections} docsBy={docsBy} onOpen={openCollection} />
             </>
           )}
-        </div>
-      </div>
+      </PageBody>
 
       <Inspector open={!!open && !!active} label={open?.kind === 'add' ? 'Add sources' : open?.kind === 'settings' ? `${active?.name} settings` : 'Document'} onClose={close} width={760}>
         {active && open?.kind === 'add' && (
@@ -218,7 +217,7 @@ export function KnowledgePage() {
 }
 
 const COLLECTION_COLS =
-  'grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_80px_80px_150px_90px] items-center gap-3.5 px-4 @max-[52rem]:grid-cols-[minmax(0,1fr)_80px_80px_150px_90px] mobile:grid-cols-[minmax(0,1fr)_80px]'
+  'grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_80px_80px_150px_90px] items-center gap-3.5 px-4 @min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(80px,.4fr)_minmax(80px,.4fr)_minmax(150px,.7fr)_minmax(90px,.4fr)] @min-[1100px]:gap-x-8 @max-[52rem]:grid-cols-[minmax(0,1fr)_80px_80px_150px_90px] mobile:grid-cols-[minmax(0,1fr)_80px]'
 
 function CollectionTable({ collections, docsBy, onOpen }: { collections: Collection[]; docsBy: Record<string, RagDocument[]>; onOpen(id: string): void }) {
   return (
@@ -442,7 +441,7 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
       </div>
     )
 
-  const cols = 'grid grid-cols-[minmax(0,1fr)_160px_80px_90px_70px] items-center gap-3 px-3.5 mobile:grid-cols-[minmax(0,1fr)_80px]'
+  const cols = 'grid grid-cols-[minmax(0,1fr)_160px_80px_90px_70px] items-center gap-3 px-3.5 @min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(80px,.4fr)_minmax(90px,.4fr)_minmax(70px,.4fr)] @min-[1100px]:gap-x-8 mobile:grid-cols-[minmax(0,1fr)_80px]'
   const head = (key: SortKey, label: string, right?: boolean) => {
     const on = sort.key === key
     return (
@@ -528,7 +527,7 @@ function Passage({ hit, n, best, words, collection }: { hit: RagHit; n: number; 
   const [more, setMore] = useState(false)
   const short = hit.text.length > 360 && !more
   return (
-    <article id={`cite-${n}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 border-t border-line py-3 first:border-t-0">
+    <article id={`cite-${n}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 border-t border-line py-3 first:border-t-0 @min-[1400px]:in-data-[columns=two]:nth-2:border-t-0">
       <div className="flex items-center gap-2.5">
         <span className="w-5 shrink-0 text-caption tabular-nums text-dim">{n}</span>
         <span className="min-w-0 truncate font-mono text-caption text-muted" title={`${hit.source}${hit.headingPath ? ` › ${hit.headingPath}` : ''}`} translate="no">
@@ -544,7 +543,7 @@ function Passage({ hit, n, best, words, collection }: { hit: RagHit; n: number; 
           {hit.score.toPrecision(2)}
         </span>
       </div>
-      <p className="whitespace-pre-wrap pl-[30px] text-ui leading-relaxed text-muted [overflow-wrap:anywhere]">
+      <p className="max-w-[100ch] whitespace-pre-wrap pl-[30px] text-ui leading-relaxed text-muted [overflow-wrap:anywhere]">
         <Highlight text={short ? `${hit.text.slice(0, 360).trimEnd()}…` : hit.text} words={words} />
         {hit.text.length > 360 && (
           <button onClick={() => setMore(!more)} className="ml-1.5 text-caption text-dim underline underline-offset-2 hover:text-fg">
@@ -676,8 +675,8 @@ function SearchPanel({ collections, placeholder, suggest, names }: { collections
       )}
 
       {!loading && !result && !error && suggestions.length > 0 && (
-        <div className="grid gap-1.5">
-          <span className="text-caption font-medium text-dim">Try</span>
+        <div className="grid gap-1.5 @min-[1100px]:grid-cols-3">
+          <span className="col-span-full text-caption font-medium text-dim">Try</span>
           {suggestions.map((s) => (
             <button key={s} onClick={() => void run(s)} className="rounded-[10px] border border-line bg-panel px-3.5 py-2.5 text-left text-ui text-muted hover:border-crimson-line hover:text-fg">
               {s}
@@ -694,9 +693,9 @@ function SearchPanel({ collections, placeholder, suggest, names }: { collections
               <div className="mt-1">{collections.every((c) => c.docCount === 0) ?'Add sources first, then search again.' : 'Try other words, or Keywords + meaning under the options.'}</div>
             </div>
           ) : (
-            <>
+            <div className={clsx('grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3', result.answer && '@min-[1400px]:grid-cols-2 @min-[1400px]:items-start @min-[1400px]:gap-x-8')}>
               {result.answer && (
-                <div className="min-w-0 rounded-[12px] border border-line-strong bg-elev p-4 [&_pre]:max-w-full [&_pre]:overflow-x-auto">
+                <div className="min-w-0 rounded-[12px] border border-line-strong bg-elev p-4 @min-[1400px]:row-span-3 [&_pre]:max-w-full [&_pre]:overflow-x-auto">
                   <div className="mb-2 text-caption text-dim">
                     Answer{result.model ? ` from ${result.model}` : ''} in {(result.tookMs / 1000).toFixed(1)} s, citing the passages below
                   </div>
@@ -705,12 +704,12 @@ function SearchPanel({ collections, placeholder, suggest, names }: { collections
               )}
               {result.error && <div className="rounded-[10px] border border-warn/30 bg-warn/10 px-3.5 py-2.5 text-caption text-warn">{result.error}</div>}
               {result.search.queries.length > 1 && <p className="text-caption text-dim">Searched for: {result.search.queries.join('; ')}</p>}
-              <div>
+              <div data-columns={result.answer ? 'one' : 'two'} className={clsx('grid min-w-0 grid-cols-[minmax(0,1fr)] content-start', !result.answer && '@min-[1400px]:grid-cols-2 @min-[1400px]:gap-x-10')}>
                 {result.search.hits.map((h, i) => (
                   <Passage key={h.chunkId} hit={h} n={i + 1} best={best} words={words} collection={spread ? names?.[h.collectionId] : undefined} />
                 ))}
               </div>
-            </>
+            </div>
           )}
         </>
       )}

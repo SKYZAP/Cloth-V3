@@ -53,7 +53,7 @@ export function ServerBoard({ servers, selected, onSelect, top }: { servers: Ext
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6 pr-1 max-[960px]:flex-none max-[960px]:overflow-visible max-[960px]:pb-0">
         <div className="grid gap-4">
           {top}
-          <section aria-labelledby="mcp-servers" className="overflow-hidden rounded-xl border border-line bg-elev">
+          <section aria-labelledby="mcp-servers" className="@container overflow-hidden rounded-xl border border-line bg-elev">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5">
               <h2 id="mcp-servers" className="text-ui font-semibold">
                 Servers Cloth’s chats use <span className="font-normal tabular-nums text-dim">{all.length}</span>
@@ -98,7 +98,7 @@ export function ServerBoard({ servers, selected, onSelect, top }: { servers: Ext
       </div>
 
       {open && (
-        <aside aria-label={open.name} className="mb-6 flex w-[340px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-elev max-[960px]:w-full max-[960px]:flex-none">
+        <aside aria-label={open.name} className="mb-6 flex max-h-[calc(100%-24px)] w-[clamp(340px,26%,520px)] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-line bg-elev max-[960px]:max-h-none max-[960px]:w-full max-[960px]:flex-none">
           <ServerDrawer key={open.id} config={open} servers={servers} />
         </aside>
       )}
@@ -118,12 +118,12 @@ function ServerLine({ m, selected, onPick }: { m: Match; selected: boolean; onPi
       aria-current={selected ? 'true' : undefined}
       aria-label={`${c.name}: ${look.short}`}
       className={clsx(
-        'grid w-full grid-cols-[10px_minmax(0,1fr)_48px_minmax(0,150px)_64px] items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line max-[720px]:grid-cols-[10px_minmax(0,1fr)_auto]',
+        'grid w-full grid-cols-[10px_minmax(0,1fr)_48px_minmax(0,150px)_64px] items-center gap-3 px-4 py-3 text-left @min-[900px]:grid-cols-[10px_minmax(0,1fr)_minmax(0,1.8fr)_60px_minmax(0,180px)_80px] @min-[900px]:gap-x-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line max-[720px]:grid-cols-[10px_minmax(0,1fr)_auto]',
         selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
       )}
     >
       <span className={clsx('h-2 w-2 rounded-full', look.dot)} aria-hidden="true" />
-      <span className={clsx('min-w-0', !c.enabled && 'opacity-70')}>
+      <span className={clsx('min-w-0 @min-[900px]:contents', !c.enabled && 'opacity-70 @min-[900px]:*:opacity-70')}>
         <span className="block truncate text-ui font-semibold" translate="no">
           {c.name}
           {m.hits.length > 0 && <span className="ml-2 font-mono text-micro font-normal text-dim">{m.hits.slice(0, 2).join(', ')}</span>}

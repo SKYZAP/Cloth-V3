@@ -19,6 +19,25 @@ export function PageShell({ title, actions, children, narrow, className }: { tit
   )
 }
 
+export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 mobile:px-3 mobile:py-4">
+      <div className={clsx('@container mx-auto w-full max-w-[2400px]', className)}>{children}</div>
+    </div>
+  )
+}
+
+export function RowGrid({ children, label }: { children: ReactNode; label?: string }) {
+  return (
+    <ul
+      aria-label={label}
+      className="grid grid-cols-1 overflow-hidden *:-mr-px *:-mb-px *:min-w-0 *:border-r *:border-b *:border-line @min-[1080px]:grid-cols-2 @min-[1640px]:grid-cols-3"
+    >
+      {children}
+    </ul>
+  )
+}
+
 export function PageSection({ title, aside, children, className, ...rest }: { title?: ReactNode; aside?: ReactNode; children: ReactNode } & HTMLAttributes<HTMLElement>) {
   return (
     <section {...rest} className={clsx('grid content-start gap-2.5', className)}>

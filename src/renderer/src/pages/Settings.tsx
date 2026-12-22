@@ -234,9 +234,9 @@ function SettingsDocument({ settings }: { settings: Settings }) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-bg">
-      <header className="shrink-0 border-b border-line bg-bg/95 px-6 pt-4 pb-3 backdrop-blur-sm">
-        <div className="mx-auto max-w-[780px] space-y-3">
+    <div className="@container flex h-full flex-col bg-bg">
+      <header className="shrink-0 border-b border-line bg-bg/95 px-5 pt-4 pb-3 backdrop-blur-sm">
+        <div className="mx-auto max-w-[780px] space-y-3 @min-[1200px]:max-w-[2400px]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <h1 className="text-title font-semibold tracking-tight text-fg">Settings</h1>
@@ -320,8 +320,8 @@ function SettingsDocument({ settings }: { settings: Settings }) {
         </div>
       </header>
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[780px] space-y-8 px-6 pb-24 pt-6">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-5">
+        <div className="mx-auto max-w-[780px] space-y-8 pb-24 pt-6 @min-[1200px]:max-w-[2400px]">
           {q && shown.length > 0 && (
             <div className="text-caption text-dim tabular-nums">
               {shown.length} matching {shown.length === 1 ? 'section' : 'sections'} across Settings
@@ -332,9 +332,9 @@ function SettingsDocument({ settings }: { settings: Settings }) {
               key={s.id}
               id={`settings-${s.id}`}
               aria-labelledby={`settings-${s.id}-title`}
-              className={clsx('scroll-mt-4 border-b border-line/60 pb-7 last:border-b-0', active === s.id && q && 'border-crimson-line/40')}
+              className={clsx('scroll-mt-4 border-b border-line/60 pb-7 last:border-b-0 @min-[1200px]:grid @min-[1200px]:grid-cols-[260px_minmax(0,1fr)] @min-[1200px]:gap-x-12 @min-[2100px]:grid-cols-[360px_minmax(0,1fr)]', active === s.id && q && 'border-crimson-line/40')}
             >
-              <div className="mb-4">
+              <div className="mb-4 @min-[1200px]:sticky @min-[1200px]:top-6 @min-[1200px]:self-start">
                 <h2 id={`settings-${s.id}-title`} className="text-section font-semibold text-fg">
                   <HighlightMatch text={s.title} query={q} />
                 </h2>
@@ -342,7 +342,7 @@ function SettingsDocument({ settings }: { settings: Settings }) {
                   <HighlightMatch text={s.blurb} query={q} />
                 </p>
               </div>
-              <SectionBody id={s.id} settings={settings} />
+              <div className="min-w-0 gap-x-6 *:break-inside-avoid @min-[1500px]:has-[>*+*]:columns-2 @min-[1500px]:[&>section:only-child]:max-w-[calc(50%-12px)]"><SectionBody id={s.id} settings={settings} /></div>
             </section>
           ))}
           {!shown.length && (

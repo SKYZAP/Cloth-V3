@@ -82,7 +82,7 @@ Rendering uses an offscreen `BrowserWindow` with the same sandboxing.
 ## In the UI
 
 - **Swatches page:** a gallery of every swatch (cover, title, format, chat, updated), opened in a viewer with
-  link, copy, QR, new link, rename and delete.
+  link, copy, QR, new link, rename and delete. It adds columns as the window widens, up to six.
 - **The chat's Swatches tab:** that chat's swatches.
 - **Swatch cards in the transcript** open the viewer (`swatchNav`).
 

@@ -10,6 +10,7 @@ plus Memories.
 - `ask-sources` Ask answers with sources.
 - `memories` the Memories tab renders.
 - `new-collection` New collection opens a dialog and cancels.
+- `knowledge-wide` (desktop) at 2560x1440 the page fills the window, lines up with its header and doesn't scroll sideways.
 
 ## How to get to it (user POV)
 

@@ -8,7 +8,7 @@ import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { Badge, Button, Input, PageHeader, PageTitle } from '@/components/ui'
-import { EmptyCard, PanelCard } from '@/components/Page'
+import { EmptyCard, PageBody, PanelCard } from '@/components/Page'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
 import { AgentFace } from '@/components/AgentFace'
 import { AutomationDetail, FOCUS, useNow } from './automation/AutomationDetail'
@@ -90,8 +90,7 @@ export function WorkflowsPage() {
         }
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 mobile:px-3 mobile:py-4">
-        <div className="mx-auto max-w-4xl space-y-4">
+      <PageBody className="space-y-4">
           {retired.length > 0 && (
             <PanelCard role="status" className="flex-row flex-wrap items-center gap-3 border-warn/40">
               <p className="min-w-[240px] flex-1 text-ui text-muted">
@@ -121,6 +120,7 @@ export function WorkflowsPage() {
 
           {!loaded ? null : !flows.length ? (
             <EmptyCard
+              className="mx-auto w-full max-w-4xl"
               title="Nothing runs by itself yet"
               action={
                 <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
@@ -170,32 +170,43 @@ export function WorkflowsPage() {
               </div>
 
               {shown.length > 0 ? (
-                <ul aria-label="Automations" className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
-                  {shown.map((f) => (
-                    <AutomationRow
-                      key={f.id}
-                      flow={f}
-                      active={isActive(f)}
-                      selected={f.id === selected}
-                      status={lastStatus(f.id)}
-                      runs={info.get(f.id)?.runs ?? []}
-                      agents={agents}
-                      now={now}
-                      onOpen={() => setSelected(f.id)}
-                      onSaved={(w) => {
-                        upsert(w)
-                        refreshOverview()
-                      }}
-                    />
-                  ))}
-                </ul>
+                <div className="overflow-hidden rounded-xl border border-line bg-panel">
+                <div aria-hidden="true" className="hidden items-center gap-4 border-b border-line px-4 py-2 text-caption text-dim @min-[1240px]:flex">
+                  <div className={FLOW_COLS}>
+                    <span className="pl-5">Automation</span>
+                    <span>Agent</span>
+                    <span>Schedule</span>
+                    <span>Next run</span>
+                    <span>Last run</span>
+                  </div>
+                  <span className="w-[200px]" />
+                </div>
+                  <ul aria-label="Automations" className="divide-y divide-line">
+                    {shown.map((f) => (
+                      <AutomationRow
+                        key={f.id}
+                        flow={f}
+                        active={isActive(f)}
+                        selected={f.id === selected}
+                        status={lastStatus(f.id)}
+                        runs={info.get(f.id)?.runs ?? []}
+                        agents={agents}
+                        now={now}
+                        onOpen={() => setSelected(f.id)}
+                        onSaved={(w) => {
+                          upsert(w)
+                          refreshOverview()
+                        }}
+                      />
+                    ))}
+                  </ul>
+                </div>
               ) : (
                 <p className="py-10 text-center text-ui text-dim">No automations match this filter.</p>
               )}
             </>
           )}
-        </div>
-      </div>
+      </PageBody>
 
       <Inspector open={!!current || composing} label={composing ? 'New automation' : (current?.name ?? 'Automation')} onClose={close} width={820}>
         <InspectorHead title={composing ? 'New automation' : 'Automation'} onClose={close} />
@@ -237,6 +248,8 @@ export function WorkflowsPage() {
   )
 }
 
+const FLOW_COLS = 'min-w-0 flex-1 items-center gap-3 @min-[1240px]:grid @min-[1240px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] @min-[1240px]:gap-x-6'
+
 function AutomationRow({
   flow,
   active,
@@ -276,6 +289,15 @@ function AutomationRow({
           ? `Last ran ${runWhen(last.startedAt, now)}`
           : 'Not run yet'
 
+  const next = running ? 'Running now' : nextAt ? `${shortWhen(nextAt, now)}, ${relativeIn(nextAt, now)}` : flow.cron || a?.watch ? 'Paused' : 'When you run it'
+  const lastRun = !last ? 'Not run yet' : failed ? `Failed ${runWhen(last.startedAt, now)}` : runWhen(last.startedAt, now)
+  const face = (
+    <>
+      {agent ? <AgentFace agent={agent} size={13} /> : <AgentFace look={CLOTH_LOOK} size={13} />}
+      <span className="truncate">{agent?.name ?? 'Cloth'}</span>
+    </>
+  )
+
   const toggle = async () => {
     setBusy(true)
     const w = await attempt(() => api.workflows.saveAutomation(flow.id, { cronEnabled: !flow.cronEnabled }))
@@ -294,30 +316,35 @@ function AutomationRow({
         data-focus-key={`automation-${flow.id}`}
         onClick={onOpen}
         aria-haspopup="dialog"
-        className={clsx('flex min-w-0 flex-1 items-center gap-3 rounded text-left', FOCUS)}
+        className={clsx('min-w-0 flex-1 rounded text-left', FOCUS)}
       >
-        <span
-          aria-hidden="true"
-          className={clsx(
-            'h-2 w-2 shrink-0 rounded-full',
-            running ? 'bg-warn animate-pulse' : failed ? 'bg-danger' : active ? 'bg-ok' : 'bg-dim/40'
-          )}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-ui font-medium text-fg">{flow.name}</span>
-            <span className="hidden shrink-0 items-center gap-1 rounded border border-line bg-bg px-1.5 py-px text-micro text-muted sm:inline-flex">
-              {agent ? <AgentFace agent={agent} size={13} /> : <AgentFace look={CLOTH_LOOK} size={13} />}
-              <span>{agent?.name ?? 'Cloth'}</span>
+        <span className={clsx('flex', FLOW_COLS)}>
+          <span className="flex min-w-0 flex-1 items-center gap-3">
+            <span
+              aria-hidden="true"
+              className={clsx(
+                'h-2 w-2 shrink-0 rounded-full',
+                running ? 'bg-warn animate-pulse' : failed ? 'bg-danger' : active ? 'bg-ok' : 'bg-dim/40'
+              )}
+            />
+            <span className="block min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="truncate text-ui font-medium text-fg" title={flow.name}>{flow.name}</span>
+                <span className="hidden shrink-0 items-center gap-1 rounded border border-line bg-bg px-1.5 py-px text-micro text-muted sm:inline-flex @min-[1240px]:hidden">{face}</span>
+              </span>
+              <span className={clsx('mt-0.5 block truncate text-caption @min-[1240px]:hidden', failed ? 'text-danger-hi' : running ? 'text-warn' : 'text-dim')}>
+                {when} · {timing}
+              </span>
             </span>
-          </div>
-          <div className={clsx('mt-0.5 truncate text-caption', failed ? 'text-danger-hi' : running ? 'text-warn' : 'text-dim')}>
-            {when} · {timing}
-          </div>
-        </div>
+          </span>
+          <span className="hidden min-w-0 items-center gap-1.5 text-caption text-muted @min-[1240px]:flex">{face}</span>
+          <span className="hidden truncate text-caption text-muted @min-[1240px]:block">{when}</span>
+          <span className={clsx('hidden truncate text-caption tabular-nums @min-[1240px]:block', running ? 'text-warn' : nextAt ? 'text-fg' : 'text-dim')}>{next}</span>
+          <span className={clsx('hidden truncate text-caption tabular-nums @min-[1240px]:block', failed ? 'text-danger-hi' : 'text-dim')}>{lastRun}</span>
+        </span>
       </button>
 
-      <div className="flex shrink-0 items-center gap-2.5">
+      <div className="flex shrink-0 items-center justify-end gap-2.5 @min-[1240px]:w-[200px]">
         {runs.length > 0 && (
           <Badge tone={failed ? 'danger' : 'dim'} className="hidden tabular-nums md:inline-flex">
             {runs.length} {runs.length === 1 ? 'run' : 'runs'}
