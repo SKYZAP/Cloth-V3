@@ -19,16 +19,36 @@ describe('Sculta native 3D modeling tools', () => {
     if (workspace) await rm(workspace, { recursive: true, force: true })
   })
 
-  it('registers all 4 sculta tools under the modeling group and ships the 3d-modeling skill', () => {
+  it('registers all 3D toolkit tools under the modeling group and ships the 3d-modeling and 3d-game-toolkit skills', () => {
     const builtins = describeBuiltins()
     const modeling = builtins.filter((t) => t.group === 'modeling').map((t) => t.name)
-    expect(modeling).toEqual(['sculta_eval', 'sculta_inspect', 'sculta_tx', 'sculta_export'])
+    expect(modeling).toEqual([
+      'sculta_eval',
+      'sculta_inspect',
+      'sculta_tx',
+      'sculta_export',
+      'terrain_generate',
+      'pbr_bake',
+      'audio_synth',
+      'polyhaven_search',
+      'polyhaven_download',
+      'gltf_inspect',
+      'gltf_optimize',
+      'gen3d_from_image',
+      'gen_audio_ai'
+    ])
     for (const name of modeling) expect(BUILTIN_NAMES).toContain(name)
 
     const skill = BUILTIN_SKILLS.find((s) => s.name === '3d-modeling')
     expect(skill).toBeDefined()
     expect(skill!.body).toContain('sculta_eval')
     expect(skill!.body).toContain('sculta_export')
+
+    const gameSkill = BUILTIN_SKILLS.find((s) => s.name === '3d-game-toolkit')
+    expect(gameSkill).toBeDefined()
+    expect(gameSkill!.body).toContain('terrain_generate')
+    expect(gameSkill!.body).toContain('gltf_optimize')
+    expect(gameSkill!.body).toContain('audio_synth')
   })
 
   it('evaluates watertight geometry, persists state across calls, and exports GLB/STEP/SVG/PNG with inline vision image', async () => {

@@ -141,8 +141,7 @@ Does the skill load for the right requests?
 
 ## Built-in skills
 
-`BUILTIN_SKILLS` currently holds **`verify-guide`**, adapted from pstack: how to write and maintain
-`docs/verify/README.md`, the guide Spec → Ship's Build and Review use to launch, drive and check a project.
+`BUILTIN_SKILLS` currently holds **`verify-guide`**, **`3d-modeling`**, **`threejs-environments`**, and **`3d-game-toolkit`** (combining Sculta `.glb` props, eroded terrains, Poly Haven CC0 assets, PBR baking, glTF optimization, offline WAV synthesis, Rapier heightfields, and `look_at_swatch`).
 
 `seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
 deletes or edits stays that way. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).

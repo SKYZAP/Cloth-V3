@@ -248,7 +248,7 @@ mug = _body | add(_handle)
       'Photorealistic real-time 3D environments, architectural interiors, liminal spaces, and interactive worlds in Three.js (WebGL2 / WebGPU) with multi-view visual self-critique via look_at_swatch. Use whenever building walkable 3D scenes, rooms, corridors, lighting studies, procedural PBR materials, or replicating the look of a reference photograph in Three.js.',
     body: `# Photorealistic 3D Environments in Three.js
 
-Use this skill for real-time 3D worlds, architectural interiors, or matching a reference photograph in Three.js (workspace HTML app or \`publish_swatch\`). **Never load \`3d-modeling\` (Sculta CAD) for Three.js scenes.**
+Use this skill for real-time 3D worlds, architectural interiors, or matching a reference photograph in Three.js (workspace HTML app or \`publish_swatch\`). Combine it with Cloth's built-in 3D toolkit: \`sculta_eval\` for watertight hero props/architecture exported as \`.glb\`, \`terrain_generate\` for eroded heightmaps + Rapier colliders, \`polyhaven_search\`/\`polyhaven_download\` for CC0 HDRIs and PBR sets, \`pbr_bake\` for seamless ORM textures, \`gltf_optimize\` for fast web loads, \`audio_synth\` for offline SFX/ambience, and \`publish_swatch({ format: "3d", file })\` to preview any \`.glb\`.
 
 ---
 
@@ -396,6 +396,42 @@ function applyMacroRealism(material, giUniforms, { mode = 'wall', wallHeight = 2
   return material;
 }
 \`\`\`
+`
+  },
+  {
+    name: '3d-game-toolkit',
+    description:
+      'Build Three.js portfolios and playable 3D demo games using Cloth’s built-in offline-first 3D toolkit: Sculta (.glb props), terrain_generate (eroded heightmaps + Rapier heightfield colliders), polyhaven_search/download (CC0 HDRIs & PBR), pbr_bake (seamless ORM maps), gltf_inspect/optimize, audio_synth (WAV SFX & loops), optional gen3d_from_image/gen_audio_ai, and multi-view look_at_swatch. Use when building 3D web games, terrains, or interactive 3D portfolio showcases.',
+    body: `# Cloth 3D Game & Portfolio Toolkit
+
+Use this workflow to build fast, realistic or stylized **Three.js portfolio scenes and playable demo games** without requiring Blender, Python, or paid APIs.
+
+## 1. Asset Pipeline (All Built Into Cloth)
+
+| Need | Tool | Output / Notes |
+| --- | --- | --- |
+| Hard-surface / stylized props, modular architecture, LODs | \`sculta_eval\` → \`sculta_export\` | Watertight \`.glb\` + 4-view inline \`.png\` preview in ms |
+| Realistic eroded terrain | \`terrain_generate\` | 16-bit \`heightmap.png\`, \`heights.f32\` (shared with Rapier!), \`normal.png\`, RGBA \`splatmap.png\`, \`terrain.json\`, relief \`preview.png\` |
+| CC0 HDRI lighting, PBR materials, props | \`polyhaven_search\` → \`polyhaven_download\` | Zero-key CC0 downloads, auto-packed \`orm.png\`, cached locally for offline reuse |
+| Custom seamless PBR from flat images | \`pbr_bake\` | Tileable \`albedo.png\`, Sobel \`normal.png\`, \`roughness.png\`, \`ao.png\`, \`height.png\`, \`orm.png\`, 2×2 \`preview.png\` |
+| Web asset inspection & compression | \`gltf_inspect\` → \`gltf_optimize\` | Reports triangles, draw calls, bounds, animations; dedups, prunes, welds, quantizes, resizes textures |
+| Offline SFX, ambience & musical stems | \`audio_synth\` | 44.1 kHz 16-bit PCM \`.wav\` one-shots & seamless crossfaded loops |
+| Optional AI organic models / audio | \`gen3d_from_image\`, \`gen_audio_ai\` | Uses local endpoint from Settings or free HF Spaces (TRELLIS.2, Hunyuan3D, MMAudio, ACE-Step) |
+| Preview any \`.glb\` | \`publish_swatch({ format: "3d", file })\` | Interactive OrbitControls viewer with Studio/Outdoor/Dark lighting, animation player & polycount HUD |
+| Visual look-dev critique | \`look_at_swatch({ path, views })\` | Captures up to 4 live WebGL/WebGPU angles + console/shader errors |
+
+## 2. Recommended Web Game Stack (All Free / MIT)
+
+- **Renderer:** \`three\` (\`WebGLRenderer\` + \`ACESFilmicToneMapping\` or \`WebGPURenderer\` + TSL shaders).
+- **Physics:** \`@dimforge/rapier3d-compat\` — pass the exact \`heights.f32\` buffer from \`terrain_generate\` into \`RAPIER.ColliderDesc.heightfield(size - 1, size - 1, heights, { x: worldSize, y: 1, z: worldSize })\` so physics matches the displaced terrain mesh identically.
+- **Draw-call budgets:** Scatter grass, rocks, trees, and debris with \`THREE.InstancedMesh\` (or \`BatchedMesh\` for shared-material variations). Target **< 100 draw calls** and **< 5 MB total initial .glb payload** per portfolio scene.
+- **Runtime audio:** Load \`audio_synth\` \`.wav\` files via \`THREE.AudioLoader\` / \`PositionalAudio\`, or pair with **Tone.js** / **Strudel** for 0 KB procedural adaptive music and UI SFX.
+
+## 3. Verification Loop
+
+1. Run \`gltf_inspect\` on imported/generated \`.glb\` assets and \`gltf_optimize\` anything with oversized textures or redundant vertices.
+2. Add \`?preview=1&view=...\` presets to the Three.js page so \`look_at_swatch\` can inspect spawn, wide terrain, close-up material, and gameplay camera angles in one batch.
+3. Fix every reported WebGL/console error and tune lighting exposure, fog color, contact shadows, and scale until all views read cleanly.
 `
   }
 ]

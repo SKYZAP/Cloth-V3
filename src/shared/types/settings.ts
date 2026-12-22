@@ -68,6 +68,12 @@ export interface Settings {
   onboarding: import('../onboarding').OnboardingState | null
   spendGuardrails?: { dailyLimitUsd: number | null; runLimitUsd: number | null }
   hfToken?: string
+  toolkit3d?: Toolkit3dSettings
+}
+
+export interface Toolkit3dSettings {
+  local3dUrl: string
+  localAudioUrl: string
 }
 
 export interface SubagentSettings {

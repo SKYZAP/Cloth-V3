@@ -200,4 +200,17 @@ describe('mockups', () => {
     expect(calls.some((c) => /\/b\/first\?v=1 390x844$/.test(c))).toBe(true)
     expect(sw.cover('sw' + '0'.repeat(16))).toBeNull()
   })
+  it('serves a published binary GLB swatch directly with upgraded viewer HUD controls', async () => {
+    const { sw } = await started()
+    const glb = Buffer.from([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0])
+    const s = sw.publish({ title: 'Hero Prop', format: '3d', content: 'glb-asset: hero.glb', glbBytes: new Uint8Array(glb) })
+    const url = sw.links(s.id)[0].url
+    const html = await (await fetch(url)).text()
+    expect(html).toContain('Light: Studio')
+    expect(html).toContain('clipSel')
+    expect(html).toContain('id="stats"')
+    expect(html).toContain('AnimationMixer')
+    const bin = Buffer.from(await (await fetch(`${url}/model.glb?v=${s.version}`)).arrayBuffer())
+    expect(bin.equals(glb)).toBe(true)
+  })
 })

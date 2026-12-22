@@ -7,6 +7,7 @@ each opening as its own page with Back, and "Search settings".
 ## Sub-features
 
 - `sections` every section opens (desktop 14; phones 10 — Languages, Phone, Swatches, Dependencies are desktop-only).
+- `toolkit3d` Settings › Models includes the optional **3D & audio toolkit** group (`Local 3D model endpoint`, `Local audio endpoint`, `Hugging Face token`).
 - `find` searching "parallel" narrows to Subagents.
 - `toggle-persist` "Agents use Prettier" saves to the PC each time it flips, and is restored.
 - `phone-pairing` Settings › Phone shows pairing and devices (desktop).

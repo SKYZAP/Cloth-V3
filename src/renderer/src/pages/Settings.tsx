@@ -38,6 +38,7 @@ import { preloadPage } from '@/lib/preload'
 import { useApp } from '@/lib/store'
 import { ArchivedChatsGroup } from './settings/ArchivedChatsGroup'
 import { HighlightMatch, OutputDensityRow, SpendGuardrailsGroup } from './settings/DisplayAndGuardrails'
+import { Toolkit3dGroup } from './settings/Toolkit3dGroup'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { Button, Card, IconButton, Input, ListPane, RowLabel, Select, Spinner, Switch, Textarea, chooseAction, confirmAction } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
@@ -71,7 +72,7 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: 'models', group: 'Models & Agents', title: 'Models', icon: Cpu, blurb: 'Which model does each job, plus optional spend guardrails. Add or edit providers on the Models page.', keywords: 'default model embedding image llm provider spend budget guardrail cost limit' },
+  { id: 'models', group: 'Models & Agents', title: 'Models', icon: Cpu, blurb: 'Which model does each job, plus optional spend guardrails. Add or edit providers on the Models page.', keywords: 'default model embedding image llm provider spend budget guardrail cost limit 3d toolkit trellis hunyuan mmaudio ace-step hugging face hf token polyhaven gltf terrain audio' },
   { id: 'subagents', group: 'Models & Agents', title: 'Subagents', icon: Robot, blurb: 'Helpers a chat can hand parts of a task to, what they may do, and the reasoning levels they run at.', keywords: 'task delegate reader writer operator access reasoning tier parallel turns agent' },
   { id: 'chat', group: 'General & Chat', title: 'Chat', icon: ChatCircleDots, blurb: 'How chats are named, output density, archived chats, how long ones stay within the model’s limit, and how agents tidy code.', keywords: 'format formatter lint linter prettier eslint biome ruff black gofmt golangci rustfmt clippy clang-format google-java-format compact normal verbose output density summarise summarize context window title name rename ai titles background theme shader animation flow waves strength archived archive unarchive restore chats threads' },
   { id: 'knowledge', group: 'General & Chat', title: 'Knowledge', icon: Books, blurb: 'How documents are split before they’re indexed. Changes apply to documents added afterwards.', keywords: 'chunk chunking overlap rag index' },
@@ -443,17 +444,12 @@ function SectionBody({ id, settings }: { id: SectionId; settings: Settings }) {
       return (
         <>
         <Group>
-          <Row label="Chat">
-            <ModelPicker className="w-72 mobile:w-full" value={settings.defaultModel} onChange={(m) => void update({ defaultModel: m })} allowNone noneLabel="None" />
-          </Row>
-          <Row label="Embeddings">
-            <ModelPicker className="w-72 mobile:w-full" kind="embedding" value={settings.embeddingModel} onChange={(m) => void update({ embeddingModel: m })} allowNone noneLabel="None (BM25 only)" />
-          </Row>
-          <Row label="Images">
-            <ModelPicker className="w-72 mobile:w-full" kind="image" value={settings.imageModel} onChange={(m) => void update({ imageModel: m })} allowNone noneLabel="First image model available" />
-          </Row>
+          <Row label="Chat"><ModelPicker className="w-72 mobile:w-full" value={settings.defaultModel} onChange={(m) => void update({ defaultModel: m })} allowNone noneLabel="None" /></Row>
+          <Row label="Embeddings"><ModelPicker className="w-72 mobile:w-full" kind="embedding" value={settings.embeddingModel} onChange={(m) => void update({ embeddingModel: m })} allowNone noneLabel="None (BM25 only)" /></Row>
+          <Row label="Images"><ModelPicker className="w-72 mobile:w-full" kind="image" value={settings.imageModel} onChange={(m) => void update({ imageModel: m })} allowNone noneLabel="First image model available" /></Row>
         </Group>
         <SpendGuardrailsGroup settings={settings} onUpdate={update} />
+        <Toolkit3dGroup settings={settings} onUpdate={update} />
         </>
       )
     case 'chat':

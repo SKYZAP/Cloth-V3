@@ -198,7 +198,7 @@ export class SwatchService {
     return this.readContentVersion(s, version).content
   }
 
-  publish(input: { title?: string; content?: string; patches?: SwatchPatch[]; format?: string; sessionId?: string | null; id?: string | null }): Swatch {
+  publish(input: { title?: string; content?: string; patches?: SwatchPatch[]; format?: string; sessionId?: string | null; id?: string | null; glbBytes?: Uint8Array }): Swatch {
     const prev = input.id ? this.read(input.id) : null
     if (input.id && !prev) throw new Error(`There's no swatch ${input.id}. Leave id out to make a new one.`)
     if (prev?.format === 'mockup') throw new Error(`${input.id} is a mockup: change it with publish_mockup`)
@@ -235,6 +235,11 @@ export class SwatchService {
 
     this.write(s, nextContent)
     writeFileSync(this.contentVersionFile(s.id, s.version, s.format), nextContent)
+    if (s.format === '3d' && input.glbBytes) {
+      const glbDir = join(this.dir, s.id, 'glb')
+      mkdirSync(glbDir, { recursive: true })
+      writeFileSync(join(glbDir, `v${s.version}.glb`), input.glbBytes)
+    }
 
     const allVers = this.listVersions(s.id)
     for (const old of allVers.slice(0, -SWATCH_VERSIONS)) {

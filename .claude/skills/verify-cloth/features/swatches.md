@@ -7,6 +7,7 @@ Generated UI swatches and design systems, shareable on the local network.
 - `tabs` Swatches and Design systems tabs switch.
 - `examples` See examples shows samples.
 - `open-chat` "Ask a chat to make one" opens Chat.
+- `model-3d` 3D swatches accept workspace `.glb` files via `publish_swatch({ format: "3d", file })` and display lighting preset, animation clip (when present), and polycount/dimension HUD controls.
 
 ## How to get to it (user POV)
 

@@ -32,6 +32,7 @@ import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { allowedSkill, buildTools, inPlanMode, type ToolDetails, type ToolScope } from './tools'
 import { Type } from 'typebox'
+import { readWorkspaceGlb } from '../toolkit3d/swatch-glb'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { computerOffered, type ComputerController } from '../computer/tool'
 import { pruneScreenshots } from '../computer/prune'
@@ -166,7 +167,7 @@ export function latestTodos(messages: AgentMessage[]): TodoItem[] {
   return []
 }
 
-export const TRYABLE = ['web_search', 'web_fetch', 'rag_search', 'skill_list', 'sculta_inspect', 'read', 'ls', 'find', 'grep', 'ast_grep']
+export const TRYABLE = ['web_search', 'web_fetch', 'rag_search', 'skill_list', 'sculta_inspect', 'polyhaven_search', 'gltf_inspect', 'read', 'ls', 'find', 'grep', 'ast_grep']
 const FOLDER_TOOLS = ['read', 'ls', 'find', 'grep', 'ast_grep']
 
 const PERSONAL_NOTES_LIMIT = 12_000
@@ -180,7 +181,7 @@ export class AgentRuntime {
     private skills: SkillService,
     private web: WebService,
     private custom: CustomToolService,
-    readonly ws: { approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals; memories?: MemoryStore; sessionSearch?: SessionSearchIndex } = {}
+    readonly ws: { dataDir?: string; approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals; memories?: MemoryStore; sessionSearch?: SessionSearchIndex } = {}
   ) {}
 
   get background(): BackgroundShells | undefined {
@@ -726,21 +727,15 @@ export class AgentRuntime {
       parameters: Type.Object({
         title: Type.Optional(Type.String({ description: 'Short name, 2 to 6 words, sentence case (required for a new swatch; optional when updating by id)' })),
         content: Type.Optional(Type.String({ description: 'Full source for a new swatch or complete rewrite (omit when using patches with id)' })),
-        patches: Type.Optional(
-          Type.Array(
-            Type.Object({
-              old: Type.String({ description: 'Exact unique substring in the current swatch to replace' }),
-              new: Type.String({ description: 'Replacement text' })
-            }),
-            { description: 'Incremental find-and-replace edits applied to an existing swatch (requires id)' }
-          )
-        ),
+        patches: Type.Optional(Type.Array(Type.Object({ old: Type.String({ description: 'Exact unique substring in the current swatch to replace' }), new: Type.String({ description: 'Replacement text' }) }), { description: 'Incremental find-and-replace edits applied to an existing swatch (requires id)' })),
         format: Type.Optional(Type.Union([Type.Literal('html'), Type.Literal('react'), Type.Literal('3d'), Type.Literal('mermaid'), Type.Literal('markdown'), Type.Literal('svg')], { description: 'Default: inferred automatically from content' })),
+        file: Type.Optional(Type.String({ description: 'Optional relative workspace .glb path when format is "3d" to preview any 3D model directly' })),
         id: Type.Optional(Type.String({ description: 'An existing swatch id to update (creates a new saved version)' }))
       }),
       execute: async (_id, params) => {
-        const p = params as { title?: string; content?: string; patches?: { old: string; new: string }[]; format?: string; id?: string }
-        const sw = swatches.publish({ ...p, sessionId: scope.sessionId ?? null })
+        const p = params as { title?: string; content?: string; patches?: { old: string; new: string }[]; format?: string; file?: string; id?: string }
+        const loaded = p.file ? await readWorkspaceGlb(scope.workspace ?? '', scope.extraWorkspaces, p.file) : null
+        const sw = swatches.publish(loaded ? { title: p.title, id: p.id, format: '3d', content: `glb-asset: ${loaded.relPath}`, glbBytes: loaded.bytes, sessionId: scope.sessionId ?? null } : { ...p, sessionId: scope.sessionId ?? null })
         const links = swatches.links(sw.id)
         const network = links.filter((l) => l.kind !== 'local')
         const where = network.length ? ` Other devices on the network can open it at ${network[0].url}.` : ' It opens on this computer; the user can turn on network sharing on the Swatches page to open it on other devices.'

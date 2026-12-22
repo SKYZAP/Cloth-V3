@@ -97,7 +97,8 @@ describe('agent reliability upgrades', () => {
   it('threejs-environments built-in skill enforces analytical GI, zero-moire ceiling, and multi-view look_at_swatch', () => {
     const skill = BUILTIN_SKILLS.find((s) => s.name === 'threejs-environments')
     expect(skill).toBeTruthy()
-    expect(skill!.body).toContain('Never load `3d-modeling`')
+    expect(skill!.body).toContain('sculta_eval')
+    expect(skill!.body).toContain('terrain_generate')
     expect(skill!.body).toContain('views:')
     expect(skill!.body).toContain('uGiPos[24]')
     expect(skill!.body).toContain('requestPointerLock')

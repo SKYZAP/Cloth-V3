@@ -94,6 +94,9 @@ Rendering uses an offscreen `BrowserWindow` with the same sandboxing.
 - The `chat_theme` tool lets the agent create or switch a theme from a chat.
 - A change emits `themes` so every window repaints.
 
+- `publish_swatch({ title, content, format?, file?, id? })`: passing `format: "3d"` with `file` publishes any workspace `.glb` (up to 25 MB) directly into the cached `glb/vN.glb` slot for the interactive viewer.
+- The 3D viewer (`model3dPage`) includes wireframe, auto-rotate, grid, **Studio / Outdoor / Dark** lighting presets, automatic animation clip selector + Play/Pause (`THREE.AnimationMixer`), and a triangle/mesh/dimension/clip stats badge.
+
 ## Tests
 
 `swatches` and `chat-themes` (both `tests/<name>.test.ts`).

@@ -124,6 +124,7 @@ export class SettingsService {
       ...stored,
       subagents: withEffort({ ...DEFAULT_SETTINGS.subagents, ...stored.subagents, ...(stored.subagents && !stored.subagents.maxAccess ? { maxAccess: stored.subagents.allowWorkers === false ? 'reader' : 'operator' } : {}) }),
       codeChecks: { ...DEFAULT_SETTINGS.codeChecks, ...stored.codeChecks },
+      toolkit3d: { local3dUrl: '', localAudioUrl: '', ...DEFAULT_SETTINGS.toolkit3d, ...stored.toolkit3d },
       ...(stored.agentTiers ? { agentTiers: stored.agentTiers.map(withInstructions) } : {})
     }
   }

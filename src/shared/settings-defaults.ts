@@ -58,5 +58,6 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultWorkspace: null,
   languages: [],
   onboarding: null,
-  spendGuardrails: { dailyLimitUsd: null, runLimitUsd: null }
+  spendGuardrails: { dailyLimitUsd: null, runLimitUsd: null },
+  toolkit3d: { local3dUrl: '', localAudioUrl: '' }
 }

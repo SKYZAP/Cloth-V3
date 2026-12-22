@@ -242,18 +242,24 @@ ${bridge}
 .hud button:hover,.hud a:hover{border-color:rgba(255,255,255,.28);color:#fff}
 .hud button.on{border-color:rgba(207,40,69,.6);background:rgba(207,40,69,.22);color:#ffd5dc}
 .hud .sp{flex:1}
+.hud select{pointer-events:auto;height:28px;padding:0 8px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:rgba(20,21,24,.9);color:#e4e4ea;font:12px system-ui,sans-serif;cursor:pointer}
+.hud .anim{display:none;align-items:center;gap:6px}.hud .anim.show{display:inline-flex}
 .hint{position:fixed;bottom:10px;left:12px;color:#8e8e98;font-size:11px;pointer-events:none;background:rgba(11,11,14,.65);padding:4px 8px;border-radius:6px}
+.stats{position:fixed;bottom:10px;right:12px;color:#b4b4be;font:11px/1.35 ui-monospace,monospace;pointer-events:none;background:rgba(11,11,14,.72);border:1px solid rgba(255,255,255,.1);padding:4px 8px;border-radius:6px}
 </style></head><body>
 <div id="view"></div>
 <div class="hud">
   <button id="wire" type="button">Wireframe</button>
   <button id="spin" type="button" class="on">Auto-rotate</button>
   <button id="grid" type="button" class="on">Grid</button>
+  <button id="light" type="button">Light: Studio</button>
   <button id="reset" type="button">Reset view</button>
+  <span class="anim" id="animBar"><select id="clipSel" aria-label="Animation clip"></select><button id="play" type="button" class="on">Pause</button></span>
   <span class="sp"></span>
   <a id="dl" href="${escapeHtml(modelUrl)}" download>Download .glb</a>
 </div>
 <div class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+<div class="stats" id="stats">Loading…</div>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -276,7 +282,8 @@ controls.enableDamping = true;
 controls.autoRotate = true;
 controls.autoRotateSpeed = 1.6;
 
-scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x22222c, 1.35));
+const hemi = new THREE.HemisphereLight(0xf4f6ff, 0x22222c, 1.35);
+scene.add(hemi);
 const key = new THREE.DirectionalLight(0xffffff, 2.2);
 key.position.set(5, 8, 6);
 scene.add(key);
@@ -284,12 +291,51 @@ const rim = new THREE.DirectionalLight(0x8bb8ff, 1.0);
 rim.position.set(-6, 3, -5);
 scene.add(rim);
 
+const lightPresets = [
+  { name: 'Studio', bg: 0x0b0b0e, hemiSky: 0xf4f6ff, hemiGnd: 0x22222c, hemiInt: 1.35, keyCol: 0xffffff, keyInt: 2.2, rimCol: 0x8bb8ff, rimInt: 1.0, exp: 1.15 },
+  { name: 'Outdoor', bg: 0x1e2c3a, hemiSky: 0xcfe8ff, hemiGnd: 0x5c5342, hemiInt: 1.65, keyCol: 0xfff1d6, keyInt: 2.8, rimCol: 0x99ccff, rimInt: 0.7, exp: 1.05 },
+  { name: 'Dark', bg: 0x050508, hemiSky: 0x6c7ca8, hemiGnd: 0x0e0e14, hemiInt: 0.65, keyCol: 0xffd8b0, keyInt: 1.5, rimCol: 0x5588ff, rimInt: 1.35, exp: 1.0 }
+];
+let lightIdx = 0;
+function applyLightPreset(i) {
+  const p = lightPresets[i];
+  scene.background.setHex(p.bg);
+  hemi.color.setHex(p.hemiSky);
+  hemi.groundColor.setHex(p.hemiGnd);
+  hemi.intensity = p.hemiInt;
+  key.color.setHex(p.keyCol);
+  key.intensity = p.keyInt;
+  rim.color.setHex(p.rimCol);
+  rim.intensity = p.rimInt;
+  renderer.toneMappingExposure = p.exp;
+  document.getElementById('light').textContent = 'Light: ' + p.name;
+}
+
 const grid = new THREE.GridHelper(10, 20, 0x36363c, 0x1e1e22);
 scene.add(grid);
 
 let modelRoot = null;
+let mixer = null;
+let activeAction = null;
+let animPlaying = true;
+let clips = [];
+const clock = new THREE.Clock();
 let defaultCam = new THREE.Vector3(3, 2.2, 3);
 let defaultTarget = new THREE.Vector3(0, 0, 0);
+
+function updateStats(obj, animCount) {
+  let tris = 0, meshes = 0;
+  obj.traverse((n) => {
+    if (!n.isMesh || !n.geometry) return;
+    meshes++;
+    const g = n.geometry;
+    tris += g.index ? Math.floor(g.index.count / 3) : Math.floor((g.attributes.position?.count || 0) / 3);
+  });
+  const sz = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+  const dim = sz.x.toFixed(2) + '×' + sz.y.toFixed(2) + '×' + sz.z.toFixed(2) + 'm';
+  const clipTxt = animCount ? ' · ' + animCount + ' clip' + (animCount === 1 ? '' : 's') : '';
+  document.getElementById('stats').textContent = tris.toLocaleString() + ' tris · ' + meshes + ' mesh' + (meshes === 1 ? '' : 'es') + ' · ' + dim + clipTxt;
+}
 
 function frameObject(obj) {
   const box = new THREE.Box3().setFromObject(obj);
@@ -310,12 +356,36 @@ function frameObject(obj) {
   controls.update();
 }
 
+function playClip(idx) {
+  if (!mixer || !clips[idx]) return;
+  if (activeAction) activeAction.stop();
+  activeAction = mixer.clipAction(clips[idx]);
+  activeAction.reset().play();
+  activeAction.paused = !animPlaying;
+}
+
 const loader = new GLTFLoader();
 loader.load(${safeScriptJson(modelUrl)}, (gltf) => {
   modelRoot = gltf.scene;
   scene.add(modelRoot);
   frameObject(modelRoot);
+  clips = gltf.animations || [];
+  updateStats(modelRoot, clips.length);
+  if (clips.length > 0) {
+    mixer = new THREE.AnimationMixer(modelRoot);
+    const sel = document.getElementById('clipSel');
+    clips.forEach((c, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = c.name || ('Clip ' + (i + 1));
+      sel.appendChild(opt);
+    });
+    sel.onchange = () => playClip(Number(sel.value));
+    document.getElementById('animBar').classList.add('show');
+    playClip(0);
+  }
 }, undefined, (err) => {
+  document.getElementById('stats').textContent = 'Load failed';
   window.__clothReportError && window.__clothReportError('Failed to load 3D model: ' + (err?.message || String(err)));
 });
 
@@ -333,6 +403,16 @@ document.getElementById('grid').onclick = (e) => {
   grid.visible = !grid.visible;
   e.currentTarget.classList.toggle('on', grid.visible);
 };
+document.getElementById('light').onclick = () => {
+  lightIdx = (lightIdx + 1) % lightPresets.length;
+  applyLightPreset(lightIdx);
+};
+document.getElementById('play').onclick = (e) => {
+  animPlaying = !animPlaying;
+  e.currentTarget.textContent = animPlaying ? 'Pause' : 'Play';
+  e.currentTarget.classList.toggle('on', animPlaying);
+  if (activeAction) activeAction.paused = !animPlaying;
+};
 document.getElementById('reset').onclick = () => {
   camera.position.copy(defaultCam);
   controls.target.copy(defaultTarget);
@@ -343,7 +423,13 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); }
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = clock.getDelta();
+  if (mixer && animPlaying) mixer.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+}
 loop();
 </script></body></html>`
 }
