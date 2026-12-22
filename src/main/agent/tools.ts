@@ -1190,7 +1190,7 @@ export const BUILTINS: BuiltinSpec[] = [
   ...TOOLKIT3D_SPECS
 ]
 
-export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'look_at_swatch', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree']
+export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'look_at_swatch', 'walk_test', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree']
 
 const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): ToolWhere => ({ chats, subagents, flows, apps })
 const WHERE: Record<string, ToolWhere> = {

@@ -1,78 +1,20 @@
-import { Type, type Static, type TSchema } from 'typebox'
+import { Type } from 'typebox'
 import { SCULTA_TOPICS, SCULTA_TX_ACTIONS, SCULTA_UNITS, SCULTA_VIEWS, scultaManager, type ScultaIoOpts } from '../agent/sculta'
 import { AUDIO_PRESETS, AUDIO_SCALES, audioSynth } from './audio'
 import { gltfInspect, gltfOptimize } from './gltf'
 import { gen3dFromImage, genAudioAi } from './hf-spaces'
-import type { ToolkitIoOpts } from './io'
+import { LEVEL_SPECS, LEVEL_WHERE } from './level-specs'
 import { pbrBake } from './pbr'
 import { POLYHAVEN_RES, POLYHAVEN_TYPES, polyhavenDownload, polyhavenSearch } from './polyhaven'
+import { isWritable, sessionKey, spec, toolkitIo, W, type ToolkitBuiltinSpec, type ToolkitCtx } from './spec-base'
 import { TERRAIN_PRESETS, terrainGenerate } from './terrain'
-import type { JsonValue } from '@earendil-works/pi-ai'
-import type { BuiltinToolInfo, FileChange, RagHit, StageGate, ToolWhere } from '@shared/types'
-import type { SettingsService } from '../core/settings'
-
-export interface ToolkitCtx {
-  deps: { dataDir?: string; settings?: SettingsService }
-  scope: {
-    workspace: string | null
-    extraWorkspaces?: string[]
-    fileAccess?: 'none' | 'read' | 'write'
-    sessionId?: string
-    autoApprove?: () => string
-    permissions?: () => string
-    vision?: boolean
-    onFile?: (abs: string) => void
-  }
-}
-
-export interface ToolkitRunResult {
-  text: string
-  images?: { data: string; mimeType: 'image/png' }[]
-  details?: Record<string, JsonValue | RagHit[] | FileChange[] | StageGate | undefined>
-  terminate?: boolean
-}
-
-export interface ToolkitBuiltinSpec<P extends TSchema = TSchema> {
-  name: string
-  label: string
-  group: BuiltinToolInfo['group']
-  availability: string
-  parameters: P
-  description(ctx: ToolkitCtx | null): string
-  when(ctx: ToolkitCtx): boolean
-  run(params: Static<P>, ctx: ToolkitCtx, signal?: AbortSignal, id?: string): Promise<ToolkitRunResult>
-}
-
-function spec<P extends TSchema>(s: ToolkitBuiltinSpec<P>): ToolkitBuiltinSpec {
-  return s as ToolkitBuiltinSpec
-}
-
-function sessionKey(ctx: ToolkitCtx): string {
-  return ctx.scope.sessionId || (ctx.scope.workspace ? `ws:${ctx.scope.workspace}` : 'default')
-}
-
-function isWritable(ctx: ToolkitCtx): boolean {
-  const plan = ctx.scope.permissions?.() === 'plan'
-  const autoEdits = !!ctx.scope.autoApprove && ctx.scope.autoApprove() !== 'none'
-  return !plan && ctx.scope.fileAccess === 'write' && (!!ctx.scope.sessionId || autoEdits)
-}
+import type { ToolWhere } from '@shared/types'
 
 function scultaIo(ctx: ToolkitCtx): ScultaIoOpts {
   return {
     workspace: ctx.scope.workspace,
     writable: isWritable(ctx),
     includeImages: ctx.scope.vision === true,
-    onFile: ctx.scope.onFile
-  }
-}
-
-function toolkitIo(ctx: ToolkitCtx): ToolkitIoOpts {
-  return {
-    workspace: ctx.scope.workspace,
-    extraRoots: ctx.scope.extraWorkspaces,
-    writable: isWritable(ctx),
-    includeImages: ctx.scope.vision === true,
-    sessionKey: sessionKey(ctx),
     onFile: ctx.scope.onFile
   }
 }
@@ -89,8 +31,6 @@ function remoteOpts(ctx: ToolkitCtx, signal?: AbortSignal) {
   }
 }
 
-const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): ToolWhere => ({ chats, subagents, flows, apps })
-
 export const TOOLKIT3D_WHERE: Record<string, ToolWhere> = {
   sculta_eval: W(true, true, true, false),
   sculta_inspect: W(true, true, true, false),
@@ -104,7 +44,8 @@ export const TOOLKIT3D_WHERE: Record<string, ToolWhere> = {
   gltf_inspect: W(true, true, true, false),
   gltf_optimize: W(true, true, true, false),
   gen3d_from_image: W(true, true, true, false),
-  gen_audio_ai: W(true, true, true, false)
+  gen_audio_ai: W(true, true, true, false),
+  ...LEVEL_WHERE
 }
 
 export const TOOLKIT3D_SPECS: ToolkitBuiltinSpec[] = [
@@ -259,9 +200,10 @@ export const TOOLKIT3D_SPECS: ToolkitBuiltinSpec[] = [
     group: 'modeling',
     availability: 'Everywhere (offline image processor)',
     parameters: Type.Object({
-      source: Type.String({ description: 'Relative workspace path to the input texture image (PNG, JPEG, or WebP).' }),
+      source: Type.String({ description: 'Relative workspace path to the input texture image (PNG, JPEG, WebP, or SVG).' }),
+      height: Type.Optional(Type.String({ description: 'Optional separate height image (white = high). Without it, height is guessed from the brightness of source.' })),
       outDir: Type.String({ description: 'Relative workspace directory to write albedo.png, normal.png, roughness.png, ao.png, height.png, orm.png, and preview.png.' }),
-      seamless: Type.Optional(Type.Boolean({ description: 'Apply offset + cosine edge-blend for seamless tiling (default true).' })),
+      seamless: Type.Optional(Type.Boolean({ description: 'Blend the edges so the image tiles. By default this is done only when the image does not tile already.' })),
       normalStrength: Type.Optional(Type.Number({ description: 'Sobel normal strength (0.1–12, default 2.5).' })),
       roughnessMin: Type.Optional(Type.Number({ description: 'Minimum roughness (0–1, default 0.35).' })),
       roughnessMax: Type.Optional(Type.Number({ description: 'Maximum roughness (0–1, default 0.9).' })),
@@ -287,7 +229,7 @@ export const TOOLKIT3D_SPECS: ToolkitBuiltinSpec[] = [
       preset: Type.Union(AUDIO_PRESETS.map((x) => Type.Literal(x)), { description: 'SFX, ambient loop, or musical stem preset.' }),
       duration: Type.Optional(Type.Number({ description: 'Duration in seconds (0.05–30).' })),
       seed: Type.Optional(Type.Number({ description: 'Deterministic noise seed (default 1).' })),
-      pitchHz: Type.Optional(Type.Number({ description: 'Base pitch in Hz (30–4000, default 220).' })),
+      pitchHz: Type.Optional(Type.Number({ description: 'Base pitch in Hz (30–4000, default 220; for fluorescent the mains buzz, default 120, 100 in 50 Hz countries).' })),
       bpm: Type.Optional(Type.Number({ description: 'Tempo for bass/arp stems (40–240, default 110).' })),
       scale: Type.Optional(Type.Union(AUDIO_SCALES.map((x) => Type.Literal(x)), { description: 'Musical scale: minor (default), major, pentatonic, or dorian.' })),
       loop: Type.Optional(Type.Boolean({ description: 'Apply equal-power loop crossfade (defaults true for ambient/music presets).' })),
@@ -295,7 +237,7 @@ export const TOOLKIT3D_SPECS: ToolkitBuiltinSpec[] = [
       normalizeDb: Type.Optional(Type.Number({ description: 'Peak normalization target in dBFS (-24..0, default -1).' }))
     }),
     description: () =>
-      'Synthesize game-ready 44.1 kHz 16-bit PCM .wav sound effects (click, impact, footstep, pickup, laser, whoosh, explosion, jump, hit), seamless ambient loops (wind, rain, hum, ocean, fire, cave), or musical stems (pad, bass, arp, chord_loop) completely offline with zero external tools.',
+      'Synthesize game-ready 44.1 kHz 16-bit PCM .wav sound effects (click, impact, footstep, pickup, laser, whoosh, explosion, jump, hit), seamless ambient loops (wind, rain, hum, fluorescent tube buzz, ocean, fire, cave), or musical stems (pad, bass, arp, chord_loop) completely offline with zero external tools.',
     when: () => true,
     async run(p, ctx) {
       const res = await audioSynth(
@@ -472,5 +414,6 @@ export const TOOLKIT3D_SPECS: ToolkitBuiltinSpec[] = [
       )
       return { text: res.text }
     }
-  })
+  }),
+  ...LEVEL_SPECS
 ]

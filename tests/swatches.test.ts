@@ -136,6 +136,7 @@ describe('mockups', () => {
     const link = sw.links(swatch.id)[0].url
     const live = await fetch(`${link}/b/live`)
     expect(live.headers.get('content-security-policy')).toMatch(/^sandbox allow-scripts/)
+    expect(live.headers.get('content-security-policy')).toContain('allow-pointer-lock')
     const html = await live.text()
     expect(html).toContain('Live 2')
     expect(html).toContain('--accent:#e54056')

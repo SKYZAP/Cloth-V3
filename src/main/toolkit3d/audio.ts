@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { formatBytes, resolveWriteTarget, type ToolkitIoOpts, type ToolkitToolOutput } from './io'
+import { mulberry32 } from './noise'
 
 export const AUDIO_PRESETS = [
   'click',
@@ -15,6 +16,7 @@ export const AUDIO_PRESETS = [
   'wind',
   'rain',
   'hum',
+  'fluorescent',
   'ocean',
   'fire',
   'cave',
@@ -29,7 +31,7 @@ export const AUDIO_SCALES = ['minor', 'major', 'pentatonic', 'dorian'] as const
 export type AudioScale = (typeof AUDIO_SCALES)[number]
 
 const SAMPLE_RATE = 44_100
-const LOOP_PRESETS = new Set<AudioPreset>(['wind', 'rain', 'hum', 'ocean', 'fire', 'cave', 'pad', 'bass', 'arp', 'chord_loop'])
+const LOOP_PRESETS = new Set<AudioPreset>(['wind', 'rain', 'hum', 'fluorescent', 'ocean', 'fire', 'cave', 'pad', 'bass', 'arp', 'chord_loop'])
 
 const DEFAULT_DURATION: Record<AudioPreset, number> = {
   click: 0.08,
@@ -44,6 +46,7 @@ const DEFAULT_DURATION: Record<AudioPreset, number> = {
   wind: 4.0,
   rain: 4.0,
   hum: 3.0,
+  fluorescent: 4.0,
   ocean: 5.0,
   fire: 4.0,
   cave: 5.0,
@@ -71,16 +74,6 @@ export interface AudioSynthArgs {
   loop?: boolean
   reverb?: number
   normalizeDb?: number
-}
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 function noteHz(baseHz: number, semitones: number): number {
@@ -274,6 +267,24 @@ function synthesizeSamples(
       const wob = 1 + 0.06 * Math.sin(2 * Math.PI * 0.6 * t)
       buf[i] = (Math.sin(2 * Math.PI * f0 * t) * 0.55 + Math.sin(2 * Math.PI * f0 * 2 * t) * 0.28 + Math.sin(2 * Math.PI * f0 * 3 * t) * 0.14) * wob
     }
+    return buf
+  }
+  if (preset === 'fluorescent') {
+    const mains = pitchHz > 160 ? 120 : pitchHz
+    let hiss = 0
+    let crackle = 0
+    for (let i = 0; i < totalSamples; i++) {
+      const t = i / SAMPLE_RATE
+      let buzz = 0
+      for (let h = 1; h <= 24; h++) buzz += Math.sin(2 * Math.PI * mains * h * t + h * 1.7) * (h % 2 ? 1 : 0.55) * Math.pow(h, -0.85)
+      const noise = rand() * 2 - 1
+      hiss += 0.35 * (noise - hiss)
+      if (rand() > 0.99993) crackle = 0.5
+      crackle *= 0.985
+      const pulse = 0.5 + 0.5 * Math.abs(Math.sin(Math.PI * mains * t))
+      buf[i] = buzz * 0.3 + (noise - hiss) * 0.05 * pulse + noise * crackle * 0.35
+    }
+    lowpass(buf, 5200)
     return buf
   }
   if (preset === 'ocean') {

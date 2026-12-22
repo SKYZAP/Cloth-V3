@@ -32,8 +32,9 @@ import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { allowedSkill, buildTools, inPlanMode, type ToolDetails, type ToolScope } from './tools'
 import { Type } from 'typebox'
+import { lookSwatchTool, walkTestTool } from './look-tools'
 import { readWorkspaceGlb } from '../toolkit3d/swatch-glb'
-import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { computerOffered, type ComputerController } from '../computer/tool'
 import { pruneScreenshots } from '../computer/prune'
 import { budget, compactedHistory, datedSummaries, estimateHistory, fitToolResults, latestResults, planCompaction, summarize } from './compaction'
@@ -307,7 +308,7 @@ export class AgentRuntime {
         lines.push(
           '',
           '## Skills',
-          'Load only the 1–2 skills directly matching the task with `skill_use` (use exact names listed below — never guess uninstalled skill names or load unrelated meta/workflow skills; use `threejs-environments`, not `3d-modeling`, for Three.js/WebGL scenes).',
+          'Load only the 1–2 skills directly matching the task with `skill_use` (use exact names listed below — never guess uninstalled skill names or load unrelated meta/workflow skills; use `threejs-environments`, not `3d-modeling`, for Three.js scenes, and `3d-webgl-environments` for raw WebGL without an engine).',
           ...skills.map((s) => `- ${s.name}: ${s.description}`)
         )
       }
@@ -491,7 +492,8 @@ export class AgentRuntime {
       ...(scope.subagents && (scope.depth ?? 0) < 2 ? [taskTool(this, parent)] : []),
       ...(this.imagesAvailable(scope) ? [this.imageTool()] : []),
       ...(this.swatchesAvailable(scope) ? [this.swatchTool(scope)] : []),
-      ...(this.lookSwatchAvailable(scope) ? [this.lookSwatchTool(scope)] : []),
+      ...(this.lookSwatchAvailable(scope, 'look_at_swatch') ? [lookSwatchTool(this.ws.swatches!, scope)] : []),
+      ...(this.lookSwatchAvailable(scope, 'walk_test') ? [walkTestTool(this.ws.swatches!, scope)] : []),
       ...(this.mockupsAvailable(scope) ? [this.mockupTool(scope), this.lookTool()] : []),
       ...(this.themesAvailable(scope) ? [this.themeTool()] : []),
       ...(this.worktreeAvailable(scope) ? [this.worktreeTool(scope)] : []),
@@ -713,8 +715,8 @@ export class AgentRuntime {
     return !!this.ws.swatches && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes('publish_swatch') && (!scope.onlyTools || scope.onlyTools.includes('publish_swatch'))
   }
 
-  private lookSwatchAvailable(scope: ToolScope): boolean {
-    return !!this.ws.swatches && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes('look_at_swatch') && (!scope.onlyTools || scope.onlyTools.includes('look_at_swatch'))
+  private lookSwatchAvailable(scope: ToolScope, name: string): boolean {
+    return !!this.ws.swatches && !!scope.sessionId && !scope.depth && !scope.disabledTools?.includes(name) && (!scope.onlyTools || scope.onlyTools.includes(name))
   }
 
   private swatchTool(scope: ToolScope): AgentTool<any, ToolDetails> {
@@ -743,85 +745,6 @@ export class AgentRuntime {
           content: [{ type: 'text', text: `Published "${sw.title}" (id ${sw.id}, version ${sw.version}, ${sw.format}). The user sees a card to open it.${where}` }],
           details: { swatch: { id: sw.id, title: sw.title, version: sw.version, format: sw.format } } as unknown as ToolDetails
         }
-      }
-    }
-  }
-
-  private lookSwatchTool(scope: ToolScope): AgentTool<any, ToolDetails> {
-    const swatches = this.ws.swatches!
-    const viewSchema = Type.Object({
-      label: Type.String({ description: 'Short label for this viewpoint (e.g. "spawn", "corridor", "closeup", "deep-room")' }),
-      query: Type.Optional(Type.String({ description: 'URL query string for this view (e.g. "preview=1&view=corridor")' })),
-      click: Type.Optional(Type.String({ description: 'Optional CSS selector to click after load before capturing' })),
-      settleMs: Type.Optional(Type.Number({ description: 'Wait time in ms after load (100–6000)' }))
-    })
-    return {
-      name: 'look_at_swatch',
-      label: 'Look at swatch / 3D render',
-      description:
-        'Render a published swatch (by id) OR a workspace HTML/Three.js/WebGL/WebGPU file (by relative path) in a hidden browser window and return live screenshot image(s) plus browser console/shader errors. Use `views` (up to 4 viewpoints in one call, e.g. spawn, corridor, close-up, deeper room) to inspect multi-angle 3D walkthroughs in a single step instead of making repeated single-view calls. Batch your visual fixes into 2–3 holistic passes rather than tweaking one constant per screenshot.',
-      parameters: Type.Object({
-        id: Type.Optional(Type.String({ description: 'Published swatch id (from publish_swatch)' })),
-        path: Type.Optional(Type.String({ description: 'Relative path to an HTML file inside the workspace (e.g. "artifacts/backrooms/index.html")' })),
-        version: Type.Optional(Type.Number({ description: 'Optional swatch version (defaults to latest; only used with id)' })),
-        width: Type.Optional(Type.Number({ description: 'Viewport width in CSS px (320–2560, default 1280)' })),
-        height: Type.Optional(Type.Number({ description: 'Viewport height in CSS px (240–2560, default 720)' })),
-        query: Type.Optional(Type.String({ description: 'Optional URL query string for a single capture (e.g. "preview=1&seed=42")' })),
-        click: Type.Optional(Type.String({ description: 'Optional CSS selector to click after load (e.g. "#enter-floor") before capturing' })),
-        settleMs: Type.Optional(Type.Number({ description: 'Wait time in ms after load for WebGL/WebGPU shaders & CDN scripts (100–6000, default 1600–1800)' })),
-        views: Type.Optional(Type.Array(viewSchema, { maxItems: 4, description: 'Optional batch of up to 4 viewpoints to capture in one call (overrides top-level query/click per view)' }))
-      }),
-      execute: async (_id, params) => {
-        const p = params as {
-          id?: string
-          path?: string
-          version?: number
-          width?: number
-          height?: number
-          query?: string
-          click?: string
-          settleMs?: number
-          views?: { label: string; query?: string; click?: string; settleMs?: number }[]
-        }
-        if (!p.id && !p.path) throw new Error('Provide either a swatch id or a workspace HTML path')
-        if (!p.id && !scope.workspace) throw new Error('No workspace is open in this chat — pass a swatch id or open a workspace folder first')
-
-        const viewList = p.views?.length
-          ? p.views.slice(0, 4)
-          : [{ label: '', query: p.query, click: p.click, settleMs: p.settleMs }]
-        const maxSide = viewList.length > 1 ? 1024 : 1568
-        const content: AgentToolResult<ToolDetails>['content'] = []
-
-        for (const v of viewList) {
-          const common = {
-            width: p.width,
-            height: p.height,
-            query: v.query ?? p.query,
-            click: v.click ?? p.click,
-            settleMs: v.settleMs ?? p.settleMs,
-            maxSide
-          }
-          let png: Buffer
-          let errors: string[]
-          let header: string
-          if (p.id) {
-            const shot = await swatches.snapshotSwatch(p.id, { ...common, version: p.version })
-            png = shot.png
-            errors = shot.errors
-            header = `${v.label ? `[${v.label}] ` : ''}Swatch "${shot.title}" (${shot.format}, v${shot.version}) at ${shot.width}×${shot.height}:`
-          } else {
-            const shot = await swatches.snapshotWorkspaceHtml(scope.workspace!, p.path!, common)
-            png = shot.png
-            errors = shot.errors
-            header = `${v.label ? `[${v.label}] ` : ''}Workspace HTML "${shot.path}" at ${shot.width}×${shot.height}:`
-          }
-          const errBlock = errors.length ? `\nConsole errors (${errors.length}):\n${errors.map((e) => `- ${e}`).join('\n')}` : '\nConsole errors: none.'
-          const visionNote = scope.vision ? '' : '\n(Active model does not accept images; inspect console diagnostics above.)'
-          content.push({ type: 'text', text: `${header}${errBlock}${visionNote}` })
-          if (scope.vision) content.push({ type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' })
-        }
-
-        return { content, details: {} as ToolDetails }
       }
     }
   }

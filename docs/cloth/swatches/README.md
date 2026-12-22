@@ -13,6 +13,8 @@ network, through a link nobody can guess. This is the Swatches page and the chat
 | `src/main/swatches/render.ts` | Render a page in a hidden sandboxed window to PNG (`renderPage`), `shrinkPng` |
 | `src/shared/swatches.ts` | Types: `Swatch`, `SwatchFormat`, `SwatchLink`, `SwatchTrace`, mockup types |
 | `src/main/agent/runtime.ts` | `publish_swatch`, `publish_mockup`, `look_at_mockup` tools |
+| `src/main/agent/look-tools.ts` | `look_at_swatch`, `walk_test` tools |
+| `src/main/swatches/walk.ts`, `workspace-page.ts` | Drives and judges a walk; serves a workspace page on a temporary local port |
 | `src/renderer/src/pages/Swatches.tsx`, `pages/chat/SwatchesPanel.tsx`, `lib/swatchNav.ts` | Gallery, viewer, the chat's panel |
 
 ## Storage

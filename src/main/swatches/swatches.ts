@@ -1,14 +1,15 @@
 import { absentSync, warnedSync } from '@shared/failures'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { marked } from 'marked'
 import type { MockupInfo, Swatch, SwatchFormat, SwatchLink, SwatchPatch, SwatchServerStatus } from '@shared/swatches'
 import { boardPage, mergeBoards, overviewPage, type BoardInput, type MockupVersion, type StoredBoard } from './mockups'
 import { applySwatchPatches, injectHtmlBridge, mermaidPage, model3dPage, reactPage } from './runtime'
-import { renderPage, renderPageDetailed, shrinkPng, type RenderDetailedOptions, type RenderPage, type RenderPageDetailed } from './render'
-import { confine } from '../agent/workspace'
+import { renderPage, renderPageDetailed, shrinkPng, walkPage, type RenderDetailedOptions, type RenderPage, type RenderPageDetailed } from './render'
+import { judgeWalk, walkText, type WalkOptions, type WalkPage } from './walk'
+import { local, serveWorkspacePage } from './workspace-page'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
 import { hostAddresses } from '../remote/server'
@@ -27,7 +28,7 @@ const THUMB_PX = 560
 const COVER_W = 1280
 const COVER_H = 800
 
-const SCRIPTED_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' http: https: data: blob:"
+const SCRIPTED_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' http: https: data: blob:"
 const CSP: Record<SwatchFormat, string> = {
   html: SCRIPTED_CSP,
   react: SCRIPTED_CSP,
@@ -57,10 +58,6 @@ hr{border:0;border-top:1px solid var(--line);margin:2em 0}
 </style></head><body><main>${body}</main></body></html>`
 }
 
-function local(req: IncomingMessage): boolean {
-  const a = req.socket.remoteAddress ?? ''
-  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'
-}
 
 function sameKey(a: string, b: string): boolean {
   const x = Buffer.from(a)
@@ -83,7 +80,8 @@ export class SwatchService {
     private ctx: Ctx,
     private settings: SettingsService,
     private render: RenderPage = renderPage,
-    private renderDetailed: RenderPageDetailed = renderPageDetailed
+    private renderDetailed: RenderPageDetailed = renderPageDetailed,
+    private walkThrough: WalkPage = walkPage
   ) {}
 
   private get dir(): string {
@@ -378,88 +376,27 @@ export class SwatchService {
     relPath: string,
     opts: { width?: number; height?: number; query?: string; click?: string; settleMs?: number; maxSide?: number } = {}
   ): Promise<{ png: Buffer; width: number; height: number; errors: string[]; path: string }> {
-    const abs = await confine(workspace, relPath)
-    if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`File not found: ${relPath}`)
-    const rootDir = dirname(abs)
-    const entryName = basename(abs)
     const width = Math.max(320, Math.min(2560, Math.round(opts.width ?? 1280)))
     const height = Math.max(240, Math.min(2560, Math.round(opts.height ?? 720)))
-
-    const mimeFor = (p: string): string => {
-      switch (extname(p).toLowerCase()) {
-        case '.html':
-        case '.htm':
-          return 'text/html; charset=utf-8'
-        case '.js':
-        case '.mjs':
-          return 'text/javascript; charset=utf-8'
-        case '.css':
-          return 'text/css; charset=utf-8'
-        case '.json':
-          return 'application/json; charset=utf-8'
-        case '.svg':
-          return 'image/svg+xml'
-        case '.png':
-          return 'image/png'
-        case '.jpg':
-        case '.jpeg':
-          return 'image/jpeg'
-        case '.webp':
-          return 'image/webp'
-        case '.glb':
-          return 'model/gltf-binary'
-        case '.gltf':
-          return 'model/gltf+json'
-        case '.wasm':
-          return 'application/wasm'
-        case '.hdr':
-        case '.exr':
-        case '.bin':
-          return 'application/octet-stream'
-        default:
-          return 'application/octet-stream'
-      }
-    }
-
-    const tmpSrv = createServer((req, res) => {
-      if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
-      if (!local(req)) return void res.writeHead(403).end()
-      const u = new URL(req.url ?? '/', 'http://127.0.0.1')
-      const reqRel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || entryName
-      void confine(workspace, join(rootDir, reqRel))
-        .then((fileAbs) => {
-          if (!existsSync(fileAbs) || !statSync(fileAbs).isFile()) return void res.writeHead(404).end('Not found')
-          const data = readFileSync(fileAbs)
-          res.writeHead(200, { 'content-type': mimeFor(fileAbs), 'cache-control': 'no-store' }).end(req.method === 'HEAD' ? undefined : data)
-        })
-        .catch(() => void res.writeHead(403).end('Forbidden'))
+    return serveWorkspacePage(workspace, relPath, opts.query, async (url) => {
+      const { png, errors } = await this.renderDetailed(url, width, height, { settleMs: opts.settleMs ?? 1800, click: opts.click })
+      return { png: opts.maxSide ? await this.shrink(png, opts.maxSide) : png, width, height, errors, path: relPath }
     })
+  }
 
-    const port = await new Promise<number>((resolve, reject) => {
-      tmpSrv.once('error', reject)
-      tmpSrv.listen(0, '127.0.0.1', () => {
-        const addr = tmpSrv.address()
-        resolve(typeof addr === 'object' && addr ? addr.port : 0)
-      })
-    })
-
-    try {
+  async walk(target: { id?: string; workspace?: string | null; path?: string }, opts: WalkOptions & { query?: string }): Promise<string> {
+    if (target.id) {
+      const s = this.read(target.id)
+      if (!s) throw new Error(`There's no swatch ${target.id}`)
+      if (s.format !== 'html' && s.format !== 'react') throw new Error('Only an html or react swatch can be walked through')
+      if (!this.server) throw new Error(this.error ?? 'The swatch server is not running')
       const extra = opts.query?.trim().replace(/^\?/, '')
-      const url = `http://127.0.0.1:${port}/${encodeURIComponent(entryName)}${extra ? `?${extra}` : ''}`
-      const { png, errors } = await this.renderDetailed(url, width, height, {
-        settleMs: opts.settleMs ?? 1800,
-        click: opts.click
-      })
-      return {
-        png: opts.maxSide ? await this.shrink(png, opts.maxSide) : png,
-        width,
-        height,
-        errors,
-        path: relPath
-      }
-    } finally {
-      await new Promise<void>((r) => tmpSrv.close(() => r()))
+      const { run, errors } = await this.walkThrough(`http://127.0.0.1:${this.boundPort}/s/${s.id}/${s.key}?v=${s.version}${extra ? `&${extra}` : ''}`, opts)
+      return walkText(`"${s.title}"`, judgeWalk(run, opts.level), errors, !!opts.level)
     }
+    if (!target.workspace || !target.path) throw new Error('Provide either a swatch id or a workspace HTML path')
+    const { run, errors } = await serveWorkspacePage(target.workspace, target.path, opts.query, (url) => this.walkThrough(url, opts))
+    return walkText(target.path, judgeWalk(run, opts.level), errors, !!opts.level)
   }
 
   private async compile3dGlb(s: Stored, v: number, source: string): Promise<Uint8Array> {

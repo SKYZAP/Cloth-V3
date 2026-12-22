@@ -1,4 +1,7 @@
 import { warned } from '@shared/failures'
+import type { BrowserWindow } from 'electron'
+import { walkIn, type WalkPage } from './walk'
+
 export type RenderPage = (url: string, width: number, height: number) => Promise<Buffer>
 
 export interface RenderDetailedOptions {
@@ -17,11 +20,10 @@ const LOAD_TIMEOUT = 15_000
 const SETTLE_MS = 700
 const MAX_ERRORS = 20
 
-export const renderPageDetailed: RenderPageDetailed = async (url, width, height, opts = {}) => {
-  const { BrowserWindow } = await import('electron')
-  const settleMs = Math.max(100, Math.min(6000, Math.round(opts.settleMs ?? SETTLE_MS)))
+async function withPage<T>(url: string, width: number, height: number, use: (win: BrowserWindow, errors: string[]) => Promise<T>): Promise<T> {
+  const { BrowserWindow: Window } = await import('electron')
   const errors: string[] = []
-  const win = new BrowserWindow({
+  const win = new Window({
     show: false,
     width,
     height,
@@ -51,6 +53,15 @@ export const renderPageDetailed: RenderPageDetailed = async (url, width, height,
       if (errors.length < MAX_ERRORS) errors.push(`Renderer process gone: ${details.reason}`)
     })
     await Promise.race([win.loadURL(url), new Promise((_, reject) => setTimeout(() => reject(new Error('The page took over 15 s to load')), LOAD_TIMEOUT))])
+    return await use(win, errors)
+  } finally {
+    if (!win.isDestroyed()) win.destroy()
+  }
+}
+
+export const renderPageDetailed: RenderPageDetailed = async (url, width, height, opts = {}) => {
+  const settleMs = Math.max(100, Math.min(6000, Math.round(opts.settleMs ?? SETTLE_MS)))
+  return withPage(url, width, height, async (win, errors) => {
     await win.webContents.insertCSS('html{scrollbar-width:none}html::-webkit-scrollbar{display:none}').catch(warned('hiding the scrollbars'))
     await new Promise((r) => setTimeout(r, settleMs))
     if (opts.click?.trim()) {
@@ -65,9 +76,41 @@ export const renderPageDetailed: RenderPageDetailed = async (url, width, height,
       .catch(warned('waiting for the swatch to paint'))
     const img = await win.webContents.capturePage({ x: 0, y: 0, width, height })
     return { png: img.toPNG(), errors }
-  } finally {
-    if (!win.isDestroyed()) win.destroy()
-  }
+  })
+}
+
+export const walkPage: WalkPage = (url, opts) =>
+  withPage(url, 1280, 720, async (win, errors) => {
+    const seconds = Math.max(3, Math.min(60, opts.seconds ?? 20))
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('The page stopped responding during the walk')), (seconds + 40) * 1000)
+      win.webContents.once('render-process-gone', () => reject(new Error('The page crashed during the walk')))
+    })
+    try {
+      return { run: await Promise.race([walkIn(win, opts), late]), errors }
+    } finally {
+      clearTimeout(timer)
+    }
+  })
+
+export async function rasterizeSvg(svg: string, size: number): Promise<Buffer> {
+  const source = JSON.stringify(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`)
+  return withPage('data:text/html,<!doctype html>', 64, 64, async (win) => {
+    const url = (await win.webContents.executeJavaScript(`(async () => {
+      const img = new Image();
+      img.src = ${source};
+      await img.decode();
+      const w = img.naturalWidth || 1, h = img.naturalHeight || 1, k = ${Math.round(size)} / Math.max(w, h);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k));
+      c.height = Math.max(1, Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL('image/png');
+    })().catch(() => '')`)) as string
+    if (!url) throw new Error('The SVG could not be drawn. Check that it is valid and has a width and height or a viewBox.')
+    return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+  })
 }
 
 export const renderPage: RenderPage = async (url, width, height) => {

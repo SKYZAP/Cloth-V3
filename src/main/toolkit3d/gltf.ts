@@ -7,7 +7,7 @@ import { formatBytes, resolveReadTarget, resolveWriteTarget, type ToolkitIoOpts,
 import { decodeImageRgba } from './pbr'
 import { encodePngRgba, resizeRgba } from './png'
 
-function createIo(): NodeIO {
+export function createIo(): NodeIO {
   return new NodeIO().registerExtensions(ALL_EXTENSIONS)
 }
 
@@ -172,7 +172,7 @@ export async function gltfOptimize(
   const doc = await gltfIo.readBinary(new Uint8Array(beforeBuf))
   const beforeStats = collectMeshStats(doc)
 
-  const transforms = [dedup(), prune()]
+  const transforms = [dedup(), prune({ keepAttributes: true })]
   if (args.weld !== false) transforms.push(weld())
   if (args.quantize !== false) transforms.push(quantize())
   await doc.transform(...transforms)

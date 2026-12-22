@@ -35,7 +35,12 @@ describe('Sculta native 3D modeling tools', () => {
       'gltf_inspect',
       'gltf_optimize',
       'gen3d_from_image',
-      'gen_audio_ai'
+      'gen_audio_ai',
+      'texture_generate',
+      'level_layout',
+      'decal_place',
+      'light_bake',
+      'reflection_capture'
     ])
     for (const name of modeling) expect(BUILTIN_NAMES).toContain(name)
 

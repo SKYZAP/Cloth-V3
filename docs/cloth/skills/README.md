@@ -141,7 +141,16 @@ Does the skill load for the right requests?
 
 ## Built-in skills
 
-`BUILTIN_SKILLS` currently holds **`verify-guide`**, **`3d-modeling`**, **`threejs-environments`**, and **`3d-game-toolkit`** (combining Sculta `.glb` props, eroded terrains, Poly Haven CC0 assets, PBR baking, glTF optimization, offline WAV synthesis, Rapier heightfields, and `look_at_swatch`).
+`BUILTIN_SKILLS` currently holds **`verify-guide`**, **`3d-modeling`**, **`threejs-environments`**, **`3d-webgl-environments`**, and **`3d-game-toolkit`** (combining Sculta `.glb` props, eroded terrains, Poly Haven CC0 assets, PBR baking, glTF optimization, offline WAV synthesis, Rapier heightfields, and `look_at_swatch`).
+
+`threejs-environments` builds interiors with the toolkit (`texture_generate`, `level_layout`, `decal_place`,
+`light_bake`, `reflection_capture`, `walk_test`; see [3D toolkit](../3d-toolkit/README.md)). For rooms a page makes at
+run time it has `createLightBake`, a drop-in recipe that path-traces ceiling panels and their bounces on the GPU. Its analytical GI (`applyMacroRealism`) ignores walls, so it is
+the fallback for outdoor, curved or moving geometry.
+
+`3d-webgl-environments` (`src/main/skills/webgl-environments.ts`) is the whole workflow for a walkable interior in raw
+WebGL 2 with no engine or asset files: references, seeded floor plan, shapes, textures, baked light, camera look,
+movement, sound and testing. Its code blocks join, in order, into one working page.
 
 `seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
 deletes or edits stays that way. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).

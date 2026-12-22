@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { BUILTIN_NAMES } from '../src/main/agent/tools'
 import { BUILTIN_SKILLS, seedBuiltinSkills } from '../src/main/skills/builtin'
 
 function fakes(existing: string[] = [], seeded: string[] = []) {
@@ -56,6 +57,50 @@ describe('built-in skills', () => {
     expect(env.description).toContain('look_at_swatch')
     for (const part of ['look_at_swatch', 'GTAOPass', 'heightToNormalCanvas', 'createWorldUVBox', 'applyMacroRealism']) {
       expect(env.body).toContain(part)
+    }
+  })
+
+  it('names only tools Cloth has in the interior pipeline', () => {
+    for (const name of ['threejs-environments', '3d-game-toolkit']) {
+      const body = BUILTIN_SKILLS.find((s) => s.name === name)!.body
+      for (const tool of ['texture_generate', 'level_layout', 'decal_place', 'light_bake', 'reflection_capture', 'walk_test']) {
+        expect(BUILTIN_NAMES).toContain(tool)
+        expect(body).toContain(tool)
+      }
+    }
+  })
+
+  it('ships a light-baking recipe whose code survives the skill text intact', () => {
+    const env = BUILTIN_SKILLS.find((s) => s.name === 'threejs-environments')!
+    const blocks = [...env.body.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1])
+    const recipe = blocks.find((b) => b.includes('function createLightBake('))!
+    const createLightBake = new Function('THREE', `${recipe}\nreturn createLightBake`)({})
+    expect(createLightBake).toBeTypeOf('function')
+    const tooSmall = { capabilities: { maxTextureSize: 16 } }
+    const boxes = [{ min: [0, 0, 0], max: [9, 1, 9], albedo: [0.5, 0.5, 0.5] }]
+    expect(() => createLightBake(tooSmall, { boxes, lights: [] })).toThrow('raise texel')
+  })
+
+  it('ships a raw WebGL workflow whose code parses and whose floor plan reaches every room', () => {
+    const webgl = BUILTIN_SKILLS.find((s) => s.name === '3d-webgl-environments')!
+    const blocks = [...webgl.body.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1])
+    expect(() => new Function(blocks.join('\n'))).not.toThrow()
+    const plan = new Function('document', 'location', `${blocks[0]}\nreturn { map, N }`)
+    for (const seed of [1, 7, 42, 90417, 123456]) {
+      const { map, N } = plan({}, { search: `?seed=${seed}` }) as { map: Uint8Array; N: number }
+      const walkable = (i: number): boolean => map[i] === 0 || map[i] === 2
+      const start = map.indexOf(0)
+      const seen = new Set([start])
+      const queue = [start]
+      for (let i = queue.pop(); i !== undefined; i = queue.pop()) {
+        const [x, z] = [i % N, Math.floor(i / N)]
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const next = ((z + dz + N) % N) * N + ((x + dx + N) % N)
+          if (walkable(next) && !seen.has(next)) queue.push(next), seen.add(next)
+        }
+      }
+      expect(seen.size).toBe([...map.keys()].filter(walkable).length)
+      expect(map.includes(1)).toBe(true)
     }
   })
 })

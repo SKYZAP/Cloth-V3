@@ -21,6 +21,8 @@ export interface ToolkitIoOpts {
   includeImages: boolean
   sessionKey?: string
   onFile?: (abs: string) => void
+  rasterizeSvg?: (svg: string, size: number) => Promise<Buffer>
+  signal?: AbortSignal
 }
 
 export interface ResolvedTarget {

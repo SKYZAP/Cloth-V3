@@ -303,7 +303,7 @@ export function SwatchViewer({
             key={`${swatch.id}:${activeVersion}:${iframeUrl}:${reload}`}
             src={iframeUrl}
             title={swatch.title}
-            sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+            sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"
             className="h-full w-full border-0"
           />
         ) : (

@@ -1,12 +1,13 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { PhotonImage } from '@silvia-odwyer/photon-node'
-import { resolveReadTarget, resolveWriteTarget, type ToolkitIoOpts, type ToolkitToolOutput } from './io'
+import { resolveReadTarget, resolveWriteTarget, type ResolvedTarget, type ToolkitImage, type ToolkitIoOpts, type ToolkitToolOutput } from './io'
 import { decodePngRgba, encodePngRgba, isPng, resizeRgba } from './png'
 
 export interface PbrBakeArgs {
   source: string
   outDir: string
+  height?: string
   seamless?: boolean
   normalStrength?: number
   roughnessMin?: number
@@ -148,14 +149,84 @@ function blitQuad(dst: Uint8Array, dstW: number, src: Uint8Array, tileW: number,
   }
 }
 
-export async function pbrBake(args: PbrBakeArgs, io: ToolkitIoOpts): Promise<ToolkitToolOutput> {
-  const srcTarget = await resolveReadTarget(args.source, io.workspace, io.extraRoots)
-  const outTarget = await resolveWriteTarget(args.outDir, io)
-  await mkdir(outTarget.absPath, { recursive: true })
+export interface PbrSet {
+  width: number
+  height: number
+  albedo: Uint8Array
+  heightMap: Float32Array
+  roughness: Uint8Array
+  metallic: number
+  normalStrength: number
+}
 
-  const rawBuf = await readFile(srcTarget.absPath)
-  const decoded = decodeImageRgba(rawBuf)
+export async function writePbrSet(out: ResolvedTarget, set: PbrSet, io: ToolkitIoOpts): Promise<{ images: ToolkitImage[]; files: string[] }> {
+  const { width, height, albedo, heightMap, roughness } = set
+  await mkdir(out.absPath, { recursive: true })
+  const count = width * height
+  const heightU8 = new Uint8Array(count)
+  for (let i = 0; i < count; i++) heightU8[i] = Math.round(heightMap[i] * 255)
+  const normalRgba = buildNormalRgba(heightMap, width, height, set.normalStrength)
+  const ao = buildAo(heightMap, width, height)
+  const roughRgba = grayscaleToRgba(roughness, count)
+  const aoRgba = grayscaleToRgba(ao, count)
+
+  const tile = Math.min(256, Math.max(64, Math.min(width, height)))
+  const sheet = new Uint8Array(tile * 2 * tile * 2 * 4)
+  blitQuad(sheet, tile * 2, resizeRgba(albedo, width, height, tile, tile), tile, tile, 0, 0)
+  blitQuad(sheet, tile * 2, resizeRgba(normalRgba, width, height, tile, tile), tile, tile, tile, 0)
+  blitQuad(sheet, tile * 2, resizeRgba(roughRgba, width, height, tile, tile), tile, tile, 0, tile)
+  blitQuad(sheet, tile * 2, resizeRgba(aoRgba, width, height, tile, tile), tile, tile, tile, tile)
+  const previewPng = encodePngRgba(tile * 2, tile * 2, sheet)
+
+  const outputs: Array<[string, Buffer]> = [
+    ['albedo.png', encodePngRgba(width, height, albedo)],
+    ['normal.png', encodePngRgba(width, height, normalRgba)],
+    ['roughness.png', encodePngRgba(width, height, roughRgba)],
+    ['ao.png', encodePngRgba(width, height, aoRgba)],
+    ['height.png', encodePngRgba(width, height, grayscaleToRgba(heightU8, count))],
+    ['orm.png', encodePngRgba(width, height, packOrmRgba(width, height, ao, roughness, set.metallic))],
+    ['preview.png', previewPng]
+  ]
+  const files: string[] = []
+  for (const [name, data] of outputs) {
+    const abs = join(out.absPath, name)
+    await writeFile(abs, data)
+    if (out.inWorkspace) io.onFile?.(abs)
+    files.push(abs)
+  }
+  return { images: io.includeImages ? [{ data: previewPng.toString('base64'), mimeType: 'image/png' }] : [], files }
+}
+
+export function alreadyTiles(rgba: Uint8Array, width: number, height: number): boolean {
+  const step = (a: number, b: number): number => Math.abs(rgba[a] - rgba[b]) + Math.abs(rgba[a + 1] - rgba[b + 1]) + Math.abs(rgba[a + 2] - rgba[b + 2])
+  let seamX = 0
+  let insideX = 0
+  let seamY = 0
+  let insideY = 0
+  for (let y = 0; y < height; y++) {
+    const row = y * width * 4
+    seamX += step(row, row + (width - 1) * 4)
+    for (const f of [0.2, 0.4, 0.6, 0.8]) insideX += step(row + Math.floor(width * f) * 4, row + (Math.floor(width * f) + 1) * 4) / 4
+  }
+  for (let x = 0; x < width; x++) {
+    seamY += step(x * 4, ((height - 1) * width + x) * 4)
+    for (const f of [0.2, 0.4, 0.6, 0.8]) insideY += step((Math.floor(height * f) * width + x) * 4, ((Math.floor(height * f) + 1) * width + x) * 4) / 4
+  }
+  return seamX <= insideX * 1.6 + height * 3 && seamY <= insideY * 1.6 + width * 3
+}
+
+async function readImage(path: string, size: number, io: ToolkitIoOpts): Promise<{ width: number; height: number; data: Uint8Array }> {
+  const target = await resolveReadTarget(path, io.workspace, io.extraRoots)
+  const raw = await readFile(target.absPath)
+  if (extname(target.absPath).toLowerCase() !== '.svg') return decodeImageRgba(raw)
+  if (!io.rasterizeSvg) throw new Error('SVG images can only be read inside the Cloth app. Pass a PNG, JPEG or WebP.')
+  return decodeImageRgba(await io.rasterizeSvg(raw.toString('utf8'), size || 1024))
+}
+
+export async function pbrBake(args: PbrBakeArgs, io: ToolkitIoOpts): Promise<ToolkitToolOutput> {
+  const outTarget = await resolveWriteTarget(args.outDir, io)
   const reqSize = args.size !== undefined ? Math.max(64, Math.min(2048, Math.round(args.size))) : 0
+  const decoded = await readImage(args.source, reqSize, io)
   let width = decoded.width
   let heightPx = decoded.height
   let albedo = decoded.data
@@ -165,8 +236,15 @@ export async function pbrBake(args: PbrBakeArgs, io: ToolkitIoOpts): Promise<Too
     heightPx = reqSize
   }
 
-  const seamless = args.seamless ?? true
+  const seamless = args.seamless ?? !alreadyTiles(albedo, width, heightPx)
   if (seamless) albedo = makeSeamlessRgba(albedo, width, heightPx)
+
+  let relief = albedo
+  if (args.height) {
+    const img = await readImage(args.height, reqSize, io)
+    relief = resizeRgba(img.data, img.width, img.height, width, heightPx)
+    if (seamless) relief = makeSeamlessRgba(relief, width, heightPx)
+  }
 
   const count = width * heightPx
   const heightMap = new Float32Array(count)
@@ -174,21 +252,15 @@ export async function pbrBake(args: PbrBakeArgs, io: ToolkitIoOpts): Promise<Too
   let maxL = 0
   for (let i = 0; i < count; i++) {
     const o = i * 4
-    const lum = (albedo[o] * 0.2126 + albedo[o + 1] * 0.7152 + albedo[o + 2] * 0.0722) / 255
+    const lum = (relief[o] * 0.2126 + relief[o + 1] * 0.7152 + relief[o + 2] * 0.0722) / 255
     heightMap[i] = lum
     if (lum < minL) minL = lum
     if (lum > maxL) maxL = lum
   }
   const span = Math.max(1e-4, maxL - minL)
-  const heightU8 = new Uint8Array(count)
-  for (let i = 0; i < count; i++) {
-    heightMap[i] = (heightMap[i] - minL) / span
-    heightU8[i] = Math.round(heightMap[i] * 255)
-  }
+  for (let i = 0; i < count; i++) heightMap[i] = (heightMap[i] - minL) / span
 
   const normalStrength = Math.max(0.1, Math.min(12, Number(args.normalStrength ?? 2.5)))
-  const normalRgba = buildNormalRgba(heightMap, width, heightPx, normalStrength)
-  const aoU8 = buildAo(heightMap, width, heightPx)
 
   const rMin = Math.max(0, Math.min(1, Number(args.roughnessMin ?? 0.35)))
   const rMax = Math.max(rMin, Math.min(1, Number(args.roughnessMax ?? 0.9)))
@@ -200,44 +272,12 @@ export async function pbrBake(args: PbrBakeArgs, io: ToolkitIoOpts): Promise<Too
   }
 
   const metallic = Math.max(0, Math.min(1, Number(args.metallic ?? 0)))
-  const ormRgba = packOrmRgba(width, heightPx, aoU8, roughU8, metallic)
-  const roughRgba = grayscaleToRgba(roughU8, count)
-  const aoRgba = grayscaleToRgba(aoU8, count)
-  const heightRgba = grayscaleToRgba(heightU8, count)
-
-  const tile = Math.min(256, Math.max(64, Math.min(width, heightPx)))
-  const sheet = new Uint8Array(tile * 2 * tile * 2 * 4)
-  blitQuad(sheet, tile * 2, resizeRgba(albedo, width, heightPx, tile, tile), tile, tile, 0, 0)
-  blitQuad(sheet, tile * 2, resizeRgba(normalRgba, width, heightPx, tile, tile), tile, tile, tile, 0)
-  blitQuad(sheet, tile * 2, resizeRgba(roughRgba, width, heightPx, tile, tile), tile, tile, 0, tile)
-  blitQuad(sheet, tile * 2, resizeRgba(aoRgba, width, heightPx, tile, tile), tile, tile, tile, tile)
-  const previewPng = encodePngRgba(tile * 2, tile * 2, sheet)
-
-  const outputs: Array<[string, Buffer]> = [
-    ['albedo.png', encodePngRgba(width, heightPx, albedo)],
-    ['normal.png', encodePngRgba(width, heightPx, normalRgba)],
-    ['roughness.png', encodePngRgba(width, heightPx, roughRgba)],
-    ['ao.png', encodePngRgba(width, heightPx, aoRgba)],
-    ['height.png', encodePngRgba(width, heightPx, heightRgba)],
-    ['orm.png', encodePngRgba(width, heightPx, ormRgba)],
-    ['preview.png', previewPng]
-  ]
-  const files: string[] = []
-  for (const [name, data] of outputs) {
-    const abs = join(outTarget.absPath, name)
-    await writeFile(abs, data)
-    if (outTarget.inWorkspace) io.onFile?.(abs)
-    files.push(abs)
-  }
+  const set = await writePbrSet(outTarget, { width, height: heightPx, albedo, heightMap, roughness: roughU8, metallic, normalStrength }, io)
 
   const text = [
-    `OK baked ${width}x${heightPx} PBR texture set in '${outTarget.displayPath}' (seamless=${seamless}, normalStrength=${normalStrength}, rough=${rMin}..${rMax}, metallic=${metallic})`,
+    `OK baked ${width}x${heightPx} PBR texture set in '${outTarget.displayPath}' (seamless=${seamless}${args.seamless === undefined && !seamless ? ' because it already tiles' : ''}, height from ${args.height ? `'${args.height}'` : 'brightness'}, normalStrength=${normalStrength}, rough=${rMin}..${rMax}, metallic=${metallic})`,
     'Files: albedo.png, normal.png, roughness.png, ao.png, height.png, orm.png (R=AO G=Rough B=Metal), preview.png (2x2 Albedo|Normal / Rough|AO)'
   ].join('\n')
 
-  return {
-    text,
-    images: io.includeImages ? [{ data: previewPng.toString('base64'), mimeType: 'image/png' }] : [],
-    files
-  }
+  return { text, images: set.images, files: set.files }
 }
