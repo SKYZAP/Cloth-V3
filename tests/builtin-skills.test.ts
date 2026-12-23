@@ -103,4 +103,31 @@ describe('built-in skills', () => {
       expect(map.includes(1)).toBe(true)
     }
   })
+
+  it('floods the WebGL floor plan only when asked, and never next to a wall', () => {
+    const webgl = BUILTIN_SKILLS.find((s) => s.name === '3d-webgl-environments')!
+    const block = webgl.body.match(/```js\n([\s\S]*?)```/)![1]
+    const plan = new Function('document', 'location', `${block}\nreturn { map, pool, N }`)
+    const at = (search: string) => plan({}, { search }) as { map: Uint8Array; pool: Uint8Array; N: number }
+    expect(at('?seed=7').pool.some(Boolean)).toBe(false)
+    for (const seed of [1, 7, 42, 90417]) {
+      const { map, pool, N } = at(`?seed=${seed}&water=0.3`)
+      expect(map).toEqual(at(`?seed=${seed}`).map)
+      expect(pool.some(Boolean)).toBe(true)
+      const walls = [...pool.keys()].filter((i) => pool[i]).flatMap((i) => [-1, 0, 1].flatMap((dz) => [-1, 0, 1].map((dx) => map[((Math.floor(i / N) + dz + N) % N) * N + (((i % N) + dx + N) % N)])))
+      expect(walls.every((cell) => cell === 0)).toBe(true)
+    }
+  })
+
+  it('gives the WebGL workflow live ray tracing presets that the address can override', () => {
+    const webgl = BUILTIN_SKILLS.find((s) => s.name === '3d-webgl-environments')!
+    const block = [...webgl.body.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('const LIVE ='))!
+    const settings = new Function('Q', `${block.slice(0, block.indexOf('const SCENE_V'))}\nreturn LIVE`)
+    const live = (query: string) => settings(new URLSearchParams(query))
+    expect(live('')).toBeUndefined()
+    expect(live('rays=low').steps).toBe(0)
+    expect(live('rays=high').bounces).toBeGreaterThan(live('rays=low').bounces)
+    expect(live('rays=medium&keep=12&fog=0')).toEqual({ ...live('rays=medium'), keep: 12, fog: 0 })
+    expect(live('rays=medium&bounces=0').bounces).toBe(1)
+  })
 })

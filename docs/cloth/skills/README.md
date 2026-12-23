@@ -151,6 +151,9 @@ the fallback for outdoor, curved or moving geometry.
 `3d-webgl-environments` (`src/main/skills/webgl-environments.ts`) is the whole workflow for a walkable interior in raw
 WebGL 2 with no engine or asset files: references, seeded floor plan, shapes, textures, baked light, camera look,
 movement, sound and testing. Its code blocks join, in order, into one working page.
+Two parts are off until asked for. Live ray tracing (`LIVE` presets `low`, `medium`, `high`, or `?rays=`) traces lamp
+shadows, bounces, the flashlight and mist every frame, and comes with a table from visible defect to setting. Water
+(`?water=` for the share of flooded bays, look in `WATER`) traces one mirrored and one bent ray per pixel.
 
 `seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
 deletes or edits stays that way. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).
