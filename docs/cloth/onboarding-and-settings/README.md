@@ -141,10 +141,12 @@ boards and buttons outside a chat have nobody to ask. The local network is never
 - **Move to a new computer** writes the same file, encrypted with AES-256-GCM and a key made from the password with
   scrypt. The password can't be recovered.
 - **Left out:** API keys and tokens, downloaded models and engines, checkpoints and project folders. Text pasted
-  into a chat stays in it.
+  into a chat stays in it. Files whose names don't work on Windows (`notes: draft.md`, `nul.txt`, or two names that
+  differ only in capitals) are left out too, and the page names them.
 - **Restore** reads and checks the whole file in a separate folder first. Then Cloth restarts and swaps the data in
   before anything opens it. A journal records the swap: if it fails, or the computer stops halfway, the next start
-  finishes it or puts everything back. This computer's own keys stay for providers with the same id and address.
+  finishes it or puts everything back. A file another program holds, such as antivirus on Windows, is tried again for
+  about 1.5 seconds first. This computer's own keys stay for providers with the same id and address.
 - The data from before the restore is kept, and **Go back** returns to it.
 
 None of this can be called from a paired phone.

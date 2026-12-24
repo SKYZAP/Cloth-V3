@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { backup as copyDatabase, DatabaseSync } from 'node:sqlite'
 import type { BackupPreview, BackupStatus } from '@shared/types'
 import { jsonOrNull, warnedSync } from '@shared/failures'
-import { backupHeader, DAMAGED, filesUnder, readBackupFile, writeBackupFile, type PackedFile } from './backup-file'
+import { backupHeader, DAMAGED, filesUnder, portableFiles, readBackupFile, writeBackupFile, type PackedFile } from './backup-file'
 import { keepKeysOfThisComputer, removeFileSecrets, removeSecrets } from './backup-secrets'
 import { stripJsonComments } from './config-files'
 import { newId, type Ctx } from './context'
@@ -21,6 +21,11 @@ const LAST_KV = 'backup.last'
 const SPARE_BYTES = 200 * 1024 * 1024
 
 type Counts = Omit<BackupPreview, 'path' | 'createdAt' | 'appVersion' | 'locked' | 'bytes'>
+
+interface Written {
+  bytes: number
+  leftOut: string[]
+}
 
 interface Opened {
   dir: string
@@ -76,14 +81,14 @@ export class BackupService {
     const now = new Date()
     const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`
     const path = join(this.folder, `Cloth ${stamp}.${BACKUP_EXTENSION}`)
-    const bytes = await this.write(path)
-    this.ctx.kv.set(LAST_KV, { path, at: now.getTime(), bytes })
+    const made = await this.write(path)
+    this.ctx.kv.set(LAST_KV, { path, at: now.getTime(), ...made })
     return this.status()
   }
 
-  async createLocked(path: string, password: string): Promise<{ path: string; bytes: number }> {
+  async createLocked(path: string, password: string): Promise<{ path: string } & Written> {
     if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters.`)
-    return { path, bytes: await this.write(path, password) }
+    return { path, ...(await this.write(path, password)) }
   }
 
   async isLocked(path: string): Promise<boolean> {
@@ -151,7 +156,7 @@ export class BackupService {
     })
   }
 
-  private async write(path: string, password?: string): Promise<number> {
+  private async write(path: string, password?: string): Promise<Written> {
     return this.alone(async () => {
       const root = join(this.ctx.dataDir, RESTORE_DIR)
       mkdirSync(root, { recursive: true })
@@ -171,7 +176,9 @@ export class BackupService {
         for (const d of CONFIG_DIRS) files.push(...(await filesUnder(join(this.ctx.configDir, d), `config/${d}`)))
         const skills = await filesUnder(this.ctx.skillsDir, 'skills', skipInSkills)
         files.push(...skills.filter((f) => accepted(f.path)))
-        return await writeBackupFile(path, { password, appVersion: this.appVersion, summary: { version: 1 }, files })
+        const portable = portableFiles(files)
+        const bytes = await writeBackupFile(path, { password, appVersion: this.appVersion, summary: { version: 1 }, files: portable.files })
+        return { bytes, leftOut: portable.leftOut }
       } finally {
         await rm(work, { recursive: true, force: true })
       }

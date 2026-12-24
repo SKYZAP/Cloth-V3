@@ -30,7 +30,9 @@ export function backupApi(s: Services): ClothApi['backup'] {
     createMoveFile: async (password) => {
       if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters.`)
       const path = await saveAs(`Move Cloth.${BACKUP_EXTENSION}`, 'Move Cloth to a new computer', FILTER)
-      return path ? (await backups().createLocked(path, password)).path : null
+      if (!path) return null
+      const { leftOut } = await backups().createLocked(path, password)
+      return { path, leftOut }
     },
     pick: async () => {
       const win = BrowserWindow.getFocusedWindow()

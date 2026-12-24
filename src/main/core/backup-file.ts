@@ -1,9 +1,10 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from 'node:crypto'
-import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, rm, type FileHandle } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { absent } from '@shared/failures'
 import { createGunzip, createGzip } from 'node:zlib'
+import { renameSoon } from './rename'
 
 const MAGIC = Buffer.from('CLOTHBAK1\n')
 const FRAME = 1024 * 1024
@@ -182,7 +183,7 @@ export async function writeBackupFile(target: string, opts: { password?: string;
     } finally {
       await out.close()
     }
-    await rename(partial, target)
+    await renameSoon(partial, target)
     return bytes
   } catch (err) {
     await rm(partial, { force: true })
@@ -283,6 +284,21 @@ class Bytes {
 export function safePath(path: unknown): path is string {
   if (typeof path !== 'string' || !path || path.length > 1024) return false
   return path.split('/').every((part) => part && part !== '.' && part !== '..' && !/[\\:\0<>"|?*]/.test(part) && !/[. ]$/.test(part))
+}
+
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i
+
+export function portableFiles(files: PackedFile[]): { files: PackedFile[]; leftOut: string[] } {
+  const seen = new Set<string>()
+  const leftOut: string[] = []
+  const kept = files.filter((f) => {
+    const key = f.path.normalize('NFC').toLowerCase()
+    const fits = safePath(f.path) && !f.path.split('/').some((part) => WINDOWS_DEVICE.test(part)) && !seen.has(key)
+    seen.add(key)
+    if (!fits) leftOut.push(f.path)
+    return fits
+  })
+  return { files: kept, leftOut }
 }
 
 export async function readBackupFile(

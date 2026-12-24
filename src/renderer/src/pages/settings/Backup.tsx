@@ -12,6 +12,8 @@ import { whenText } from './when'
 
 const MIN_PASSWORD = 8
 
+const leftOutText = (files: string[]) => `${plural(files.length, 'file')} left out, because the name doesn’t work on every computer: ${files.slice(0, 3).map((f) => f.split('/').pop()).join(', ')}${files.length > 3 ? ' and more' : ''}`
+
 export function BackupSection() {
   const { data: status, setData, error, reload } = useAsync(() => api.backup.status(), [])
   const [busy, setBusy] = useState(false)
@@ -46,6 +48,7 @@ export function BackupSection() {
           </Button>
         </div>
       )}
+      {!!status?.last?.leftOut?.length && <p className="mb-3 rounded-lg border border-line bg-panel px-3 py-2 text-caption text-muted">Last backup: {leftOutText(status.last.leftOut)}. Rename and back up again to include them.</p>}
       <Group note={status ? `Backups are saved in ${status.folder}. Downloaded models and your project folders aren’t included.` : undefined}>
         <Row label="Back up Cloth" hint={`Chats, agents, skills, memories and automations. ${status?.last ? `Last backup ${whenText(status.last.at)}, ${bytes(status.last.bytes)}` : 'No backup yet'}`}>
           <div className="flex gap-2">
@@ -82,10 +85,10 @@ function MoveDialog({ onClose }: { onClose(): void }) {
     setTried(true)
     if (short || differs || busy) return
     setBusy(true)
-    const path = await attempt(() => api.backup.createMoveFile(password))
+    const made = await attempt(() => api.backup.createMoveFile(password))
     setBusy(false)
-    if (!path) return
-    useApp.getState().toast(`Saved ${path}`, 'ok')
+    if (!made) return
+    useApp.getState().toast(made.leftOut.length ? `Saved ${made.path}. ${leftOutText(made.leftOut)}` : `Saved ${made.path}`, 'ok')
     onClose()
   }
 

@@ -1,6 +1,7 @@
 import { errorMessage, warn } from '@shared/failures'
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, openSync, fsyncSync, closeSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, openSync, fsyncSync, closeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { renameWhenFree } from './rename'
 
 const JOURNAL = 'restore-pending.json'
 const FAILED = 'restore-failed.json'
@@ -34,14 +35,14 @@ function writeDurably(path: string, value: unknown): void {
   const fd = openSync(tmp, 'r+')
   fsyncSync(fd)
   closeSync(fd)
-  renameSync(tmp, path)
+  renameWhenFree(tmp, path)
 }
 
 function discard(path: string): void {
   const gone = `${path}.gone`
   if (existsSync(path)) {
     rmSync(gone, { recursive: true, force: true })
-    renameSync(path, gone)
+    renameWhenFree(path, gone)
   }
   rmSync(gone, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
 }
@@ -49,13 +50,13 @@ function discard(path: string): void {
 function move(from: string, to: string): void {
   mkdirSync(dirname(to), { recursive: true })
   try {
-    renameSync(from, to)
+    renameWhenFree(from, to)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
     const part = `${to}.part`
     rmSync(part, { recursive: true, force: true })
     cpSync(from, part, { recursive: true, preserveTimestamps: true })
-    renameSync(part, to)
+    renameWhenFree(part, to)
     discard(from)
   }
 }

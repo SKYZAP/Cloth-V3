@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { BackupService } from '../src/main/core/backup'
-import { backupHeader, DAMAGED, NOT_A_BACKUP, readBackupFile, safePath, writeBackupFile, WRONG_PASSWORD } from '../src/main/core/backup-file'
+import { backupHeader, DAMAGED, NOT_A_BACKUP, portableFiles, readBackupFile, safePath, writeBackupFile, WRONG_PASSWORD } from '../src/main/core/backup-file'
+import { renameSoon, renameWhenFree } from '../src/main/core/rename'
 import { runPendingReset } from '../src/main/core/reset'
 import { finishPendingRestore, scheduleSwap, type SwapItem } from '../src/main/core/restore-swap'
 import { plainSecrets } from '../src/main/core/context'
@@ -183,10 +184,38 @@ describe('a backup', () => {
     expect(busy.services.chat.list()).toHaveLength(40)
   })
 
+  it.skipIf(process.platform === 'win32')('opens again when a skill has file names Windows cannot use, and names what it left out', async () => {
+    const mac = home()
+    mkdirSync(join(mac.dataDir, 'skills', 'trip'), { recursive: true })
+    for (const name of ['SKILL.md', 'nul.txt', 'notes: draft.md']) writeFileSync(join(mac.dataDir, 'skills', 'trip', name), 'x')
+    const { last } = await mac.backups.backUp()
+    expect(last?.leftOut?.toSorted()).toEqual(['skills/trip/notes: draft.md', 'skills/trip/nul.txt'])
+    expect((await mac.backups.check(last?.path ?? '')).preview.skills).toBe(1)
+  })
+
   it('needs a password of at least 8 characters to move', async () => {
     expect(await rejection(from.backups.createLocked(join(from.dataDir, 'x'), 'short'))).toContain('8 characters')
     expect((await backupHeader(locked)).kdf?.N).toBe(2 ** 17)
   })
+})
+
+it('leaves out names Windows cannot use, or that differ only in capitals', () => {
+  const files = ['skills/a/Read.md', 'skills/a/read.md', 'skills/a/console.md', 'skills/a/nul.txt', 'skills/a/b: c.md'].map((path) => ({ path, from: path }))
+  expect(portableFiles(files).leftOut).toEqual(['skills/a/read.md', 'skills/a/nul.txt', 'skills/a/b: c.md'])
+})
+
+it('waits for a file another program is holding, and gives up on any other problem', async () => {
+  const failing = (code: string, times: number) => () => {
+    if (times-- > 0) throw Object.assign(new Error(code), { code })
+  }
+  const later = (code: string, times: number) => {
+    const run = failing(code, times)
+    return async () => run()
+  }
+  expect(() => renameWhenFree('a', 'b', failing('EPERM', 3))).not.toThrow()
+  expect(() => renameWhenFree('a', 'b', failing('ENOENT', 1))).toThrow('ENOENT')
+  await expect(renameSoon('a', 'b', later('EBUSY', 3))).resolves.toBeUndefined()
+  await expect(renameSoon('a', 'b', later('EPERM', 99))).rejects.toThrow('EPERM')
 })
 
 it('refuses paths that leave the restore folder', async () => {

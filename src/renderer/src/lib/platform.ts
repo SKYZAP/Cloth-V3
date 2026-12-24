@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from './api'
 
 export const isMobile = !!window.cloth.remote
+export const buttonsTopRight = !isMobile && window.cloth.platform !== 'darwin'
 
 const wideQuery = window.matchMedia('(min-width: 700px)')
 const subscribeWide = (cb: () => void) => {

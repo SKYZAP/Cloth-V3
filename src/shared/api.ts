@@ -93,7 +93,7 @@ export interface ClothApi {
   backup: {
     status(): Promise<import('./types').BackupStatus>
     backUp(): Promise<import('./types').BackupStatus>
-    createMoveFile(password: string): Promise<string | null>
+    createMoveFile(password: string): Promise<{ path: string; leftOut: string[] } | null>
     pick(): Promise<{ path: string; locked: boolean } | null>
     check(path: string, password?: string): Promise<{ id: string; preview: import('./types').BackupPreview }>
     cancel(id: string): Promise<void>

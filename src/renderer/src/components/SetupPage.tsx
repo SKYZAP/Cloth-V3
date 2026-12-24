@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Check, X } from '@phosphor-icons/react'
 import { useFocusOnOpen } from '@/lib/hooks'
+import { buttonsTopRight } from '@/lib/platform'
 import { Logo } from './Logo'
 
 const STEPS = ['Where Cloth runs', 'Your model', 'First chat']
@@ -34,7 +35,7 @@ export function SetupPage({ step, title, lede, children, footer, onClose }: { st
         <p className="mt-auto text-ui text-muted mobile:hidden">Folders, languages and imports can wait. Cloth asks when it needs them.</p>
       </aside>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <button type="button" aria-label="Close setup" onClick={onClose} className="no-drag absolute right-4 top-4 z-10 grid h-8 w-8 place-items-center rounded-lg text-dim outline-none hover:bg-tint/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line mobile:right-2 mobile:top-2 mobile:h-11 mobile:w-11">
+        <button type="button" aria-label="Close setup" onClick={onClose} className={clsx('no-drag absolute right-4 z-10 grid h-8 w-8 place-items-center rounded-lg text-dim outline-none hover:bg-tint/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line mobile:right-2 mobile:top-2 mobile:h-11 mobile:w-11', buttonsTopRight ? 'top-12' : 'top-4')}>
           <X size={16} />
         </button>
         <div className="min-h-0 flex-1 overflow-y-auto">

@@ -26,7 +26,7 @@ export interface SentSummary {
 
 export interface BackupStatus {
   folder: string
-  last: { path: string; at: number; bytes: number } | null
+  last: { path: string; at: number; bytes: number; leftOut?: string[] } | null
   previous: { at: number } | null
   failure: string | null
 }
