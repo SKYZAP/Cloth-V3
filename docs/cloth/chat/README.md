@@ -440,7 +440,7 @@ Chats with no project show "Chats" as the first part.
 On a phone the header shows the chat's name with where it works under it, such as "cloth-site on your Mac", and the ··· menu
 opens the side panel (Files, changes and more).
 
-On the right (desktop), **Open sidebar / Close sidebar** (⌘⇧D) shows or hides the side panel. The **··· menu**
+At the far right (desktop), **Open sidebar / Close sidebar** (⌘⇧D) shows or hides the side panel. The **··· menu** left of it
 (`HeaderMenu.tsx`) has the rest:
 - Rename, which turns the title into a text box; Write a new title with AI, for a title Cloth or you wrote before;
 - Move to project; Chat setup, which opens the Setup tab; Archive or Unarchive; Delete;

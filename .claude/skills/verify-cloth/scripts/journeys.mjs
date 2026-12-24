@@ -1009,6 +1009,8 @@ const FEATURES = {
         expect(!missing.length, `the chat menu has no ${missing.join(', ')}`)
         const side = (await has('button', 'Open sidebar', { exact: true })) || (await has('button', 'Close sidebar', { exact: true }))
         expect(side, 'no Open sidebar / Close sidebar button')
+        const last = await c.eval(`(() => { const x = (q) => document.querySelector(q).getBoundingClientRect().left; return x('[aria-label="Open sidebar"], [aria-label="Close sidebar"]') > x('[aria-label="Chat actions"]') })()`)
+        expect(last, 'the side panel button is not right of the chat menu')
         await click('button', 'Add files, folders and more')
         await sleep(400)
         const add = await body()

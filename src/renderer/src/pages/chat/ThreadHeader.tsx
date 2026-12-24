@@ -118,14 +118,6 @@ export function ThreadHeader({
             </button>
           </Tooltip>
         )}
-        {!isMobile && (
-          <Tooltip content={panelOpen ? `Close sidebar (${keys})` : gitChanges > 0 ? `Open sidebar (${gitChanges} changed) (${keys})` : `Open sidebar (${keys})`}>
-            <button type="button" onClick={onToggleSidebar} aria-label={panelOpen ? 'Close sidebar' : 'Open sidebar'} aria-pressed={panelOpen} className={clsx(HEADER_BUTTON, 'relative', panelOpen && 'bg-tint/[0.08] text-fg')}>
-              <SidebarSimple size={16} weight={panelOpen ? 'fill' : 'regular'} className="-scale-x-100" />
-              {gitChanges > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />}
-            </button>
-          </Tooltip>
-        )}
         <HeaderMenu
           session={session}
           projects={projects}
@@ -142,6 +134,14 @@ export function ThreadHeader({
             panel: onToggleMobilePanel
           }}
         />
+        {!isMobile && (
+          <Tooltip content={panelOpen ? `Close sidebar (${keys})` : gitChanges > 0 ? `Open sidebar (${gitChanges} changed) (${keys})` : `Open sidebar (${keys})`}>
+            <button type="button" onClick={onToggleSidebar} aria-label={panelOpen ? 'Close sidebar' : 'Open sidebar'} aria-pressed={panelOpen} className={clsx(HEADER_BUTTON, 'relative', panelOpen && 'bg-tint/[0.08] text-fg')}>
+              <SidebarSimple size={16} weight={panelOpen ? 'fill' : 'regular'} className="-scale-x-100" />
+              {gitChanges > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />}
+            </button>
+          </Tooltip>
+        )}
       </div>
     </header>
   )

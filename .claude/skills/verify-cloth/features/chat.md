@@ -14,7 +14,7 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 - `slash` typing `/` opens commands and skills.
 - `composer-menus` Mode (Chat, Plan, Build) and Permissions (Manual, Auto, Private chat) menus open.
 - `plan-ready` (desktop) a plan shows on the message box; View Plan opens it in a window; it folds into the strip; Approve and start switches to Chat.
-- `top-bar` (desktop) the header has `Open sidebar` / `Close sidebar`, and `Chat actions` holds Rename, Move to project, Show overview, Fullscreen and Archive;
+- `top-bar` (desktop) the header has `Open sidebar` / `Close sidebar` at the far right, and `Chat actions` left of it holds Rename, Move to project, Show overview, Fullscreen and Archive;
   `+` in the message box (`Add files, folders and more`) lists Files and images, Folder, Skills and commands, Agents.
 - `pin` (desktop) a chat's menu has Pin; a pinned chat shows under Pinned at the top of the list; Unpin puts it back.
 - `panel-files|terminal|git|agents|documents` side panel tabs (desktop). The sidebar terminal is the only terminal.
