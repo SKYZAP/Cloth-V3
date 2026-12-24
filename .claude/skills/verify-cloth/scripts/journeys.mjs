@@ -1144,6 +1144,7 @@ const FEATURES = {
         await c.waitFor(`(document.querySelector('${strip} [aria-current=step]')?.innerText ?? '').includes('Add the status column')`, { timeout: 40000, what: 'the current task on the strip' })
         const t = await c.text(strip)
         await shot('current-step')
+        expect(/2\/3\s*Add the status column/.test(t), `the strip reads ${t}`)
         expect(!t.includes('Read the orders') && !t.includes('Check the page'), 'the strip names other tasks too')
         await click('button', 'Show the steps')
         await c.waitFor(`['Read the orders', 'Add the status column', 'Check the page'].every((x) => document.querySelector('${strip}').innerText.includes(x))`, { what: 'every task in the details' })

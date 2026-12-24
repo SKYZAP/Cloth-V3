@@ -552,7 +552,7 @@ when the provider answers.
 The strip above the box (`Strip.tsx`, worked out by the pure `buildStrip` in `lib/strip.ts`) says one thing at a time,
 in this order: an approval or question, the running step, a plan or stage waiting for the user, changes
 waiting in a container, how the last run ended, Ready. With a task list it names only the task
-being worked on; the thin green line shows how far along the list is. Its arrow opens the details (`WorkBarBody`: tasks, agents,
+being worked on, with its place in the list in front, such as "3/5 Run the tests". Its arrow opens the details (`WorkBarBody`: tasks, agents,
 stages, cost; or the OpenSpec steps).
 
 A faint glow passes across the strip, behind its text (`StripGlow.tsx`): blue while working, amber while waiting for the

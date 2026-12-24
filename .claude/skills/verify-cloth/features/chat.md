@@ -13,7 +13,7 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 - `persist` the chat is stored on the PC.
 - `slash` typing `/` opens commands and skills.
 - `composer-menus` Mode (Chat, Plan, Build) and Permissions (Manual, Auto, Private chat) menus open.
-- `current-step` (desktop) while a task list runs, the strip names only the current task; `Show the steps` lists them all.
+- `current-step` (desktop) while a task list runs, the strip names only the current task, with its place in front (`2/3`); `Show the steps` lists them all.
 - `plan-ready` (desktop) a plan shows on the message box; View Plan opens it in a window; it folds into the strip; Approve and start switches to Chat.
 - `top-bar` (desktop) the header has `Open sidebar` / `Close sidebar` at the far right, and `Chat actions` left of it holds Rename, Move to project, Show overview, Fullscreen and Archive;
   `+` in the message box (`Add files, folders and more`) lists Files and images, Folder, Skills and commands, Agents.

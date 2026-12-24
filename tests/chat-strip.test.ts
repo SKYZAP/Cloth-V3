@@ -29,10 +29,10 @@ describe('the strip above the message box', () => {
     const strip = buildStrip(input({ running: true, messages }))
     expect(strip.tone).toBe('work')
     expect(strip.steps.map((s) => s.status)).toEqual(['done', 'now', 'next'])
-    expect(strip.progress).toBeCloseTo(1 / 3)
+    expect(strip.progress).toBeNull()
     expect(strip.oneStep).toBe(true)
     const between = [user(), reply([todos('completed', 'completed', 'pending')])]
-    expect(buildStrip(input({ running: true, messages: between, now: 'Reading app.ts' }))).toMatchObject({ title: 'Reading app.ts', detail: '2 of 3', steps: [], progress: 2 / 3 })
+    expect(buildStrip(input({ running: true, messages: between, now: 'Reading app.ts' }))).toMatchObject({ title: 'Reading app.ts', detail: '2 of 3 done', steps: [], progress: null })
     expect(buildStrip(input({ running: true, messages: [user(), reply([{}])], now: 'Reading app.ts' }))).toMatchObject({ title: 'Reading app.ts', steps: [], progress: null })
   })
 

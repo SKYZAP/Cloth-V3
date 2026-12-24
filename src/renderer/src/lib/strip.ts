@@ -141,8 +141,8 @@ export function buildStrip(input: StripInput): Strip {
     const count = bar?.mode === 'todos' ? `${bar.done} of ${bar.total}` : bar ? plural(bar.runCount, 'agent') : ''
     if (steps.length) return base('work', input.now || 'Working', flow || openspec ? [bar?.current ?? '', count].filter(Boolean).join(' · ') : '', { steps, progress: share(steps) })
     const todos = bar?.mode === 'todos' ? todoSteps(bar) : []
-    if (todos.some((s) => s.status === 'now')) return base('work', input.now || 'Working', '', { steps: todos, progress: share(todos), oneStep: true })
-    return base('work', input.now || 'Working', count || lookedAt(list), { progress: share(todos) })
+    if (todos.some((s) => s.status === 'now')) return base('work', input.now || 'Working', '', { steps: todos, oneStep: true })
+    return base('work', input.now || 'Working', todos.length ? `${count} done` : count || lookedAt(list))
   }
 
   if (plan) return base('ask', 'Plan ready', `${plan.title}, ${plural(plan.steps, 'step')}`, { action: 'plan' })

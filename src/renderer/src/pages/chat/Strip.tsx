@@ -34,11 +34,12 @@ function Steps({ steps, live, one }: { steps: StripStep[]; live: boolean; one: b
       {shown.map((s) => (
         <li key={s.key} aria-current={s.status === 'now' ? 'step' : undefined} title={s.text} className={clsx('flex min-w-0 items-center gap-1.5', s.status === 'now' ? 'shrink font-medium text-fg' : s.status === 'done' ? 'shrink-[3] text-muted' : s.you ? 'shrink-[2] text-warn' : 'shrink-[3] text-dim')}>
           <StepIcon step={s} live={live} />
+          {one && <span className="shrink-0 tabular-nums text-muted">{before + 1}/{steps.length}</span>}
           <span className="truncate">{s.text}</span>
           <span className="sr-only">({STATUS_WORD[s.status]})</span>
         </li>
       ))}
-      {isMobile ? steps.length > 1 && <li className="shrink-0 tabular-nums text-dim">{Math.min(before + 1, steps.length)} of {steps.length}</li> : after > 0 && !one && <li className="shrink-0 tabular-nums text-dim">{after} more</li>}
+      {one ? null : isMobile ? steps.length > 1 && <li className="shrink-0 tabular-nums text-dim">{Math.min(before + 1, steps.length)} of {steps.length}</li> : after > 0 && <li className="shrink-0 tabular-nums text-dim">{after} more</li>}
     </ol>
   )
 }
