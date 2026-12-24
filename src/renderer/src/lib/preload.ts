@@ -45,6 +45,10 @@ export const PAGE_EXPORT: Record<Page, string> = {
   settings: 'SettingsPage'
 }
 
+export function isPage(id: string | null): id is Page {
+  return !!id && Object.hasOwn(PAGE_LOADERS, id)
+}
+
 const loaded = new Set<Page>(['chat'])
 const pending = new Map<Page, Promise<void>>()
 const components = new Map<Page, PageComponent>()

@@ -83,7 +83,7 @@ function Popover({ title, options, tabs, tab, onTab, footer, empty, onPick, onCl
   )
 }
 
-const CRUMB = 'flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2 text-left transition-colors hover:bg-white/[0.06] aria-expanded:bg-white/[0.08]'
+const CRUMB = 'flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left outline-none transition-colors hover:bg-tint/[0.06] focus-visible:ring-2 focus-visible:ring-crimson-line aria-expanded:bg-tint/[0.08]'
 
 export function Breadcrumb({
   session,
@@ -115,6 +115,7 @@ export function Breadcrumb({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [session.archivedAt])
+  const mod = !isMobile && window.cloth.platform === 'darwin' ? '⌘' : 'Ctrl+'
   const close = () => setOpen(null)
   const known = new Set(projects.map((p) => p.id))
   const groupOf = (c: ChatSession) => (c.projectId && known.has(c.projectId) ? c.projectId : null)
@@ -132,17 +133,12 @@ export function Breadcrumb({
   const plural = (n: number) => `${n} chat${n === 1 ? '' : 's'}`
 
   return (
-    <div
-      className={clsx(
-        'flex min-w-0 items-center gap-0.5',
-        !isMobile && 'max-w-full rounded-full border border-line-strong bg-elev/80 px-1 py-0.5 backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)]'
-      )}
-    >
+    <div className="flex min-w-0 max-w-full items-center gap-0.5">
       {showProject && (
         <>
           <div className="relative min-w-0 max-w-[40%] shrink">
             <button className={clsx(CRUMB, 'text-ui text-muted hover:text-fg')} aria-haspopup="dialog" aria-expanded={open === 'project'} onClick={() => setOpen((o) => (o === 'project' ? null : 'project'))} title={project?.folder ?? 'Switch project'}>
-              {project ? <FolderSimple size={14} weight="fill" className="shrink-0" style={{ color: project.color }} /> : <ChatCircleDots size={14} className="shrink-0 text-dim" />}
+              {project && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ background: project.color }} />}
               <span className="truncate">{project?.name ?? 'Chats'}</span>
             </button>
             {open === 'project' && (
@@ -164,7 +160,7 @@ export function Breadcrumb({
         </>
       )}
       <div className="relative min-w-0 shrink">
-        <button className={clsx(CRUMB, 'text-body font-semibold tracking-tight text-fg')} aria-haspopup="dialog" aria-expanded={open === 'chat'} onClick={() => (setTab(session.archivedAt ? 'archived' : 'recent'), setOpen((o) => (o === 'chat' ? null : 'chat')))} title={isMobile ? session.title : `${session.title} · switch chat (Ctrl+P)`}>
+        <button className={clsx(CRUMB, 'text-ui font-semibold text-fg')} aria-haspopup="dialog" aria-expanded={open === 'chat'} onClick={() => (setTab(session.archivedAt ? 'archived' : 'recent'), setOpen((o) => (o === 'chat' ? null : 'chat')))} title={isMobile ? session.title : `${session.title} · switch chat (${mod}P)`}>
           <span className="truncate">{session.title}</span>
           <CaretDown size={11} weight="bold" className="shrink-0 text-dim" />
         </button>
@@ -197,7 +193,7 @@ export function Breadcrumb({
             footer={
               <button onClick={() => (close(), onNewChat(project?.id ?? null))} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg">
                 <Plus size={13} weight="bold" className="w-4" /> New chat{project ? ` in ${project.name}` : ''}
-                {!isMobile && <span className="ml-auto font-mono text-micro text-dim">Ctrl+N</span>}
+                {!isMobile && <span className="ml-auto font-mono text-micro text-dim">{mod}N</span>}
               </button>
             }
           />

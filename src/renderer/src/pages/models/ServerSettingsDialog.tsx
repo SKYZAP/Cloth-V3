@@ -5,6 +5,7 @@ import { CaretDown, CaretRight, CloudArrowDown, Play, Stop } from '@phosphor-ico
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Input, Modal } from '@/components/ui'
+import { installLemonade } from './localActions'
 import { BACKEND, FLAVOUR, engineStatus, shortTag } from '../run/Engine'
 import { ProgressBar } from '../run/shared'
 import { EngineDialog } from './EngineDialog'
@@ -51,7 +52,8 @@ export function ServerSettingsDialog({ open, onClose }: { open: boolean; onClose
 
   const runAction = async (key: 'install' | 'start' | 'stop') => {
     setBusy(key)
-    await attempt(() => (key === 'install' ? api.lemonade.install() : key === 'start' ? api.lemonade.start() : api.lemonade.stop()))
+    if (key === 'install') await installLemonade()
+    else await attempt(() => (key === 'start' ? api.lemonade.start() : api.lemonade.stop()))
     await useLemonade.getState().refresh()
     await useApp.getState().loadProviders().catch(warned('loading the providers'))
     setBusy(null)

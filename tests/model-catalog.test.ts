@@ -36,7 +36,7 @@ describe('model catalogue', () => {
     expect(c.output).toBeCloseTo(4.4)
   })
 
-  it('never prices a server on this PC', () => {
+  it('never prices a server on this computer', () => {
     expect(isLocalUrl(local.baseUrl)).toBe(true)
     expect(isLocalUrl('http://192.168.1.20:8000/v1')).toBe(true)
     expect(isLocalUrl(openrouter.baseUrl)).toBe(false)

@@ -14,7 +14,7 @@ The Cloth Android app drives the desktop over the home network or Tailscale.
 | `src/shared/remote-client.ts` | `RemoteClient`: connect (trying several host addresses), handshake, calls, events, ping and pong, reconnect |
 | `src/main/remote/server.ts` | `RemoteHost`: WebSocket server, pairing, devices, dispatch, event broadcast, keep-awake, folder browsing and images for the phone |
 | `src/main/remote/cipher.ts` | `nodeSessionCipher`: the desktop side of the session key |
-| `src/renderer/src/mobile/*` | Phone entry: `install.ts` (installs the bridge first), `bridge.ts` (`window.cloth` over `RemoteClient`, pairing storage, desktop-only replacements), `Connect.tsx` (scan or paste a pairing code), `Hosts.tsx`, `Shell.tsx` (phone layout), `native.ts` (Capacitor plugins) |
+| `src/renderer/src/mobile/*` | Phone entry: `install.ts` (installs the bridge first), `bridge.ts` (`window.cloth` over `RemoteClient`, pairing storage, desktop-only replacements), `compat.ts` (gaps between versions), `Connect.tsx` (scan or paste a pairing code), `Hosts.tsx`, `Shell.tsx` (phone layout), `Inbox.tsx`, `Changes.tsx`, `Models.tsx`, `MoreSheet.tsx`, `native.ts` (Capacitor plugins) |
 | `capacitor.config.ts`, `vite.mobile.config.ts`, `mobile/`, `scripts/mobile-apk.mjs` | Android project and build (`npm run mobile:apk`) |
 | `src/renderer/src/pages/PhoneSettings.tsx` | Settings › Phone: enable, port, pair (QR), devices, keep-awake |
 
@@ -101,7 +101,43 @@ everything else live.
 - **phone layout:** `isMobile` switches components to sheets, a single side-panel tab, bigger targets, and so on;
 - **Capacitor plugins:** App, Browser, Device, Filesystem, Keyboard, Preferences, Share, StatusBar, ML Kit barcode
   scanning;
-- system bars are styled to match the theme.
+- system bars follow the light or dark theme.
+
+### Tabs and Back
+
+- The tabs are **Inbox**, Chats, Boards and More. From 700 px wide (an unfolded Fold) a rail replaces them, with the
+  Inbox first and then every page.
+- The More sheet holds the rest of `PAGE_NAV` (Automations, Models, Library, Extensions, Settings) and the paired
+  computers.
+- The app opens on the Inbox the first time, then on the tab used last (`cloth.phone.tab`).
+- Android Back closes the top sheet or open item, then goes to the Inbox, then leaves the app.
+
+### Inbox
+
+- **Approvals** show every risk (`approval.risks`) above the buttons. A desktop that only sends the single `risk`
+  text shows that one. Allow and Deny work in one tap; See details has the full command or the diff, a reason to send
+  with a denial, and the choice to stop asking. If Cloth found a safe part, it can be run on its own.
+- **Questions** show their choices as buttons, a box for another answer, and Skip.
+- Answers use `chat.resolveApproval` and `chat.answerQuestion`, as the desktop does. An item answered anywhere else
+  leaves the list by its `approval-done` or `question-done` event; if the tap was already on its way, the phone says
+  it was already answered. For 450 ms after an item leaves, taps are ignored, so the next one can't be answered by
+  mistake. The buttons are off while the phone is not connected.
+- Below: board tickets that need you, automations that were missed (Run now or Skip), are running, ran today or
+  failed earlier, and the chat open on the desktop.
+
+### Changes and models
+
+- `PhoneChangedFiles` shows the files a reply changed, a review sheet with each diff, and Undo all, which asks first
+  and undoes the newest edit first.
+- Models has one header row and three tabs: On your Mac (or PC), All and Test. The first is a phone screen: loaded
+  models with Unload and Options, then the others with Load, then the ones chats can't use, folded away. Load uses
+  the options saved for that model. Server, log and advanced opens the desktop page. All and Test are the desktop
+  pages; Test switches between Compare models and Test sets.
+
+### Different versions
+
+The phone and the desktop can be on different versions. `compat.ts` fills settings and lists that an older desktop
+doesn't send, and a call it doesn't have says to update Cloth there.
 
 ## Development
 
@@ -112,4 +148,5 @@ everything else live.
 
 ## Tests
 
+`phone` (`tests/phone.test.ts`): risks, answered items, run groups, changed files, model groups, version gaps.
 `remote` (`tests/remote.test.ts`): pairing, handshake, encryption, replay and tamper rejection, the allowlist.

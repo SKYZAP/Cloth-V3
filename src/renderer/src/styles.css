@@ -33,6 +33,8 @@
   --color-elev: #1c1c20;
   --color-elev-2: #242429;
   --color-hover: #2a2a30;
+  /* Hover and selected washes: white on dark, black on light. Use it with an opacity: bg-tint/[0.06]. */
+  --color-tint: #ffffff;
   --color-line: rgb(255 255 255 / 0.09);
   --color-line-strong: rgb(255 255 255 / 0.16);
   --color-fg: #f2f2f5;
@@ -41,6 +43,8 @@
 
   --color-crimson: #cf2845;
   --color-crimson-hi: #e03a56;
+  /* Crimson words and links (text-crimson-hi): a step lighter than the crimson-hi fill, which is under 4.5:1 as text. */
+  --text-color-crimson-hi: #f0667d;
   --color-crimson-lo: #97182f;
   --color-crimson-soft: rgb(207 40 69 / 0.12);
   --color-crimson-line: rgb(207 40 69 / 0.35);
@@ -89,7 +93,7 @@
   --color-agent: #9fdbf4;
   --color-agent-dot: #70ccee;
   --color-agent-soft: rgb(112 204 238 / 0.15);
-  /* Spec → Ship: the workflow mode chip, its stage meter and stage dividers. */
+  /* Build mode: the workflow mode chip, its stage meter and stage dividers. */
   --color-mode: #dac1f8;
   --color-mode-soft: rgb(218 193 248 / 0.10);
   --color-mode-line: rgb(218 193 248 / 0.35);
@@ -97,6 +101,44 @@
   --color-ospec: #7dd3c0;
   --color-ospec-soft: rgb(125 211 192 / 0.10);
   --color-ospec-line: rgb(125 211 192 / 0.35);
+
+  /* Reply text, code blocks and code colours (lib/syntax.tsx and the editor). */
+  --color-prose: #e6e6ea;
+  --color-code: #101014;
+  --color-syntax-string: #9fd4a4;
+  --color-syntax-number: #e0a43a;
+  --color-syntax-keyword: #eb6f84;
+  --color-syntax-type: #8cb4f8;
+  --color-selection: rgb(207 40 69 / 0.35);
+  --color-scrollbar: #36363c;
+  --color-shine: #ffffff;
+  --color-edge: rgb(255 255 255 / 0.05);
+  --color-shadow: rgb(0 0 0 / 0.65);
+  --color-glass: rgb(20 20 23 / 0.94);
+  /* The hours heatmap: one hue, faint to strong. */
+  --color-heat-1: #3a1d25;
+  --color-heat-2: #5a1f2c;
+  --color-heat-3: #7a2436;
+  --color-heat-4: #a82d45;
+  --color-heat-5: #d93a52;
+  --color-heat-6: #ec6d80;
+  /* The terminal's 16 colours (pages/chat/Terminals.tsx). */
+  --color-term-black: #26262b;
+  --color-term-black-hi: #8b8b96;
+  --color-term-red: #ef5d73;
+  --color-term-red-hi: #ff7a8e;
+  --color-term-green: #5ccb89;
+  --color-term-green-hi: #5fd497;
+  --color-term-yellow: #e0a43a;
+  --color-term-yellow-hi: #f2c066;
+  --color-term-blue: #6cb2ec;
+  --color-term-blue-hi: #8fb5ff;
+  --color-term-magenta: #c9a3f5;
+  --color-term-magenta-hi: #d8a8ff;
+  --color-term-cyan: #4fc1c9;
+  --color-term-cyan-hi: #7ddde3;
+  --color-term-white: #c9c9d1;
+  --color-term-white-hi: #ffffff;
 }
 
 /* Base rules live in the base layer so Tailwind utilities (outline-none, [scrollbar-width:none], …)
@@ -117,6 +159,95 @@
     color-scheme: dark;
     /* The chat column (messages and message box): wider as the window grows, still capped by the space beside the panels. */
     --chat-col: 720px;
+  }
+  /* Light theme: the same roles stepped for white. Every text colour is at least 4.5:1 on bg and panel. */
+  :root[data-theme='light'] {
+    color-scheme: light;
+    --color-shell: #e9e9ed;
+    --color-bg: #ffffff;
+    --color-panel: #f6f6f8;
+    --color-card: #ffffff;
+    --color-elev: #f6f6f8;
+    --color-elev-2: #ececf0;
+    --color-hover: #e4e4e9;
+    --color-tint: #17171b;
+    --color-line: rgb(23 23 27 / 0.12);
+    --color-line-strong: rgb(23 23 27 / 0.24);
+    --color-fg: #17171b;
+    --color-muted: #565662;
+    --color-dim: #666672;
+    --color-crimson-text: #a51d36;
+    --color-crimson-hi: #b8213c;
+    --text-color-crimson-hi: #b8213c;
+    --color-danger: #b8213c;
+    --color-danger-hi: #97182f;
+    --color-cancel: #666672;
+    --color-cancel-text: #565662;
+    --color-ok: #1b7f4b;
+    --color-warn: #8a5800;
+    --color-info: #1c659f;
+    --color-skill: #6338a6;
+    --color-skill-dot: #7d4fc4;
+    --color-agent: #0f6385;
+    --color-agent-dot: #1a7ba3;
+    --color-mode: #6338a6;
+    --color-mode-soft: rgb(99 56 166 / 0.10);
+    --color-mode-line: rgb(99 56 166 / 0.35);
+    --color-ospec: #0f6b5b;
+    --color-ospec-soft: rgb(15 107 91 / 0.10);
+    --color-ospec-line: rgb(15 107 91 / 0.35);
+    --color-crimson-soft: rgb(207 40 69 / 0.08);
+    --color-crimson-line: rgb(207 40 69 / 0.4);
+    --color-danger-lo: #97182f;
+    --color-danger-soft: rgb(184 33 60 / 0.08);
+    --color-danger-line: rgb(184 33 60 / 0.4);
+    --color-skill-soft: rgb(99 56 166 / 0.10);
+    --color-agent-soft: rgb(15 99 133 / 0.10);
+    --color-series-1: #c42b47;
+    --color-series-2: #2a70bd;
+    --color-series-3: #14806b;
+    --color-series-4: #a36a0c;
+    --color-series-5: #b0457a;
+    --color-series-6: #3f8026;
+    --color-series-7: #7452c8;
+    --color-series-8: #9c4e1e;
+    --color-series-other: #7c7c88;
+    --color-series-input: #7fb0e3;
+    --color-series-output: #1f5f9f;
+    --color-prose: #26262c;
+    --color-code: #f3f3f6;
+    --color-syntax-string: #1b6e3c;
+    --color-syntax-number: #8a5000;
+    --color-syntax-keyword: #a51d36;
+    --color-syntax-type: #1f56b0;
+    --color-selection: rgb(207 40 69 / 0.2);
+    --color-scrollbar: #b9b9c3;
+    --color-shine: #17171b;
+    --color-edge: rgb(255 255 255 / 0.7);
+    --color-shadow: rgb(23 23 27 / 0.18);
+    --color-glass: rgb(255 255 255 / 0.96);
+    --color-heat-1: #fae3e7;
+    --color-heat-2: #f3bfc8;
+    --color-heat-3: #e88f9f;
+    --color-heat-4: #d95c72;
+    --color-heat-5: #bd2c47;
+    --color-heat-6: #86152a;
+    --color-term-black: #17171b;
+    --color-term-black-hi: #666672;
+    --color-term-red: #b8213c;
+    --color-term-red-hi: #a51d36;
+    --color-term-green: #1b7443;
+    --color-term-green-hi: #17653a;
+    --color-term-yellow: #855400;
+    --color-term-yellow-hi: #744900;
+    --color-term-blue: #1c659f;
+    --color-term-blue-hi: #1f56b0;
+    --color-term-magenta: #6338a6;
+    --color-term-magenta-hi: #7a35b0;
+    --color-term-cyan: #0c6a72;
+    --color-term-cyan-hi: #0a5c63;
+    --color-term-white: #565662;
+    --color-term-white-hi: #17171b;
   }
   @media (min-width: 1440px) {
     :root {
@@ -164,12 +295,12 @@
   }
 
   ::selection {
-    background: rgb(207 40 69 / 0.35);
+    background: var(--color-selection);
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #36363c transparent;
+    scrollbar-color: var(--color-scrollbar) transparent;
   }
 
   .drag {
@@ -203,7 +334,7 @@
 .prose-cloth {
   font-size: 14.5px;
   line-height: 1.75;
-  color: #e6e6ea;
+  color: var(--color-prose);
   overflow-wrap: anywhere;
 }
 .prose-cloth > :first-child {
@@ -249,7 +380,7 @@
   margin-top: 0.2em;
 }
 .prose-cloth a {
-  color: var(--color-crimson-hi);
+  color: var(--text-color-crimson-hi);
   text-decoration: underline;
   text-decoration-color: var(--color-crimson-line);
   text-underline-offset: 2px;
@@ -292,7 +423,7 @@
   font-size: 0.92em;
 }
 .prose-cloth pre {
-  background: #101014;
+  background: var(--color-code);
   border: 1px solid var(--color-line);
   border-radius: 8px;
   padding: 12px 14px;
@@ -421,13 +552,13 @@
 
 /* ── Chat surfaces ────────────────────────────────────────────────────── */
 .sheet-glass {
-  background: linear-gradient(180deg, rgb(27 27 31 / 0.92), rgb(15 15 17 / 0.96));
+  background: var(--color-glass);
   backdrop-filter: blur(18px) saturate(1.2);
-  box-shadow: 0 -30px 80px -20px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  box-shadow: 0 -30px 80px -20px var(--color-shadow), inset 0 1px 0 var(--color-edge);
 }
 
 .shimmer-text {
-  background: linear-gradient(90deg, var(--color-dim) 0%, var(--color-dim) 40%, #fff 50%, var(--color-dim) 60%, var(--color-dim) 100%);
+  background: linear-gradient(90deg, var(--color-dim) 0%, var(--color-dim) 40%, var(--color-shine) 50%, var(--color-dim) 60%, var(--color-dim) 100%);
   background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -447,48 +578,75 @@
   filter: drop-shadow(0 0 8px rgb(239 61 92 / 0.45));
 }
 
-@property --loom-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
-.loom-orbit-ring {
+.pulse-run {
   position: absolute;
-  inset: -1px;
-  padding: 1.5px;
-  border-radius: 15px;
-  background: conic-gradient(
-    from var(--loom-angle),
-    transparent 0deg,
-    transparent 190deg,
-    rgb(207 40 69 / 0.25) 245deg,
-    rgb(207 40 69 / 0.75) 300deg,
-    #ef3d5c 338deg,
-    #ff99ab 352deg,
-    rgb(239 61 92 / 0.4) 360deg
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
   pointer-events: none;
   z-index: 5;
-  transition: opacity 220ms ease;
 }
-
-.loom-orbit-ring[data-streaming='true'] {
-  opacity: 1;
-  filter: drop-shadow(0 0 6px rgb(239 61 92 / 0.55));
-  animation: loom-orbit 2.4s linear infinite;
+.pulse-run rect {
+  width: calc(100% - 1px);
+  height: calc(100% - 1px);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 11 89;
+  opacity: 0;
+  animation: pulse-box 3.2s linear infinite;
 }
-
-@keyframes loom-orbit {
+.pulse-run rect.halo {
+  stroke-width: 6;
+  stroke-opacity: 0.22;
+}
+.pulse-run[data-part='card'] {
+  clip-path: inset(-8px -8px 1px -8px);
+}
+.pulse-run[data-part='card'] rect {
+  animation-name: pulse-card;
+}
+.pulse-run[data-once='true'] rect {
+  animation-iteration-count: 1;
+}
+.pulse-run[data-paused='true'] rect {
+  animation-play-state: paused;
+}
+@keyframes pulse-card {
   0% {
-    --loom-angle: 0deg;
+    stroke-dashoffset: -88;
+    opacity: 0;
+  }
+  6%,
+  44% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    stroke-dashoffset: -150;
+    opacity: 0;
+  }
+}
+@keyframes pulse-box {
+  0%,
+  40% {
+    stroke-dashoffset: -40;
+    opacity: 0;
+  }
+  46%,
+  94% {
+    opacity: 1;
   }
   100% {
-    --loom-angle: 360deg;
+    stroke-dashoffset: -140;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-run {
+    display: none;
   }
 }
 
@@ -562,7 +720,7 @@ html.mobile .prose-cloth pre {
   --pele-series-4: var(--color-crimson-hi);
   --pele-series-5: var(--color-skill-dot);
   --pele-series-6: var(--color-agent-dot);
-  --pele-series-7: #f59e8b;
+  --pele-series-7: var(--color-series-8);
   --pele-series-8: var(--color-muted);
 }
 .pele-host svg {
@@ -616,7 +774,7 @@ html.mobile .prose-cloth pre {
   border: 1px solid color-mix(in oklab, var(--holo) 34%, var(--color-line));
   background: linear-gradient(160deg, color-mix(in oklab, var(--holo) 10%, var(--color-panel)), var(--color-card) 72%);
   padding: 12px 13px 11px;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 10px 26px -16px color-mix(in oklab, var(--holo) 70%, transparent);
+  box-shadow: inset 0 1px 0 var(--color-edge), 0 10px 26px -16px color-mix(in oklab, var(--holo) 70%, transparent);
   transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms ease, box-shadow 240ms ease;
   cursor: default;
 }
@@ -639,6 +797,7 @@ html.mobile .prose-cloth pre {
   opacity: 0.5;
   transition: opacity 200ms ease;
 }
+:root[data-theme='light'] .holo-foil { mix-blend-mode: multiply; }
 .holo-card:hover .holo-foil,
 .holo-card:focus-visible .holo-foil,
 .holo-active .holo-foil { opacity: 1; }
@@ -657,7 +816,7 @@ html.mobile .prose-cloth pre {
   gap: 5px;
   font-family: var(--font-sans);
   font-size: 11px;
-  color: color-mix(in oklab, var(--holo) 78%, white);
+  color: color-mix(in oklab, var(--holo) 78%, var(--color-fg));
 }
 .holo-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--holo); box-shadow: 0 0 8px var(--holo); }
 .holo-card[data-state='building']:not([data-still]) .holo-dot { animation: holo-pulse 1.6s ease-in-out infinite; }
@@ -669,8 +828,8 @@ html.mobile .prose-cloth pre {
   height: 22px;
   padding: 0 7px;
   border-radius: 6px;
-  border: 1px solid rgb(255 255 255 / 0.07);
-  background: rgb(255 255 255 / 0.04);
+  border: 1px solid var(--color-line);
+  background: color-mix(in oklab, var(--color-tint) 4%, transparent);
   font-size: 11.5px;
   color: var(--color-muted);
   white-space: nowrap;
@@ -679,7 +838,7 @@ html.mobile .prose-cloth pre {
   width: 12px;
   height: 12px;
   border-radius: 999px;
-  background: conic-gradient(currentColor var(--pct), rgb(255 255 255 / 0.14) 0);
+  background: conic-gradient(currentColor var(--pct), color-mix(in oklab, var(--color-tint) 14%, transparent) 0);
   mask: radial-gradient(circle, transparent 3px, #000 3.5px);
 }
 .holo-card[data-still] .holo-foil { background-position: 0 0, 50% 0; }
@@ -697,6 +856,21 @@ html.mobile .prose-cloth pre {
   box-shadow: 0 22px 44px -24px var(--holo);
 }
 .holo-full .holo-foil { display: none; }
+/* The foil card is dark art in both themes, so its words keep the dark theme's colours. */
+:root[data-theme='light'] .holo-full {
+  --color-fg: #f2f2f5;
+  --color-muted: #a9a9b7;
+  --color-dim: #9191a0;
+  --color-tint: #ffffff;
+  --color-line: rgb(255 255 255 / 0.09);
+  --color-line-strong: rgb(255 255 255 / 0.16);
+  --color-agent: #9fdbf4;
+  --color-warn: #e09c38;
+  --color-danger: #e55365;
+  --color-danger-hi: #f88d96;
+  --color-ok: #38b26f;
+  --color-info: #6cb2ec;
+}
 .foil-in {
   position: relative;
   isolation: isolate;
@@ -772,6 +946,6 @@ html.mobile .holo-full { width: 100%; aspect-ratio: auto; min-height: 280px; }
   border-radius: 14px;
   border: 1px solid var(--color-line);
   box-shadow:
-    0 10px 30px -10px rgb(0 0 0 / 0.65),
-    inset 0 1px 0 rgb(255 255 255 / 0.045);
+    0 10px 30px -10px var(--color-shadow),
+    inset 0 1px 0 var(--color-edge);
 }

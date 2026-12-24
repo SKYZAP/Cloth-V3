@@ -33,7 +33,7 @@ export function ExtensionsHeader({ view, action }: { view: ExtensionsView; actio
   useSyncEffect(() => preloadPages(['mcp', 'tools']), [])
 
   const tabs: SectionTab[] = [
-    { id: 'servers', label: 'MCP servers', count: servers || null, open: () => (setSection('servers'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') },
+    { id: 'servers', label: 'Connections', count: servers || null, open: () => (setSection('servers'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') },
     { id: 'tools', label: 'Tools', count: tools || null, open: () => setPage('tools'), onPrefetch: () => preloadPage('tools') },
     { id: 'activity', label: 'Activity', open: () => (setSection('activity'), setPage('mcp')), onPrefetch: () => preloadPage('mcp') }
   ]

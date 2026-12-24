@@ -277,10 +277,10 @@ describe('the Cloth board', () => {
     return t!
   }
 
-  it('keeps projects and tickets on this PC, with no token, and records the agents as comments', async () => {
+  it('keeps projects and tickets on this computer, with no token, and records the agents as comments', async () => {
     const { services, projectId } = await board()
     const o = services.boards.overview()
-    expect(o.connection).toMatchObject({ kind: 'cloth', label: 'On this PC · 1 project' })
+    expect(o.connection).toMatchObject({ kind: 'cloth', label: 'On this computer · 1 project' })
     expect(o.projects).toEqual([expect.objectContaining({ name: 'My board' })])
     expect(o.settings?.stateMap).toEqual({ new: 'new', req: 'req', rev: 'rev', build: 'build', pr: 'pr', merged: 'merged' })
 
@@ -328,6 +328,8 @@ describe('the Cloth board', () => {
 
     const after = await services.boards.applyChanges(t.id)
     expect(after.tickets).toEqual([])
+    expect(after.done).toMatchObject([{ id: t.id, title: 'Add notes', how: 'applied' }])
+    expect(after.done[0].at).toBeGreaterThan(0)
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('from the agent\n')
     expect((await git(repo, ['status', '--porcelain'])).stdout).toContain('notes.txt')
     expect((await git(repo, ['log', '--oneline'])).stdout.trim().split('\n')).toHaveLength(1)

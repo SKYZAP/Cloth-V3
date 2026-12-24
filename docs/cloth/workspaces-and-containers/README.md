@@ -6,7 +6,7 @@ Where a chat's agent works:
 - **in a Linux container** on a private copy of that folder;
 - **with no folder at all**.
 
-Spec → Ship workers also get worktrees of their own.
+Build mode workers also get worktrees of their own.
 
 ## Choosing where
 
@@ -16,7 +16,7 @@ Spec → Ship workers also get worktrees of their own.
 | `workspace: <path>` | The folder itself | bash (macOS and Linux), PowerShell plus Git Bash (Windows) | Immediately; undo per change (checkpoints) |
 | `worktree: {branch, base, origin, dir}` | A worktree of the folder's repository on `cloth/chat/<title>-<id>` | as a folder chat | Only when you **merge it back** or open a pull request |
 | `container: {image, network}` | A copy of the folder (or an empty one) mounted at `/workspace` | bash in the container | Only through **Apply** in the review sheet |
-| Spec → Ship worker | A git worktree on its own branch | as the chat | Merged when the worker finishes; see [spec-to-ship](../spec-to-ship/README.md) |
+| Build mode worker | A git worktree on its own branch | as the chat | Merged when the worker finishes; see [spec-to-ship](../spec-to-ship/README.md) |
 
 How a chat gets its folder:
 - the folder picker in the composer bar;
@@ -34,7 +34,7 @@ user's work in progress, or another chat's.
 
 The tool is offered (`ChatWorktrees.offered`) when the chat:
 - can change files (Chat or Auto mode, not Plan) and isn't in a container or a worktree already;
-- isn't a background job's chat (`task` decides that job's worktree) or running Spec → Ship (the flow gives its
+- isn't a background job's chat (`task` decides that job's worktree) or running Build mode (the flow gives its
   workers their own).
 
 When the agent calls it, it's refused, and the agent works in the folder, unless:

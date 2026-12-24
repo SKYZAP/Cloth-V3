@@ -148,7 +148,7 @@ export function UseInProject({ designId, version, forProjectId = null }: { desig
     <div ref={wrap} className="relative">
       <Button variant="primary" icon={<FolderSimple size={14} />} onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog">
         <span className="mobile:hidden">Use in a project</span>
-        {linked > 0 && <span className="rounded-full bg-white/20 px-1.5 text-caption">{linked}</span>}
+        {linked > 0 && <span className="rounded-full bg-tint/20 px-1.5 text-caption">{linked}</span>}
         <CaretDown size={11} />
       </Button>
       {open && (

@@ -143,7 +143,8 @@ export class SecureChannel {
 }
 
 export function remoteAllowed(path: string): boolean {
-  if (['app.reset', 'app.pickPaths', 'app.pickAttachments', 'app.openPath', 'app.showInFolder', 'app.openExternal', 'images.open', 'images.saveAs', 'swatches.saveAs', 'swatches.exportBoards', 'panel.open', 'panel.reveal'].includes(path)) return false
+  if (['app.reset', 'app.pickPaths', 'app.pickAttachments', 'app.openPath', 'app.showInFolder', 'app.openExternal', 'images.open', 'images.saveAs', 'swatches.saveAs', 'swatches.exportBoards', 'panel.open', 'panel.reveal', 'agents.packSave', 'mcp.connectApp', 'mcp.disconnectApp', 'mcp.setAppAccess', 'tools.approve'].includes(path)) return false
+  if (path.startsWith('backup.') || path === 'privacy.clear' || path === 'privacy.save') return false
   if (path.startsWith('remote.')) return ['remote.listDir', 'remote.roots', 'remote.imageData', 'remote.status'].includes(path)
   return true
 }

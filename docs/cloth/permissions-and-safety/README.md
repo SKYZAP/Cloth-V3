@@ -8,7 +8,10 @@ checkpoints with undo, and the other safety layers: path confinement, containers
 | File | Role |
 |---|---|
 | `src/shared/permissions.ts` | `permissionCaps()`, `asksBeforeRisky()`, legacy switch migration. **The one place a mode turns into tool switches** |
-| `src/main/agent/risk.ts` (650 lines) | Pure risk classification of commands and paths (`commandRisk`, `pathRisk`, and the `*Resolved` variants that follow links) |
+| `src/main/agent/risk.ts` | Pure risk classification of commands and paths (`commandRisks`, `commandRisk`, `pathRisk`, and the `*Resolved` variants that follow links) |
+| `src/main/agent/risk-publish.ts` | Commands that publish, or change what others see (`publishReason`) |
+| `src/main/agent/risk-text.ts` | The `RISK` reasons and the plain title and detail of each (`describeRisks`) |
+| `src/main/agent/safe-part.ts` | `safePart()`: the start of a command that can run without the risky rest |
 | `src/main/agent/workspace.ts` | `confine()`, `ask()` in the change pipeline, `ApprovalService`, `CheckpointStore`, `PLAN_REFUSAL`, `NEEDS_PERSON` |
 | `src/main/agent/chat-text.ts` | `permissionSection()` (what the model is told) |
 | `src/main/agent/chat.ts` | `approvePlan`, `undoChange`, `migrateAutoToManual` |
@@ -65,28 +68,29 @@ earlier about approvals".
    - The plan is written as Markdown to `<config>/plans/<date>-<title>.md` (`plans.ts`, `~/.cloth/plans` next to
      settings): front matter (`title`, `created`, `chat`), then the goal, Steps, Files, States (the diagram) and Notes. Presenting
      a revised plan with the same title in the same chat replaces its file. `plan.file` names it.
-   - The `PlanCard` is drawn as a document with a folded corner: the title, the goal, counts of steps, files and
-     new test files, and a "Will change" list of up to 6 files marked `+` add, `~` change or `−` remove (paths are
-     cut from the start, so the file name shows). In a narrow chat the list moves under the summary. Clicking it
-     opens the plan in the side panel's **Documents › Plans** (`openPlan(file)`). A plan from before plans were
-     saved shows its steps in place.
-3. **Approve and build** (Auto) or **Approve, ask before risky actions** (Manual) calls `chat.approvePlan(id, mode)`:
+   - While it waits, the plan sits on the message box (`PlanPopup.tsx`): the steps, the files that will change, and
+     **View Plan**, which opens the goal, steps, files, notes and diagram in a window. The arrow folds it into the
+     strip. The transcript keeps a small `PlanCard` that opens the same window; it has no approve buttons.
+3. **Approve and start** calls `chat.approvePlan(id, mode)` with the chat's current Permissions (Manual or Auto):
    - sets the mode;
    - starts a run with a hidden `<plan-approval mode="…">` block ("Plan approved. Carry it out… keep the todo list
      current") and the visible text "Approved the plan".
-4. **Ask for changes…** puts a one-off hint in the message box. The user's reply makes the agent revise and call
-   `present_plan` again.
+4. **Ask for changes** keeps the plan in view and puts the cursor in the message box. The user's reply makes the agent
+   revise and call `present_plan` again; the steps that differ from the last version are marked Changed
+   (`lib/plan.ts`).
 
 ## Risky actions (`risk.ts`)
 
-`commandRisk(command, ctx)` returns a reason string, or null. Everything is a **pure function** of the command
+`commandRisks(command, ctx)` returns **every** risk in the command as `{id, title, detail, commands, serious}`, one per
+kind, in the order they appear. `commandRisk` returns the first one's reason string, or null. Everything is a **pure function** of the command
 text and context (folder, current directory, shell, platform, home folder), so it's thoroughly unit tested.
-`commandRiskResolved` / `pathRiskResolved` add one disk look to follow links.
+`commandRisksResolved` / `commandRiskResolved` / `pathRiskResolved` add one disk look to follow links.
 
 ### Parsing
 
 `parseCommand(command, shell)` splits the command into segments on `;`, `&&`, `||`, `|` and newlines, and handles
 quotes, redirects (`>`, `>>`, `2>`), PowerShell parameters (`PATH_PARAMS` vs `VALUE_PARAMS`) and `cd` tracking.
+- Commands inside `$(…)`, backticks and `<(…)` are looked into, and so are the bodies of loops and conditions.
 - Wrapped commands are looked into: `bash -c`, `sh -c`, `cmd /c`, `powershell -Command`, `Invoke-Expression`.
 - A `cd` to somewhere that can't be worked out sets `unknownCwd`, after which relative paths count as outside.
 
@@ -99,6 +103,8 @@ Reasons come from the `RISK` table.
 | Outside the folder | `rm`, `mv` or a write whose target resolves outside the chat's folder (`..`, `~`, `$HOME`, `%USERPROFILE%`, absolute paths; case-insensitive on Windows). A path built from a variable counts as outside. `/tmp`, `/var/tmp` and `/dev/null` are fine |
 | Broad deletes | Recursive delete of `/`, a drive root, home, a parent of the folder, or the folder itself (`rm -rf .`, `Remove-Item * -Recurse`) |
 | Git | `push` (and force push), `reset --hard`, `clean -f`, `checkout -- path` / `restore`, `config --global/--system` |
+| Publishing | `npm/pnpm/yarn/bun publish`, `unpublish`, `deprecate`, tags, owners and access; `cargo publish`/`yank`; `twine upload`; `uv`/`poetry publish`; `gem push`/`yank`; `docker`/`podman push` and builds that push. A dry run isn't risky where the tool has one: `yarn publish` has none, so it asks |
+| GitHub | In `gh pr`, `issue`, `release`, `repo`, `workflow`, `run`, `secret`, `variable`, `label`, `gist`, `project`, `cache`: everything except the known reading commands (view, list, status, diff, checks, checkout, clone, download, watch…). `gh pr create --dry-run` asks, because it can still push. `gh api` with a method other than GET or HEAD, or with fields or `--input` and no GET, which includes GraphQL reads |
 | Installs | `npm/pnpm/yarn/bun add|install <pkg>` or `-g`; pip, uv, poetry, pipx, conda, gem, cargo, go, composer, dotnet; system package managers (apt, dnf, brew, winget, choco, scoop, `Install-Module`…). A bare `npm install` (restoring the lockfile) isn't risky |
 | Network | `curl`, `wget`, `iwr`, `irm`, BITS, `certutil -urlcache` to anything but localhost / `host.docker.internal`; above all piping a download into a shell (`curl … \| sh`, `iex (irm …)`) |
 | Elevation | `sudo`, `doas`, `su`, `pkexec`, `runas`, `gsudo`, `Start-Process -Verb RunAs` |
@@ -111,22 +117,40 @@ The list deliberately errs towards asking: a false alarm costs one click, a miss
 File writes from `write`, `edit` and `ast_edit` are also checked with `pathRiskResolved(root, abs, 'write')`. This
 catches a path that stays inside the folder by name but is a link pointing out of it.
 
+### The safe part (`safe-part.ts`)
+
+`safePart(command, ctx)` returns `{command, rest}` when the **start** of a command can run without the rest, or null.
+It is deliberately strict, because approving it must never run a risky part:
+- The command must split exactly: only `&&`, `;` or a new line between plain words and simple quotes. A pipe, `||`, `&`,
+  `$`, a backtick, a redirect, a bracket, a backslash, a here-document, an assignment, a shell keyword or an open quote
+  means no offer.
+- Each part of the start must be on a short list (readers, `git status/diff/log/show/add/commit`, test, lint and build
+  scripts) with no detected risk. A `cd` must stay in the folder.
+- What is left must hold a risk. If everything is risky (an install and a push), there is no safe part.
+- Never on Windows or in PowerShell.
+
+Main works it out, keeps it on the approval, and works it out again after the click; if it changed, nothing runs. The
+model is told which part did not run.
+
 ## Approvals
 
 `ApprovalService` (`workspace.ts`), one per app:
 
 - `request(input, signal)`:
-  - creates a `PendingApproval {id: apr_…, sessionId, toolCallId, kind: write|edit|command|computer|mcp…, path, diff, added, removed, command, risk}`;
-  - emits `chat/approval` and returns a promise for `allow | deny | always`;
+  - creates a `PendingApproval {id: apr_…, sessionId, toolCallId, kind: write|edit|command|computer|mcp…, path, diff, added, removed, command, risk, risks, safePart}`;
+  - emits `chat/approval` and returns a promise for `allow | deny | always | safe`;
   - a stopped run (aborted signal) resolves to deny;
   - `onWait(sessionId)` tells computer use to hand the screen back while waiting.
-- `resolve(id, decision)`, from `chat.resolveApproval`, emits `approval-done`.
+- `resolve(id, decision)`, from `chat.resolveApproval`, emits `approval-done`. `safe` is refused when the approval has no `safePart`.
 - `cancel(sessionId)` denies everything pending for a chat (stop or delete).
 
-In the UI an approval card shows the diff or command, and the risk reason when there is one, with:
-- **Allow**;
-- **Deny**;
-- **Always**: shown as "Switch to Auto" on a risky action. It calls `onAlways('edits' | 'all')`, which switches
+In the UI an approval card (`ApprovalCard.tsx`) shows the diff or the whole command, and every risk with the part of the
+command it comes from, with:
+- **Run** (Y; Apply for a file, Allow for a tool);
+- **Run only the safe part** (1), only when there is one, naming what runs and what is left out;
+- **Deny** (N): one click. A `Denied.` row then offers an optional box to say what to do instead, which reaches the
+  model as a nudge, or as a message when the run is over;
+- **Always** (A): shown as "Switch to Auto" on a risky action. It calls `onAlways('edits' | 'all')`, which switches
   the chat's mode so it stops asking.
 
 What the model hears back:
@@ -136,7 +160,7 @@ What the model hears back:
 
 ### Questions
 
-`ask(input, signal)` / `answer(id, text|null)` back the `ask_user` tool and Spec → Ship rounds. A skipped question
+`ask(input, signal)` / `answer(id, text|null)` back the `ask_user` tool and Build mode rounds. A skipped question
 resolves to `null`. A stopped chat rejects the question, which ends the tool call.
 
 ### Automations and allowlists
@@ -178,7 +202,7 @@ Commands *can* reach outside the folder, which is exactly what the risk check is
 | Layer | Where | What |
 |---|---|---|
 | Containers | [workspaces-and-containers](../workspaces-and-containers/README.md) | Work on a private copy in Docker; changes come back only through Apply |
-| Worktrees | [spec-to-ship](../spec-to-ship/README.md) | Spec → Ship workers build in their own git worktrees and branches |
+| Worktrees | [spec-to-ship](../spec-to-ship/README.md) | Build mode workers build in their own git worktrees and branches |
 | Computer use consent | [computer-use](../computer-use/README.md) | First action per chat asks (`kind: 'computer'`); switching it off revokes consent; Plan mode refuses |
 | Images from the web | `components/Markdown.tsx › ReplyImage` | Remote images in replies load only on click, because loading one sends its address, which a prompt-injected reply could use to leak data |
 | Links and navigation | `main/index.ts` | `will-navigate` is blocked; new windows denied; `http(s)` opens in the system browser |

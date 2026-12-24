@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { AnimatePresence, motion } from 'motion/react'
-import { CaretDown, CaretRight, CheckCircle, Circle, WarningCircle } from '@phosphor-icons/react'
+import { CaretRight, CheckCircle, Circle, WarningCircle } from '@phosphor-icons/react'
 import type { SpecWorkflow, WorkflowStage } from '@shared/types'
 import { FLOW_STAGES, flowIndex } from '@shared/types'
 import { formatCost } from '@/lib/format'
 import type { StageItem, StageRecord } from '@/lib/stages'
 import { STAGE_LABEL, STAGE_YOU } from '@/pages/chat/Workflow'
-import { barSegments, runCardId, shortfall, type BarRow, type RunInfo, type StepStatus, type WorkBar as Bar } from '@/lib/workbar'
+import { runCardId, shortfall, type BarRow, type RunInfo, type StepStatus, type WorkBar as Bar } from '@/lib/workbar'
 
 export function scrollToRun(cardId: string) {
   const el = document.getElementById(runCardId(cardId))
@@ -140,98 +139,6 @@ function StageRow({ n, stage, status, record, live, note }: { n: number; stage: 
   )
 }
 
-const MAX_SEGMENTS = 12
-
-function Meter({ bar }: { bar: Bar }) {
-  const segments = barSegments(bar)
-  if (!segments.length) return null
-  const total = segments.length
-  const completed = segments.filter((s) => s === 'completed').length
-  const inProgress = segments.filter((s) => s === 'in_progress').length
-  const label = `${completed} of ${total} steps done${inProgress ? `, ${inProgress} in progress` : ''}`
-  if (total > MAX_SEGMENTS) {
-    return (
-      <span role="img" aria-label={label} className="flex h-[6px] w-[96px] shrink-0 overflow-hidden rounded-[2px] border border-line-strong bg-elev-2 mobile:hidden">
-        <span className="h-full bg-ok transition-[width] duration-300" style={{ width: `${(completed / total) * 100}%` }} />
-        <span className="h-full bg-warn transition-[width] duration-300" style={{ width: `${(inProgress / total) * 100}%` }} />
-      </span>
-    )
-  }
-  return (
-    <span role="img" aria-label={label} className="flex shrink-0 items-center gap-[2px] mobile:hidden">
-      {segments.map((s, i) => (
-        <span
-          key={i}
-          className={clsx(
-            'box-border h-[6px] w-[14px] rounded-[2px]',
-            s === 'completed' ? 'bg-ok' : s === 'failed' ? 'bg-danger' : s === 'in_progress' ? 'animate-pulse bg-warn motion-reduce:animate-none' : 'border border-line-strong bg-transparent'
-          )}
-        />
-      ))}
-    </span>
-  )
-}
-
-export function WorkBarTrigger({
-  bar,
-  flow,
-  open,
-  onToggle
-}: {
-  bar: Bar | null
-  flow?: SpecWorkflow | null
-  open: boolean
-  onToggle(): void
-}) {
-  const stage = flow && flow.stage !== 'done' ? flow.stage : null
-  const stages = FLOW_STAGES
-  const at = stage ? flowIndex(stage) : -1
-  const title = bar ? (bar.mode === 'todos' ? (bar.current ?? 'All steps done') : 'Agents at work') : ''
-  const dotClass = stage
-    ? 'bg-mode animate-pulse motion-reduce:animate-none'
-    : bar?.rows.some((r) => r.status === 'failed')
-      ? 'bg-danger'
-      : bar?.rows.some((r) => r.status === 'in_progress')
-        ? 'bg-warn animate-pulse motion-reduce:animate-none'
-        : 'bg-ok'
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      className={clsx(
-        'inline-flex h-6 max-w-full items-center gap-2 rounded px-1.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-        open ? 'bg-white/[0.07] text-fg' : 'text-muted hover:bg-white/[0.05] hover:text-fg'
-      )}
-    >
-      <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', dotClass)} aria-hidden="true" />
-      {stage ? (
-        <>
-          <span className="max-w-[190px] truncate text-fg">
-            <span className="font-medium text-mode">Spec</span> · {STAGE_LABEL[stage]}
-          </span>
-          <span className="font-mono text-micro tabular-nums text-dim">
-            {at + 1}/{stages.length}
-          </span>
-        </>
-      ) : (
-        bar && (
-          <>
-            <span className="max-w-[190px] truncate text-fg">{title}</span>
-            <span className="font-mono text-micro tabular-nums text-dim">
-              {bar.mode === 'todos' ? `${bar.done}/${bar.total}` : `${bar.runCount} agent${bar.runCount === 1 ? '' : 's'}`}
-            </span>
-          </>
-        )
-      )}
-      {bar && bar.cost > 0 && <span className="font-mono text-micro tabular-nums text-dim">{formatCost(bar.cost)}</span>}
-      <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }} className="flex shrink-0 text-dim">
-        <CaretDown size={11} />
-      </motion.span>
-    </button>
-  )
-}
-
 export function WorkBarBody({
   bar,
   flow,
@@ -272,71 +179,5 @@ export function WorkBarBody({
           <Row key={row.key} row={row} />
         ))}
     </div>
-  )
-}
-
-export function WorkBar({
-  bar,
-  flow,
-  stages: records,
-  onAutoContinue
-}: {
-  bar: Bar | null
-  flow?: SpecWorkflow | null
-  stages?: Partial<Record<WorkflowStage, StageRecord>>
-  onAutoContinue?(on: boolean): void
-}) {
-  const [open, setOpen] = useState(false)
-  const stage = flow && flow.stage !== 'done' ? flow.stage : null
-  const stages = FLOW_STAGES
-  const at = stage ? flowIndex(stage) : -1
-  const title = bar ? (bar.mode === 'todos' ? (bar.current ?? 'All steps done') : 'Agents at work') : ''
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 6 }}
-      transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-      className="overflow-hidden rounded-xl border border-line bg-elev transition-colors duration-150"
-    >
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex h-9 w-full items-center gap-3 bg-white/[0.02] px-3.5 text-left transition-colors hover:bg-white/[0.04]">
-        {stage ? (
-          <>
-            <span className="min-w-0 flex-1 truncate text-ui text-fg">
-              <b className="mr-1.5 font-semibold text-mode">Spec → Ship</b>
-              {STAGE_LABEL[stage]}
-              {STAGE_YOU[stage] ? <span className="text-warn"> · {STAGE_YOU[stage]}</span> : bar?.current ? <span className="text-muted"> · {bar.current}</span> : null}
-            </span>
-            <span role="img" aria-label={`Stage ${at + 1} of ${stages.length}: ${STAGE_LABEL[stage]}`} className="flex shrink-0 items-center gap-[2px] mobile:hidden">
-              {stages.map((s, i) => (
-                <span key={s} className={clsx('box-border h-[6px] w-[14px] rounded-[2px]', i < at ? 'bg-ok' : i === at ? 'animate-pulse bg-mode motion-reduce:animate-none' : 'border border-line-strong')} />
-              ))}
-            </span>
-            <span className="shrink-0 font-mono text-caption tabular-nums text-dim">
-              {at + 1} of {stages.length}
-            </span>
-          </>
-        ) : (
-          bar && (
-            <>
-              <span className="min-w-0 flex-1 truncate text-ui text-fg">{title}</span>
-              <Meter bar={bar} />
-              <span className="shrink-0 font-mono text-caption tabular-nums text-dim">{bar.mode === 'todos' ? `${bar.done} of ${bar.total}` : `${bar.runCount} agent${bar.runCount === 1 ? '' : 's'}`}</span>
-            </>
-          )
-        )}
-        {bar && bar.cost > 0 && <span className="shrink-0 font-mono text-caption tabular-nums text-dim">{formatCost(bar.cost)}</span>}
-        <motion.span animate={{ rotate: open ? 0 : 180 }} transition={{ duration: 0.25 }} className="flex shrink-0 text-dim">
-          <CaretDown size={13} />
-        </motion.span>
-      </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 32 }} className="overflow-hidden border-t border-line">
-            <WorkBarBody bar={bar} flow={flow} stages={records} onAutoContinue={onAutoContinue} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
   )
 }

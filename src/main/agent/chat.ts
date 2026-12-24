@@ -12,7 +12,7 @@ import type { MemoryScopeRef } from '@shared/memory'
 import { contextIsGuess } from '@shared/types'
 import { hasLegacyCaps, isPermissions, legacyPermissions, permissionCaps } from '@shared/permissions'
 import { agentSlug } from '@shared/mention'
-import type { Agent as SavedAgent, ApprovalDecision, ChatAttachment, ChatEvent, ChatSession, ChatSetup, ContextSlice, ContextSliceKey, ContextUsage, FileChange, ModelRef, PendingApproval, PendingQuestion, UiBlock, UiMessage } from '@shared/types'
+import type { Agent as SavedAgent, ApprovalDecision, ChatAttachment, ChatEvent, ChatSession, ChatSetup, ContextSlice, ContextSliceKey, ContextUsage, FileChange, ModelRef, PendingApproval, PendingQuestion, UiMessage } from '@shared/types'
 import type { ProjectService } from './projects'
 import type { AgentService } from './agents'
 import { attachmentContent } from './attachments'
@@ -26,7 +26,7 @@ import type { SkillService } from '../skills/skills'
 import { type ToolDetails, type ToolScope } from './tools'
 import { scultaManager } from './sculta'
 import { pruneScreenshots } from '../computer/prune'
-import { budget, compactedHistory, cutOffEmpty, datedSummaries, estimateHistory, fitToolResults, latestResults, planCompaction, silentEmptyReply, splitSummary, summarize, SUMMARY_OPEN, withSummary } from './compaction'
+import { budget, compactedHistory, cutOffEmpty, datedSummaries, fitToolResults, latestResults, planCompaction, silentEmptyReply, splitSummary, summarize, SUMMARY_OPEN, withSummary } from './compaction'
 import { estimateTokens } from '@earendil-works/pi-coding-agent'
 import type { UsageService } from '../core/usage'
 import { OPENSPEC_SECTION, openspecSection } from './openspec'
@@ -35,8 +35,12 @@ import { toSession, previewOf, toUiMessages, contentChars } from './chat-message
 import { runSideAsk, buildTitleExcerpt } from './side-ask'
 import { autoAdvances, workflowReport, SLICE_LABELS, TITLE_SYSTEM, cleanTitle, SKILL_OPEN, SKILL_CLOSE, AGENT_OPEN, AGENT_CLOSE, PLAN_OPEN, PLAN_CLOSE, PLAN_APPROVED_TEXT, JOB_BRIEF_OPEN, JOB_BRIEF_CLOSE, type PendingJobReport, jobReportMessage, PERMISSIONS_SECTION, permissionSection } from './chat-text'
 import { type JobStart, latestTodos, AgentRuntime } from './runtime'
-import { type SessionConfig, type SessionInput, resolvePermissions, withoutCaps, type SessionRow, DEFAULT_CONFIG, SETUP_KEYS, type SharedSetup, SHARED_KV, EFFORT_KV, modelKey, pickShared, agentScope } from './session-config'
+import { type SessionConfig, type SessionInput, resolvePermissions, withoutCaps, type SessionRow, DEFAULT_CONFIG, SETUP_KEYS, type SharedSetup, SHARED_KV, EFFORT_KV, modelKey, pickShared, agentScope, configOf } from './session-config'
 import { warned } from '@shared/failures'
+import { needLocalModel, titleModelFor } from './private-chat'
+import { failedReply, filesSinceWorkflowStart, lastReplyText } from './chat-replies'
+import { StrongerOffers } from './stronger'
+import { watchAgent } from './stuck'
 
 interface HeldNudge {
   id: string
@@ -49,6 +53,17 @@ export class ChatService {
   private compacting = new Set<string>()
   private carry = new Map<string, string>()
   beforeRun?: (id: string) => Promise<void>
+  readonly stronger = new StrongerOffers({
+    providers: () => this.runtime.providers,
+    settings: () => this.settings.get(),
+    session: (id) => this.get(id),
+    messages: (id) => this.messages(id),
+    running: (id) => this.busy(id),
+    stop: (id) => this.abort(id),
+    send: (id, text) => this.send(id, text),
+    attributed: (id, fn) => (this.usage ? this.usage.run({ source: 'chat', ref: id }, fn) : fn()),
+    emit: (id, offer) => this.ctx.emit('chat', { sessionId: id, type: 'stuck', offer } satisfies ChatEvent)
+  })
 
   constructor(
     private ctx: Ctx,
@@ -96,6 +111,7 @@ export class ChatService {
       computerUse: false,
       systemPrompt: i.systemPrompt,
       collectionIds: parent.collectionIds,
+      privateChat: parent.privateChat,
       knowledgeEnabled: parent.knowledgeEnabled,
       skillsEnabled: parent.skillsEnabled,
       webEnabled: parent.webEnabled,
@@ -165,7 +181,7 @@ export class ChatService {
     }
     if (parent.archivedAt) return
     const status: PendingJobReport['status'] = error ? 'failed' : stopped ? 'stopped' : 'done'
-    const reply = this.lastReply(id)
+    const reply = lastReplyText(this.rawMessages(id))
     const text = status === 'done' ? reply || '(it finished without a report)' : status === 'failed' ? `It failed: ${error}${reply ? `\n\nIts last reply:\n${reply}` : ''}` : `The user stopped it before it finished.${reply ? `\n\nIts last reply:\n${reply}` : ''}`
     const report: PendingJobReport = { chatId: id, title: s.title, status, branch: s.worktree?.branch ?? null, text }
     this.setJobReports(parent.id, [...this.jobReports(parent.id).filter((r) => r.chatId !== id), report])
@@ -259,6 +275,7 @@ export class ChatService {
     if (!full.model) full.model = s.defaultModel
     if (config.thinking === undefined && fromProject.thinking === undefined && full.model) full.thinking = this.effortFor(full.model) ?? full.thinking
     this.ctx.db.prepare('INSERT INTO sessions (id, title, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, 'New chat', JSON.stringify(full), now, now)
+    this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
     return this.get(id)
   }
 
@@ -288,44 +305,7 @@ export class ChatService {
   update(id: string, patch: SessionInput & { title?: string }, opts: { share?: boolean } = {}): ChatSession {
     const cur = this.get(id)
     const { title, fileAccess, shell, autoApprove, ...config } = patch
-    const next: SessionConfig = {
-      model: cur.model,
-      systemPrompt: cur.systemPrompt,
-      collectionIds: cur.collectionIds,
-      knowledgeEnabled: cur.knowledgeEnabled,
-      skillsEnabled: cur.skillsEnabled,
-      webEnabled: cur.webEnabled,
-      customTools: cur.customTools,
-      workspace: cur.workspace,
-      extraWorkspaces: cur.extraWorkspaces ?? [],
-      permissions: cur.permissions,
-      access: cur.access,
-      subagents: cur.subagents,
-      codeIntel: cur.codeIntel,
-      imagesEnabled: cur.imagesEnabled,
-      computerUse: cur.computerUse,
-      computerConsent: cur.computerConsent,
-      thinking: cur.thinking,
-      titleSource: cur.titleSource,
-      titleTurns: cur.titleTurns,
-      projectId: cur.projectId,
-      container: cur.container,
-      worktree: cur.worktree ?? null,
-      mcpServers: cur.mcpServers,
-      disabledTools: cur.disabledTools,
-      skillsOff: cur.skillsOff,
-      skillsAlways: cur.skillsAlways,
-      agentId: cur.agentId,
-      autoTiers: cur.autoTiers,
-      contextLimit: cur.contextLimit,
-      origin: cur.origin,
-      workflow: cur.workflow ?? null,
-      archivedAt: cur.archivedAt ?? null,
-      pinnedAt: cur.pinnedAt ?? null,
-      sortOrder: cur.sortOrder ?? null,
-      openspec: cur.openspec ?? null,
-      ...config
-    }
+    const next: SessionConfig = { ...configOf(cur), ...config }
     if (!isPermissions(config.permissions)) next.permissions = cur.permissions
     if (!isPermissions(config.permissions) && hasLegacyCaps({ fileAccess, shell, autoApprove })) {
       next.permissions = legacyPermissions({ fileAccess: fileAccess ?? cur.fileAccess, shell: shell ?? cur.shell, autoApprove: autoApprove ?? cur.autoApprove }, next)
@@ -335,6 +315,7 @@ export class ChatService {
     if (config.computerUse === false) next.computerConsent = false
     if (title !== undefined && config.titleSource === undefined) next.titleSource = 'user'
     this.ctx.db.prepare('UPDATE sessions SET title = ?, config = ?, updated_at = ? WHERE id = ?').run(title ?? cur.title, JSON.stringify(next), Date.now(), id)
+    if (title !== undefined && title !== cur.title) this.ctx.emit('chat', { sessionId: id, type: 'title', title } satisfies ChatEvent)
     const own = this.projectKeys(next.projectId)
     const sharedPatch = Object.fromEntries(Object.entries(pickShared(config)).filter(([k]) => !own.has(k))) as SharedSetup
     if (opts.share && !next.agentId && config.agentId === undefined && Object.keys(sharedPatch).length) this.shareSetup(id, sharedPatch)
@@ -459,6 +440,7 @@ export class ChatService {
     void this.runtime.background?.stopSession(id, true)
     shellCwd.reset(id)
     this.held.delete(id)
+    this.stronger.dismiss(id)
     this.runtime.blackboard.clear(id)
     scultaManager.release(id)
     this.runtime.sessionSearch?.removeSession(id)
@@ -514,6 +496,7 @@ export class ChatService {
     const session = this.get(id)
     if (session.model) this.refreshLimits(id, session.model)
     const scope = this.scope(id)
+    this.runtime.packs.hear(scope, this.rawMessages(id))
     return this.estimateUsage(id, scope, await this.runtime.systemPrompt(scope, await this.instructions(session)))
   }
 
@@ -560,7 +543,7 @@ export class ChatService {
       }
     }
     const estimated = Object.values(parts).reduce((a, b) => a + b, 0)
-    const reported = raw.some((m) => m.role !== 'system') ? estimateHistory(raw, this.ctx.kv.get<number>('compactedAt:' + id, 0)) : 0
+    const reported = raw.some((m) => m.role !== 'system') ? this.runtime.sentSize(scope, raw, this.ctx.kv.get<number>('compactedAt:' + id, 0)) : 0
     const tokens = Math.max(reported, 0) || estimated
     const scale = estimated ? tokens / estimated : 1
     const breakdown: ContextSlice[] = (Object.keys(SLICE_LABELS) as ContextSliceKey[])
@@ -596,6 +579,7 @@ export class ChatService {
     const window = this.contextWindow(model, this.get(id).contextLimit)
     const plan = planCompaction(raw, budget(window).keep, { steps: opts.splitTurns })
     if (!plan) throw new Error('Not enough conversation to summarise yet')
+    this.keepPrivate(this.get(id), model)
     this.ctx.emit('chat', { sessionId: id, type: 'compacting' })
     try {
       const run = () => summarize(this.runtime.providers, model, plan.older, { previous: plan.previous, instructions: opts.instructions, signal: opts.signal, contextWindow: window })
@@ -637,6 +621,10 @@ export class ChatService {
     } catch {
       return 32_768
     }
+  }
+
+  private keepPrivate(session: ChatSession, model: ModelRef): void {
+    if (session.privateChat) needLocalModel(this.runtime.providers.list(), model)
   }
 
   private archive(id: string): AgentMessage[] {
@@ -876,6 +864,7 @@ export class ChatService {
       collectionIds: session.collectionIds,
       knowledgeEnabled: session.knowledgeEnabled,
       skillsEnabled: session.skillsEnabled,
+      privateChat: session.privateChat,
       webEnabled: session.webEnabled,
       customTools: session.customTools,
       workspace: session.workspace,
@@ -943,7 +932,7 @@ export class ChatService {
   async startWorkflow(id: string, idea?: string, squadId?: string | null): Promise<ChatSession> {
     if (this.busy(id)) throw new Error('This chat is already running')
     const cur = this.get(id)
-    if (!cur.workspace) throw new Error('Spec → Ship needs a folder: choose one for this chat first')
+    if (!cur.workspace) throw new Error('Build needs a folder: choose one for this chat first')
     const prev = cur.workflow
     if (prev?.stage === 'done') this.handOver(id, nextFeatureNote(prev.slug, this.saidSinceDone(id)))
     const squad = squadId ?? prev?.squadId ?? null
@@ -958,7 +947,7 @@ export class ChatService {
   async advanceWorkflow(id: string): Promise<ChatSession> {
     if (this.busy(id)) throw new Error('This chat is already running')
     const w = this.get(id).workflow
-    if (!w || w.stage === 'done') throw new Error('This chat is not running Spec → Ship')
+    if (!w || w.stage === 'done') throw new Error('This chat is not running a Build')
     const stage = nextStage(w.stage)
     const workspace = this.get(id).workspace
     const root = workspace && (stage === 'build' || stage === 'review') ? await repoRoot(workspace) : null
@@ -1003,8 +992,10 @@ export class ChatService {
 
   setWorkflowAutoContinue(id: string, on: boolean): ChatSession {
     const w = this.get(id).workflow
-    if (!w) throw new Error('This chat is not running Spec → Ship')
-    return this.update(id, { workflow: { ...w, autoContinue: on } })
+    if (!w) throw new Error('This chat is not running a Build')
+    const next = this.update(id, { workflow: { ...w, autoContinue: on } })
+    this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
+    return next
   }
 
   stopWorkflow(id: string): ChatSession {
@@ -1036,6 +1027,7 @@ export class ChatService {
   private async run(id: string, prepared: UserMessage, title: string): Promise<void> {
     const session = this.get(id)
     if (!session.model) throw new Error('Pick a model for this chat first (Providers → add one, then choose it in the chat header)')
+    this.keepPrivate(session, session.model)
     const emit = (e: ChatEvent) => this.ctx.emit('chat', e)
     let message = prepared
     const carried = this.carry.get(id)
@@ -1047,6 +1039,7 @@ export class ChatService {
     }
     const ready = new AbortController()
     this.starting.set(id, ready)
+    this.stronger.begin(id)
     emit({ sessionId: id, type: 'start' })
     const userMsg = toUiMessages([message])[0]
     emit({ sessionId: id, type: 'message', message: userMsg })
@@ -1066,7 +1059,9 @@ export class ChatService {
         }
         scope.mcpLoaded = loaded
       }
+      this.runtime.seal(scope)
       const [instructions] = await Promise.all([this.instructions(session), mcp && scope.mcpServers?.length ? mcp.ensureBounded(scope.mcpServers, 1500) : undefined])
+      this.runtime.packs.hear(scope, [...this.rawMessages(id), message])
       systemPrompt = await this.runtime.systemPrompt(scope, instructions)
       if (this.settings.get().autoCompact && !ready.signal.aborted) {
         const usage = this.estimateUsage(id, scope, systemPrompt)
@@ -1096,33 +1091,27 @@ export class ChatService {
     scope.onToolsChanged = () => {
       toolsDirty = true
     }
-    const agent = this.runtime.createAgent({ model: session.model, scope, thinking: session.thinking, history, systemPrompt })
-    const mode = permissionSection(session.permissions, { workspace: session.workspace, container: session.container })
-    const told = getCurrentSystemMessage(agent.state.messages)?.sections?.[PERMISSIONS_SECTION] ?? null
-    if (mode !== told) {
-      const update: SystemMessage = { role: 'system', content: '', sections: { [PERMISSIONS_SECTION]: mode }, timestamp: Date.now() }
-      agent.state.messages = [...agent.state.messages, update]
+    let agent: Agent
+    try {
+      agent = this.runtime.createAgent({ model: session.model, scope, thinking: session.thinking, history, systemPrompt })
+    } catch (err) {
+      this.saveMessages(id, [...history, message, failedReply(session.model, errorMessage(err))])
+      this.starting.delete(id)
+      this.returnNudges(id)
+      emit({ sessionId: id, type: 'end', failed: true })
+      this.jobEnded(id, errorMessage(err), false)
+      return
     }
+    const tell = (section: string, text: string | null) => {
+      if (text === (getCurrentSystemMessage(agent.state.messages)?.sections?.[section] ?? null)) return
+      agent.state.messages = [...agent.state.messages, { role: 'system', content: '', sections: { [section]: text }, timestamp: Date.now() } satisfies SystemMessage]
+    }
+    tell(PERMISSIONS_SECTION, permissionSection(session.permissions, { workspace: session.workspace, container: session.container }))
     const squad = session.workflow?.squadId && this.agents ? squadPrompt(this.ctx.kv, this.agents, session.workflow.squadId, session.workflow.stage) : null
-    const stage = [workflowSection(session.workflow), squad].filter(Boolean).join('\n\n') || null
-    const toldStage = getCurrentSystemMessage(agent.state.messages)?.sections?.[WORKFLOW_SECTION] ?? null
-    if (stage !== toldStage) {
-      const update: SystemMessage = { role: 'system', content: '', sections: { [WORKFLOW_SECTION]: stage }, timestamp: Date.now() }
-      agent.state.messages = [...agent.state.messages, update]
-    }
-    const spec = openspecSection(session.openspec, session.workspace)
-    const toldSpec = getCurrentSystemMessage(agent.state.messages)?.sections?.[OPENSPEC_SECTION] ?? null
-    if (spec !== toldSpec) {
-      const update: SystemMessage = { role: 'system', content: '', sections: { [OPENSPEC_SECTION]: spec }, timestamp: Date.now() }
-      agent.state.messages = [...agent.state.messages, update]
-    }
+    tell(WORKFLOW_SECTION, [workflowSection(session.workflow), squad].filter(Boolean).join('\n\n') || null)
+    tell(OPENSPEC_SECTION, openspecSection(session.openspec, session.workspace))
     const tree = session.worktree
-    const wt = tree ? `This chat works in its own git worktree: a separate checkout on branch \`${tree.branch}\` (started from \`${tree.base}\`), so its changes stay apart from ${tree.origin} until the user merges them back or opens a pull request from the chat's branch menu. Work and commit here as usual; don't switch branches, and don't merge into ${tree.base} yourself.` : null
-    const toldWt = getCurrentSystemMessage(agent.state.messages)?.sections?.worktree ?? null
-    if (wt !== toldWt) {
-      const update: SystemMessage = { role: 'system', content: '', sections: { worktree: wt }, timestamp: Date.now() }
-      agent.state.messages = [...agent.state.messages, update]
-    }
+    tell('worktree', tree ? `This chat works in its own git worktree: a separate checkout on branch \`${tree.branch}\` (started from \`${tree.base}\`), so its changes stay apart from ${tree.origin} until the user merges them back or opens a pull request from the chat's branch menu. Work and commit here as usual; don't switch branches, and don't merge into ${tree.base} yourself.` : null)
     this.active.set(id, agent)
     this.starting.delete(id)
 
@@ -1171,7 +1160,7 @@ export class ChatService {
       const { threshold } = budget(window)
       const since = () => this.ctx.kv.get<number>('compactedAt:' + id, 0)
       const send = (ms: AgentMessage[]) => {
-        const total = estimateHistory(ms, since())
+        const total = this.runtime.sentSize(scope, ms, since())
         const latest = latestResults(ms).reduce((n, m) => n + estimateTokens(m), 0)
         let fitted = total > threshold && latest ? fitToolResults(ms, Math.max(Math.round(window / 10), threshold - (total - latest))) : ms
         if (fitted !== ms) this.ctx.log('chat', `tool results trimmed to fit the context window (${total} tokens, limit ${threshold})`, id)
@@ -1179,14 +1168,14 @@ export class ChatService {
         return changed || fitted !== ms ? { context: { ...context, messages: fitted === ms ? ms.slice() : fitted } } : undefined
       }
       if (!this.settings.get().autoCompact || messages.findLast((m) => m.role !== 'system')?.role !== 'toolResult') return send(messages)
-      let tokens = estimateHistory(messages, since())
+      let tokens = this.runtime.sentSize(scope, messages, since())
       if (tokens <= Math.max(threshold, retryAbove)) return send(messages)
       const obs = maskStaleObservations(messages, { keepRecentTools: 6, minChars: 1200, maskStale: true })
       if (obs.masked || obs.deduped) {
         messages = obs.messages
         agent.state.messages = messages.slice()
         changed = true
-        tokens = estimateHistory(messages, since())
+        tokens = this.runtime.sentSize(scope, messages, since())
         this.ctx.log('chat', `masked ${obs.masked} stale & ${obs.deduped} duplicate tool results (${tokens} tokens remaining)`, id)
         if (tokens <= Math.max(threshold, retryAbove)) return send(messages)
       }
@@ -1194,7 +1183,7 @@ export class ChatService {
         const kept = await this.summariseHistory(id, model, messages, { signal, splitTurns: true })
         agent.state.messages = kept
         startIndex = Math.max(0, kept.findLastIndex((m) => m.role === 'user'))
-        const after = estimateHistory(kept, since())
+        const after = this.runtime.sentSize(scope, kept, since())
         retryAbove = after > threshold ? after + Math.round(window / 10) : 0
         changed = true
         return send(kept)
@@ -1219,6 +1208,7 @@ export class ChatService {
       if (!timer) timer = setTimeout(pushTurn, 40)
     }
 
+    const watch = watchAgent(agent, (s) => void this.stronger.consider(id, s).catch(warned('offering a stronger model')))
     const nudged = new Set<number>()
     agent.steeringMode = 'all'
     const deliver = () => {
@@ -1349,8 +1339,12 @@ export class ChatService {
           await this.runtime.providers.refreshModel(ref, { force: true, timeoutMs: 3000 }).catch(warned('refreshing the model list'))
         }
         this.returnNudges(id)
-        emit({ sessionId: id, type: 'end', error })
-        const stopped = agent.state.messages.findLast((m) => m.role === 'assistant')?.stopReason === 'aborted'
+        const ending = agent.state.messages.findLast((m) => m.role === 'assistant')?.stopReason
+        const stopped = ending === 'aborted'
+        emit({ sessionId: id, type: 'end', ...(error && ending === 'error' ? { failed: true } : { error }) })
+        const stuck = error || stopped ? null : watch.ended(agent.state.messages)
+        if (stuck) void this.stronger.consider(id, stuck).catch(warned('offering a stronger model'))
+        else this.stronger.close(id)
         this.jobEnded(id, error, stopped)
         if (!stopped && this.jobReports(id).length) this.wakeSoon(id)
       }
@@ -1360,7 +1354,6 @@ export class ChatService {
       const spendPaused = this.checkSpendGuardrails(id)
       if (spendPaused && flow?.autoContinue !== false) {
         this.setWorkflowAutoContinue(id, false)
-        this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
       }
       const onward = !spendPaused && autoAdvances(finished, flow)
       if (!error && finished && onward && flow?.stage === finished.stage && flow.autoContinue !== false) {
@@ -1377,11 +1370,11 @@ export class ChatService {
         const note = cleanup && cleanupLogLine(cleanup)
         if (note) await appendFeatureLog(this.get(id).workspace!, flow.slug, note).catch(warned('writing the feature log'))
         if (cleanup?.left.length) this.ctx.log('chat', `workflow clean-up: ${cleanup.left.length} folder(s) still in use, retried later`, cleanup.left.join(', '))
-        await commitWorkflowFinish(this.get(id).workspace!, flow.slug, this.workflowFiles(id))
+        await commitWorkflowFinish(this.get(id).workspace!, flow.slug, filesSinceWorkflowStart(this.messages(id)))
           .then((hash) => hash && this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent))
           .catch((err) => this.ctx.log('chat', 'final workflow commit failed', errorMessage(err)))
       }
-      const report = workflowReport({ error, finished, onward, wrapped: !!wrapped, slug: flow?.slug ?? null, reply: this.lastReply(id) })
+      const report = workflowReport({ error, finished, onward, wrapped: !!wrapped, slug: flow?.slug ?? null, reply: lastReplyText(this.rawMessages(id)) })
       if (report) this.ctx.emit('chat', { sessionId: id, type: 'report', ...report } satisfies ChatEvent)
       if (!error) {
         const s = this.get(id)
@@ -1396,26 +1389,6 @@ export class ChatService {
 
   private wrapping = new Set<string>()
 
-  private workflowFiles(id: string): string[] {
-    const ui = this.messages(id)
-    const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
-    const out = new Set<string>()
-    const walk = (blocks: UiBlock[]) => {
-      for (const b of blocks) {
-        if (b.type !== 'tool') continue
-        for (const c of b.trace.changes ?? []) if (!c.undone) out.add(c.path)
-        if (b.trace.subagent) walk(b.trace.subagent.blocks)
-      }
-    }
-    for (const m of ui.slice(start)) walk(m.blocks)
-    return [...out]
-  }
-
-  private lastReply(id: string): string {
-    const m = this.rawMessages(id).findLast((x) => x.role === 'assistant') as AssistantMessage | undefined
-    return (m?.content ?? []).flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n')
-  }
-
   private titling = new Set<string>()
   private finished = new Map<string, StageGate>()
 
@@ -1428,7 +1401,7 @@ export class ChatService {
     if (!excerpt) return null
     const done = session.titleTurns ?? 0
     const due = opts.force || (done === 0 ? excerpt.turns >= 1 : done < 4 && excerpt.turns >= 4)
-    const model = cfg.titleModel ?? session.model
+    const model = titleModelFor(session, this.runtime.providers.list(), cfg.titleModel)
     if (!due || !model) return null
     this.titling.add(id)
     try {
@@ -1451,6 +1424,7 @@ export class ChatService {
     const session = this.get(id)
     const model = session.model ?? this.settings.get().defaultModel
     if (!model) throw new Error('Pick a model in the composer or Settings first')
+    this.keepPrivate(session, model)
     return runSideAsk({ providers: this.runtime.providers, model, workspace: session.workspace, rawMessages: this.rawMessages(id), question, history })
   }
 
@@ -1462,10 +1436,8 @@ export class ChatService {
   private saveMessages(id: string, messages: AgentMessage[]): void {
     const pruned = pruneScreenshots(messages)
     this.ctx.db.prepare('UPDATE sessions SET messages = ?, preview = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(pruned), previewOf(messages), Date.now(), id)
-    if (this.runtime.sessionSearch) {
-      const title = (this.ctx.db.prepare('SELECT title FROM sessions WHERE id = ?').get(id) as { title?: string } | undefined)?.title ?? ''
-      this.runtime.sessionSearch.indexSession(id, title, pruned)
-    }
+    const row = this.ctx.db.prepare('SELECT title FROM sessions WHERE id = ?').get(id) as { title?: string } | undefined
+    this.runtime.sessionSearch?.indexSession(id, row?.title ?? '', pruned)
   }
 
   private row(id: string): SessionRow {

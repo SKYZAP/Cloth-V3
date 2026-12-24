@@ -18,7 +18,7 @@ Documents, Swatches**.
 | `pages/chat/AgentsPanel.tsx`, `SpecTab.tsx`, `SwatchesPanel.tsx` | The other tabs; see their own specs |
 | `pages/chat/PlansPanel.tsx`, `src/main/agent/plans.ts` | Documents › Plans: the plans Plan mode saved in `~/.cloth/plans` |
 
-**Documents** (tab id `spec`, kept so saved layouts still work) has three views: **Plans**, **Spec → Ship** and
+**Documents** (tab id `spec`, kept so saved layouts still work) has three views: **Plans**, **Build mode** and
 **OpenSpec**. It follows the mode the chat is running, and switches to Plans when a plan is opened from the chat.
 - **Plans** (`api.plans.list/read/reveal`) lists this chat's plans first, then the others. Picking one opens it in
   a window; a plan opened from its box in the chat reads in the panel, with **Open larger** and **Show in folder**.
@@ -51,7 +51,8 @@ through its own changes sheet.
 
 Everything the chat can use, with what each part costs per request:
 - **The budget bar:** servers, built-in tools, skills and knowledge, from `chat.setup(id)` → `AgentRuntime.setup`.
-  Token estimates are characters/4 of each tool definition and skill text.
+  Token estimates are characters/4 of each tool definition and skill text. Tools marked `later` aren't loaded yet, so
+  no count or total includes them: they show "when needed", and the Tools tile says how many are loaded.
 - **The agent picker.** Set the chat up from a saved agent, or the default assistant. "Changed" shows when the
   chat differs from its agent in `AGENT_KEYS`.
 - **Toggles:** web, subagents (and auto tiers), images, code intelligence, custom tools.

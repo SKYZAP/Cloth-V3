@@ -41,7 +41,14 @@ export function webCaBundlePath(caCertPath: string, dataDir: string): string {
   return bundlePath
 }
 
+let watcher: ((input: string | URL, init: UndiciRequestInit) => void) | null = null
+
+export function watchWebFetch(fn: typeof watcher): void {
+  watcher = fn
+}
+
 export function fetchWithWebCa(input: string | URL, init: UndiciRequestInit = {}, caCertPath?: string): Promise<Response> {
+  watcher?.(input, init)
   const path = caCertPath?.trim()
   if (!path) return undiciFetch(input, init)
   const resolved = resolve(path)

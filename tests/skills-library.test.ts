@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Skill } from '../src/shared/types'
-import { buildShelves, movedOf } from '../src/renderer/src/pages/skills/shelves'
+import { buildShelves, movedOf, skillSections } from '../src/renderer/src/pages/skills/shelves'
 
 const skill = (name: string, description = name): Skill => ({ name, description, body: '', frontmatter: {}, dir: '', files: [], updatedAt: 0, source: null })
 
@@ -36,5 +36,15 @@ describe('skill library shelves', () => {
   it('spots a skill that moved upstream', () => {
     expect(movedOf(skill('brandkit', 'Moved to github.com/leon/imagegen-skills. Runs only when called by name.'))).toBe(true)
     expect(movedOf(skill('x', 'Removes moved files'))).toBe(false)
+  })
+})
+
+describe('the sections of the Skills page', () => {
+  it('puts everyday skills first, packs apart and the rest under More skills', () => {
+    const list = ['zeta', 'write-tests', 'code-review', 'threejs-environments'].map((n) => skill(n))
+    const s = skillSections(list, [], {}, [{ id: '3d', skills: ['threejs-environments', '3d-modeling'] }])
+    expect(s.everyday.map((x) => x.name)).toEqual(['code-review', 'write-tests'])
+    expect(s.mine.map((x) => x.name)).toEqual(['zeta'])
+    expect(s.packs).toEqual([{ id: '3d', skills: [list[3]] }])
   })
 })

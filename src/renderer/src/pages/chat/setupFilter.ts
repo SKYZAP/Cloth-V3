@@ -16,6 +16,17 @@ export function onOffCounts<T>(items: readonly T[], isOn: (t: T) => boolean): Re
   return { all: items.length, on, off: items.length - on }
 }
 
+type Loadable = { tokens: number; later?: boolean }
+
+export const loadedNow = <T extends Loadable>(tools: readonly T[]): T[] => tools.filter((t) => !t.later)
+
+export const loadedTokens = (tools: readonly Loadable[]): number => loadedNow(tools).reduce((n, t) => n + t.tokens, 0)
+
+export function loadedLabel(on: readonly Loadable[]): string {
+  const later = on.length - loadedNow(on).length
+  return later ? `${on.length - later} loaded, ${later} when needed` : `${on.length} loaded`
+}
+
 export function serverMatches(q: string, name: string, description: string, toolNames: readonly string[]): boolean {
   return matches(q, name, description) || (!!q.trim() && toolNames.some((n) => matches(q, n)))
 }

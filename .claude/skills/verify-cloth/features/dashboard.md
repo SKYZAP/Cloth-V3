@@ -1,17 +1,19 @@
-# Dashboard
+# Usage
 
-Usage over time (tokens, cost, calls by source/model), setup progress, and counts that link to their pages.
+How much work stayed on this computer, cost, the spending limit, usage over time, and counts that link to their pages.
+The page id is still `dashboard`.
 
 ## Sub-features
 
 - `ranges` 24h / 7d / 30d / 90d / All switch.
 - `usage-chart` usage reflects chats sent (count tile "N chats").
 - `counts-link` a count tile ("3 skills") opens its page.
-- `continue-setup` Continue setup reopens first-run setup.
+- `here-first` the page leads with the share of work done on this computer.
+- `continue-setup` a new chat offers Continue setup, which reopens first-run setup.
 
 ## How to get to it (user POV)
 
-- Sidebar › Dashboard (phones: More › Dashboard).
+- Sidebar › Settings › Usage (phones: More › Settings › Usage).
 
 ## Driving it with journeys.mjs
 
@@ -22,8 +24,8 @@ Preconditions:
 - **Ranges.** Tap 24h, 30d, All, 7d; 7d ends pressed.
 - **Usage.** Tap `Calls`; the tiles include `N chats` with N > 0.
 - **Counts.** Tap the `skills` tile; the Skills search box appears.
-- **Setup.** Tap `Continue setup`; `Set up Cloth` opens; close (X › Finish later).
+- **Setup.** New chat, then tap `Continue setup`; `Set up Cloth` opens; close (X › Finish later).
 
 ## Gotchas
 
-- The setup card disappears once dismissed or done.
+- The setup reminder in a new chat disappears once dismissed or done.

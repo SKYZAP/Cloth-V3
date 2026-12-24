@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   Books,
   ChatCircleDots,
+  CaretLeft,
   Coins,
   Cpu,
   FlowArrow,
@@ -20,19 +21,18 @@ import {
   Timer,
   Trash,
   Wrench,
-  RocketLaunch,
-  X,
   type Icon
 } from '@phosphor-icons/react'
-import type { DashboardStats, DashboardTotals, UsageRange, UsageSource } from '@shared/types'
+import type { DashboardStats, DashboardTotals, RunsOn, UsageRange, UsageSource } from '@shared/types'
 import { api } from '@/lib/api'
 import { getCache, setCache } from '@/lib/cache'
 import { attempt, useApp, type Page } from '@/lib/store'
 import { compact, duration, timeAgo } from '@/lib/format'
 import { Badge, Button, IconButton, Segmented, Spinner, confirmAction, PageTitle } from '@/components/ui'
-import type { OnboardingStep } from '@shared/onboarding'
 import { Tooltip } from '@/components/Tooltip'
-import { openSettingsSection } from './Settings'
+import { openSettingsSection } from '@/lib/settings-place'
+import { Here, HERE } from './models/words'
+import { SettingsHeader } from './settings/SettingsHeader'
 import { INPUT, OTHER, OUTPUT, SERIES, SOURCE, TOOL_KIND, VIA, assignModelSlots, heat, modelColor } from '@/lib/chart-colors'
 
 const RANGES: { value: UsageRange; label: string }[] = [
@@ -98,67 +98,42 @@ export function DashboardPage() {
   const empty = stats && !stats.totals.calls && !stats.totals.toolCalls && !stats.totals.skillUses && !stats.totals.embedTokens
   const slots = useModelSlots(stats)
 
+  const controls = (
+    <div className="flex items-center gap-1.5">
+      <Segmented value={range} onChange={setRange} items={RANGES} />
+      <Tooltip content="Refresh">
+        <IconButton onClick={() => void load(range)} aria-label="Refresh">
+          {loading ? <Spinner size={14} /> : <ArrowClockwise size={15} />}
+        </IconButton>
+      </Tooltip>
+      <Tooltip content="Clear usage history">
+        <IconButton
+          aria-label="Clear usage history"
+          onClick={async () => {
+            if (!(await confirmAction('All recorded model calls, tokens, tool calls and skill uses will be deleted. Chats, automations and skills are not touched.', { title: 'Clear usage history?', confirmLabel: 'Clear history', danger: true }))) return
+            await attempt(() => api.dashboard.clearUsage())
+            void load(range)
+          }}
+        >
+          <Trash size={15} />
+        </IconButton>
+      </Tooltip>
+    </div>
+  )
+
   return (
     <div className="flex h-full flex-col">
-      <header className="shrink-0 border-b border-line bg-bg/95 px-6 pt-4 pb-3 backdrop-blur-sm mobile:px-4">
-        <div className="mx-auto max-w-[1480px] space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <PageTitle>Settings</PageTitle>
-            <div className="flex items-center gap-2">
-              <Segmented value={range} onChange={setRange} items={RANGES} />
-              <Tooltip content="Refresh">
-                <IconButton onClick={() => void load(range)} aria-label="Refresh">
-                  {loading ? <Spinner size={14} /> : <ArrowClockwise size={15} />}
-                </IconButton>
-              </Tooltip>
-              <Tooltip content="Clear usage history">
-                <IconButton
-                  aria-label="Clear usage history"
-                  onClick={async () => {
-                    if (!(await confirmAction('All recorded model calls, tokens, tool calls and skill uses will be deleted. Chats, flows and skills are not touched.', { title: 'Clear usage history?', confirmLabel: 'Clear history', danger: true }))) return
-                    await attempt(() => api.dashboard.clearUsage())
-                    void load(range)
-                  }}
-                >
-                  <Trash size={15} />
-                </IconButton>
-              </Tooltip>
-            </div>
-          </div>
-          <nav aria-label="Settings categories" className="flex items-center gap-1 overflow-x-auto pb-0.5">
-            <div role="tablist" aria-label="Settings views" className="inline-flex items-center gap-1">
-              {(
-                [
-                  ['models', 'Models & Agents'],
-                  ['chat', 'General'],
-                  ['coding', 'Code Quality'],
-                  ['web', 'Services & Remote'],
-                  ['deps', 'Data & About']
-                ] as const
-              ).map(([sec, label]) => (
-                <button
-                  key={sec}
-                  type="button"
-                  role="tab"
-                  aria-selected={false}
-                  onClick={() => openSettingsSection(sec)}
-                  className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-caption text-muted transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                type="button"
-                role="tab"
-                aria-selected="true"
-                className="inline-flex h-7 shrink-0 items-center rounded-md bg-elev-2 px-2.5 text-caption font-medium text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-              >
-                Usage &amp; Cost
-              </button>
-            </div>
-          </nav>
-        </div>
-      </header>
+      {isMobile ? (
+        <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-bg px-3 py-2">
+          <button type="button" onClick={() => setPage('settings')} aria-label="Back" className="-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-muted active:bg-elev-2">
+            <CaretLeft size={20} weight="bold" />
+          </button>
+          <PageTitle className="flex-1">Usage</PageTitle>
+          {controls}
+        </header>
+      ) : (
+        <SettingsHeader tab="usage" actions={controls} />
+      )}
 
       {!stats ? (
         <div className="flex flex-1 items-center justify-center">
@@ -167,7 +142,6 @@ export function DashboardPage() {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1480px] space-y-4 p-5 mobile:space-y-3 mobile:p-3">
-            <SetupCard />
             {empty && (
               <Panel className="flex items-center gap-3 border-line-strong bg-elev px-4 py-3" delay={0}>
                 <Lightning size={18} weight="fill" className="shrink-0 text-warn" />
@@ -176,6 +150,7 @@ export function DashboardPage() {
                 </div>
               </Panel>
             )}
+            <Lead t={stats.totals} range={range} onPricing={() => setPage('providers')} />
             <Kpis t={stats.totals} prev={stats.previous} onPricing={() => setPage('providers')} />
 
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -409,9 +384,55 @@ function SplitBar({ parts }: { parts: { v: number; c: string }[] }) {
   )
 }
 
+const HERE_COLOR = 'var(--color-ok)'
+const AWAY_COLOR = 'var(--color-info)'
+
+const PERIOD: Record<UsageRange, string> = { '24h': 'in the last 24 hours', '7d': 'in the last 7 days', '30d': 'in the last 30 days', '90d': 'in the last 90 days', all: 'since Cloth started counting' }
+
+const RUNS_ON: Record<RunsOn, string> = { here: Here, network: 'Your network', cloud: 'Cloud account', unknown: 'Not known' }
+
+function Lead({ t, range, onPricing }: { t: DashboardTotals; range: UsageRange; onPricing(): void }) {
+  const guard = useApp((s) => s.settings?.spendGuardrails)
+  const daily = guard?.dailyLimitUsd ?? null
+  const perChat = guard?.runLimitUsd ?? null
+  const limits = [daily !== null && `warns you at ${money(daily)} a day`, perChat !== null && `pauses a chat at ${money(perChat)}`].filter(Boolean).join(', ')
+  return (
+    <Panel className="grid grid-cols-[1fr_1fr_1.4fr] gap-6 px-5 py-4 mobile:grid-cols-1 mobile:gap-4">
+      <Figure label={`Work done on ${HERE}`} value={t.tokens ? pct(t.hereTokens, t.tokens) : 'None yet'} sub={t.tokens ? `${compact(t.hereTokens)} of ${compact(t.tokens)} tokens` : PERIOD[range]} />
+      <Figure
+        label="Estimated cost"
+        value={money(t.cost)}
+        sub={
+          t.unpricedTokens ? (
+            <button type="button" onClick={onPricing} className="rounded text-left outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line">
+              {compact(t.unpricedTokens)} tokens have no price set
+            </button>
+          ) : (
+            `${compact(t.cloudTokens)} cloud tokens ${PERIOD[range]}`
+          )
+        }
+      />
+      <div className="flex items-center justify-between gap-3">
+        <Figure label="Spending limit" value={daily !== null ? money(daily) : perChat !== null ? money(perChat) : 'Not set'} sub={limits ? limits.charAt(0).toUpperCase() + limits.slice(1) : 'Get a warning when models cost too much'} />
+        <Button onClick={() => openSettingsSection('spending')}>{limits ? 'Change limit' : 'Set a limit'}</Button>
+      </div>
+    </Panel>
+  )
+}
+
+function Figure({ label, value, sub }: { label: string; value: ReactNode; sub: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-caption font-medium text-muted">{label}</div>
+      <div className="mt-1 text-figure font-semibold leading-tight tracking-tight tabular-nums text-fg">{value}</div>
+      <div className="mt-1 text-caption text-dim">{sub}</div>
+    </div>
+  )
+}
+
 type Metric = 'tokens' | 'cost' | 'calls'
 
-type StackBy = 'io' | 'source' | 'model'
+type StackBy = 'place' | 'io' | 'source' | 'model'
 
 interface Part {
   key: string
@@ -423,13 +444,13 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
   const [metric, setMetric] = useState<Metric>('tokens')
   const [stackBy, setStackByState] = useState<StackBy>(() => {
     try {
-      return (localStorage.getItem('cloth.dashboard.stackBy') as StackBy) || 'source'
+      return (localStorage.getItem('cloth.usage.stackBy') as StackBy) || 'place'
     } catch {
-      return 'source'
+      return 'place'
     }
   })
   const setStackBy = (s: StackBy) => {
-    remember('cloth.dashboard.stackBy', s)
+    remember('cloth.usage.stackBy', s)
     setStackByState(s)
   }
   const [hover, setHover] = useState<number | null>(null)
@@ -440,6 +461,7 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
     [slots]
   )
   const parts = useMemo<Part[]>(() => {
+    if (stackBy === 'place') return [{ key: 'here', label: `${Here}, free`, color: HERE_COLOR }, { key: 'away', label: 'Cloud and other computers', color: AWAY_COLOR }]
     if (stackBy === 'io') return [{ key: 'input', label: 'input', color: INPUT }, { key: 'output', label: 'output', color: OUTPUT }]
     const names = new Map(stats.models.map((m) => [modelKey(m), m.modelId]))
     const sum = new Map<string, number>()
@@ -450,6 +472,7 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
     return data.some((b) => otherTokens(b) > 0) ? [...own, { key: '_other', label: 'Other & embeddings', color: OTHER }] : own
   }, [stackBy, stats.models, data, slots, otherTokens])
   const partValue = (b: DashboardStats['timeline'][number], key: string): number => {
+    if (stackBy === 'place') return key === 'here' ? b.here : Math.max(0, b.input + b.output - b.here)
     if (stackBy === 'io') return key === 'input' ? b.input : b.output
     if (stackBy === 'source') return b.bySource[key as UsageSource] ?? 0
     if (key === '_other') return otherTokens(b)
@@ -507,6 +530,7 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
             value={stackBy}
             onChange={setStackBy}
             items={[
+              { value: 'place', label: 'Where it ran' },
               { value: 'source', label: 'By source' },
               { value: 'model', label: 'By model' },
               { value: 'io', label: 'In / out' }
@@ -661,6 +685,7 @@ function Models({ stats, slots, onPricing }: { stats: DashboardStats; slots: Rec
             <thead>
               <tr className="border-y border-line text-left text-caption font-medium text-dim">
                 <th className="px-4 py-2 font-semibold">Model</th>
+                <th className="px-2 py-2 font-semibold">Runs on</th>
                 <th className="px-2 py-2 text-right font-semibold">Calls</th>
                 <th className="w-[26%] px-2 py-2 font-semibold">Tokens (in / out)</th>
                 <th className="px-2 py-2 text-right font-semibold">Cost</th>
@@ -681,6 +706,7 @@ function Models({ stats, slots, onPricing }: { stats: DashboardStats; slots: Rec
                       </div>
                       <div className="pl-4 text-caption text-dim">{m.provider}</div>
                     </td>
+                    <td className="px-2 py-2.5 text-muted">{RUNS_ON[m.runsOn]}</td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums">{m.calls.toLocaleString()}</td>
                     <td className="px-2 py-2.5">
                       <div className="mb-1 flex justify-between font-mono text-caption tabular-nums">
@@ -702,7 +728,9 @@ function Models({ stats, slots, onPricing }: { stats: DashboardStats; slots: Rec
                       </div>
                     </td>
                     <td className="px-2 py-2.5 text-right font-mono tabular-nums">
-                      {m.priced ? (
+                      {m.runsOn === 'here' && !m.cost ? (
+                        'Free'
+                      ) : m.priced ? (
                         money(m.cost)
                       ) : (
                         <button onClick={onPricing} className="text-caption text-dim hover:text-fg" title="No price known — set one on the Models page">
@@ -829,7 +857,7 @@ function Skills({ stats }: { stats: DashboardStats }) {
   )
 }
 
-function Ring({ value, size = 64, color = '#5ccb89', children }: { value: number; size?: number; color?: string; children?: ReactNode }) {
+function Ring({ value, size = 64, color = 'var(--color-ok)', children }: { value: number; size?: number; color?: string; children?: ReactNode }) {
   const r = size / 2 - 5
   const c = 2 * Math.PI * r
   return (
@@ -961,35 +989,5 @@ function LinkButton({ onClick, children }: { onClick(): void; children: ReactNod
     <button onClick={onClick} className="text-caption text-dim hover:text-fg">
       {children} →
     </button>
-  )
-}
-
-const SETUP_LABEL: Record<OnboardingStep, string> = { welcome: 'Welcome', model: 'model', folder: 'main folder', langs: 'languages', deps: 'tools check', import: 'import', modes: 'ways to work' }
-
-function SetupCard() {
-  const settings = useApp((s) => s.settings)
-  const open = useApp((s) => s.openOnboarding)
-  const updateSettings = useApp((s) => s.updateSettings)
-  if (isMobile || !settings) return null
-  const ob = settings.onboarding
-  if (ob?.cardDismissed) return null
-  const left = Array.isArray(ob?.skipped) ? ob.skipped.filter((s) => s !== 'welcome') : []
-  if (ob && ob.completedAt && !left.length) return null
-  const resume = left[0] ?? ob?.step ?? 'welcome'
-  const text = !ob ? 'Pick your main folder and languages, check your tools, and bring over skills and MCP servers from other coding tools.' : left.length ? `Still to do: ${left.map((s) => SETUP_LABEL[s]).join(', ')}.` : 'Pick up where you left off.'
-  return (
-    <Panel className="flex items-center gap-3 border-line-strong bg-elev px-4 py-3" delay={0}>
-      <RocketLaunch size={18} className="shrink-0 text-crimson-text" />
-      <div className="min-w-0 flex-1">
-        <div className="text-ui font-semibold">{!ob ? 'Set up Cloth' : `Finish setup${left.length ? `: ${left.length} step${left.length > 1 ? 's' : ''} left` : ''}`}</div>
-        <div className="text-caption text-dim">{text}</div>
-      </div>
-      <Button size="sm" variant="primary" onClick={() => open(resume)}>
-        {!ob ? 'Start setup' : 'Continue setup'}
-      </Button>
-      <IconButton aria-label="Dismiss" onClick={() => void updateSettings({ onboarding: { ...(ob ?? { completedAt: null, skipped: [], step: 'welcome' }), cardDismissed: true } })}>
-        <X size={14} />
-      </IconButton>
-    </Panel>
   )
 }

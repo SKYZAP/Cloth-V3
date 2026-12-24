@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { CheckCircle, Circle, CircleNotch } from '@phosphor-icons/react'
 import type { ContextSliceKey, ContextUsage, TodoItem } from '@shared/types'
-import { compact } from '@/lib/format'
+import { compact, formatCost } from '@/lib/format'
 
 export { todosOf } from '@/lib/activity'
 
@@ -40,13 +40,13 @@ export function TodoList({ todos, dense }: { todos: TodoItem[]; dense?: boolean 
 }
 
 const SLICE_COLOR: Record<ContextSliceKey, string> = {
-  system: '#8b8b95',
-  tools: '#6cb2ec',
-  skills: '#e0a43a',
-  summary: '#c9a3f5',
-  user: '#5ccb89',
-  assistant: '#cf2845',
-  toolResults: '#fb923c'
+  system: 'var(--color-series-other)',
+  tools: 'var(--color-series-2)',
+  skills: 'var(--color-series-4)',
+  summary: 'var(--color-series-7)',
+  user: 'var(--color-series-6)',
+  assistant: 'var(--color-series-1)',
+  toolResults: 'var(--color-series-8)'
 }
 
 const pctOf = (n: number, of: number) => {
@@ -116,6 +116,12 @@ export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: Conte
               <span className={clsx('font-mono text-caption tabular-nums', tone)}>{pctOf(usage.tokens, window_)} used</span>
             </div>
             <Bar className="mt-2.5 h-2.5" marker />
+            {usage.cost > 0 && (
+              <div className="mt-2.5 flex items-baseline justify-between text-caption">
+                <span className="text-muted">Spent in this chat</span>
+                <span className="font-mono tabular-nums text-fg" title="Including agents it handed work to">{formatCost(usage.cost)}</span>
+              </div>
+            )}
             <div className="mt-3 space-y-1">
               {slices.map((s) => (
                 <div key={s.key} className="flex items-center gap-2 text-caption">
@@ -147,7 +153,7 @@ export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: Conte
                   }}
                   className="h-7 rounded-lg border border-line-strong px-2.5 text-caption font-medium text-muted transition-colors hover:border-crimson-line hover:text-fg disabled:opacity-50"
                 >
-                  Summarise now
+                  Shorten now
                 </button>
                 <button
                   disabled={busy || !toolTokens}
@@ -158,7 +164,7 @@ export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: Conte
                   }}
                   className="h-7 rounded-lg border border-line-strong px-2.5 text-caption font-medium text-muted transition-colors hover:border-crimson-line hover:text-fg disabled:opacity-50"
                 >
-                  Strip tool calls
+                  Drop tool results
                 </button>
               </div>
             </div>
@@ -168,22 +174,22 @@ export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: Conte
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        aria-label="Context usage"
-        title="Context window: how full it is and what fills it"
+        aria-label={`Context: ${pctOf(usage.tokens, window_)} used`}
+        title="How full the context is, and what fills it"
         aria-expanded={open}
-        className={clsx('flex h-7 items-center gap-1.5 rounded-md px-2 transition-colors', open ? 'bg-white/[0.08] text-fg' : 'text-dim hover:bg-white/[0.05] hover:text-muted')}
+        className={clsx('flex h-[34px] items-center gap-1.5 rounded-lg px-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line', open ? 'bg-tint/[0.08] text-fg' : 'text-dim hover:bg-tint/[0.05] hover:text-muted')}
       >
         {busy ? (
           <CircleNotch size={13} className="animate-spin text-muted" />
         ) : (
-          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" className="-rotate-90 shrink-0">
-            <circle cx="8" cy="8" r="5.5" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2" />
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="-rotate-90 shrink-0">
+            <circle cx="8" cy="8" r="5.5" fill="none" stroke="var(--color-line-strong)" strokeWidth="2" />
             <circle
               cx="8"
               cy="8"
               r="5.5"
               fill="none"
-              stroke={near >= 0.9 ? 'var(--color-danger-hi)' : near >= 0.7 ? 'var(--color-warn)' : 'rgba(242,242,245,0.68)'}
+              stroke={near >= 0.9 ? 'var(--color-danger-hi)' : near >= 0.7 ? 'var(--color-warn)' : 'var(--color-muted)'}
               strokeWidth="2"
               strokeLinecap="round"
               strokeDasharray={34.558}
@@ -192,7 +198,7 @@ export function ContextMeter({ usage, busy, onCompact, onStrip }: { usage: Conte
             />
           </svg>
         )}
-        <span className={clsx('font-mono text-caption tabular-nums', busy ? 'text-dim' : tone)}>{busy ? 'summarising' : pctOf(usage.tokens, window_)}</span>
+        <span className={clsx('hidden font-mono text-caption tabular-nums @[440px]:inline', busy ? 'text-dim' : tone)}>{busy ? 'summarising' : pctOf(usage.tokens, window_)}</span>
       </button>
     </div>
   )

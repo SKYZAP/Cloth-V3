@@ -90,6 +90,22 @@ export interface ClothApi {
     get(): Promise<Settings>
     update(patch: Partial<Settings>): Promise<Settings>
   }
+  backup: {
+    status(): Promise<import('./types').BackupStatus>
+    backUp(): Promise<import('./types').BackupStatus>
+    createMoveFile(password: string): Promise<{ path: string; leftOut: string[] } | null>
+    pick(): Promise<{ path: string; locked: boolean } | null>
+    check(path: string, password?: string): Promise<{ id: string; preview: import('./types').BackupPreview }>
+    cancel(id: string): Promise<void>
+    restore(id: string): Promise<void>
+    undo(): Promise<void>
+  }
+  privacy: {
+    list(filter: import('./types').SentFilter): Promise<import('./types').SentEntry[]>
+    summary(): Promise<import('./types').SentSummary>
+    clear(): Promise<void>
+    save(): Promise<string | null>
+  }
   network: {
     check(): Promise<NetworkCheck>
     useSystemCertificate(fingerprint: string): Promise<Settings>
@@ -117,6 +133,7 @@ export interface ClothApi {
     config(): Promise<import('./types').LemonadeConfig>
     configure(patch: Partial<import('./types').LemonadeConfig>): Promise<import('./types').LemonadeConfig>
     install(): Promise<import('./types').LemonadeStatus>
+    installInfo(): Promise<{ version: string; bytes: number }>
     cancelInstall(): Promise<void>
     start(): Promise<import('./types').LemonadeStatus>
     stop(): Promise<import('./types').LemonadeStatus>
@@ -166,15 +183,20 @@ export interface ClothApi {
     syncSource(collectionId: string, source: string): Promise<{ removed: number; queued: number }>
     search(input: RagSearchInput): Promise<RagSearchResult>
     ask(input: RagSearchInput): Promise<RagAskResult>
+    freshness(collectionId: string): Promise<import('./types').CollectionFreshness>
+    updateChanged(collectionId: string): Promise<{ removed: number; queued: number }>
+    turnOnMeaning(ref: ModelRef): Promise<{ collections: number }>
     loadExamples(): Promise<Collection | null>
   }
   tools: {
     builtins(): Promise<BuiltinToolInfo[]>
+    packs(): Promise<import('./types').ToolPackReport>
     usage(): Promise<Record<string, import('./types').ToolUsage>>
     list(): Promise<CustomTool[]>
     create(input: CustomToolInput): Promise<CustomTool>
     update(id: string, input: CustomToolInput): Promise<CustomTool>
     setEnabled(id: string, enabled: boolean): Promise<CustomTool>
+    approve(id: string, seen: number): Promise<CustomTool>
     remove(id: string): Promise<void>
     test(tool: Pick<CustomTool, 'kind' | 'config' | 'params'>, args: Record<string, unknown>): Promise<ToolRunResult>
     tryBuiltin(name: string, args: Record<string, unknown>, folder: string | null): Promise<ToolRunResult>
@@ -190,6 +212,7 @@ export interface ClothApi {
   }
   skills: {
     list(): Promise<Skill[]>
+    packs(): Promise<{ id: string; skills: string[] }[]>
     get(name: string): Promise<Skill>
     create(input: SkillInput): Promise<Skill>
     update(name: string, input: SkillInput): Promise<Skill>
@@ -284,6 +307,9 @@ export interface ClothApi {
     resolveApproval(approvalId: string, decision: ApprovalDecision, reason?: string): Promise<void>
     pendingQuestions(id: string): Promise<PendingQuestion[]>
     answerQuestion(questionId: string, answer: string | null): Promise<void>
+    stuckOffer(id: string): Promise<import('./types').StuckOffer | null>
+    askStronger(id: string, offerId: string, model: ModelRef): Promise<void>
+    dismissStuck(id: string): Promise<void>
     undoChange(id: string, toolCallId: string, force?: boolean): Promise<UiMessage[]>
     compact(id: string, instructions?: string): Promise<UiMessage[]>
     stripToolResults(id: string): Promise<{ messages: UiMessage[]; count: number }>
@@ -312,6 +338,10 @@ export interface ClothApi {
     history(id: string): Promise<import('./types').AgentVersion[]>
     deleted(): Promise<import('./types').AgentVersion[]>
     rollback(id: string, version: number, note?: string): Promise<Agent>
+    packChoices(id: string): Promise<import('./agent-pack').AgentPackChoices>
+    packSave(id: string, include: { skills: string[]; automations: string[] }): Promise<{ file: string; leftOut: string[] } | null>
+    packPreview(file: string): Promise<import('./agent-pack').AgentPackPreview>
+    packAdd(token: string): Promise<import('./agent-pack').AgentPackAdded>
     setup(id: string): Promise<ChatSetup>
     draft(description: string, model?: ModelRef | null, thinking?: ThinkingLevel): Promise<{ name: string; purpose: string }>
     generate(input: { description: string; name: string; purpose: string; model?: ModelRef | null; thinking?: ThinkingLevel; look?: AgentLook | null }): Promise<Agent>
@@ -335,6 +365,10 @@ export interface ClothApi {
   }
   boards: {
     overview(): Promise<import('./boards').BoardOverview>
+    sample(): Promise<import('./board-sample').SampleState>
+    playSample(action: import('./board-sample').SampleAction): Promise<import('./board-sample').SampleState>
+    removeSample(): Promise<import('./board-sample').SampleState>
+    restoreSample(): Promise<import('./board-sample').SampleState>
     connect(input: import('./boards').TrackerConnectInput): Promise<import('./boards').BoardOverview>
     createProject(name: string, key?: string): Promise<import('./boards').BoardOverview>
     renameProject(id: string, name: string): Promise<import('./boards').BoardOverview>
@@ -439,6 +473,7 @@ export interface ClothApi {
     remove(id: string): Promise<void>
     generate(input: { prompt: string; model: ModelRef; current?: DesignInput }): Promise<DesignDraft>
     looks(input: { prompt: string; model: ModelRef; logoColor?: string | null; avoid?: string[] }): Promise<import('./design').DesignLooks>
+    readFolder(folder: string): Promise<import('./design').CodeLook>
     export(id: string, folder: string): Promise<string[]>
     projects(designId: string): Promise<import('./design').DesignProjectSync[]>
     projectDiff(designId: string, projectId: string, path: string): Promise<string>
@@ -474,6 +509,8 @@ export interface ClothApi {
     saveAutomation(id: string, input: import('./types').AutomationInput): Promise<Workflow>
     watchState(id: string): Promise<{ checkedAt: number | null; error: string | null }>
     checkNow(id: string): Promise<{ checkedAt: number | null; error: string | null }>
+    runMissed(id: string): Promise<WorkflowRun>
+    skipMissed(id: string): Promise<void>
     resumeRun(runId: string, decision?: { approved: boolean; note?: string; output?: unknown }): Promise<WorkflowRun>
     triggerWebhook(id: string, payload: unknown, opts?: { secret?: string }): Promise<WorkflowRun>
   }
@@ -481,9 +518,22 @@ export interface ClothApi {
     list(scope: 'global' | 'project' | 'repo' | 'agent', scopeId: string, limit?: number): Promise<import('./memory').MemoryRecord[]>
     search(opts: { query?: string; scopes?: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string }[]; scope?: 'global' | 'project' | 'repo' | 'agent'; limit?: number }): Promise<import('./memory').MemoryRecord[]>
     save(input: { scope: 'global' | 'project' | 'repo' | 'agent'; scopeId: string; content: string; tags?: string[]; sourceSession?: string | null }): Promise<import('./memory').MemoryRecord>
+    recent(since: number): Promise<import('./memory').MemoryRecord[]>
+    count(): Promise<number>
+    update(id: string, patch: { content?: string; scope?: import('./memory').MemoryScopeKind; scopeId?: string; tags?: string[] }): Promise<import('./memory').MemoryRecord>
     delete(id: string): Promise<boolean>
   }
+  agentCheck: {
+    results(): Promise<Record<string, import('./agent-check').AgentCheckReport>>
+    active(): Promise<string[]>
+    run(model: ModelRef): Promise<import('./agent-check').AgentCheckReport>
+    cancel(model: ModelRef): Promise<void>
+  }
   evals: {
+    sets(): Promise<import('./evals').EvalSet[]>
+    saveSet(input: { id?: string; name: string; cases: import('./evals').EvalCase[] }): Promise<import('./evals').EvalSet>
+    removeSet(id: string): Promise<import('./evals').EvalSet[]>
+    cancel(): Promise<void>
     history(): Promise<import('./evals').EvalSuiteReport[]>
     runSuite(input: { name: string; models: ModelRef[]; cases: import('./evals').EvalCase[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('./evals').EvalSuiteReport>
     compareModels(input: { prompt: string; system?: string; models: ModelRef[]; judgeModel?: ModelRef | null; temperature?: number; maxTokens?: number }): Promise<import('./evals').ArenaComparison>
@@ -501,7 +551,9 @@ export interface ClothApi {
   mcp: {
     status(): Promise<McpStatus>
     restart(): Promise<McpStatus>
-    rotateToken(): Promise<McpStatus>
+    connectApp(input: { name: string; can?: import('./types').AppAccess; id?: string }): Promise<import('./types').McpKey>
+    disconnectApp(id: string): Promise<McpStatus>
+    setAppAccess(id: string, can: import('./types').AppAccess): Promise<McpStatus>
     clients(): Promise<import('./types').McpClientStatus[]>
     clientPresets(): Promise<import('./types').McpPreset[]>
     registrySearch(query: string): Promise<import('./mcp-registry').McpRegistryServer[]>
@@ -565,7 +617,10 @@ export type EventMap = {
   languageServers: { id: import('./onboarding').LanguageId; text: string; fraction: number | null }
   formatters: { id: import('./formatters').FormatToolId; text: string; fraction: number | null }
   settings: { type: 'changed' }
+  sent: { type: 'changed' }
   panel: { type: 'files-changed'; sessionId: string; paths: string[] }
   providers: import('./types').ProviderEvent
   lemonade: import('./types').LemonadeEvent
+  agentCheck: import('./agent-check').AgentCheckEvent
+  evals: import('./evals').EvalEvent
 }

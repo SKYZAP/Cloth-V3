@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { languageServers, mcpFromCodexToml, OnboardingService, scanFolder } from '../src/main/onboarding'
+import { mayAsk, setupStep, type OnboardingState } from '../src/shared/onboarding'
 import { makeServices } from './helpers'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'cloth-onboarding-'))
@@ -244,5 +245,31 @@ describe('main working folder', () => {
     expect(services.chat.create({ projectId: project.id }).workspace).toBeNull()
     services.settings.update({ defaultWorkspace: join(folder, 'gone') })
     expect(services.chat.create({}).workspace).toBeNull()
+  })
+})
+
+describe('first setup', () => {
+  const state = (over: Partial<OnboardingState>): OnboardingState => ({ completedAt: null, skipped: [], step: 'welcome', ...over })
+
+  it('starts with where Cloth runs, and goes on to the model once that is chosen', () => {
+    expect(setupStep(null, null)).toBe('welcome')
+    expect(setupStep('model', null)).toBe('welcome')
+    expect(setupStep('model', state({ where: 'local' }))).toBe('model')
+    expect(setupStep(null, state({ step: 'model', where: 'account' }))).toBe('model')
+    expect(setupStep('welcome', state({ step: 'modes', where: 'local', completedAt: 1 }))).toBe('welcome')
+  })
+
+  it('picks up setups left half way by an older Cloth', () => {
+    for (const step of ['model', 'folder', 'langs', 'deps', 'import', 'modes'] as const) expect(setupStep(null, state({ step }))).toBe('welcome')
+    expect(setupStep('folder', state({ step: 'model', skipped: ['folder'] }))).toBe('folder')
+    expect(setupStep('import', null)).toBe('import')
+  })
+
+  it('asks for languages and imports later, once, and only after the new setup', () => {
+    expect(mayAsk(state({ where: 'local' }), 'langs')).toBe(false)
+    expect(mayAsk(state({ completedAt: 1 }), 'langs')).toBe(false)
+    expect(mayAsk(state({ completedAt: 1, where: 'local' }), 'langs')).toBe(true)
+    expect(mayAsk(state({ completedAt: 1, where: 'local', asked: ['langs'] }), 'langs')).toBe(false)
+    expect(mayAsk(state({ completedAt: 1, where: 'local', asked: ['langs'] }), 'import')).toBe(true)
   })
 })

@@ -1,228 +1,166 @@
-import { remember } from '@/lib/prefs'
 import { useState } from 'react'
 import clsx from 'clsx'
-import { ArrowClockwise, CaretRight, Check, Copy, Key, Warning } from '@phosphor-icons/react'
-import type { McpStatus } from '@shared/types'
+import { ArrowClockwise, CaretRight, LockSimple, Plug, Plus, Warning } from '@phosphor-icons/react'
+import type { AppAccess, McpApp, McpStatus } from '@shared/types'
+import { appName } from '@shared/mcp-setup'
 import { api } from '@/lib/api'
+import { isMobile } from '@/lib/platform'
 import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
-import { Badge, Button, Segmented, Switch } from '@/components/ui'
+import { Badge, Button, Switch, confirmAction } from '@/components/ui'
+import { AccessSwitches, ConnectApp, type ConnectWhat } from './ConnectApp'
+import { CopyIcon } from './CopyIcon'
 
-type Client = 'claude-code' | 'cursor' | 'copilot' | 'claude-desktop' | 'curl'
-
-const APP_NAMES: [RegExp, string][] = [
-  [/^claude-code/i, 'Claude Code'],
-  [/^cursor/i, 'Cursor'],
-  [/^claude-ai|^claude desktop/i, 'Claude Desktop'],
-  [/^mcp-remote/i, 'Claude Desktop (mcp-remote)'],
-  [/^vscode|visual studio code/i, 'VS Code'],
-  [/^curl/i, 'curl']
-]
-export const appName = (raw: string) => APP_NAMES.find(([re]) => re.test(raw))?.[1] ?? raw
-
-const RECENT = 60 * 60_000
-const OPEN_KEY = 'cloth.mcp.shareOpen'
-
-function readOpen(fallback: boolean): boolean {
-  try {
-    const v = localStorage.getItem(OPEN_KEY)
-    return v === null ? fallback : v === '1'
-  } catch {
-    return fallback
-  }
-}
-
-export function ShareCard({ status, setStatus, foldByDefault }: { status: McpStatus; setStatus(s: McpStatus): void; foldByDefault: boolean }) {
-  const settings = useApp((s) => s.settings)!
+export function ShareCard({ status, setStatus }: { status: McpStatus; setStatus(s: McpStatus): void }) {
+  const on = useApp((s) => s.settings?.mcpEnabled ?? false)
   const updateSettings = useApp((s) => s.updateSettings)
-  const [open, setOpenState] = useState(() => readOpen(!foldByDefault))
-  const setOpen = (v: boolean) => {
-    setOpenState(v)
-    remember(OPEN_KEY, v ? '1' : '0')
-  }
-  const on = settings.mcpEnabled
-  const headline = !on ? 'Other apps can’t use Cloth' : status.running ? 'Other apps can use Cloth' : status.error ? 'Cloth’s server isn’t running' : 'Starting Cloth’s server…'
+  const [connecting, setConnecting] = useState<ConnectWhat | null>(null)
+  const refused = status.refused
   return (
-    <section aria-labelledby="mcp-share" className="@container rounded-xl border border-line bg-elev">
-      <div className="flex items-center gap-3 px-3 py-2">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          aria-controls="mcp-share-body"
-          className="flex shrink-0 items-center gap-2 rounded-md py-1 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-        >
-          <CaretRight size={14} className={clsx('shrink-0 text-dim transition-transform motion-reduce:transition-none', open && 'rotate-90')} aria-hidden="true" />
-          <h2 id="mcp-share" className="text-ui font-semibold">
-            Use Cloth from other apps
+    <section aria-labelledby="mcp-share" className="grid content-start gap-4 rounded-xl border border-line bg-elev p-4">
+      <div className="grid gap-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="mcp-share" className="text-section font-semibold">
+            Let other apps use Cloth
           </h2>
-        </button>
-        <span className="flex min-w-0 items-center gap-2 text-caption text-muted @max-[520px]:hidden">
-          <span className={clsx('h-2 w-2 shrink-0 rounded-full', on && status.running ? 'bg-ok' : on && status.error ? 'bg-warn' : 'bg-line-strong')} aria-hidden="true" />
-          <span role="status" className="truncate">
-            {headline}
-          </span>
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 font-mono text-caption text-muted @max-[760px]:hidden" translate="no">
-          <span className="truncate">{status.url}</span>
-          <CopyIcon text={status.url} label="Copy address" />
-        </span>
-        <span className="flex-1" />
-        {on && (
-          <button onClick={() => void attempt(() => api.mcp.restart()).then((s) => s && setStatus(s))} aria-label="Restart Cloth’s server" title="Restart Cloth’s server" className="flex h-7 w-7 items-center justify-center rounded-md text-dim hover:bg-elev-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
-            <ArrowClockwise size={13} />
-          </button>
-        )}
-        <Switch checked={on} onChange={(v) => void updateSettings({ mcpEnabled: v })} ariaLabel="Let other apps use Cloth" />
+          <Switch checked={on} onChange={(v) => void updateSettings({ mcpEnabled: v })} ariaLabel="Let other apps use Cloth" />
+        </div>
+        <p className="text-ui text-muted">Your editor can search your knowledge and start automations.</p>
       </div>
-      {open && (
-        <div id="mcp-share-body" className="grid gap-6 border-t border-line p-4 @min-[860px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <ConnectApp status={status} />
-          <div className="grid content-start gap-5">
-            <ConnectedApps status={status} />
-            <Access status={status} setStatus={setStatus} />
-            <OtherAppsGet status={status} />
-          </div>
+
+      {on && !status.running && (
+        <p role="status" className="text-ui text-warn">
+          {status.error ?? 'Starting…'}
+        </p>
+      )}
+
+      <div className="grid gap-0.5 rounded-card border border-line bg-panel px-3 py-2.5">
+        <div className="flex items-center gap-2 text-ui font-semibold">
+          <LockSimple size={14} className="shrink-0 text-ok" aria-hidden="true" />
+          Each app needs its own key
+        </div>
+        <p className="text-caption text-muted">Only apps you connect here can get in, and only from this computer.</p>
+      </div>
+
+      {refused && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-card border border-warn/35 bg-warn/5 px-3 py-2.5 text-ui">
+          <Warning size={15} className="shrink-0 text-warn" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            {appName(refused.name)} tried to connect {refused.withKey ? 'with a key Cloth doesn’t know' : 'without a key'}, {timeAgo(refused.at)}.
+          </span>
+          {!isMobile && (
+            <Button size="sm" onClick={() => setConnecting({ name: refused.name })}>
+              Connect it
+            </Button>
+          )}
         </div>
       )}
+
+      <div className="grid gap-2">
+        <h3 className="text-ui font-semibold">Connected apps</h3>
+        {status.apps.length > 0 ? (
+          <ul className="divide-y divide-line border-y border-line">
+            {status.apps.map((a, i) => (
+              <AppRow key={a.id} app={a} first={i === 0} setStatus={setStatus} onKey={() => setConnecting({ id: a.id, name: appName(a.name) })} />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-ui text-dim">None yet.</p>
+        )}
+        {isMobile ? (
+          <p className="text-caption text-dim">Connect apps and change what they can do in Cloth on your computer.</p>
+        ) : (
+          <div>
+            <Button icon={<Plus size={13} />} onClick={() => setConnecting({})}>
+              Connect an app
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <details className="group border-t border-line pt-3">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded text-ui text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
+          <CaretRight size={12} className="transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+          Advanced
+        </summary>
+        <div className="grid gap-3 pt-3">
+          <div className="flex items-center gap-2">
+            <code className="selectable min-w-0 flex-1 truncate font-mono text-caption text-muted" translate="no">
+              {status.url}
+            </code>
+            <CopyIcon text={status.url} label="Copy address" />
+            {on && (
+              <Button size="sm" icon={<ArrowClockwise size={12} />} onClick={() => void attempt(() => api.mcp.restart()).then((s) => s && setStatus(s))}>
+                Restart
+              </Button>
+            )}
+          </div>
+          <p className="text-caption text-dim">Change the port in Settings.</p>
+          <div className="grid gap-1.5">
+            <h4 className="text-caption font-semibold">Cloth’s tools for other apps ({status.tools.length})</h4>
+            <ul className="flex flex-wrap gap-1.5" aria-label="Cloth’s tools for other apps">
+              {status.tools.map((t) => (
+                <li key={t.name} translate="no">
+                  <Badge title={t.description} className="font-mono">
+                    {t.name}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      {connecting && <ConnectApp what={connecting} url={status.url} onClose={() => setConnecting(null)} onStatus={setStatus} />}
     </section>
   )
 }
 
-function ConnectApp({ status }: { status: McpStatus }) {
-  const [client, setClient] = useState<Client>('claude-code')
-  const auth = status.requireToken ? { Authorization: `Bearer ${status.token}` } : undefined
-  const snippets: Record<Client, string> = {
-    'claude-code': `claude mcp add --transport http cloth ${status.url}${status.requireToken ? ` --header "Authorization: Bearer ${status.token}"` : ''}`,
-    cursor: JSON.stringify({ mcpServers: { cloth: { url: status.url, ...(auth ? { headers: auth } : {}) } } }, null, 2),
-    copilot: JSON.stringify({ mcpServers: { cloth: { type: 'http', url: status.url, ...(auth ? { headers: auth } : {}), tools: ['*'] } } }, null, 2),
-    'claude-desktop': JSON.stringify({ mcpServers: { cloth: { command: 'npx', args: ['-y', 'mcp-remote', status.url, ...(auth ? ['--header', `Authorization:Bearer ${status.token}`] : [])] } } }, null, 2),
-    curl: `curl -s ${status.url} \\\n  -H "content-type: application/json" -H "accept: application/json, text/event-stream" \\\n${status.requireToken ? `  -H "Authorization: Bearer ${status.token}" \\\n` : ''}  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rag_search","arguments":{"query":"getting started"}}}'`
-  }
-  const where: Record<Client, string> = {
-    'claude-code': 'Run once in a terminal. Add --scope user to make it available in every project.',
-    cursor: 'Add to ~/.cursor/mcp.json, or .cursor/mcp.json in a project.',
-    copilot: 'Add to ~/.copilot/mcp-config.json, which the Copilot CLI and VS Code both read, or .mcp.json in a project.',
-    'claude-desktop': 'Add to claude_desktop_config.json. Claude Desktop reaches Cloth through mcp-remote.',
-    curl: 'Raw JSON-RPC, for scripts and debugging.'
+function AppRow({ app, first, setStatus, onKey }: { app: McpApp; first: boolean; setStatus(s: McpStatus): void; onKey(): void }) {
+  const [open, setOpen] = useState(first)
+  const name = appName(app.name)
+  const setAccess = (can: AppAccess) => void attempt(() => api.mcp.setAppAccess(app.id, can)).then((s) => s && setStatus(s))
+  const disconnect = async () => {
+    if (!(await confirmAction(`${name} can’t use Cloth until you connect it again with a new key.`, { title: `Disconnect ${name}?`, confirmLabel: 'Disconnect', danger: true }))) return
+    const next = await attempt(() => api.mcp.disconnectApp(app.id))
+    if (next) setStatus(next)
   }
   return (
-    <div className="grid content-start gap-2">
-      <h3 className="text-ui font-semibold">Connect an app</h3>
-      <div className="overflow-x-auto whitespace-nowrap">
-        <Segmented
-          value={client}
-          onChange={setClient}
-          items={[
-            { value: 'claude-code', label: 'Claude Code' },
-            { value: 'cursor', label: 'Cursor' },
-            { value: 'copilot', label: 'GitHub Copilot' },
-            { value: 'claude-desktop', label: 'Claude Desktop' },
-            { value: 'curl', label: 'curl' }
-          ]}
-        />
-      </div>
-      <div className="relative">
-        <pre className="selectable max-h-[220px] overflow-auto whitespace-pre-wrap break-all rounded-card border border-line bg-panel p-3 pr-10 font-mono text-caption leading-relaxed text-muted" translate="no">
-          {snippets[client]}
-        </pre>
-        <div className="absolute right-2 top-2">
-          <CopyIcon text={snippets[client]} label="Copy setup" />
+    <li className="grid gap-2.5 py-3">
+      <div className="flex items-center gap-3">
+        <Plug size={16} className="shrink-0 text-muted" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-ui font-semibold" title={app.name}>
+            {name}
+          </div>
+          <div className="text-caption text-muted">{app.lastUsedAt ? `Used ${timeAgo(app.lastUsedAt)}` : 'Not used yet'}</div>
         </div>
-      </div>
-      <p className="text-caption text-dim">{where[client]}</p>
-    </div>
-  )
-}
-
-function ConnectedApps({ status }: { status: McpStatus }) {
-  return (
-    <div className="grid gap-2">
-      <h3 className="text-ui font-semibold">Connected apps</h3>
-      {status.apps.length ? (
-        <ul className="grid gap-1">
-          {status.apps.map((a) => (
-            <li key={a.name} className="flex items-center gap-2 text-ui">
-              <span className={clsx('h-2 w-2 shrink-0 rounded-full', Date.now() - a.lastSeen < RECENT ? 'bg-ok' : 'bg-line-strong')} aria-hidden="true" />
-              <span className="min-w-0 truncate font-medium" title={a.name}>
-                {appName(a.name)}
-              </span>
-              <span className="flex-1" />
-              <span className="shrink-0 tabular-nums text-caption text-dim">{a.lastSeen ? `last call ${timeAgo(a.lastSeen)}` : 'connected'}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-caption text-dim">None yet.</p>
-      )}
-    </div>
-  )
-}
-
-function Access({ status, setStatus }: { status: McpStatus; setStatus(s: McpStatus): void }) {
-  const settings = useApp((s) => s.settings)!
-  const updateSettings = useApp((s) => s.updateSettings)
-  return (
-    <div className="grid gap-2">
-      <h3 className="text-ui font-semibold">Access</h3>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Switch checked={settings.mcpRequireToken} onChange={(v) => void updateSettings({ mcpRequireToken: v })} label="Require a token" />
-        {status.requireToken && (
-          <Button size="sm" variant="ghost" icon={<Key size={12} />} onClick={() => void api.mcp.rotateToken().then(setStatus)}>
-            New token
+        {!isMobile && (
+          <Button size="sm" variant="ghost" aria-label={`Disconnect ${name}`} onClick={() => void disconnect()}>
+            Disconnect
           </Button>
         )}
       </div>
-      {status.requireToken && (
-        <div className="flex items-center gap-2 rounded-md border border-line bg-panel px-2.5 py-1.5">
-          <span className="selectable min-w-0 flex-1 truncate font-mono text-caption text-muted" translate="no">
-            {status.token}
-          </span>
-          <CopyIcon text={status.token} label="Copy token" />
+      {app.withoutKey && (
+        <div className="flex flex-wrap items-center gap-2 rounded-card border border-warn/35 bg-warn/5 px-3 py-2 text-caption">
+          <span className="min-w-[180px] flex-1">{app.hasKey ? 'Key made, but it hasn’t used it yet. It still gets in without one.' : 'It connected before keys existed, so it still gets in without one.'}</span>
+          {!isMobile && (
+            <Button size="sm" onClick={onKey}>
+              {app.hasKey ? 'Make a new key' : 'Give it a key'}
+            </Button>
+          )}
         </div>
       )}
-      {!settings.mcpRequireToken && (
-        <p role="note" className="flex items-start gap-2 rounded-md border border-warn/40 bg-warn/10 px-2.5 py-1.5 text-caption text-warn">
-          <Warning size={14} className="mt-px shrink-0" aria-hidden="true" />
-          <span>Without a token, any program running on this computer can use Cloth’s tools.</span>
-        </p>
-      )}
-      <p className="text-caption text-dim">Only this computer can connect. Port {status.port} (Settings → MCP).</p>
-    </div>
-  )
-}
-
-function OtherAppsGet({ status }: { status: McpStatus }) {
-  return (
-    <div className="grid gap-2">
-      <h3 className="text-ui font-semibold">
-        What other apps get <span className="font-normal text-dim">{status.tools.length} tools</span>
-      </h3>
-      <ul className="flex flex-wrap gap-1.5" aria-label="Cloth’s tools for other apps">
-        {status.tools.map((t) => (
-          <li key={t.name} translate="no">
-            <Badge title={t.description} className="font-mono">{t.name}</Badge>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-export function CopyIcon({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false)
-  return (
-    <button
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-line bg-elev text-dim hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-      title={label}
-      aria-label={done ? 'Copied' : label}
-      onClick={() => {
-        void navigator.clipboard.writeText(text)
-        setDone(true)
-        setTimeout(() => setDone(false), 1200)
-      }}
-    >
-      {done ? <Check size={12} className="text-ok" /> : <Copy size={12} />}
-    </button>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-1.5 justify-self-start rounded text-caption text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+      >
+        <CaretRight size={11} className={clsx('transition-transform motion-reduce:transition-none', open && 'rotate-90')} aria-hidden="true" />
+        What {name} can do
+      </button>
+      {open && <AccessSwitches can={app.can} onChange={setAccess} disabled={isMobile} />}
+    </li>
   )
 }

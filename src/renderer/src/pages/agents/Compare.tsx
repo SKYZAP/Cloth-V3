@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
 import type { Agent, AgentActivity } from '@shared/types'
+import { pickedServers } from '@shared/mcp-select'
 import { Tile } from './Tile'
 
 const EASE_OUT = [0.2, 0.8, 0.2, 1] as const
@@ -10,13 +11,19 @@ export const alwaysSkills = (a: Agent) => (a.skillsEnabled || a.skillsAlways.len
 
 const yes = (v: boolean) => (v ? true : false)
 
-const ROWS: { label: string; cell(a: Agent, act?: AgentActivity): boolean | ReactNode }[] = [
+const ROWS: { label: string; cell(a: Agent, act: AgentActivity | undefined, servers: string[]): boolean | ReactNode }[] = [
   { label: 'Reads files', cell: () => true },
   { label: 'Edits files', cell: (a) => yes(a.fileAccess === 'write') },
   { label: 'Runs commands', cell: (a) => yes(a.fileAccess === 'write' && !!a.shell) },
   { label: 'Web', cell: (a) => yes(!!a.webEnabled) },
   { label: 'Knowledge', cell: (a) => yes(!!a.knowledgeEnabled) },
-  { label: 'MCP servers', cell: (a) => (a.mcpServers?.some((x) => !x.startsWith('!')) ? <span className="text-muted tabular-nums">{a.mcpServers.filter((x) => !x.startsWith('!')).length}</span> : false) },
+  {
+    label: 'Connected apps',
+    cell: (a, _act, servers) => {
+      const n = pickedServers(a.mcpServers, servers).length
+      return n ? <span className="text-muted tabular-nums">{n}</span> : false
+    }
+  },
   {
     label: 'Always-on skills',
     cell: (a) => {
@@ -35,7 +42,7 @@ const ROWS: { label: string; cell(a: Agent, act?: AgentActivity): boolean | Reac
   { label: 'Jobs this week', cell: (_a, act) => <span className="text-muted tabular-nums">{act?.jobs ?? 0}</span> }
 ]
 
-export function CompareTable({ agents, activity, selected, onOpen }: { agents: Agent[]; activity: Record<string, AgentActivity>; selected: string | null; onOpen(id: string): void }) {
+export function CompareTable({ agents, servers, activity, selected, onOpen }: { agents: Agent[]; servers: string[]; activity: Record<string, AgentActivity>; selected: string | null; onOpen(id: string): void }) {
   const [col, setCol] = useState<number | null>(null)
   return (
     <div className="col-span-full overflow-x-auto rounded-[12px] border border-line" onMouseLeave={() => setCol(null)}>
@@ -69,7 +76,7 @@ export function CompareTable({ agents, activity, selected, onOpen }: { agents: A
                 {r.label}
               </th>
               {agents.map((a, c) => {
-                const v = r.cell(a, activity[a.id])
+                const v = r.cell(a, activity[a.id], servers)
                 return (
                   <td
                     key={a.id}

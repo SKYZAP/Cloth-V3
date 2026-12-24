@@ -15,26 +15,12 @@ import {
   ArrowLeft,
   ArrowSquareOut,
   CaretRight,
-  ChatCircleDots,
-  Code,
   Copy,
-  Cube,
   DotsThree,
   DownloadSimple,
-  FileHtml,
-  FileText,
-  ImageSquare,
   LinkSimple,
-  MagnifyingGlass,
   PencilSimple,
-  SquaresFour,
-  Swatches as SwatchesIcon,
   Trash,
-  TreeStructure,
-  WarningCircle,
-  WifiHigh,
-  WifiSlash,
-  type Icon,
 } from "@phosphor-icons/react";
 import type { Swatch, SwatchLink, SwatchServerStatus } from "@shared/swatches";
 import { api, useEvent } from "@/lib/api";
@@ -48,65 +34,15 @@ import {
   Button,
   IconButton,
   Input,
-  Select,
   confirmAction,
 } from "@/components/ui";
 import { SplitDetail, SplitRoot } from "@/components/SplitView";
 import { MockupCanvas } from "@/components/MockupCanvas";
 import { SwatchViewer } from "@/components/SwatchViewer";
-import { SwatchesHeader } from "@/components/SwatchesHeader";
-import { openSettingsSection } from "./Settings";
-import { PageBody } from "@/components/Page";
+import { startChat } from "@/lib/startChat";
+import { SwatchLibrary } from "./swatches/Library";
+import { FORMAT, type FilterFormat, type SortOrder } from "./swatches/formats";
 
-type FilterFormat = "all" | Swatch["format"];
-type SortOrder = "updated" | "name" | "created";
-
-type FormatInfo = { label: string; icon: Icon; cover: string };
-
-const FORMAT: Record<Swatch["format"], FormatInfo> = {
-  html: {
-    label: "Page",
-    icon: FileHtml,
-    cover: "from-panel via-elev to-crimson/15",
-  },
-  react: {
-    label: "App",
-    icon: Code,
-    cover: "from-panel via-elev to-info/15",
-  },
-  mermaid: {
-    label: "Diagram",
-    icon: TreeStructure,
-    cover: "from-elev via-panel to-ok/15",
-  },
-  "3d": {
-    label: "3D model",
-    icon: Cube,
-    cover: "from-panel via-elev to-series-7/20",
-  },
-  markdown: { label: "Document", icon: FileText, cover: "from-elev to-panel" },
-  svg: {
-    label: "Image",
-    icon: ImageSquare,
-    cover: "from-[#25262c] via-[#35323a] to-[#292a30]",
-  },
-  mockup: {
-    label: "Mockup",
-    icon: SquaresFour,
-    cover: "from-elev via-panel to-crimson/10",
-  },
-};
-
-const FORMAT_FILTERS: { value: FilterFormat; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "html", label: "Pages" },
-  { value: "react", label: "Apps" },
-  { value: "mermaid", label: "Diagrams" },
-  { value: "3d", label: "3D" },
-  { value: "markdown", label: "Documents" },
-  { value: "svg", label: "Images" },
-  { value: "mockup", label: "Mockups" },
-];
 
 const CHART_BARS = [34, 55, 43, 76, 58, 88, 67, 96, 73, 82];
 const IMAGE_SWATCHES = [
@@ -201,7 +137,7 @@ export function SwatchesPage() {
     useSwatchNav.setState({ selected: null });
   };
 
-  const openChat = () => useApp.getState().setPage("chat");
+  const make = (draft: string) => void startChat({ draft });
   const compact = isMobile && !side;
 
   const library = (
@@ -221,8 +157,26 @@ export function SwatchesPage() {
       onSort={setSortOrder}
       onNetworkChange={(enabled) => void setShared(enabled)}
       onOpen={openSwatch}
-      onOpenChat={openChat}
+      onMake={make}
       onRetry={() => void load()}
+      skeleton={<SwatchSkeleton compact={compact} />}
+      pictures={
+        <div
+          aria-label="Swatches"
+          className="grid grid-cols-[repeat(auto-fill,minmax(max(280px,calc((100%-80px)/6)),1fr))] gap-4"
+        >
+          {visibleItems.map((swatch) => (
+            <SwatchCard key={swatch.id} swatch={swatch} onOpen={() => openSwatch(swatch)} />
+          ))}
+        </div>
+      }
+      rows={
+        <div className="space-y-2" aria-label="Swatches">
+          {visibleItems.map((swatch) => (
+            <SwatchRow key={swatch.id} swatch={swatch} onOpen={() => openSwatch(swatch)} />
+          ))}
+        </div>
+      }
     />
   );
 
@@ -254,319 +208,6 @@ export function SwatchesPage() {
         )}
       </SplitDetail>
     </SplitRoot>
-  );
-}
-
-function SwatchLibrary({
-  items,
-  visibleItems,
-  loadError,
-  status,
-  network,
-  networkBusy,
-  search,
-  formatFilter,
-  sortOrder,
-  compact,
-  onSearch,
-  onFilter,
-  onSort,
-  onNetworkChange,
-  onOpen,
-  onOpenChat,
-  onRetry,
-}: {
-  items: Swatch[] | null;
-  visibleItems: Swatch[];
-  loadError: string | null;
-  status: SwatchServerStatus | null;
-  network: boolean;
-  networkBusy: boolean;
-  search: string;
-  formatFilter: FilterFormat;
-  sortOrder: SortOrder;
-  compact: boolean;
-  onSearch(value: string): void;
-  onFilter(value: FilterFormat): void;
-  onSort(value: SortOrder): void;
-  onNetworkChange(value: boolean): void;
-  onOpen(swatch: Swatch): void;
-  onOpenChat(): void;
-  onRetry(): void;
-}) {
-  const counts = useMemo(() => {
-    const out: Record<FilterFormat, number> = {
-      all: items?.length ?? 0,
-      html: 0,
-      react: 0,
-      mermaid: 0,
-      "3d": 0,
-      markdown: 0,
-      svg: 0,
-      mockup: 0,
-    };
-    for (const swatch of items ?? []) out[swatch.format] += 1;
-    return out;
-  }, [items]);
-
-  const shownFilters = FORMAT_FILTERS.filter(
-    ({ value }) => value === "all" || counts[value] > 0 || value === formatFilter,
-  );
-  const narrowed = !!items && visibleItems.length !== items.length;
-
-  return (
-    <main className="flex h-full min-h-0 flex-col bg-bg">
-      <SwatchesHeader
-        page="swatches"
-        count={items?.length ?? null}
-        actions={
-          <>
-              <ShareToggle status={status} network={network} busy={networkBusy} compact={compact} onChange={onNetworkChange} />
-              {compact ? (
-                <IconButton aria-label="Ask a chat to make a swatch" title="Ask a chat to make a swatch" onClick={onOpenChat} className="h-8 w-8 border border-line text-muted">
-                  <ChatCircleDots size={16} />
-                </IconButton>
-              ) : (
-                <Button size="sm" variant="primary" icon={<ChatCircleDots size={14} />} onClick={onOpenChat}>
-                  Ask a chat to make one
-                </Button>
-              )}
-          </>
-        }
-      />
-      <PageBody className="grid content-start gap-4">
-
-        {status?.error && (
-          <div
-            className="flex flex-wrap items-center gap-2 rounded-[12px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi"
-            role="alert"
-          >
-            <WarningCircle size={15} aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              {status.error.replace(
-                / Pick another in Settings › Swatches\.$/,
-                "",
-              )}
-            </span>
-            {!compact && (
-              <Button size="sm" onClick={() => openSettingsSection("swatches")}>
-                Change the port
-              </Button>
-            )}
-          </div>
-        )}
-
-        {!!items?.length && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <div
-              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              role="group"
-              aria-label="Filter swatches by format"
-            >
-              {shownFilters.map(({ value, label }) => {
-                const on = formatFilter === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => onFilter(value)}
-                    className={clsx(
-                      "flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line",
-                      on
-                        ? "border-line-strong bg-elev-2 font-medium text-fg"
-                        : "border-transparent text-muted hover:bg-elev hover:text-fg",
-                    )}
-                  >
-                    {label}
-                    <span className="text-caption tabular-nums text-dim">
-                      {counts[value]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div
-              className={clsx(
-                "flex min-w-0 items-center gap-2",
-                compact && "w-full",
-              )}
-            >
-              <label className="relative min-w-0 flex-1 sm:flex-none">
-                <span className="sr-only">Search swatches</span>
-                <MagnifyingGlass
-                  size={14}
-                  className="pointer-events-none absolute left-2.5 top-2 text-dim"
-                  aria-hidden="true"
-                />
-                <Input
-                  id="swatch-search"
-                  type="search"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label="Search swatches"
-                  placeholder="Search by title…"
-                  value={search}
-                  onChange={(event) => onSearch(event.target.value)}
-                  className="h-8 pl-8 sm:w-56"
-                />
-              </label>
-              {!compact && (
-                <Select
-                  aria-label="Sort swatches"
-                  value={sortOrder}
-                  onChange={(event) => onSort(event.target.value as SortOrder)}
-                  className="w-40"
-                >
-                  <option value="updated">Recently updated</option>
-                  <option value="name">Name</option>
-                  <option value="created">Recently created</option>
-                </Select>
-              )}
-            </div>
-          </div>
-        )}
-
-        {loadError && items === null ? (
-          <div className="grid min-h-56 place-items-center rounded-[12px] border border-line bg-panel p-6 text-center">
-            <div>
-              <WarningCircle
-                size={22}
-                className="mx-auto mb-3 text-danger-hi"
-                aria-hidden="true"
-              />
-              <p className="text-body font-medium text-fg">
-                Could not load swatches
-              </p>
-              <p className="mt-1 max-w-sm text-caption text-dim">{loadError}</p>
-              <Button className="mt-4" onClick={onRetry}>
-                Try again
-              </Button>
-            </div>
-          </div>
-        ) : items === null ? (
-          <SwatchSkeleton compact={compact} />
-        ) : items.length === 0 ? (
-          <EmptyLibrary compact={compact} onOpenChat={onOpenChat} />
-        ) : visibleItems.length === 0 ? (
-          <div className="grid min-h-52 place-items-center rounded-[12px] border border-dashed border-line-strong p-6 text-center">
-            <div>
-              <p className="text-body font-medium text-fg">
-                No swatches match
-              </p>
-              <p className="mt-1 text-caption text-dim">
-                Try another title or format.
-              </p>
-              <Button
-                className="mt-4"
-                onClick={() => {
-                  onSearch("");
-                  onFilter("all");
-                }}
-              >
-                Clear filters
-              </Button>
-            </div>
-          </div>
-        ) : compact ? (
-          <div className="space-y-2" aria-label="Swatches">
-            {visibleItems.map((swatch) => (
-              <SwatchRow
-                key={swatch.id}
-                swatch={swatch}
-                onOpen={() => onOpen(swatch)}
-              />
-            ))}
-          </div>
-        ) : (
-          <>
-            <div
-              aria-label="Swatches"
-              className="grid grid-cols-[repeat(auto-fill,minmax(max(280px,calc((100%-80px)/6)),1fr))] gap-4"
-            >
-              {visibleItems.map((swatch) => (
-                <SwatchCard
-                  key={swatch.id}
-                  swatch={swatch}
-                  onOpen={() => onOpen(swatch)}
-                />
-              ))}
-            </div>
-            {narrowed && (
-              <p className="text-caption text-dim" aria-live="polite">
-                Showing {visibleItems.length} of {items.length}
-              </p>
-            )}
-          </>
-        )}
-      </PageBody>
-    </main>
-  );
-}
-
-function ShareToggle({
-  status,
-  network,
-  busy,
-  compact,
-  onChange,
-}: {
-  status: SwatchServerStatus | null;
-  network: boolean;
-  busy: boolean;
-  compact: boolean;
-  onChange(value: boolean): void;
-}) {
-  const active = network && !!status?.running && status.network;
-  const label = status?.error
-    ? "Server unavailable"
-    : network
-      ? active
-        ? "On your network"
-        : "Starting sharing…"
-      : "This computer only";
-  const description = status?.error
-    ? "Fix the server setting before sharing links."
-    : network
-      ? active
-        ? "People on your network can open a swatch link or scan its QR code. Click to stop sharing."
-        : "Swatches will be available on your network when the server starts."
-      : "Links open on this computer only. Click to share them on your network.";
-  const StatusIcon = network ? WifiHigh : WifiSlash;
-
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={network}
-      aria-label="Share swatches on your network"
-      title={description}
-      disabled={busy || !!status?.error}
-      onClick={() => onChange(!network)}
-      className={clsx(
-        "flex h-8 shrink-0 items-center gap-2 rounded-lg border px-2.5 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line disabled:opacity-50",
-        active
-          ? "border-ok/35 bg-ok/10 text-ok"
-          : "border-line text-muted hover:border-line-strong hover:text-fg",
-      )}
-    >
-      <StatusIcon size={14} aria-hidden="true" />
-      {!compact && <span>{label}</span>}
-      <span
-        aria-hidden="true"
-        className={clsx(
-          "relative h-4 w-7 rounded-full transition-colors",
-          network ? "bg-crimson" : "bg-line-strong",
-        )}
-      >
-        <span
-          className={clsx(
-            "absolute top-[2px] h-3 w-3 rounded-full bg-white transition-[left]",
-            network ? "left-[14px]" : "left-[2px]",
-          )}
-        />
-      </span>
-    </button>
   );
 }
 
@@ -812,7 +453,7 @@ function SwatchPlaceholder({ swatch }: { swatch: Swatch }) {
             <i
               key={color}
               className={clsx(
-                "h-8 flex-1 rounded-md border border-white/20 shadow-sm",
+                "h-8 flex-1 rounded-md border border-tint/20 shadow-sm",
                 color,
               )}
             />
@@ -843,85 +484,6 @@ function SwatchPlaceholder({ swatch }: { swatch: Swatch }) {
         </span>
       )}
     </>
-  );
-}
-
-function EmptyLibrary({
-  compact,
-  onOpenChat,
-}: {
-  compact: boolean;
-  onOpenChat(): void;
-}) {
-  const [showExamples, setShowExamples] = useState(false);
-  return (
-    <section
-      className={clsx(
-        "mx-auto grid w-full max-w-4xl items-center gap-6 rounded-xl border border-line bg-panel p-5 sm:grid-cols-2 sm:p-8",
-        compact && "grid-cols-1 p-4",
-      )}
-    >
-      <div
-        className={clsx(
-          "relative flex h-44 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-elev to-bg",
-          compact && "h-32",
-        )}
-        aria-hidden="true"
-      >
-        <div className="absolute h-40 w-40 rounded-full bg-crimson/10 blur-3xl" />
-        <div className="relative flex items-center gap-2">
-          <div className="-rotate-6 rounded-lg border border-line-strong bg-panel p-3 shadow-xl">
-            <FileText size={25} className="text-muted" />
-            <span className="mt-2 block h-1 w-12 rounded bg-elev-2" />
-            <span className="mt-1.5 block h-1 w-9 rounded bg-elev-2" />
-          </div>
-          <div className="z-10 translate-y-2 rounded-lg border border-crimson-line bg-panel p-3 shadow-xl">
-            <SwatchesIcon size={25} className="text-crimson-text" />
-            <span className="mt-2 block h-1 w-14 rounded bg-crimson/60" />
-            <span className="mt-1.5 block h-1 w-10 rounded bg-elev-2" />
-          </div>
-          <div className="rotate-6 rounded-lg border border-line-strong bg-panel p-3 shadow-xl">
-            <SquaresFour size={25} className="text-muted" />
-            <span className="mt-2 block h-1 w-11 rounded bg-elev-2" />
-            <span className="mt-1.5 block h-1 w-8 rounded bg-elev-2" />
-          </div>
-        </div>
-      </div>
-      <div>
-        <h2 className="text-section font-semibold tracking-tight text-fg">
-          No swatches yet
-        </h2>
-        <p className="mt-2 max-w-md text-ui leading-relaxed text-muted">
-          Ask a chat for a report, dashboard, diagram or small tool. Say "as a
-          swatch" and it will be saved here.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button
-            variant="primary"
-            icon={<ChatCircleDots size={14} />}
-            onClick={onOpenChat}
-          >
-            Open Chat
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => setShowExamples((value) => !value)}
-            aria-expanded={showExamples}
-          >
-            See examples
-          </Button>
-        </div>
-        {showExamples && (
-          <p className="mt-3 rounded-lg border border-line bg-bg px-3 py-2 text-caption text-dim">
-            Try a usage report, project dashboard, architecture diagram, SVG
-            graphic or small interactive tool.
-          </p>
-        )}
-        <p className="mt-3 text-micro text-dim">
-          Swatches stay on this computer unless network sharing is on.
-        </p>
-      </div>
-    </section>
   );
 }
 

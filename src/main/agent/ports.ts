@@ -266,7 +266,7 @@ export class PortService implements ContainerWatcher {
       }
       f.server = server
     } catch (err) {
-      f.error = `Couldn't open a port on this PC: ${(err as Error).message}`
+      f.error = `Couldn't open a port on this computer: ${(err as Error).message}`
     }
   }
 

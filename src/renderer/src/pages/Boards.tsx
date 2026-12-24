@@ -35,20 +35,24 @@ import {
   PencilSimple,
   Trash
 } from '@phosphor-icons/react'
-import { MAPPED_STAGES, STAGES, TRACKER_NAMES, goalOf, stageLabel, type BoardAgents, type BoardOverview, type BoardProjectSettings, type BoardTicket, type GitMode, type MappedStage, type Stage, type TrackerKind } from '@shared/boards'
+import { MAPPED_STAGES, STAGES, TRACKER_NAMES, boardColumn, goalOf, stageLabel, type BoardAgents, type BoardOverview, type BoardProjectSettings, type BoardTicket, type GitMode, type MappedStage, type Stage, type TrackerKind } from '@shared/boards'
 import type { Agent } from '@shared/types'
 import { api, useAsync, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { leaveDraft } from '@/lib/drafts'
 import { Badge, Button, confirmAction, Empty, Field, IconButton, Input, Modal, PageHeader, PageTitle, Segmented, Select, Spinner, Switch, Textarea } from '@/components/ui'
 import { ConfidenceRow, LinkedPrBox, TicketDetailsBox } from './boards/Details'
-import { BoardSetup } from './boards/Setup'
+import { boardViews, BoardColumns } from './boards/Columns'
+import { ConnectForm } from './boards/ConnectForm'
+import { SampleView } from './boards/Sample'
+import { AgentModal, GithubModal, SetupLine, useGithub } from './boards/Setup'
 import { inCopy, SettingRow, TicketListRow, ticketPrompt } from './boards/TicketList'
 export { ticketPrompt }
 import { MergeLedger } from '@/components/MergeLedger'
 import { BOARD_KEY_RULE, boardKeyError, normaliseBoardKey, suggestBoardKey } from '@shared/board-key'
 
-const SETUP_KEY = 'cloth.boards.setup'
+const SETUP_HIDDEN = 'cloth.boards.setup.hidden'
+const VIEW_KEY = 'cloth.boards.view'
 const stored = recall
 const store = remember
 
@@ -70,7 +74,9 @@ const GIT_MODES: { value: GitMode; label: string; hint: string }[] = [
 
 type Filter = 'all' | 'agents' | 'you'
 
-const waitingForYou = (t: BoardTicket) => t.pipeline?.status === 'needsYou' || t.pipeline?.status === 'error'
+type View = 'columns' | 'list'
+
+const waitingForYou = (t: BoardTicket) => boardColumn(t) === 'you'
 
 export function BoardsPage() {
   const toast = useApp((s) => s.toast)
@@ -80,14 +86,20 @@ export function BoardsPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [stageFilter, setStageFilter] = useState<Stage | 'all'>('all')
   const [query, setQuery] = useState('')
-  const [modal, setModal] = useState<'new' | 'settings' | 'connect' | null>(null)
+  const [modal, setModal] = useState<'new' | 'settings' | 'connect' | 'github' | 'agent' | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [switchTo, setSwitchTo] = useState<TrackerKind>('cloth')
-  const [setup, setSetup] = useState(() => stored(SETUP_KEY) === 'open')
+  const [view, setView] = useState<View>(() => (stored(VIEW_KEY) === 'list' ? 'list' : 'columns'))
+  const [setupHidden, setSetupHidden] = useState(() => stored(SETUP_HIDDEN) === '1')
+  const sample = useAsync(() => api.boards.sample(), [], 'boards:sample')
+  const github = useGithub()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEvent('boards', () => {
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void reload(), 150)
+    timer.current = setTimeout(() => {
+      void reload()
+      void sample.reload()
+    }, 150)
   })
 
   const run = async (fn: () => Promise<BoardOverview>, done?: string) => {
@@ -99,28 +111,49 @@ export function BoardsPage() {
     }
   }
 
-  useEffect(() => {
-    if (data && !data.connection && !setup) {
-      store(SETUP_KEY, 'open')
-      setSetup(true)
-    }
-  }, [data, setup])
+  const useFolder = async () => {
+    if (!data?.connection && sample.data?.hasOwn) return run(() => api.boards.connect({ kind: 'cloth' }))
+    const [dir] = await api.app.pickPaths({ directory: true, title: 'The code folder for this board' })
+    if (!dir) return
+    await run(async () => {
+      const o = data?.connection ? data : await api.boards.connect({ kind: 'cloth' })
+      return o.projectId ? api.boards.saveSettings(o.projectId, { repo: dir }) : o
+    }, 'Your board is ready')
+    void sample.reload()
+  }
+  const githubModal = <GithubModal open={modal === 'github'} onClose={() => setModal(null)} github={github.data} loading={github.loading} onCheck={() => void github.reload()} />
 
-  if (loading && !data) return <div className="flex h-full items-center justify-center"><Spinner /></div>
-  if (!data?.connection || setup) {
-    const pid = data?.connection ? data.projectId : null
+  if ((loading && !data) || (!data?.connection && !sample.data)) return <div className="flex h-full items-center justify-center"><Spinner /></div>
+  if (!data?.connection) {
+    const st = sample.data!
+    const openBoard = () => run(() => api.boards.connect({ kind: 'cloth' }))
     return (
-      <BoardSetup
-        overview={data?.connection ? data : null}
-        connectForm={() => <ConnectForm compact onConnected={(o) => setData(o)} />}
-        onSaveSettings={async (patch) => {
-          if (pid) await run(() => api.boards.saveSettings(pid, patch))
-        }}
-        onDone={() => {
-          store(SETUP_KEY, null)
-          setSetup(false)
-        }}
-      />
+      <div className="flex h-full flex-col">
+        {st.board ? (
+          <SampleView board={st.board} onState={sample.setData} onUseFolder={useFolder} />
+        ) : (
+          <>
+            <PageHeader title={<PageTitle>Boards</PageTitle>} />
+            <Empty
+              icon={<Kanban size={20} />}
+              title={st.hasOwn ? 'Your board is closed' : 'No board yet'}
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  {st.hasOwn ? <Button variant="primary" onClick={() => void openBoard()}>Open my board</Button> : <Button variant="primary" icon={<Folder size={14} />} onClick={() => void useFolder()}>Use my folder</Button>}
+                  {st.removed && <Button onClick={async () => { const next = await attempt(() => api.boards.restoreSample()); if (next) sample.setData(next) }}>Show the sample</Button>}
+                </div>
+              }
+            >
+              {st.hasOwn ? 'Its projects and tickets are still on this computer.' : 'Write a ticket and agents build it in a separate copy of your code. You check it before anything is merged.'}
+            </Empty>
+          </>
+        )}
+        {!st.hasOwn && <SetupLine first="Before your first real ticket" repo={null} agent={null} github={github.data} onFolder={() => void useFolder()} onGithub={() => setModal('github')} onTracker={() => { setSwitchTo('plane'); setModal('connect') }} />}
+        {githubModal}
+        <Modal open={modal === 'connect'} onClose={() => setModal(null)} title="Connect a board" width={480}>
+          <ConnectForm initialKind={switchTo} onConnected={(next) => { setData(next); setModal(null) }} />
+        </Modal>
+      </div>
     )
   }
 
@@ -131,16 +164,20 @@ export function BoardsPage() {
   const ticket = o.tickets.find((t) => t.id === selected) ?? null
   const working = o.tickets.filter((t) => t.pipeline?.status === 'running' && t.pipeline.stage !== 'pr').length
   const q = query.trim().toLowerCase()
-  const shown = o.tickets.filter((t) => {
+  const shownIn = (t: BoardTicket, byStage: boolean) => {
     if (filter === 'agents' && !t.pipeline) return false
     if (filter === 'you' && !waitingForYou(t)) return false
-    if (stageFilter !== 'all' && t.stage !== stageFilter) return false
-    if (q && !`${t.key} ${t.title} ${t.pipeline?.branch ?? ''}`.toLowerCase().includes(q)) return false
-    return true
-  })
+    if (byStage && stageFilter !== 'all' && t.stage !== stageFilter) return false
+    return !q || `${t.key} ${t.title} ${t.pipeline?.branch ?? ''}`.toLowerCase().includes(q)
+  }
+  const shown = o.tickets.filter((t) => shownIn(t, true))
   const local = conn.kind === 'cloth'
   const writes = !!o.settings && writesTo(conn.kind, o.settings)
   const addTicket = () => setModal('new')
+  const done = filter === 'you' ? [] : o.done.filter((d) => (filter !== 'agents' || d.how !== 'done') && (!q || `${d.key} ${d.title}`.toLowerCase().includes(q)))
+  const boardAgent = agents.data?.find((a) => a.id === o.settings?.agents.implementer)?.name ?? null
+  const setupLeft = !!project && !!o.settings && (!o.settings.repo || (!boardAgent && !setupHidden))
+  const inView = view === 'columns' ? o.tickets.filter((t) => shownIn(t, false)) : shown
 
   return (
     <div className="flex h-full flex-col">
@@ -171,8 +208,9 @@ export function BoardsPage() {
                 className="h-8 pl-7"
               />
             </div>
-            <Segmented<Filter> value={filter} onChange={setFilter} items={[{ value: 'all', label: 'All' }, { value: 'agents', label: 'With agents' }, { value: 'you', label: `Waiting for you${o.tickets.some(waitingForYou) ? ` · ${o.tickets.filter(waitingForYou).length}` : ''}` }]} />
-            <div role="group" aria-label="Stage filter" className="hidden items-center gap-1 md:inline-flex">
+            <Segmented<Filter> value={filter} onChange={setFilter} items={[{ value: 'all', label: 'All' }, { value: 'agents', label: 'With agents' }, { value: 'you', label: `Needs you${o.tickets.some(waitingForYou) ? ` · ${o.tickets.filter(waitingForYou).length}` : ''}` }]} />
+            <Segmented<View> value={view} onChange={(v) => { store(VIEW_KEY, v); setView(v) }} items={[{ value: 'columns', label: 'Columns' }, { value: 'list', label: 'List' }]} />
+            {view === 'list' && <div role="group" aria-label="Stage filter" className="hidden items-center gap-1 md:inline-flex">
               <button
                 type="button"
                 aria-pressed={stageFilter === 'all'}
@@ -198,9 +236,9 @@ export function BoardsPage() {
                   {stageLabel(st, o.settings)}
                 </button>
               ))}
-            </div>
+            </div>}
             <span className="ml-auto flex items-center gap-3">
-              {local && <Badge tone="dim"><Desktop size={11} />On this PC</Badge>}
+              {local && <Badge tone="dim"><Desktop size={11} />On this computer</Badge>}
               {!local && o.settings && !o.settings.trackerUpdates && <Badge tone="dim" title={`Cloth reads ${tracker} but changes nothing there. Turn on ticket updates in Project settings.`}>Read-only in {tracker}</Badge>}
               {o.settings && o.repoGit === false && <Badge tone="dim" title="The code folder isn't a git repository: agents build in a copy of it, and you apply the changes">No git: builds in a copy</Badge>}
               {o.settings && o.repoGit !== false && o.settings.git !== 'pr' && <Badge tone="dim" title="Project settings → Commits and pull requests">{o.settings.git === 'none' ? 'No commits' : 'Local commits only'}</Badge>}
@@ -217,7 +255,7 @@ export function BoardsPage() {
             </span>
           </div>
           {o.error && <div className="border-b border-line bg-danger-soft px-5 py-2 text-caption text-danger-hi">{o.error}</div>}
-          {project && o.settings && !o.tickets.length ? (
+          {project && o.settings && !o.tickets.length && !o.done.length ? (
             <div className="flex min-h-0 flex-1 items-center justify-center p-6">
               <div className="grid max-w-sm justify-items-center gap-3 text-center">
                 <button type="button" onClick={addTicket} disabled={!writes} className="flex h-[150px] w-[264px] flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-line-strong text-muted transition-colors hover:border-crimson-line hover:text-fg focus-visible:outline-2 focus-visible:outline-crimson-line disabled:opacity-50">
@@ -227,6 +265,8 @@ export function BoardsPage() {
                 <p className="text-caption text-dim">{writes ? 'Describe what you want built. Agents write the requirements, build it and bring it back to you.' : `Ticket updates are off for this project, so Cloth won't create tickets in ${tracker}. Turn them on in Project settings, or add tickets in ${tracker} and sync.`}</p>
               </div>
             </div>
+          ) : project && o.settings && view === 'columns' ? (
+            <BoardColumns columns={boardViews({ overview: o, tickets: inView, showDone: done, agents: agents.data ?? [], selected, stageText: (t) => stageLabel(t.stage, o.settings), onOpen: setSelected, onOpenUrl: (url) => void api.app.openExternal(url) })} />
           ) : project && o.settings ? (
             <div className="min-h-0 flex-1 overflow-auto p-5 mobile:p-3">
               {shown.length ? (
@@ -273,8 +313,22 @@ export function BoardsPage() {
           />
         )}
       </div>
+      {setupLeft && (
+        <SetupLine
+          first={o.settings?.repo ? 'Finish setting up' : 'Before your first real ticket'}
+          repo={o.settings?.repo ?? null}
+          agent={boardAgent}
+          github={github.data}
+          onFolder={() => void useFolder()}
+          onGithub={() => setModal('github')}
+          onAgent={() => setModal('agent')}
+          onDismiss={o.settings?.repo ? () => { store(SETUP_HIDDEN, '1'); setSetupHidden(true) } : undefined}
+        />
+      )}
+      {githubModal}
       {project && o.settings && (
         <>
+          <AgentModal key={project.id} open={modal === 'agent'} onClose={() => setModal(null)} overview={o} github={github.data} onSaveSettings={(patch) => run(() => api.boards.saveSettings(project.id, patch))} />
           <NewTicketModal open={modal === 'new'} onClose={() => setModal(null)} projectName={project.name} tracker={tracker} local={local} settings={o.settings} repoGit={o.repoGit} agents={agents.data ?? []} onCreate={(input) => run(() => api.boards.createTicket(input), local ? 'Ticket created' : `Created in ${tracker}`)} />
           <SettingsModal
             open={modal === 'settings'}
@@ -288,7 +342,7 @@ export function BoardsPage() {
               local
                 ? async () => {
                     const n = o.tickets.length
-                    if (!(await confirmAction(`${project.name} and its ${n} open ticket${n === 1 ? '' : 's'} are deleted from this PC. Agents working on them stop, and changes waiting to be applied are lost. Your code folder isn't touched.`, { title: `Delete ${project.name}?`, confirmLabel: 'Delete project', danger: true }))) return
+                    if (!(await confirmAction(`${project.name} and its ${n} open ticket${n === 1 ? '' : 's'} are deleted from this computer. Agents working on them stop, and changes waiting to be applied are lost. Your code folder isn't touched.`, { title: `Delete ${project.name}?`, confirmLabel: 'Delete project', danger: true }))) return
                     setModal(null)
                     setSelected(null)
                     await run(() => api.boards.deleteProject(project.id), `Deleted ${project.name}`)
@@ -299,7 +353,7 @@ export function BoardsPage() {
         </>
       )}
       <Modal open={modal === 'connect'} onClose={() => setModal(null)} title={local ? 'Switch from the Cloth board' : `Switch from ${tracker}`} width={480}>
-        <ConnectForm key={switchTo} compact initialKind={switchTo} current={conn.kind} onConnected={(next) => { setData(next); setSelected(null); setModal(null) }} />
+        <ConnectForm key={switchTo} initialKind={switchTo} current={conn.kind} onConnected={(next) => { setData(next); setSelected(null); setModal(null) }} />
       </Modal>
     </div>
   )
@@ -396,7 +450,7 @@ function ProjectMenu({ overview: o, tracker, onSelect, onCreate }: { overview: B
             </form>
           )}
           <div className={MENU_FOOTER}>
-            <span>{o.projects.length} project{o.projects.length === 1 ? '' : 's'} {onCreate ? 'on this PC' : `in ${tracker}`}</span>
+            <span>{o.projects.length} project{o.projects.length === 1 ? '' : 's'} {onCreate ? 'on this computer' : `in ${tracker}`}</span>
             {onCreate && name === null && <button className="flex items-center gap-1 hover:text-fg" onClick={() => { setName(''); setOwnKey(null) }}><Plus size={12} />New project</button>}
           </div>
         </div>
@@ -422,7 +476,7 @@ function TrackerMenu({ overview, onSwitch, onDisconnect }: { overview: BoardOver
               <span className={clsx('flex h-[22px] w-[22px] items-center justify-center rounded-md text-micro font-semibold', TRACKER_TAG[k].className)}>{TRACKER_TAG[k].letter}</span>
               <span className="min-w-0 flex-1">
                 <span className="block font-medium text-fg">{k === 'cloth' ? 'Cloth board' : TRACKER_NAME[k]}</span>
-                <span className="block truncate text-caption text-dim">{k === conn.kind ? conn.label : k === 'cloth' ? 'Offline, on this PC' : 'Not connected'}</span>
+                <span className="block truncate text-caption text-dim">{k === conn.kind ? conn.label : k === 'cloth' ? 'Offline, on this computer' : 'Not connected'}</span>
               </span>
               {k === conn.kind && <Check size={14} className="text-ok" />}
             </button>
@@ -433,84 +487,6 @@ function TrackerMenu({ overview, onSwitch, onDisconnect }: { overview: BoardOver
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-function ConnectForm({ onConnected, compact, initialKind = 'cloth', current }: { onConnected(o: BoardOverview): void; compact?: boolean; initialKind?: TrackerKind; current?: TrackerKind }) {
-  const toast = useApp((s) => s.toast)
-  const [kind, setKind] = useState<TrackerKind>(initialKind)
-  const [baseUrl, setBaseUrl] = useState('')
-  const [workspace, setWorkspace] = useState('')
-  const [email, setEmail] = useState('')
-  const [token, setToken] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      const o = await api.boards.connect(kind === 'cloth' ? { kind } : { kind, baseUrl, workspace, email, token })
-      toast(kind === 'cloth' ? 'Opened the Cloth board' : `Connected ${TRACKER_NAME[kind]}`, 'ok')
-      onConnected(o)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const form = (
-    <form onSubmit={submit} className="flex w-full flex-col gap-3.5">
-      <Segmented<TrackerKind> value={kind} onChange={(k) => { setKind(k); setError(null) }} items={[{ value: 'cloth', label: 'Cloth board' }, { value: 'plane', label: 'Plane' }, { value: 'jira', label: 'Jira' }]} />
-      {kind === 'cloth' ? (
-        <div className="flex items-start gap-2.5 rounded-[10px] border border-line bg-card p-3 text-[12.5px] leading-relaxed text-muted">
-          <Desktop size={16} className="mt-0.5 shrink-0 text-dim" />
-          <div>
-            <div className="font-semibold text-fg">Offline, on this PC</div>
-            Projects and tickets live in Cloth, with no account or token. Agents still use the models you pick. By default nothing is committed: the changes stay in their own copy of your code until you apply them.
-          </div>
-        </div>
-      ) : (
-        <>
-          <Field label={kind === 'plane' ? 'Plane address' : 'Jira site'}>
-            <Input id="board-url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={kind === 'plane' ? 'https://plane.example.com' : 'https://your-team.atlassian.net'} autoFocus />
-          </Field>
-          {kind === 'plane' ? (
-            <Field label="Workspace" hint="The workspace slug from your Plane links.">
-              <Input id="board-ws" value={workspace} onChange={(e) => setWorkspace(e.target.value)} placeholder="my-team" />
-            </Field>
-          ) : (
-            <Field label="Account email">
-              <Input id="board-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-            </Field>
-          )}
-          <Field label="API token" hint={kind === 'plane' ? 'Make one in Plane under Profile settings → API tokens.' : 'Make one at id.atlassian.com → Security → API tokens.'}>
-            <Input id="board-token" type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
-          </Field>
-        </>
-      )}
-      {current && current !== kind && (
-        <div className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-caption text-muted">
-          {current === 'cloth'
-            ? `Switching closes the Cloth board, and agents working on its tickets stop. Its tickets stay on this PC for when you open it again.`
-            : `Switching disconnects ${TRACKER_NAME[current]}, and agents working on ${TRACKER_NAME[current]} tickets stop. The tickets stay in ${TRACKER_NAME[current]}.`}
-        </div>
-      )}
-      {error && <div className="text-caption text-danger-hi">{error}</div>}
-      <div className="flex justify-end">
-        <Button type="submit" variant="primary" loading={busy}>{kind === 'cloth' ? 'Use the Cloth board' : `Connect ${TRACKER_NAME[kind]}`}</Button>
-      </div>
-    </form>
-  )
-  if (compact) return form
-  return (
-    <div className="flex flex-1 items-start justify-center overflow-y-auto p-8">
-      <div className="w-full max-w-md">
-        <div className="mb-1 text-section font-semibold">Set up a board</div>
-        <p className="mb-5 text-ui text-dim">Tickets show here by agent stage. Agents write requirements, review them against the goal, and build them. Keep the board on this PC, or connect Plane or Jira.</p>
-        {form}
-      </div>
     </div>
   )
 }
@@ -975,7 +951,7 @@ function NewTicketModal({ open, onClose, projectName, tracker, local, settings, 
         </div>
         <div className="flex items-center gap-1.5 text-caption text-dim">
           {repoGit === false || settings.git !== 'pr'
-            ? repoGit === false || settings.git === 'none' ? 'Nothing is committed: the finished changes wait for you to apply them.' : 'Commits stay on this PC: nothing is pushed.'
+            ? repoGit === false || settings.git === 'none' ? 'Nothing is committed: the finished changes wait for you to apply them.' : 'Commits stay on this computer: nothing is pushed.'
             : settings.autoMerge ? <><Flask size={13} className="text-warn" />Auto-merge is on for this project: the PR merges once checks pass and the code review approves.</> : 'The PR waits for your review. Auto-merge is off for this project.'}
         </div>
         {!settings.repo && auto && <div className="text-caption text-warn">Pick this project's code folder in Project settings before the build step, or the ticket waits there.</div>}
@@ -1074,7 +1050,7 @@ function SettingsModal({ open, onClose, overview: o, agents, onSave, onRename, o
             </div>
             <SettingRow
               title={local ? 'Ticket sync and updates' : 'Allow ticket sync and updates'}
-              hint={local ? 'Always on: a Cloth board is on this PC, so Cloth keeps its tickets up to date and nothing is sent anywhere.' : s.trackerUpdates ? `Cloth creates tickets in ${tracker}, moves them between the mapped states, writes the requirements into them and posts reviews as comments.` : `Cloth only reads ${tracker}. Requirements, reviews and progress stay in Cloth, tickets don't move, and new tickets are made in ${tracker} itself.`}
+              hint={local ? 'Always on: a Cloth board is on this computer, so Cloth keeps its tickets up to date and nothing is sent anywhere.' : s.trackerUpdates ? `Cloth creates tickets in ${tracker}, moves them between the mapped states, writes the requirements into them and posts reviews as comments.` : `Cloth only reads ${tracker}. Requirements, reviews and progress stay in Cloth, tickets don't move, and new tickets are made in ${tracker} itself.`}
             >
               <Switch checked={local || s.trackerUpdates} disabled={local} onChange={(v) => void onSave({ trackerUpdates: v })} ariaLabel="Allow ticket sync and updates" />
             </SettingRow>

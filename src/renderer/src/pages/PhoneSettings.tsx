@@ -47,7 +47,7 @@ export function PhoneSettings() {
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Switch checked={settings.remoteEnabled} onChange={(remoteEnabled) => void update({ remoteEnabled })} label="Allow phones to connect" />
-        <Switch checked={settings.remoteKeepAwake} onChange={(remoteKeepAwake) => void update({ remoteKeepAwake })} label="Keep this PC awake while a phone is connected" />
+        <Switch checked={settings.remoteKeepAwake} onChange={(remoteKeepAwake) => void update({ remoteKeepAwake })} label="Keep this computer awake while a phone is connected" />
       </div>
 
       {status && settings.remoteEnabled && (
@@ -173,7 +173,7 @@ function PairModal({ pairing, status, onClose }: { pairing: RemotePairing | null
             </ol>
             <div className="flex items-center gap-2 text-caption text-dim">
               <WifiHigh size={14} />
-              {pairing?.hosts.length ? reachable(pairing.hosts).map((h) => `${h.address} (${h.label})`).join(' · ') : 'No network address found — connect this PC to Wi-Fi or Ethernet.'}
+              {pairing?.hosts.length ? reachable(pairing.hosts).map((h) => `${h.address} (${h.label})`).join(' · ') : 'No network address found — connect this computer to Wi-Fi or Ethernet.'}
             </div>
             {expired ? (
               <div className="text-danger-hi">This code expired.</div>

@@ -7,7 +7,7 @@
 //   ... --only chat,skills        (feature ids from features/README.md)
 //
 // Evidence: .cloth-dev/verify/<run>/evidence/<label>/<feature>-*.png|.aria.txt, results.json, results.md
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
@@ -91,7 +91,11 @@ async function settle() {
     const n = await c.eval(count)
     if (!n) break
     // Phone bottom sheets close from their own Close button.
-    if (phone && (await has('button', 'Close', { exact: true, within: '[role=dialog]' }))) { await click('button', 'Close', { exact: true, within: '[role=dialog]' }); await gone(n); continue }
+    if (phone && (await has('button', 'Close', { exact: true, within: '[role=dialog]' }))) {
+      try { await click('button', 'Close', { exact: true, within: '[role=dialog]' }) } catch (e) { if ((await c.eval(count)) >= n) throw e }
+      await gone(n)
+      continue
+    }
     // First-run setup ignores Escape: close it the way a user does (X, then "Finish later").
     if (await has('button', 'Finish later', { exact: true })) { await click('button', 'Finish later', { exact: true }); await gone(n); continue }
     if (await has('button', 'Close setup')) { await click('button', 'Close setup'); await sleep(500); continue }
@@ -119,10 +123,23 @@ async function go(page) {
   await settle()
   // Phone: a full-screen chat or settings page hides the tab bar; step back out first.
   for (let i = 0; phone && i < 3; i++) {
-    if (await has('button', 'More', { exact: true }) || await has('button', page, { exact: true, within: NAV })) break
+    if (await has('button', 'More', { exact: true, within: NAV }) || await has('button', page, { exact: true, within: NAV })) break
     if (await has('button', 'Back', { exact: true })) { await click('button', 'Back', { exact: true }); await sleep(600) } else break
   }
-  const alias = { Extensions: ['Extensions', 'MCP', 'Tools'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
+  const inLibrary = { Agents: 'Agents', Skills: 'Skills', Knowledge: 'Knowledge', Memories: 'Memories', Swatches: 'Swatches', Design: 'Design' }[page]
+  if (phone && inLibrary) {
+    await go('Library')
+    expect(await tapLabel(inLibrary, 'main'), `Library has no ${inLibrary} tab`)
+    await sleep(900)
+    return `Library › ${inLibrary}`
+  }
+  if (phone && page === 'Dashboard') {
+    await go('Settings')
+    expect(await tapLabel('Usage', 'main') || await tapLabel('Usage & Cost', 'main'), 'Settings has no Usage page')
+    await sleep(900)
+    return 'Settings › Usage'
+  }
+  const alias = { Chat: ['Chat', 'Chats'], Extensions: ['Extensions', 'MCP', 'Tools'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
   for (const name of alias) {
     if (await has('button', name, { exact: true, within: NAV })) { await click('button', name, { exact: true, within: NAV }); await sleep(900); return 'nav' }
   }
@@ -136,16 +153,16 @@ async function go(page) {
   }
   if (!phone) {
     // Desktop buttons whose name carries a shortcut or a count (Settings ⌘,  Agents 3), and pages one level down.
-    const route = { Agents: ['Library', 'Agents'], Knowledge: ['Library', 'Collections'], Swatches: ['Library', 'Swatches'], Dashboard: ['Settings', 'Usage & Cost'] }[page] ?? [page]
+    const route = inLibrary ? ['Library', inLibrary] : { Dashboard: ['Settings', 'Usage'] }[page] ?? [page]
     for (const [i, name] of route.entries()) {
-      const hit = await tapLabel(name, i === 0 ? NAV : 'main, header')
+      const hit = await tapLabel(name, i === 0 ? NAV : 'main, header') || (name === 'Usage' && await tapLabel('Usage & Cost', 'main, header'))
       if (!hit) throw new Error(`no way to reach ${page} in this layout (no ${name})`)
       await sleep(900)
     }
     return route.join(' › ')
   }
-  if (phone && (await has('button', 'More', { exact: true }))) {
-    await click('button', 'More', { exact: true })
+  if (phone && (await has('button', 'More', { exact: true, within: NAV }))) {
+    await click('button', 'More', { exact: true, within: NAV })
     await sleep(600)
     for (const name of alias) {
       if (await has('button', name, { exact: true, within: '[role=dialog]' })) { await click('button', name, { exact: true, within: '[role=dialog]' }); await sleep(900); return 'more-sheet' }
@@ -159,6 +176,43 @@ async function go(page) {
   throw new Error(`no way to reach ${page} in this layout`)
 }
 
+/** Opens a part of the Models page: Local, Library, Arena or Evals. Test models holds the last two. */
+async function modelsTab(name) {
+  const test = async () => {
+    await c.waitFor(`!!document.querySelector('[role=group][aria-label="How to test"]')`, { what: 'test models' })
+    await click('button', name === 'Arena' ? 'Compare answers' : 'Run a test set', { exact: true, within: '[role=group][aria-label="How to test"]' })
+  }
+  if (!phone) {
+    const nav = 'nav[aria-label=Models]'
+    if (name === 'Local') return click('button', 'On this ', { within: nav })
+    await click('button', name === 'Library' ? 'All models' : 'Test models', { exact: true, within: nav })
+    return name === 'Library' ? undefined : test()
+  }
+  const top = '[role=group][aria-label=Models]'
+  if (name === 'Library') return click('button', 'All', { exact: true, within: top })
+  if (name === 'Local') {
+    await click('button', 'On your ', { within: top })
+    await sleep(500)
+    if (await has('button', 'Server, log and advanced', { exact: true })) await click('button', 'Server, log and advanced', { exact: true })
+    return
+  }
+  await click('button', 'Test', { exact: true, within: top })
+  await test()
+}
+
+/** Opens Add local model or Add provider from the Models page. */
+async function modelsAdd(what) {
+  if (!phone) {
+    await click('button', 'Add model', { exact: true, within: 'main' })
+    await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the Add a model dialog' })
+    return click('button', what === 'Add provider' ? 'Connect an account or server' : 'Run one on ', { within: '[role=dialog]' })
+  }
+  await click('button', 'Add a model', { exact: true })
+  await sleep(700)
+  if (what === 'Add provider') return click('button', 'Connect an online service', { exact: true })
+  await click('button', 'Run one on your ')
+}
+
 /** Responsive/a11y health of the current page (recorded on phones, informational on desktop). */
 async function layoutCheck(name) {
   await check(`${name}-layout`, `${name}: no horizontal overflow, readable targets`, async () => {
@@ -169,6 +223,7 @@ async function layoutCheck(name) {
     return `width ${o.width}${o.offenders.length ? `; clipped: ${o.offenders.join(', ')}` : ''}${small.length ? `; ${small.length} targets <24px: ${small.slice(0, 4).join(', ')}` : ''}${unnamed.length ? `; ${unnamed.length} buttons without a name: ${[...new Set(unnamed)].slice(0, 3).join(', ')}` : ''}`
   })
   writeFileSync(join(out, `${feature}.aria.txt`), await c.aria())
+  await sleep(400)
   await shot('page')
 }
 
@@ -201,20 +256,32 @@ const FEATURES = {
     // A fresh install opens setup a moment after the window is ready.
     const open = await until(() => c.eval(`/Set up Cloth/.test(document.body.innerText)`), phone ? 1000 : 6000)
     if (!open) { skip('fresh', 'First-run setup opens on a fresh install', 'instance is not fresh (setup already handled)'); return }
-    await check('fresh', 'First-run setup opens on a fresh install with its steps', async () => {
+    await check('fresh', 'First-run setup opens on a fresh install with its three steps', async () => {
       const t = await c.text('[role=dialog]')
-      expect(/Welcome/.test(t) && /Model/.test(t) && /Workspace/.test(t) && /Start chatting/.test(t), 'steps missing')
-      await shot('welcome')
+      expect(['Where Cloth runs', 'Your model', 'First chat'].every((x) => t.includes(x)), 'steps missing')
+      expect(t.includes('Where should Cloth do its thinking?'), 'does not start with where Cloth runs')
+      await shot('where')
     })
-    await check('get-started', 'Get started moves to "Connect a model"', async () => {
-      await click('button', 'Get started')
-      await c.waitFor(`/Connect a model|Step 1 of/.test(document.querySelector('[role=dialog]').innerText)`, { what: 'model step' })
-      await shot('model-step')
-      return /Run<\/|Run page/.test(await c.text('[role=dialog]')) ? 'copy mentions a "Run page"' : ''
+    await check('local-step', 'This computer › Choose a model shows a model that fits, or says none does', async () => {
+      await click('button', 'On this ', { within: '[role=dialog] [role=group][aria-label="Where Cloth runs"]' })
+      await click('button', 'Choose a model', { exact: true, within: '[role=dialog]' })
+      const t = await until(async () => { const x = await c.text('[role=dialog]'); return /This model (fits|runs on)|No model fits well/.test(x) ? x : null }, 20000)
+      await shot('local-step')
+      expect(t, 'no model step')
+      if (/No model fits well/.test(t)) return 'no model fits; an account is offered'
+      expect(/Download [\d.]+ GB|Test this model|Start first chat/.test(t), 'no download with a size, test or start button')
+      return t.match(/Download [\d.]+ GB|Test this model|Start first chat/)[0]
     })
-    await check('back', 'Back returns to Welcome', async () => {
+    await check('back', 'Back returns to where Cloth runs', async () => {
       await click('button', 'Back', { exact: true, within: '[role=dialog]' })
-      await c.waitFor(`/first chat/.test(document.querySelector('[role=dialog]').innerText)`, { what: 'welcome' })
+      await c.waitFor(`/Where should Cloth/.test(document.querySelector('[role=dialog]').innerText)`, { what: 'first step' })
+    })
+    await check('account-step', 'With an account › Choose a model asks for a provider and its API key', async () => {
+      await click('button', 'With an account', { within: '[role=dialog]' })
+      await click('button', 'Choose a model', { exact: true, within: '[role=dialog]' })
+      await c.waitFor(`/Connect an account|Choose a model/.test(document.querySelector('#setup-title').innerText)`, { what: 'account step' })
+      await shot('account-step')
+      return c.eval(`document.querySelector('#setup-title').innerText`)
     })
     await check('close-confirm', 'Close asks "Finish setup later?"; Keep going stays, Finish later closes', async () => {
       await click('button', 'Close setup')
@@ -236,7 +303,7 @@ const FEATURES = {
     for (const p of ['Chat', 'Boards', 'Automations', 'Agents', 'Knowledge', 'Skills', 'Swatches', 'Models', 'Extensions', 'Dashboard', 'Settings']) {
       await check(`reach-${p.toLowerCase()}`, `Reach ${p}`, async () => {
         const how = await go(p)
-        const t = await until(async () => { const x = await main(); return x.trim().length > 20 && x })
+        const t = await until(async () => { const x = await main(); return (x.trim().length > 20 || (p === 'Chat' && await has('textbox', 'Filter chats'))) && (x || 'the chat list') })
         expect(t, `${p} rendered an empty page`)
         return `via ${how}`
       })
@@ -250,11 +317,12 @@ const FEATURES = {
         await c.send('Input.insertText', { text: 'Skills' })
         await sleep(500)
         await shot('quick-jump')
-        const hit = await c.locate('button', 'Skills', { exact: true, within: '[role=dialog]' }) ?? await c.locate('option', 'Skills', { within: '[role=dialog]' })
-        if (hit) await c.tapAt(hit.x, hit.y); else await c.press('Enter')
+        const row = await c.eval(`document.querySelector('[role=dialog] [role=option][aria-selected=true]')?.innerText ?? ''`)
+        expect(/^Skills\s+Library/.test(row), `the first result is "${row}", not the Skills page in Library`)
+        await c.press('Enter')
         await sleep(900)
-        const h = await c.eval(`document.querySelector('main h1')?.innerText`)
-        expect(h === 'Skills', `palette landed on "${h}"`)
+        const h = await c.eval(`[document.querySelector('main h1')?.innerText, document.querySelector('main [role=tab][aria-selected=true], main nav [aria-current]')?.innerText].join(' › ')`)
+        expect(h.startsWith('Library › Skills'), `palette landed on "${h}"`)
       })
     } else skip('quick-jump', 'Quick jump palette', 'not offered in the phone tab layout')
     if (!phone) {
@@ -286,19 +354,35 @@ const FEATURES = {
         return /No notifications/.test(t) ? 'Needs you and Log (empty)' : 'Needs you and Log'
       })
     } else {
-      await check('phone-inbox', 'Attention inbox sheet opens', async () => {
+      await check('phone-inbox', 'Inbox is the first tab and shows what needs you', async () => {
+        const first = await c.eval(`[...document.querySelectorAll('nav')].filter((n) => n.getBoundingClientRect().height > 20 && n.querySelector('button[aria-label=Inbox]')).map((n) => n.querySelector('button').getAttribute('aria-label'))[0] ?? null`)
+        expect(first === 'Inbox', `the first tab is ${first}`)
         await click('button', 'Inbox', { exact: true })
-        await c.waitFor(`/Attention inbox/.test(document.body.innerText)`, { what: 'inbox sheet' })
+        await c.waitFor(`document.querySelector('main h1')?.innerText === 'Inbox'`, { what: 'inbox page' })
+        await c.waitFor(`/Connected to your (Mac|PC)/.test(document.querySelector('main').innerText)`, { what: 'connection line' })
         await shot('inbox')
-        const t = await body()
-        await settle()
-        return /All clear/.test(t) ? 'All clear' : 'has items'
+        return /All clear/.test(await body()) ? 'All clear' : 'has items'
+      })
+      await check('phone-models', 'Models has one header row, and every tab opens', async () => {
+        await go('Models')
+        const tabs = await c.eval(`[...document.querySelectorAll('main [role=group][aria-label=Models] button')].map((b) => b.innerText.trim())`)
+        expect(tabs.length === 3 && /^On your (Mac|PC)$/.test(tabs[0]) && tabs[1] === 'All' && tabs[2] === 'Test', `tabs: ${tabs.join(', ')}`)
+        await shot('models')
+        for (const t of ['All', 'Test']) {
+          await click('button', t, { exact: true, within: '[role=group][aria-label=Models]' })
+          await sleep(900)
+          const headings = await c.eval(`[...document.querySelectorAll('main h1')].filter((h) => h.getBoundingClientRect().height > 0 && h.innerText.trim() === 'Models').length`)
+          expect(headings === 1, `${headings} Models headings on ${t}`)
+          if (t === 'Test') expect(await has('button', 'Run a test set', { exact: true }), 'no way to reach test sets')
+          await shot(`models-${t.toLowerCase()}`)
+        }
+        return tabs.join(', ')
       })
       await check('phone-more', 'More sheet lists the remaining pages', async () => {
         await settle()
         if (!(await until(() => has('button', 'More', { exact: true }), 4000))) {
           const rail = await c.eval(`Math.max(0, ...[...document.querySelectorAll('nav')].map((n) => n.querySelectorAll('button').length))`)
-          expect(rail >= 10, `no More tab and no page rail (largest nav has ${rail} buttons); More: ${JSON.stringify(await c.locate('button', 'More', { exact: true }))}; dialogs ${await c.eval(`document.querySelectorAll('[role=dialog]').length`)}`)
+          expect(rail >= 8, `no More tab and no page rail (largest nav has ${rail} buttons); More: ${JSON.stringify(await c.locate('button', 'More', { exact: true }))}; dialogs ${await c.eval(`document.querySelectorAll('[role=dialog]').length`)}`)
           return `wide layout: rail with ${rail} pages`
         }
         const sheet = () => until(async () => { const x = await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ')`); return /Settings/.test(x) ? x : null }, 3000)
@@ -306,25 +390,25 @@ const FEATURES = {
         let t = await sheet()
         if (!t) { await click('button', 'More', { exact: true }); t = (await sheet()) ?? '' }
         await shot('more')
-        const missing = ['Agents', 'Knowledge', 'Skills', 'Models', 'Extensions', 'Settings'].filter((p) => !t.includes(p))
-        const stale = ['Tools', 'Run', 'MCP'].filter((p) => new RegExp(`(^|\\n)${p}(\\n|$)`).test(t))
+        const missing = ['Library', 'Models', 'Extensions', 'Automations', 'Settings'].filter((p) => !t.includes(p))
+        const stale = ['Tools', 'Run', 'MCP', 'Agents', 'Knowledge', 'Skills', 'Dashboard'].filter((p) => new RegExp(`(^|\\n)${p}(\\n|$)`).test(t))
         await settle()
         expect(!missing.length, `More sheet lacks ${missing.join(', ')}`)
         expect(!stale.length, `More sheet still lists old pages: ${stale.join(', ')}`)
       })
-      await check('phone-forget-pc', 'Your PC: Forget PC is reachable and its confirmation fits the screen (cancelled)', async () => {
+      await check('phone-forget-pc', 'Your computer: Forget is reachable and its confirmation fits the screen (cancelled)', async () => {
         await settle()
-        const opener = (await until(() => has('button', 'More', { exact: true }), 2000)) ? 'More' : 'Your PC'
-        await click('button', opener, { exact: true })
+        const opener = (await until(() => has('button', 'More', { exact: true }), 2000)) ? 'More' : 'Your '
+        await click('button', opener, { exact: opener === 'More' })
         // The sheet must end on screen: scrollIntoView (inside locate) can scroll an overflow:hidden page, which a finger can't.
         await new Promise((r) => setTimeout(r, 900))
         const sheetBox = await c.eval(`(() => { const d = [...document.querySelectorAll('section[role=dialog]')].pop(); const r = d.getBoundingClientRect(); return { bottom: Math.round(r.bottom), h: innerHeight } })()`)
-        const btn = await until(() => c.locate('button', 'Forget PC', { within: '[role=dialog]' }), 4000)
+        const btn = await until(() => c.locate('button', 'Forget ', { within: '[role=dialog]' }), 4000)
         const pageScrolled = await c.eval(`document.documentElement.scrollTop + document.body.scrollTop`)
         if (pageScrolled) await c.eval(`document.documentElement.scrollTop = 0; document.body.scrollTop = 0`)
-        if (sheetBox.bottom > sheetBox.h + 1 || pageScrolled) { await settle(); throw new Error(`sheet runs off the screen (bottom ${sheetBox.bottom} of ${sheetBox.h}; page had to scroll ${pageScrolled}px to reach Forget PC)`) }
-        expect(btn && !btn.covered, 'Forget PC cannot be brought on screen inside the sheet')
-        await click('button', 'Forget PC', { within: '[role=dialog]' })
+        if (sheetBox.bottom > sheetBox.h + 1 || pageScrolled) { await settle(); throw new Error(`sheet runs off the screen (bottom ${sheetBox.bottom} of ${sheetBox.h}; page had to scroll ${pageScrolled}px to reach Forget)`) }
+        expect(btn && !btn.covered, 'Forget cannot be brought on screen inside the sheet')
+        await click('button', 'Forget ', { within: '[role=dialog]' })
         const box = await until(() => c.eval(`(() => { const d = document.querySelector('[role=alertdialog]'); if (!d || +getComputedStyle(d).opacity < 0.99) return null; const r = d.getBoundingClientRect(); const b = [...d.querySelectorAll('button')].pop().getBoundingClientRect(); const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return { top: r.top, left: r.left, bottom: r.bottom, right: r.right, w: innerWidth, h: innerHeight, onTop: d.contains(hit) } })()`), 4000)
         await shot('forget-pc-confirm')
         expect(box, 'no confirmation appeared')
@@ -374,27 +458,34 @@ const FEATURES = {
     const pill = (id) => c.eval(`(() => { const s = document.querySelector(${JSON.stringify(panelSel(id))}); return s ? (s.querySelector('h2')?.parentElement?.innerText ?? '').replace(${JSON.stringify(id)}, '').trim() : null })()`)
     const openLocal = async () => {
       await go('Models')
-      await click('button', 'Local', { exact: true, within: 'main' })
+      await modelsTab('Local')
       await sleep(700)
     }
-    const showFilter = async (name) => {
-      await click('button', name, { within: '[role=group][aria-label=Show]' })
-      await sleep(300)
-    }
-    const select = async (id, filter) => {
-      await showFilter(filter)
-      await fill('textbox', 'Filter models', id)
-      await sleep(400)
-      await click('button', id, { within: 'section[aria-label="Local models"]' })
+    const plain = (id) => id.replace(/^user\./, '').replace(/[-_.]GGUF$/i, '')
+    /** Chooses a model and opens its Advanced options. Models Cloth can't chat with are folded away. */
+    const select = async (id) => {
+      const list = 'section[aria-label="Local models"]'
+      await c.waitFor(`!!document.querySelector('${list} li button')`, { what: 'local models' })
+      const fold = await c.eval(`document.querySelector('${list} button[aria-expanded=false]')?.innerText ?? null`)
+      if (fold) await click('button', fold.trim(), { within: list })
+      await click('button', plain(id), { within: `${list} li` })
+      await c.waitFor(`!!document.querySelector(${JSON.stringify(`section[aria-label=${JSON.stringify(`${plain(id)} details`)}]`)})`, { what: `${id} details` })
+      await click('button', 'Advanced options', { exact: true, within: 'main' })
       await c.waitFor(`!!document.querySelector(${JSON.stringify(panelSel(id))})`, { what: `${id} settings` })
+    }
+    const openLog = async () => {
+      if (await c.eval(`!!document.querySelector('section[aria-label=Logs]')`)) return
+      if (await has('button', 'Back', { exact: true, within: 'main' })) await click('button', 'Back', { exact: true, within: 'main' })
+      await click('button', 'Server log', { exact: true, within: 'main' })
+      await c.waitFor(`!!document.querySelector('section[aria-label=Logs]')`, { what: 'log' })
     }
     /** The chat model picker's list, read from a new chat's composer. Returns its text. */
     const chatPickerText = async () => {
       await go('Chat')
       await click('button', 'New chat', { exact: true })
       await sleep(600)
-      // The composer's model button ("Pick a model" or the model's name), titled "Model and reasoning effort".
-      const opened = await c.eval(`(() => { const b = [...document.querySelectorAll('main button[title="Model and reasoning effort"]')].find((b) => b.getBoundingClientRect().width > 0); if (!b) return false; b.click(); return true })()`)
+      // The model button under the message box ("Pick a model", or "Model: <name>").
+      const opened = await c.eval(`(() => { const b = [...document.querySelectorAll('main button[aria-label^="Model: "], main button[aria-label="Pick a model"]')].find((b) => b.getBoundingClientRect().width > 0); if (!b) return false; b.click(); return true })()`)
       expect(opened, 'no model button on the composer')
       await c.waitFor(`!!document.querySelector('[role=listbox][aria-label=Models]')`, { what: 'model list' })
       await sleep(300)
@@ -405,7 +496,7 @@ const FEATURES = {
     const askInChat = async (q, want, timeout = 120000) => {
       await c.waitLocate('textbox', 'Ask anything', { timeout: 15000 })
       await fill('textbox', 'Ask anything', q)
-      await click('button', 'Send message')
+      await click('button', 'Send', { exact: true })
       // Done when the reply's usage line ("13k in, 59 out") shows; the answer is what's between the thinking and it.
       const t = await until(async () => { const x = await c.text('[role=log]').catch(() => ''); return /\d+(\.\d+)?k? in, \d+ out/.test(x.split(q).pop() ?? '') ? x : null }, timeout)
       if (!t) return null
@@ -423,26 +514,27 @@ const FEATURES = {
       const info = await lemModel(m.id)
       if (!info) { skip(m.kind, `Lemonade ${m.kind} model`, `${m.id} is no longer in Lemonade's catalog`); continue }
       downloadedBefore[m.id] = !!info.downloaded
-      await check(`${m.kind}-download`, `${m.kind}: Add local model › Lemonade catalog › Download to Lemonade (${m.id})`, async () => {
+      await check(`${m.kind}-download`, `${m.kind}: Add model › Lemonade catalog › Download (${m.id})`, async () => {
         await openLocal()
         if (info.downloaded) {
-          await select(m.id, 'All')
-          return 'already on this PC (download not exercised)'
+          await select(m.id)
+          return 'already on this computer (download not exercised)'
         }
-        // The catalog lives in Add local model; Local lists only what's on this PC.
-        await click('button', 'Add local model', { exact: true })
+        // The catalog lives in Add model; On this Mac lists only what's downloaded.
+        await modelsAdd('Add local model')
         await click('button', 'Lemonade catalog', { exact: true, within: '[role=dialog]' })
         await fill('textbox', 'Search Lemonade’s catalog', m.id)
         await sleep(400)
         await click('button', m.id, { within: '[role=dialog] ul[aria-label="Lemonade catalog"]' })
-        await click('button', 'Download to Lemonade', { exact: true, within: '[role=dialog]' })
-        // The dialog closes and Local selects the model, its download under way.
-        await c.waitFor(`!!document.querySelector(${JSON.stringify(panelSel(m.id))})`, { what: `${m.id} settings`, timeout: 15000 })
+        await click('button', 'Download ', { within: '[role=dialog]' })
+        // The dialog closes and the model shows in the list, its download under way.
+        await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'dialog closed', timeout: 15000 })
+        await select(m.id)
         let sawProgress = false
-        const done = await until(async () => { const p = (await pill(m.id)) ?? ''; if (/Downloading/.test(p)) sawProgress = true; return /On this PC|Loaded/.test(p) ? p : null }, 20 * 60_000)
+        const done = await until(async () => { const p = (await pill(m.id)) ?? ''; if (/Downloading/.test(p)) sawProgress = true; return /On disk|Loaded/.test(p) ? p : null }, 20 * 60_000)
         expect(done, 'download did not finish')
         expect((await lemModel(m.id))?.downloaded, 'Lemonade does not list it as downloaded')
-        return sawProgress ? 'progress shown, then On this PC' : 'On this PC (progress not seen)'
+        return sawProgress ? 'progress shown, then On disk' : 'On disk (progress not seen)'
       })
       await check(`${m.kind}-listed`, `${m.kind}: offered to the rest of Cloth as the right kind of model`, async () => {
         if (!m.chat && !m.embedding && !m.image) {
@@ -470,7 +562,7 @@ const FEATURES = {
       })
       await check(`${m.kind}-load`, m.onDemand ? `${m.kind}: no Load button (Lemonade loads it on demand)` : `${m.kind}: Load${m.llamacpp ? (m.chat ? ' (4K warns as too small; loads at 32K)' : ' with a 4K context') : ''}; Lemonade reports it loaded`, async () => {
         await openLocal()
-        await select(m.id, 'All')
+        await select(m.id)
         if (m.llamacpp) {
           // Chat models: 4K is too small for Cloth's chats and must say so; load them at 32K (below ~24K a reply
           // gets cut to a token or two: prompt ~13K plus pi-ai's 4K safety margin).
@@ -520,12 +612,12 @@ const FEATURES = {
         })
       }
       if (m.image) {
-        await check('image-generate', 'image: Library › Generate an image makes a picture with it', async () => {
+        await check('image-generate', 'image: All models › Generate an image makes a picture with it', async () => {
           await go('Models')
-          await click('button', 'Library', { exact: true, within: 'main' })
+          await modelsTab('Library')
           await fill('textbox', 'Search models', m.id)
           await sleep(500)
-          expect(await tapLabel(m.id, 'main'), `no ${m.id} row`)
+          expect(await tapLabel(plain(m.id), 'main'), `no ${m.id} row`)
           await click('button', 'Generate an image', { exact: true })
           await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'image dialog' })
           await click('button', 'Auto', { exact: true, within: '[role=dialog]' }).catch(() => {})
@@ -546,10 +638,10 @@ const FEATURES = {
       }
       await check(`${m.kind}-unload`, `${m.kind}: Unload frees it`, async () => {
         await openLocal()
-        await select(m.id, 'All')
+        await select(m.id)
         if (!(await has('button', 'Unload', { exact: true, within: panelSel(m.id) }))) return 'not loaded (nothing to unload)'
         await click('button', 'Unload', { exact: true, within: panelSel(m.id) })
-        const p = await until(async () => (/On this PC/.test((await pill(m.id)) ?? '') ? true : null), 60_000)
+        const p = await until(async () => (/On disk/.test((await pill(m.id)) ?? '') ? true : null), 60_000)
         expect(p, `pill: ${await pill(m.id)}`)
         expect(!(await loadedEntry(m.id)), 'Lemonade still lists it as loaded')
       })
@@ -565,6 +657,7 @@ const FEATURES = {
     }
     await check('lemonade-log', 'Lemonade log tab explains whose output it can show', async () => {
       await openLocal()
+      await openLog()
       await click('tab', 'Lemonade Server', { within: 'section[aria-label=Logs]' })
       await sleep(300)
       const t = await c.text('section[aria-label=Logs]')
@@ -575,40 +668,44 @@ const FEATURES = {
     if (arg('kinds') && !arg('kinds').split(',').includes('runner')) return
     const RUNNER_SEARCH = 'Qwen3-0.6B'
     let runnerName = null
-    await check('runner-engine', 'llama.cpp: install the engine from its chip', async () => {
+    await check('runner-engine', 'llama.cpp: install the engine from Manage › Settings › Manage builds', async () => {
       await openLocal()
       const e = await c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value)`)
       if (e?.installed?.length) return 'already installed'
-      await click('button', 'llama.cpp', { within: 'main' })
-      await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'engine dialog' })
+      await click('button', 'Manage', { exact: true, within: 'main' })
+      await click('button', 'Settings', { exact: true, within: '[role=dialog]' })
+      await click('button', 'Manage builds', { within: '[role=dialog]' })
+      await c.waitLocate('button', 'Install', { exact: true, timeout: 20000 })
       await click('button', 'Install', { exact: true, within: '[role=dialog]' })
       const ok = await until(() => c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value?.installed?.length || null)`), 10 * 60_000)
       await shot('runner-engine')
       await settle()
       expect(ok, 'no engine installed')
     })
-    await check('runner-add', 'llama.cpp: Add local model › search Hugging Face › Q4_K_M › Download and add', async () => {
+    await check('runner-add', 'llama.cpp: Add model › search Hugging Face › Q4_K_M › Download', async () => {
       await go('Models')
-      await click('button', 'Add local model', { exact: true })
+      await modelsAdd('Add local model')
+      await click('button', 'Hugging Face', { exact: true, within: '[role=dialog]' })
       await fill('textbox', 'Search Hugging Face', RUNNER_SEARCH)
       await c.waitLocate('button', 'Qwen3 0.6B unsloth', { timeout: 20000 })
       await click('button', 'Qwen3 0.6B unsloth')
       await c.waitFor(`[...document.querySelectorAll('[role=dialog] input[type=radio]')].length > 3`, { timeout: 20000, what: 'sizes' })
       await c.eval(`[...document.querySelectorAll('[role=dialog] label')].find((l) => l.innerText.split('\\n')[0] === 'Q4_K_M')?.click()`)
-      await click('button', 'Download and add', { exact: true, within: '[role=dialog]' })
+      await click('button', 'Download ', { within: '[role=dialog]' })
       runnerName = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.find((x) => !x.builtin)?.name ?? null)`), 30000)
       expect(runnerName, 'no runner added')
       const ready = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => { const x = r.value.find((x) => !x.builtin); return x?.modelPath && x?.serverPath ? x : null })`), 10 * 60_000)
       await settle()
       return `${runnerName}${ready ? '' : ' (download state unclear)'}`
     })
-    await check('runner-start', 'llama.cpp: Start; it runs, the log streams and the memory bar counts it', async () => {
+    await check('runner-start', 'llama.cpp: Load; it runs, the log streams and the memory bar counts it', async () => {
       expect(runnerName, 'no runner')
       await openLocal()
-      await select(runnerName, 'All')
-      await click('button', 'Start', { exact: true, within: panelSel(runnerName) })
-      const up = await until(async () => (await has('button', 'Stop', { exact: true, within: panelSel(runnerName) })) && /Running/.test((await pill(runnerName)) ?? '') ? true : null, 180000)
+      await select(runnerName)
+      await click('button', 'Load', { exact: true, within: panelSel(runnerName) })
+      const up = await until(async () => (await has('button', 'Unload', { exact: true, within: panelSel(runnerName) })) && /Loaded/.test((await pill(runnerName)) ?? '') ? true : null, 180000)
       expect(up, `not running (pill: ${await pill(runnerName)})`)
+      await openLog()
       const log = await until(async () => { const t = await c.text('section[aria-label=Logs] [role=log]').catch(() => ''); return t.split('\n').length > 5 ? t : null }, 30000)
       expect(log, 'log stayed empty')
       const bar = await until(() => c.eval(`[...document.querySelectorAll('main [role=img]')].map((x) => x.getAttribute('aria-label') ?? '').find((l) => l.includes(${JSON.stringify(runnerName)})) ?? null`), 15000)
@@ -617,6 +714,7 @@ const FEATURES = {
       return `${log.split('\n').length} log lines; ${bar}`
     })
     await check('runner-settings', 'llama.cpp: change temperature; footer names it; Save and restart applies it', async () => {
+      if (!(await c.eval(`!!document.querySelector(${JSON.stringify(panelSel(runnerName))})`))) await select(runnerName)
       await click('link', 'Sampling', { exact: true, within: 'nav[aria-label="Settings sections"]' })
       await fill('textbox', 'Temperature', '0.6', { within: panelSel(runnerName) })
       await c.press('Tab')
@@ -625,7 +723,7 @@ const FEATURES = {
       await click('button', 'Save and restart', { exact: true, within: panelSel(runnerName) })
       const saved = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.find((x) => x.name === ${JSON.stringify(runnerName)})?.sampling?.temp ?? null)`), 15000)
       expect(Number(saved) === 0.6, `saved temperature ${saved}`)
-      const up = await until(async () => (/Running/.test((await pill(runnerName)) ?? '') ? true : null), 120000)
+      const up = await until(async () => (/Loaded/.test((await pill(runnerName)) ?? '') ? true : null), 120000)
       expect(up, 'did not come back after restart')
     })
     await check('runner-chat', 'llama.cpp: Open chat; the reasoning model answers and shows its thinking', async () => {
@@ -637,19 +735,18 @@ const FEATURES = {
       expect(/Thought|Thinking/i.test(r.text), 'no thinking shown')
       return `answered "${r.answer.slice(0, 40)}" (${r.out} tokens)${r.right ? '' : ', a wrong answer: model quality, not Cloth'}`
     })
-    await check('runner-stop-delete', 'llama.cpp: Stop, then Delete model (confirmed) removes it but keeps the file', async () => {
+    await check('runner-stop-delete', 'llama.cpp: Unload, then Delete model (confirmed) removes it but keeps the file', async () => {
       await openLocal()
-      await select(runnerName, 'All')
+      await select(runnerName)
       const file = await c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.find((x) => x.name === ${JSON.stringify(runnerName)})?.modelPath)`)
-      await click('button', 'Stop', { exact: true, within: panelSel(runnerName) })
-      await until(async () => (await has('button', 'Start', { exact: true, within: panelSel(runnerName) })) || null, 30000)
+      await click('button', 'Unload', { exact: true, within: panelSel(runnerName) })
+      await until(async () => (await has('button', 'Load', { exact: true, within: panelSel(runnerName) })) || null, 30000)
       await click('link', 'Server', { exact: true, within: 'nav[aria-label="Settings sections"]' })
       await click('button', 'Delete model', { within: panelSel(runnerName) })
       await c.waitFor(`!!document.querySelector('[role=alertdialog], [role=dialog]')`, { what: 'confirmation' })
       await click('button', 'Delete', { exact: true, within: '[role=alertdialog], [role=dialog]' })
       const gone = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.some((x) => x.name === ${JSON.stringify(runnerName)}) ? null : true)`), 15000)
       expect(gone, 'runner still listed')
-      const { existsSync } = await import('node:fs')
       expect(file && existsSync(file), `model file gone: ${file}`)
       return file
     })
@@ -658,9 +755,11 @@ const FEATURES = {
 
   async models() {
     await go('Models')
+    await modelsTab('Library')
+    await sleep(900)
     await check('add-provider', 'Add provider → Custom (OpenAI-compatible) → Test and add connects the mock LLM', async () => {
       if (await c.eval(`document.querySelector('main').innerText.includes('mock-chat')`)) return 'already added'
-      await click('button', 'Add provider')
+      await modelsAdd('Add provider')
       await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'dialog' })
       await click('button', 'Custom (OpenAI-compatible)')
       await fill('textbox', 'Name', 'Mock LLM')
@@ -685,8 +784,8 @@ const FEATURES = {
       const d = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId ?? null)`)
       expect(d === 'mock-chat', `defaultModel ${d}`)
     })
-    await check('library', 'Library lists the Mock LLM provider and its models', async () => {
-      await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat')`, { what: 'mock-chat in library' })
+    await check('library', 'All models lists the Mock LLM provider and its models', async () => {
+      await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat')`, { what: 'mock-chat in the table' })
       const t = await main()
       expect(t.includes('mock-embed'), 'mock-embed missing')
     })
@@ -703,10 +802,12 @@ const FEATURES = {
     await check('details', 'Choosing a model opens its details', async () => {
       expect(await tapLabel('mock-chat', 'main'), 'no mock-chat row')
       await sleep(500)
-      expect(await has('button', 'Compare in Arena'), 'no details panel actions')
+      expect(await has('button', 'Compare answers', { exact: true }), 'no details panel actions')
+      await shot('details')
+      await settle()
     })
     if (!phone) {
-      await check('sort', 'Library: a column heading sorts the table and flips on a second press', async () => {
+      await check('sort', 'All models: a column heading sorts the table and flips on a second press', async () => {
         const state = () => c.eval(`(() => { const t = document.querySelector('[role=table][aria-label=Models]'); return { sort: [...t.querySelectorAll('[role=columnheader]')].find((h) => h.innerText.trim().startsWith('Model'))?.getAttribute('aria-sort'), ids: [...t.querySelectorAll('[aria-label^="Favourite "]')].map((b) => b.getAttribute('aria-label').slice(10)) } })()`)
         await click('button', 'Model', { exact: true, within: '[role=table][aria-label=Models]' })
         await sleep(300)
@@ -722,27 +823,26 @@ const FEATURES = {
         expect(one.ids.length > 1 && one.ids[0] !== two.ids[0], `first row stayed ${one.ids[0]}`)
         return `${one.ids.length} rows; ${one.ids[0]} first, then ${two.ids[0]}`
       })
-      await check('provider-rail', 'Library: on a wide window the provider rail filters the table', async () => {
-        try {
-          await c.viewport(1920, 1080)
-          await sleep(600)
-          await click('button', 'Mock LLM', { within: 'nav[aria-label=Providers]' })
-          await sleep(300)
-          const ids = await c.eval(`[...document.querySelectorAll('[role=table][aria-label=Models] [aria-label^="Favourite "]')].map((b) => b.getAttribute('aria-label').slice(10))`)
-          await shot('library-rail')
-          await click('button', 'All models', { within: 'nav[aria-label=Providers]' })
-          expect(ids.length > 0 && ids.every((id) => id.startsWith('mock-')), `Mock LLM shows ${ids.join(', ')}`)
-          return ids.join(', ')
-        } finally {
-          await c.send('Emulation.clearDeviceMetricsOverride')
-          await sleep(400)
-        }
+      await check('provider-filter', 'All models: the Provider menu filters the table', async () => {
+        const pick = (label) => c.eval(`(() => { const s = document.querySelector('main select[aria-label=Provider]'); const o = [...s.options].find((o) => o.text.startsWith(${JSON.stringify(label)})) ?? s.options[0]; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+        await pick('Mock LLM')
+        await sleep(300)
+        const ids = await c.eval(`[...document.querySelectorAll('[role=table][aria-label=Models] [aria-label^="Favourite "]')].map((b) => b.getAttribute('aria-label').slice(10))`)
+        await shot('provider-filter')
+        await pick('')
+        expect(ids.length > 0 && ids.every((id) => id.startsWith('mock-')), `Mock LLM shows ${ids.join(', ')}`)
+        return ids.join(', ')
+      })
+      await check('status', 'All models: every row says its status', async () => {
+        const words = await c.eval(`[...document.querySelectorAll('[role=table][aria-label=Models] [role=rowgroup]:last-child [role=row]')].map((r) => [...r.querySelectorAll('[role=cell]')].pop().textContent.trim())`)
+        expect(words.length && words.every(Boolean), `rows without a status: ${words.filter((w) => !w).length} of ${words.length}`)
+        return [...new Set(words)].slice(0, 8).join(', ')
       })
       await wideCheck('models')
     }
     await check('add-provider-dialog', 'Add provider dialog opens with kinds and cancels', async () => {
       await settle()
-      await click('button', 'Add provider')
+      await modelsAdd('Add provider')
       await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'dialog' })
       const t = await until(async () => { const x = await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ')`); return /Anthropic/.test(x) && /Ollama/.test(x) ? x : null })
       expect(t, 'provider kinds missing')
@@ -754,60 +854,71 @@ const FEATURES = {
     })
     for (const tab of ['Local', 'Arena', 'Evals', 'Library']) {
       await check(`tab-${tab.toLowerCase()}`, `${tab} tab renders`, async () => {
-        await click('button', tab, { exact: true, within: 'main' })
+        await modelsTab(tab)
         await sleep(700)
         const t = await main()
         expect(t.length > 60, 'empty tab')
         await shot(`tab-${tab.toLowerCase()}`)
       })
     }
-    // Models › Local: read-only. Never press Download, Load, Start, Disconnect or Delete here: they fetch
+    // On this Mac: read-only. Never press Download, Load, Start, Disconnect or Delete here: they fetch
     // multi-GB weights or act on a Lemonade Server that may be the user's own (detected on port 13305).
-    await click('button', 'Local', { exact: true, within: 'main' })
+    await modelsTab('Local')
     await sleep(800)
     let localRow = null
-    await check('local-table', 'Local: one table lists every local model, with All / Loaded / On disk filters', async () => {
-      localRow = await until(() => c.eval(`(() => { const names = [...document.querySelectorAll('section[aria-label="Local models"] tbody td button')].map((b) => b.innerText.split('\\n')[0].trim()).filter(Boolean); return names.find((n) => /gguf/i.test(n)) ?? names[0] ?? null })()`), 10000)
-      expect(localRow, 'no model rows')
-      for (const f of ['All', 'Loaded', 'On disk']) expect(await c.eval(`[...document.querySelectorAll('[role=group][aria-label=Show] button')].some((b) => b.innerText.startsWith(${JSON.stringify(f)}))`), `no ${f} filter`)
-      const n = await c.eval(`document.querySelectorAll('section[aria-label="Local models"] tbody td button').length`)
+    await check('local-table', 'On this computer: lists the models here, chat models first', async () => {
+      localRow = await until(() => c.eval(`document.querySelector('section[aria-label="Local models"] li button [translate=no]')?.innerText.trim() ?? null`), 10000)
+      if (!localRow) return expect(/There are no models on/.test(await main()), 'no model rows and no empty message') ?? 'no local models here'
+      const n = await c.eval(`document.querySelectorAll('section[aria-label="Local models"] li button').length`)
       return `${n} models; first ${localRow}`
     })
-    await check('local-settings', 'Local: choosing a model opens its settings; section tabs jump and follow', async () => {
-      expect(localRow, 'no model to choose')
-      await click('button', localRow, { within: 'section[aria-label="Local models"]' })
-      await c.waitFor(`!!document.querySelector('section[aria-label=${JSON.stringify(`${localRow} settings`)}]')`, { what: 'settings panel' })
-      const tabs = await c.eval(`[...document.querySelectorAll('nav[aria-label="Settings sections"] a')].map((a) => a.innerText)`)
-      const want = /gguf/i.test(localRow) ? 4 : 3
-      expect(tabs.length >= want, `only ${tabs.length} section tabs`)
-      const last = tabs[tabs.length - 1]
-      await click('link', last, { exact: true, within: 'nav[aria-label="Settings sections"]' })
-      const cur = await until(() => c.eval(`document.querySelector('nav[aria-label="Settings sections"] a[aria-current]')?.innerText === ${JSON.stringify(last)} || null`), 3000)
-      expect(cur, `${last} tab not current after jumping to it`)
-      await shot('local-settings')
-      return tabs.join(', ')
-    })
-    await check('local-log', 'Local: the log dock hides and shows again', async () => {
-      expect(await c.eval(`!!document.querySelector('section[aria-label=Logs] [role=log]')`), 'no log under the settings')
-      await click('button', 'Hide', { exact: true, within: 'section[aria-label=Logs]' })
-      await until(() => c.eval(`!document.querySelector('section[aria-label=Logs] [role=log]') || null`), 3000)
-      await click('button', 'Show log', { exact: true, within: 'section[aria-label=Logs]' })
-      const back = await until(() => c.eval(`!!document.querySelector('section[aria-label=Logs] [role=log]') || null`), 3000)
-      expect(back, 'log did not come back')
-    })
+    if (!localRow) {
+      skip('local-settings', 'On this computer: Advanced options', 'no local model here')
+      skip('local-log', 'On this computer: the server log', 'no local model here')
+    } else {
+      await check('local-settings', 'On this computer: a model opens its details; Advanced options has the settings', async () => {
+        await click('button', localRow, { within: 'section[aria-label="Local models"] li' })
+        await c.waitFor(`!!document.querySelector(${JSON.stringify(`section[aria-label=${JSON.stringify(`${localRow} details`)}]`)})`, { what: 'details' })
+        await shot('local-details')
+        await click('button', 'Advanced options', { exact: true, within: 'main' })
+        const tabs = await until(async () => { const t = await c.eval(`[...document.querySelectorAll('nav[aria-label="Settings sections"] a')].map((a) => a.innerText)`); return t.length ? t : null }, 5000)
+        expect(tabs?.length >= 3, `only ${tabs?.length ?? 0} section tabs`)
+        const last = tabs[tabs.length - 1]
+        await click('link', last, { exact: true, within: 'nav[aria-label="Settings sections"]' })
+        const cur = await until(() => c.eval(`document.querySelector('nav[aria-label="Settings sections"] a[aria-current]')?.innerText === ${JSON.stringify(last)} || null`), 3000)
+        expect(cur, `${last} tab not current after jumping to it`)
+        await shot('local-settings')
+        await click('button', 'Back', { exact: true, within: 'main' })
+        return tabs.join(', ')
+      })
+      await check('local-log', 'On this computer: Server log opens and hides the log', async () => {
+        if (phone) { await modelsTab('Local'); await sleep(600); await click('button', localRow, { within: 'section[aria-label="Local models"] li' }); await sleep(600) }
+        await click('button', 'Server log', { exact: true, within: 'main' })
+        expect(await until(() => c.eval(`!!document.querySelector('section[aria-label=Logs]') || null`), 3000), 'no log')
+        await click('button', 'Hide server log', { exact: true, within: 'main' })
+        expect(await until(() => c.eval(`!document.querySelector('section[aria-label=Logs]') || null`), 3000), 'the log did not hide')
+      })
+    }
     await layoutCheck('models')
   },
 
   async chat() {
     await go('Chat')
-    const q = `Explain ETag caching ${phone ? 'from phone' : 'from desktop'} ${Date.now() % 10000}`
+    const q = `Explain ETag caching using my documents ${phone ? 'from phone' : 'from desktop'} ${Date.now() % 10000}`
     await check('new-chat', 'New chat opens an empty composer', async () => {
       await click('button', 'New chat', { exact: true })
       await c.waitLocate('textbox', 'Ask anything')
     })
+    await check('starting-points', 'A new chat offers the four everyday starting points', async () => {
+      const t = await main()
+      const missing = ['What would you like done?', 'Ask about a folder', 'Fix or build something', 'Write from my files', 'Do something regularly'].filter((x) => !t.includes(x))
+      await shot('new-chat')
+      expect(!missing.length, `missing: ${missing.join(', ')}`)
+    })
     await check('send', 'Send a message; the reply streams in with sources', async () => {
+      expect(!/Pick a model to start|Set up a model/.test(await main()), 'no model is set: run the models journey on the desktop first')
       await fill('textbox', 'Ask anything', q)
-      await click('button', 'Send message')
+      await click('button', 'Send', { exact: true })
       await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('(mock-chat response)')`, { timeout: 40000, what: 'mock reply' })
       await shot('reply')
       const t = await c.text('[role=log]')
@@ -828,25 +939,49 @@ const FEATURES = {
       await fill('textbox', 'Ask anything', '')
       await c.press('Escape')
     })
-    await check('composer-menus', 'Mode and Access menus open from the composer', async () => {
+    await check('composer-menus', 'The Mode and Permissions menus open from the message box', async () => {
       await click('button', 'Mode:')
       await sleep(400)
       const m = await body()
       await c.press('Escape'); await sleep(200)
-      await click('button', 'Access:')
+      await click('button', 'Permissions:')
       await sleep(400)
       const a = await body()
       await c.press('Escape'); await sleep(200)
-      expect(/Plan|Code|Chat/.test(m) && /Manual|Auto/i.test(a), 'menus missing options')
+      expect(['Chat', 'Plan', 'Build'].every((x) => m.includes(x)), 'the Mode menu lacks Chat, Plan or Build')
+      expect(['Manual', 'Auto', 'Private chat'].every((x) => a.includes(x)), 'the Permissions menu lacks an option')
     })
     if (!phone) {
-      await check('top-bar', 'The chat top bar has Fullscreen and Open sidebar; the composer attaches without a menu', async () => {
-        expect(await has('button', 'Fullscreen', { exact: true }), 'no Fullscreen button')
-        expect(!(await has('button', 'Zen', {})), 'Zen Focus is still there')
+      await check('project-group', 'A chat in a project shows under it and the project folds', async () => {
+        const name = `Journey ${Date.now() % 10000}`
+        await c.eval(`(async () => { const p = await window.cloth.invoke('projects.create', [{ name: ${JSON.stringify(name)} }]); await window.cloth.invoke('chat.create', [{ title: ${JSON.stringify(`${name} chat`)}, projectId: p.value.id }]) })()`)
+        await c.eval('location.reload()')
+        const row = `[...document.querySelectorAll('nav[aria-label=Pages] [data-chat-row]')].some((r) => r.innerText.includes(${JSON.stringify(`${name} chat`)}))`
+        await c.waitFor(row, { timeout: 15000, what: 'the chat under its project' })
+        await shot('project-open')
+        const fold = `[...document.querySelectorAll('nav[aria-label=Pages] [data-drop-group]')].find((r) => r.innerText.includes(${JSON.stringify(name)}))`
+        await c.eval(`${fold}.click()`)
+        await c.waitFor(`!(${row})`, { what: 'the project folded' })
+        await c.eval(`${fold}.click()`)
+        await c.waitFor(row, { what: 'the project open again' })
+      })
+      await check('top-bar', 'The chat header has the side panel button and a menu with the rest; + in the message box opens the Add menu', async () => {
+        await click('button', 'Chat actions', { exact: true })
+        await c.waitLocate('menuitem', 'Fullscreen', { exact: true })
+        const missing = []
+        for (const name of ['Rename', 'Move to project', 'Show overview', 'Archive']) if (!(await has('menuitem', name))) missing.push(name)
+        await shot('chat-actions')
+        await c.press('Escape')
+        await c.waitFor(`!document.querySelector('[role=menu]')`, { what: 'menu closed' })
+        expect(!missing.length, `the chat menu has no ${missing.join(', ')}`)
         const side = (await has('button', 'Open sidebar', { exact: true })) || (await has('button', 'Close sidebar', { exact: true }))
         expect(side, 'no Open sidebar / Close sidebar button')
-        expect(await has('button', 'Attach', { exact: true }), 'no Attach button')
-        expect(!(await has('button', 'Add', { exact: true })), 'the old Add menu is still there')
+        await click('button', 'Add files, folders and more')
+        await sleep(400)
+        const add = await body()
+        await shot('add-menu')
+        await c.press('Escape')
+        expect(['Files and images', 'Folder', 'Skills and commands', 'Agents'].every((x) => add.includes(x)), 'the + menu lacks an entry')
         await shot('top-bar')
       })
       await check('pin', 'Pin puts a chat at the top under Pinned; Unpin puts it back', async () => {
@@ -901,7 +1036,78 @@ const FEATURES = {
       return `${shownAfter.length} chats listed again after clearing`
     })
     if (!phone) {
-      await check('done-gate', 'Spec → Ship: a Build that adds a rule problem is refused twice, then the card offers Finish anyway', async () => {
+      const openNewChat = async (name, permissions) => {
+        const root = join(tmpdir(), `cloth-${name.replace(/\W+/g, '-').toLowerCase()}-${Date.now()}`)
+        mkdirSync(root, { recursive: true })
+        const title = `${name} ${Date.now() % 10000}`
+        const id = await c.eval(`window.cloth.invoke('chat.create', [{ workspace: ${JSON.stringify(root)}, permissions: '${permissions}', knowledgeEnabled: false }]).then((r) => r.value.id)`)
+        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { title: ${JSON.stringify(title)} }])`)
+        if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
+        else await c.press('k', { meta: true })
+        await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
+        await c.send('Input.insertText', { text: title })
+        await sleep(500)
+        await c.press('Enter')
+        await c.waitFor(`(document.querySelector('main')?.innerText ?? '').includes(${JSON.stringify(title)})`, { what: `the chat ${title} opens` })
+        return { id, root }
+      }
+      await check('approval', 'A command with two risks lists both; the safe part runs alone, and Deny is one click', async () => {
+        const { root } = await openNewChat('Approval', 'manual')
+        const ask = async (command) => {
+          await fill('textbox', 'Ask anything', `Run this command: ${command}`)
+          await click('button', 'Send', { exact: true })
+          await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('that does 2 things')`, { timeout: 40000, what: 'the approval card' })
+        }
+        await ask('mkdir made && npm install ./cloth-nowhere && git push')
+        await shot('approval')
+        const t = await c.text('[role=log]')
+        expect(t.includes('Installs packages') && t.includes('Publishes your commits'), 'a risk is missing from the card')
+        if (process.platform !== 'win32') {
+          await click('button', 'Run only the safe part')
+          await until(() => existsSync(join(root, 'made')), 15000)
+          await c.waitFor(`!document.querySelector('[aria-label="Stop"], [aria-label^="Stop "]') && (document.querySelector('[role=log]')?.innerText ?? '').includes('(mock-chat response)')`, { timeout: 40000, what: 'the reply after the safe part' })
+        }
+        await ask('mkdir denied; npm install ./cloth-nowhere && git push')
+        await click('button', 'Deny')
+        await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('The command did not run.')`, { what: 'the denied row' })
+        await shot('approval-denied')
+        expect(!existsSync(join(root, 'denied')), 'the denied command ran')
+        return 'both risks listed, denied in one click'
+      })
+      await check('plan-ready', 'A plan shows on the message box; View Plan opens it in a window and Approve and start switches to Chat', async () => {
+        const { id } = await openNewChat('Plan', 'plan')
+        await fill('textbox', 'Ask anything', 'Plan order tracking')
+        await click('button', 'Send', { exact: true })
+        await c.waitFor(`!!document.querySelector('section[aria-label="Plan ready"]')`, { timeout: 40000, what: 'the plan on the message box' })
+        await shot('plan-ready')
+        await click('button', 'View Plan', { exact: true, within: 'section[aria-label="Plan ready"]' })
+        await c.waitFor(`(document.querySelector('[role=dialog]')?.innerText ?? '').includes('Every order shows where it is')`, { what: 'the plan window' })
+        await shot('plan-window')
+        const covered = await c.eval(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find((x) => x.innerText.trim() === 'Approve and start').getBoundingClientRect(); return !document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('[role=dialog]') })()`)
+        expect(!covered, 'the side panel covers the plan window')
+        await c.press('Escape')
+        await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'the plan window closed' })
+        await click('button', 'Fold the plan')
+        await c.waitFor(`!document.querySelector('section[aria-label="Plan ready"]') && !!document.querySelector('section[aria-label="Progress"]')`, { what: 'the plan folded into the strip' })
+        await click('button', 'Show the plan', { exact: true })
+        await click('button', 'Approve and start', { exact: true })
+        const mode = await until(() => c.eval(`window.cloth.invoke('chat.list', []).then((r) => { const p = r.value.find((s) => s.id === '${id}')?.permissions; return p === 'plan' ? null : p })`), 15000)
+        expect(mode === 'manual', `the chat is in ${mode} after approving`)
+        return 'read, folded, approved'
+      })
+      await check('model-failed', 'A failed model shows one plain message with the fix, and the raw error behind Technical details', async () => {
+        await openNewChat('Failure', 'manual')
+        await fill('textbox', 'Ask anything', 'Fail with 401: mock-key-refused')
+        await click('button', 'Send', { exact: true })
+        await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('didn’t accept your sign-in')`, { timeout: 60000, what: 'the failure card' })
+        await shot('model-failed')
+        const shown = async () => (await c.text('[role=log]')).split('mock-key-refused').length - 1
+        expect((await shown()) === 1, 'the raw error shows before Technical details is opened')
+        await click('button', 'Technical details')
+        expect(await until(async () => (await shown()) > 1, 5000), 'the raw error does not show')
+        return 'one card, raw error on request'
+      })
+      await check('done-gate', 'Build: a change that adds a rule problem is refused twice, then the card offers Finish anyway', async () => {
         const root = join(tmpdir(), `cloth-done-gate-${Date.now()}`)
         const files = { 'sgconfig.yml': 'ruleDirs: [rules]\n', 'rules/no-console.yml': 'id: no-console\nlanguage: TypeScript\nseverity: warning\nmessage: Use the logger.\nrule:\n  pattern: console.log($$$ARGS)\n', 'a.ts': 'export const a = 1\n', 'docs/specs/x/log.md': '| stage | decision | why | evidence |\n' }
         for (const [rel, text] of Object.entries(files)) { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text) }
@@ -910,8 +1116,8 @@ const FEATURES = {
         const base = git('rev-parse', '--short', 'HEAD')
         writeFileSync(join(root, 'a.ts'), 'export const a = 1\nconsole.log(a)\n')
         const title = `Done gate ${Date.now() % 10000}`
-        const id = await c.eval(`window.cloth.invoke('chat.create', [{ title: ${JSON.stringify(title)}, workspace: ${JSON.stringify(root)}, permissions: 'auto', knowledgeEnabled: false }]).then((r) => r.value.id)`)
-        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', base: '${base}', autoContinue: false } }])`)
+        const id = await c.eval(`window.cloth.invoke('chat.create', [{ workspace: ${JSON.stringify(root)}, permissions: 'auto', knowledgeEnabled: false }]).then((r) => r.value.id)`)
+        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { title: ${JSON.stringify(title)}, workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', base: '${base}', autoContinue: false } }])`)
         if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
         else await c.press('k', { meta: true })
         await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
@@ -920,7 +1126,7 @@ const FEATURES = {
         await c.press('Enter')
         await c.waitFor(`(document.querySelector('main')?.innerText ?? '').includes(${JSON.stringify(title)})`, { what: 'the gate chat opens' })
         await fill('textbox', 'Ask anything', 'Build it')
-        await click('button', 'Send message')
+        await click('button', 'Send', { exact: true })
         await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('Problems left')`, { timeout: 40000, what: 'the problems card' })
         await shot('done-gate')
         const t = await c.text('[role=log]')
@@ -932,36 +1138,53 @@ const FEATURES = {
         await c.eval(`window.cloth.invoke('chat.stopWorkflow', ['${id}'])`)
         return 'refused twice, Finish anyway reached Review and wrote log.md'
       })
-    } else skip('done-gate', 'Spec → Ship Done gate', 'desktop layout only')
+    } else {
+      skip('approval', 'Approval card', 'desktop layout only')
+      skip('model-failed', 'Failed model card', 'desktop layout only')
+      skip('done-gate', 'Build Done gate', 'desktop layout only')
+    }
     await layoutCheck('chat')
   },
 
   async knowledge() {
     await go('Knowledge')
-    await check('collections', 'Collections tab lists the bundled Cloth examples', async () => {
+    await check('collections', 'Knowledge lists the bundled Cloth examples with a status', async () => {
       await c.waitFor(`document.querySelector('main').innerText.includes('Cloth examples')`, { what: 'Cloth examples collection' })
+      await c.waitFor(`/Up to date|Ready|files? changed|indexing/i.test(document.querySelector('section[aria-label=Collections]').innerText)`, { timeout: 15000, what: 'a status for the collection' })
     })
     await check('find-passages', 'Find passages returns matching chunks for "ETag"', async () => {
+      const find = (await has('button', 'Find passages')) ? 'Find passages' : 'Find'
+      await click('button', find, { exact: true, within: '[role=group][aria-label="What to get"]' })
+      await sleep(300)
       await fill('textbox', 'Search all collections', 'ETag If-None-Match')
       await c.press('Enter')
       await c.waitFor(`/ETag/i.test(document.querySelector('main').innerText.split('Search options').pop())`, { timeout: 15000, what: 'passages with ETag' })
       await shot('passages')
     })
-    await check('ask-sources', 'Ask with sources answers with citations', async () => {
-      await click('button', (await has('button', 'Ask with sources')) ? 'Ask with sources' : 'Ask', { exact: true })
+    await check('ask-sources', 'Get an answer shows the answer, its sources and Continue in a chat', async () => {
+      await click('button', (await has('button', 'Get an answer')) ? 'Get an answer' : 'Answer', { exact: true, within: '[role=group][aria-label="What to get"]' })
       await sleep(300)
       await fill('textbox', 'Ask', 'How do ETags work?')
       await c.press('Enter')
-      await c.waitFor(`/mock-chat response|source/i.test(document.querySelector('main').innerText)`, { timeout: 30000, what: 'answer' })
+      await c.waitFor(`document.querySelector('main').innerText.includes('Continue in a chat')`, { timeout: 30000, what: 'answer with its sources' })
       await shot('ask')
-      await click('button', (await has('button', 'Find passages')) ? 'Find passages' : 'Find', { exact: true })
     })
-    await check('memories', 'Memories tab renders', async () => {
-      await click('button', 'Memories', { exact: false, within: 'main' })
-      await sleep(600)
-      expect((await main()).length > 40, 'empty')
+    await check('memories', 'A memory can be added, edited and forgotten, and says where it came from', async () => {
+      await go('Memories')
+      await click('button', 'Add memory')
+      await fill('textbox', 'What to remember', 'Verify run: answer in short sentences')
+      await click('button', 'Save memory')
+      const row = `section[aria-label=Memories]`
+      await c.waitFor(`/answer in short sentences[\\s\\S]*Added by you/.test(document.querySelector('${row}')?.innerText ?? '')`, { what: 'the memory with its origin' })
       await shot('memories')
-      await click('button', 'Collections', { exact: false, within: 'main' })
+      await click('button', 'Edit', { exact: true, within: row })
+      await fill('textbox', 'What to remember', 'Verify run: answer in plain sentences')
+      await click('button', 'Save', { exact: true })
+      await c.waitFor(`document.querySelector('${row}')?.innerText.includes('in plain sentences')`, { what: 'the edited memory' })
+      await click('button', 'Forget this memory', { within: row })
+      await click('button', 'Forget', { exact: true, within: '[role=dialog], [role=alertdialog]' })
+      await c.waitFor(`!document.querySelector('${row}')?.innerText.includes('in plain sentences')`, { what: 'the memory gone' })
+      await go('Knowledge')
     })
     await check('new-collection', 'New collection dialog opens and cancels', async () => {
       await click('button', 'New collection')
@@ -975,23 +1198,36 @@ const FEATURES = {
 
   async skills() {
     await go('Skills')
-    await check('list', 'Lists the built-in skills', async () => {
-      const t = await main()
-      const n = ['3d-modeling', 'threejs-environments', '3d-webgl-environments', 'verify-guide'].filter((s) => t.includes(s)).length
-      expect(n === 4, `only ${n}/4 built-ins shown`)
+    await check('list', 'Everyday work lists the five built-in skills, and 3D is a pack that is off', async () => {
+      const t = await until(async () => { const x = await main(); return x.includes('Everyday work') ? x : null }) ?? await main()
+      const missing = ['Code review', 'Write tests', 'Release notes', 'Summarise documents', 'Check my app'].filter((s) => !t.includes(s))
+      expect(!missing.length, `missing ${missing.join(', ')}`)
+      expect(!t.includes('Threejs environments'), '3D skills are listed while their pack is off')
+      expect((await c.eval(`document.querySelector('[role=switch][aria-label^="Turn on the 3D"]')?.getAttribute('aria-checked')`)) === 'false', 'the 3D pack is missing or on')
+    })
+    await check('pack', 'Turning the 3D pack on shows its skills, then off again', async () => {
+      const sw = `document.querySelector('[role=switch][aria-label^="Turn on the 3D"]')`
+      await c.eval(`(${sw}.scrollIntoView({ block: 'center' }), ${sw}.click())`)
+      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'true'`, { what: 'the pack on' })
+      await until(() => has('button', 'Show skills'), 4000)
+      await click('button', 'Show skills')
+      await c.waitFor(`document.querySelector('main').innerText.includes('Threejs environments')`, { what: '3D skills' })
+      await shot('pack')
+      await c.eval(`${sw}.click()`)
+      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'false'`, { what: 'the pack off' })
     })
     await check('search', 'Search filters skills', async () => {
-      await fill('textbox', 'Search', 'three', { within: 'main' })
-      const t = await until(async () => { const x = await main(); return x.includes('threejs-environments') && !x.includes('verify-guide') ? x : null }) ?? await main()
+      await fill('textbox', 'Search', 'release', { within: 'main' })
+      const t = await until(async () => { const x = await main(); return x.includes('Release notes') && !x.includes('Verify guide') ? x : null }) ?? await main()
       await fill('textbox', 'Search', '', { within: 'main' })
-      expect(t.includes('threejs-environments') && !t.includes('verify-guide'), 'search did not filter')
+      expect(t.includes('Release notes') && !t.includes('Verify guide'), 'search did not filter')
     })
     await check('usage-filter', 'Used / Never used filter', async () => {
       await click('button', 'Never used')
       await sleep(300)
       const t = await main()
-      await click('button', 'All', { within: 'main [role=group]' })
-      expect(t.includes('verify-guide'), 'never-used list missing an unused skill')
+      await click('button', 'All', { exact: true, within: '[role=group][aria-label="Filter skills"]' })
+      expect(t.includes('Verify guide'), 'never-used list missing an unused skill')
     })
     await check('toggle', 'Turning a skill off for chats persists, then back on', async () => {
       const sel = `[role=switch][aria-label="Use verify-guide in chats"]`
@@ -1008,7 +1244,7 @@ const FEATURES = {
       return `${before} → ${mid} (kept after navigation) → ${restored}`
     })
     await check('open', 'Opening a skill shows its instructions', async () => {
-      await click('button', 'verify-guide How to write')
+      await click('button', 'Verify guide', { within: 'main' })
       await c.waitFor(`/verification guide|docs\\/verify/i.test(document.body.innerText)`, { what: 'skill body' })
       await shot('detail')
       await settle()
@@ -1045,7 +1281,7 @@ const FEATURES = {
     })
     await check('open', 'Opening an agent shows its profile', async () => {
       const opened = async () => /tools|model|instructions|access/i.test(await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ') || document.querySelector('main').innerText.slice(0, 400)`))
-      const tap = () => (phone ? click('button', 'Code reviewer Reviews') : tapLabel('Code reviewer', 'section[aria-label="Agents directory"]'))
+      const tap = () => tapLabel('Code reviewer', 'section[aria-label="Agents directory"]')
       await tap()
       // A first tap while the filter field still has focus only closes the keyboard; tap again as a person would.
       if (!(await until(opened, 2500))) await tap()
@@ -1055,22 +1291,26 @@ const FEATURES = {
       expect(/tools|model|instructions|access/i.test(t), 'no agent details')
       await settle()
     })
-    await check('compare', 'Compare what each agent may use', async () => {
+    await check('abilities', 'Every card says what the agent can do and offers a chat', async () => {
       await go('Agents')
-      if (await has('button', 'Compare', { exact: true, within: 'main' })) {
-        await click('button', 'Compare', { exact: true, within: 'main' })
-        await c.waitFor(`!!document.getElementById('agents-compare')`, { what: 'compare table' })
-      } else await click('button', 'Compare what each agent may use')
-      await sleep(700)
-      await shot('compare')
-      await settle()
+      const cards = await c.eval(`[...document.querySelectorAll('section[aria-label="Agents directory"] li')].filter((x) => x.querySelector('h2')).map((x) => ({ name: x.querySelector('h2').innerText.trim(), ok: /Reads/.test(x.innerText) && !!x.querySelector('button[aria-label^="Start chat with"]') }))`)
+      expect(cards.length >= 4 && cards.every((x) => x.ok), `cards without abilities or Start chat: ${cards.filter((x) => !x.ok).map((x) => x.name).join(', ')}`)
+      return `${cards.length} cards`
     })
-    await check('squads', 'Squads view opens', async () => {
-      await go('Agents')
-      await click('button', 'Squads', { exact: true })
-      await sleep(700)
-      expect(/squad/i.test(await main()), 'no squads view')
+    await check('compare', 'Compare what they can do opens on request', async () => {
+      expect(!(await c.eval(`!!document.getElementById('agents-compare')`)), 'the comparison is open before anyone asked')
+      await click('button', 'Compare what they can do')
+      await c.waitFor(`!!document.getElementById('agents-compare')`, { what: 'compare table' })
+      await sleep(500)
+      await shot('compare')
+      await click('button', 'Hide comparison')
+    })
+    await check('squads', 'Manage squads opens, and squads are marked experimental', async () => {
+      expect(/Experimental/.test(await c.eval(`document.querySelector('section[aria-label=Squads]').innerText`)), 'not marked experimental')
+      await click('button', 'Manage squads')
+      await c.waitFor(`/squad/i.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'squads dialog' })
       await shot('squads')
+      await settle()
     })
     await layoutCheck('agents')
     await wideCheck('agents')
@@ -1081,21 +1321,26 @@ const FEATURES = {
     await check('empty', 'Empty state explains automations', async () => {
       expect(/Automations/.test(await main()), 'no heading')
     })
-    await check('new', 'New automation opens the editor', async () => {
+    await check('new', 'New automation asks what should happen, and Cancel goes back', async () => {
       await click('button', 'New automation')
       await sleep(900)
       await shot('new')
-      const t = await body()
-      expect(/trigger|schedule|when|step/i.test(t), 'no editor')
-      await settle()
+      expect(/What should happen, and when\?/.test(await main()), 'no question')
+      await click('button', 'Cancel', { exact: true })
+      await sleep(400)
+      expect(await has('button', 'New automation'), 'did not go back')
     })
-    await check('describe', 'Describe an automation opens the prompt', async () => {
-      await go('Automations')
-      if (!(await has('button', 'Describe an automation'))) return 'not shown once automations exist'
-      await click('button', 'Describe an automation')
-      await sleep(700)
-      await shot('describe')
-      await settle()
+    await check('steps', 'Filling in the steps shows the plan, what it may do and Try it now', async () => {
+      await click('button', 'New automation')
+      await sleep(500)
+      await click('button', 'Or fill in the steps yourself')
+      await sleep(600)
+      await shot('steps')
+      const t = await main()
+      const back = async () => { await click('button', 'Cancel', { exact: true }); await sleep(400); await settle() }
+      const missing = ['While you’re away', 'Try it now'].filter((x) => !t.includes(x))
+      await back()
+      expect(!missing.length, `missing: ${missing}`)
     })
     await layoutCheck('automations')
     if (!phone) {
@@ -1109,7 +1354,7 @@ const FEATURES = {
           await c.viewport(2560, 1440)
           await sleep(700)
           const t = await main()
-          expect(['Agent', 'Schedule', 'Next run', 'Last run'].every((h) => t.includes(h)) && t.includes('Wide window check'), 'columns missing')
+          expect(['Last run', 'Next run', 'Not run yet'].every((h) => t.includes(h)) && t.includes('Wide window check'), 'columns missing')
         } finally {
           await c.send('Emulation.clearDeviceMetricsOverride')
           if (made) await c.eval(`window.cloth.invoke('workflows.remove', [${JSON.stringify(made)}]).then((r) => r.ok)`)
@@ -1121,75 +1366,92 @@ const FEATURES = {
 
   async boards() {
     await go('Boards')
-    if (await has('button', 'New ticket')) {
-      await check('board-view', 'An existing board shows its tickets view and filters', async () => {
+    if (/Sample board/.test(await main())) {
+      await check('sample', 'With no board, a sample opens and says it is one', async () => {
         const t = await main()
-        expect(/All/.test(t) && /Waiting for you/.test(t), 'no board filters')
+        await shot('sample')
+        const missing = ['This is a sample', 'To do', 'Working', 'Needs you', 'Done', 'Before your first real ticket'].filter((x) => !t.includes(x))
+        expect(!missing.length, `missing: ${missing}`)
       })
-      await check('new-ticket', 'New ticket opens the ticket form', async () => {
-        await click('button', 'New ticket')
-        await sleep(800)
-        await shot('new-ticket')
-        const t = await body()
-        expect(/title|describe|ticket/i.test(t), 'no ticket form')
-        await settle()
+      await check('sample-review', 'Reviewing and approving a sample ticket moves it to Done', async () => {
+        if (!/Update the date picker/.test(await main())) return 'already cleared (earlier run)'
+        await click('button', 'Update the date picker')
+        await sleep(500)
+        await shot('sample-review')
+        if (!(await has('button', 'Approve', { exact: true }))) { await settle(); return 'already approved (earlier run)' }
+        await click('button', 'Approve', { exact: true })
+        await until(async () => /Update the date picker/.test(await c.eval(`document.querySelector('[aria-label="Done tickets"]')?.innerText ?? ''`)), 4000)
+        const done = await c.eval(`document.querySelector('[aria-label="Done tickets"]')?.innerText ?? ''`)
+        expect(/Update the date picker/.test(done), 'not in Done')
       })
-      await check('board-filter', 'Waiting for you filter toggles', async () => {
-        await click('button', 'Waiting for you')
-        await sleep(400)
-        const p = await c.eval(`[...document.querySelectorAll('main button[aria-pressed=true]')].map((b) => b.innerText.trim())`)
-        await click('button', 'All', { exact: true, within: 'main' })
-        expect(p.some((x) => /Waiting/.test(x)), `pressed: ${p}`)
+      await layoutCheck('boards-sample')
+      await check('sample-clear', 'Clear sample removes it, and it can be shown again', async () => {
+        await click('button', 'Clear sample')
+        await sleep(500)
+        expect(/No board yet/.test(await main()), 'sample still there')
+        await click('button', 'Show the sample')
+        await sleep(500)
+        expect(/Sample board/.test(await main()), 'sample did not come back')
       })
-      await layoutCheck('boards')
-      return
+      await check('own-board', 'Opening the Cloth board replaces the sample', async () => {
+        await click('button', 'Use Plane or Jira')
+        await sleep(500)
+        await click('button', 'Cloth board', { exact: true })
+        await click('button', 'Use the Cloth board')
+        await until(async () => { const x = await main(); return !/Sample board/.test(x) && /Choose a folder/.test(x) }, 5000)
+        const t = await main()
+        await shot('own-board')
+        expect(!/Sample board/.test(t) && /Choose a folder/.test(t), 'no own board with its setup line')
+      })
     }
-    await check('setup', 'Board setup wizard shows its steps', async () => {
+    await check('board-view', 'A board shows its filters and views', async () => {
       const t = await main()
-      expect(/Set up your board/.test(t) && /Tickets/.test(t), 'no setup wizard')
+      expect(/All/.test(t) && /Needs you/.test(t) && /Columns/.test(t) && /List/.test(t), 'no board filters')
     })
-    await check('choose-cloth-board', 'Choosing the Cloth board advances to the code folder step', async () => {
-      if (!(await has('button', 'Use the Cloth board')) && /Code folder/.test(await main())) return 'already past the tickets step (earlier run)'
-      await click('button', 'Use the Cloth board')
-      await sleep(900)
-      await shot('after-tickets')
-      const t = await main()
-      expect(/Code folder/.test(t), 'no code folder step')
-      return 'stopped at the folder picker (native dialog)'
+    await check('new-ticket', 'New ticket opens the ticket form', async () => {
+      await click('button', 'New ticket')
+      await sleep(800)
+      await shot('new-ticket')
+      const t = await body()
+      expect(/title|describe|ticket/i.test(t), 'no ticket form')
+      await settle()
     })
-    await check('agent-look', 'Try another look changes the agent preview', async () => {
-      if (!(await has('button', 'Try another look'))) return 'preview not shown in this layout'
-      const a = await c.eval(`document.querySelector('[aria-label*="preview"]')?.innerHTML.length`)
-      await click('button', 'Try another look')
-      await sleep(500)
-      const b = await c.eval(`document.querySelector('[aria-label*="preview"]')?.innerHTML.length`)
-      return a === b ? 'clicked (markup size unchanged)' : 'look changed'
+    await check('board-filter', 'Needs you filter toggles', async () => {
+      await click('button', 'Needs you')
+      await sleep(400)
+      const p = await c.eval(`[...document.querySelectorAll('main button[aria-pressed=true]')].map((b) => b.innerText.trim())`)
+      await click('button', 'All', { exact: true, within: 'main' })
+      expect(p.some((x) => /Needs you/.test(x)), `pressed: ${p}`)
     })
     await layoutCheck('boards')
   },
 
   async swatches() {
     await go('Swatches')
-    await check('tabs', 'Swatches and Design systems tabs', async () => {
-      await click('button', 'Design systems', { exact: false, within: 'main' })
-      await sleep(500)
-      await shot('design-systems')
-      await click('button', 'Swatches', { exact: false, within: 'main' })
-      await sleep(400)
+    await check('about', 'Says what swatches are and who can open them', async () => {
+      const t = await until(async () => { const x = await main(); return x.includes('Examples to start from') ? x : null }) ?? await main()
+      expect(t.includes('Swatches are pages Cloth makes for you'), 'no explanation')
+      expect(t.includes('Only this computer can open them') && (await has('button', 'Share on my network')), 'sharing status or button missing')
+      for (const e of ['Sales dashboard', 'Weekly report', 'How it works diagram']) expect(t.includes(e), `missing example ${e}`)
+      await shot('library')
     })
-    await check('examples', 'See examples shows sample swatches', async () => {
-      if (!(await has('button', 'See examples'))) return 'no empty state (swatches exist)'
-      await click('button', 'See examples')
-      await sleep(900)
-      await shot('examples')
-      await settle()
+    await check('example', 'Make one like this opens a chat with the request written', async () => {
+      await click('button', 'Make one like this: Weekly report')
+      await c.waitFor(`[...document.querySelectorAll('textarea, [contenteditable=true]')].some((e) => /weekly report as a swatch/i.test(e.value ?? e.innerText))`, { what: 'the request in the message box' })
+      await shot('example')
     })
-    await check('open-chat', 'Ask a chat to make one goes to Chat', async () => {
-      await go('Swatches')
-      if (!(await has('button', 'Ask a chat to make one'))) return 'button not in this layout'
-      await click('button', 'Ask a chat to make one')
-      await sleep(800)
-      expect(await has('textbox', 'Ask anything'), 'composer not shown')
+    await check('design', 'Design offers three starts and finished looks as real pages', async () => {
+      await go('Design')
+      const t = await until(async () => { const x = await main(); return x.includes('Finished looks') ? x : null }) ?? await main()
+      if (!phone) expect(t.includes('Read it from my code') && (await has('button', 'Choose a folder')), 'reading from code missing')
+      expect(t.includes('Describe a look') && t.includes('Start from a finished look'), 'a start is missing')
+      expect((await c.eval(`document.querySelectorAll('section[aria-label="Finished looks"] article .dss').length`)) === 3, 'finished looks are not drawn')
+      await shot('design')
+    })
+    await check('use-look', 'Use this look starts a design from it', async () => {
+      await c.eval(`document.querySelector('button[aria-label^="Use this look"]').click()`)
+      await c.waitFor(`document.body.innerText.includes('Step 1 of 5')`, { what: 'the first step' })
+      await click('button', 'Cancel')
     })
     await go('Swatches')
     await layoutCheck('swatches')
@@ -1197,35 +1459,51 @@ const FEATURES = {
 
   async extensions() {
     await go('Extensions')
-    await check('mcp-servers', 'MCP servers tab shows presets and import options', async () => {
+    await check('connections', 'Connections shows both directions and import options', async () => {
       const t = await main()
-      expect(/Often added first/.test(t) && /Paste a config/.test(t), 'presets/import missing')
+      expect(/Let Cloth use other apps/.test(t) && /Let other apps use Cloth/.test(t) && /Paste a config/.test(t), 'a connections section is missing')
+      await shot('connections')
     })
-    await check('connect-app', 'Connect an app shows a setup using this instance\'s port', async () => {
-      await click('button', 'Cursor', { exact: true })
-      await sleep(400)
-      const t = await main()
-      expect(t.includes('7911'), 'setup snippet does not mention port 7911')
-      await click('button', 'Claude Code', { exact: true })
-    })
+    if (phone) skip('connect-app', 'Connect an app', 'keys are made on the computer only')
+    else
+      await check('connect-app', 'Connect an app makes a key, shown once, and disconnecting removes it', async () => {
+        await click('button', 'Connect an app')
+        await c.waitFor(`/Make its key/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'connect dialog' })
+        await click('button', 'Make its key', { within: '[role=dialog]' })
+        await c.waitFor(`/Bearer cloth_/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the key' })
+        const t = await c.eval(`document.querySelector('[role=dialog]').innerText`)
+        expect(t.includes('7911'), 'setup does not mention port 7911')
+        await click('button', 'I’ve added it', { within: '[role=dialog]' })
+        await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'dialog closed' })
+        expect(!/cloth_[\w-]{20}/.test(await main()), 'the key is still on the page')
+        await shot('connected-app')
+        await click('button', 'Disconnect Claude Code')
+        await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
+        await click('button', 'Disconnect', { exact: true, within: '[role=alertdialog]' })
+        await c.waitFor(`/None yet/.test(document.querySelector('main').innerText)`, { what: 'app removed' })
+      })
     await check('paste-config', 'Paste a config opens and cancels', async () => {
       await click('button', 'Paste a config')
       await sleep(600)
       await shot('paste-config')
       await settle()
     })
-    await check('tools', 'Tools tab lists Cloth tools', async () => {
+    await check('tool-packs', 'Tools shows what a new chat costs and the tool packs', async () => {
       await click('button', 'Tools', { exact: true, within: 'main' })
-      await sleep(800)
-      const t = await main()
+      await c.waitFor(`/A new chat starts with about [0-9.]+k? tokens/.test(document.querySelector('main').innerText)`, { what: 'measured start' })
+      expect(/3D and games/.test(await main()), 'packs missing')
+      await shot('tool-packs')
+    })
+    await check('tools', 'See all tools lists Cloth tools', async () => {
+      await click('button', 'See all')
+      await c.waitFor(`/web_search/.test(document.querySelector('main').innerText)`, { what: 'the tool list' })
       await shot('tools')
-      expect(/rag_search|web_search|read|tool/i.test(t), 'no tools listed')
     })
     await check('activity', 'Activity tab renders', async () => {
       await click('button', 'Activity', { exact: true, within: 'main' })
       await sleep(700)
       await shot('activity')
-      await click('button', 'MCP servers', { exact: false, within: 'main' })
+      await click('button', 'Connections', { exact: false, within: 'main' })
     })
     skip('registry-search', 'Search the MCP registry', 'reaches the public registry over the internet; left to a networked run')
     await layoutCheck('extensions')
@@ -1256,9 +1534,16 @@ const FEATURES = {
       await sleep(700)
       expect(await has('textbox', 'Search skills'), 'did not open Skills')
     })
-    await check('continue-setup', 'Continue setup reopens first-run setup', async () => {
+    await check('here-first', 'Usage leads with how much ran on this computer', async () => {
       await go('Dashboard')
-      if (!(await has('button', 'Continue setup'))) return 'setup card dismissed or done'
+      const t = await main()
+      expect(/Work done on (this Mac|this computer|your computer)/.test(t) && /Spending limit/.test(t), 'the summary is missing')
+    })
+    await check('continue-setup', 'A new chat offers to continue unfinished setup', async () => {
+      if (phone) return 'desktop only'
+      await click('button', 'New chat', { exact: true, within: NAV })
+      await sleep(700)
+      if (!(await has('button', 'Continue setup'))) return 'setup reminder hidden or done'
       await click('button', 'Continue setup')
       await c.waitFor(`/Set up Cloth/.test(document.body.innerText)`, { what: 'setup dialog' })
       await shot('onboarding')
@@ -1272,7 +1557,7 @@ const FEATURES = {
   async settings() {
     await go('Settings')
     if (phone && (await has('textbox', 'Search settings'))) return phoneSettings()
-    const sections = ['Models', 'Subagents', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Languages', 'Web search', 'Network', 'Phone', 'Swatches', 'MCP server', 'Dependencies', 'Data & about']
+    const sections = ['Look', 'Running', 'Backup', 'Models', 'Spending limits', 'Subagents', 'Privacy', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Languages', 'Web search', 'Network', 'Phone', 'Swatches', 'MCP server', 'Dependencies', 'Data & about']
     await check('sections', 'Every settings section opens', async () => {
       const bad = []
       for (const sec of sections) if (!(await openSection(sec))) bad.push(sec)
@@ -1289,6 +1574,40 @@ const FEATURES = {
       // "parallel" lives in Subagents (max parallel jobs): the page narrows to that section.
       expect(/Subagents/.test(t) && t.length < full * 0.6, `page did not narrow (${t.length} of ${full} chars)`)
       return `${full} → ${t.length} chars`
+    })
+    await check('theme', 'Light and Dark change the whole window at once', async () => {
+      expect(await openSection('Look'), 'no Look section')
+      const now = () => c.eval(`[document.documentElement.dataset.theme, getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim()].join(' ')`)
+      const was = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.theme)`)
+      await click('button', 'Dark', { exact: true, within: 'main' })
+      await sleep(400)
+      const dark = await now()
+      await click('button', 'Light', { exact: true, within: 'main' })
+      await sleep(400)
+      const light = await now()
+      await shot('light')
+      await click('button', { system: /Mac/.test(await main()) ? 'Match Mac' : 'Match system', light: 'Light', dark: 'Dark' }[was], { exact: true, within: 'main' })
+      await sleep(400)
+      expect(dark.startsWith('dark ') && light.startsWith('light ') && dark.slice(5) !== light.slice(6), `${dark} → ${light}`)
+      return `${dark} → ${light}`
+    })
+    await check('backup', 'Back up now writes a backup and shows when', async () => {
+      expect(await openSection('Backup'), 'no Backup section')
+      await click('button', 'Back up now', { exact: true, within: 'main' })
+      await c.waitFor(`/Last backup today/.test(document.querySelector('main').innerText)`, { what: 'the backup to finish' })
+      await click('button', 'Restore', { exact: true, within: 'main' })
+      await c.waitFor(`/Use the last backup/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the Restore dialog' })
+      await click('button', 'Use the last backup', { within: '[role=dialog]' })
+      await c.waitFor(`/Backup from today/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the backup to be checked' })
+      await shot('restore')
+      await click('button', 'Cancel', { exact: true, within: '[role=dialog]' })
+      await sleep(300)
+    })
+    await check('privacy', 'Privacy lists what was sent and when Cloth asks', async () => {
+      expect(await openSection('Privacy'), 'no Privacy section')
+      const t = await main()
+      await shot('privacy')
+      expect(/Before anything is sent out/.test(t) && /What left/.test(t), 'the page is incomplete')
     })
     await check('toggle-persist', 'A switch change is saved to settings and restored', async () => {
       expect(await openSection('Chat'), 'no Chat section')
@@ -1321,12 +1640,11 @@ const FEATURES = {
   }
 }
 
-/** Desktop Settings: a section is a button in the section list, or a heading under one of the category tabs. */
+/** Desktop Settings: a section is a heading under one of the tabs. */
 async function openSection(title) {
-  const list = '[aria-label="Settings sections"]'
-  if (await has('button', title, { exact: true, within: list })) { await click('button', title, { exact: true, within: list }); await sleep(300); return true }
-  const tab = { Models: 'Models & Agents', Subagents: 'Models & Agents', Chat: 'General', Knowledge: 'General', 'Design systems': 'General', 'Coding rules': 'Code Quality', Languages: 'Code Quality', 'Web search': 'Services & Remote', Network: 'Services & Remote', Phone: 'Services & Remote', Swatches: 'Services & Remote', 'MCP server': 'Services & Remote', Dependencies: 'Data & About', 'Data & about': 'Data & About' }[title]
-  if (!tab || !(await tapLabel(tab, list))) return false
+  const list = 'nav[aria-label="Settings"]'
+  const tab = { Look: 'General', Running: 'General', Backup: 'General', Models: 'Models', 'Spending limits': 'Models', Subagents: 'Models', Privacy: 'Privacy', Phone: 'Phone' }[title] ?? 'Advanced'
+  if (!(await tapLabel(tab, list))) return false
   const heading = `[...document.querySelectorAll('main h2, main h3')].find((h) => h.innerText.trim() === ${JSON.stringify(title)})`
   if (!(await until(() => c.eval(`!!${heading}`), 3000))) return false
   await c.eval(`${heading}.scrollIntoView({ block: 'start' })`)
@@ -1336,7 +1654,7 @@ async function openSection(title) {
 
 /** Phone Settings: a list of sections, each opening as its own page with Back. */
 async function phoneSettings() {
-  const want = ['Models', 'Subagents', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Web search', 'Network', 'MCP server', 'Data & about']
+  const want = ['Look', 'Models', 'Spending limits', 'Subagents', 'Privacy', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Web search', 'Network', 'MCP server', 'Data & about']
   await check('sections', 'Every phone settings section opens and returns with Back', async () => {
     const bad = []
     for (const s of want) {
@@ -1347,7 +1665,7 @@ async function phoneSettings() {
       else { await click('button', 'Back', { exact: true }); await sleep(450) }
     }
     expect(!bad.length, bad.join(', '))
-    return `${want.length} sections; desktop-only here: Languages, Phone, Swatches, Dependencies`
+    return `${want.length} sections; desktop-only here: Running, Backup, Languages, Phone, Swatches, Dependencies`
   })
   await check('find', 'Search settings narrows to matches', async () => {
     await fill('textbox', 'Search settings', 'parallel')

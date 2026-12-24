@@ -15,7 +15,7 @@ network, through a link nobody can guess. This is the Swatches page and the chat
 | `src/main/agent/runtime.ts` | `publish_swatch`, `publish_mockup`, `look_at_mockup` tools |
 | `src/main/agent/look-tools.ts` | `look_at_swatch`, `walk_test` tools |
 | `src/main/swatches/walk.ts`, `workspace-page.ts` | Drives and judges a walk; serves a workspace page on a temporary local port |
-| `src/renderer/src/pages/Swatches.tsx`, `pages/chat/SwatchesPanel.tsx`, `lib/swatchNav.ts` | Gallery, viewer, the chat's panel |
+| `src/renderer/src/pages/Swatches.tsx`, `pages/swatches/*`, `pages/chat/SwatchesPanel.tsx`, `lib/swatchNav.ts` | Gallery, viewer, the chat's panel |
 
 ## Storage
 
@@ -71,7 +71,7 @@ The local HTTP server runs on `swatchPort` (default **7841**).
   the installed app's `file://` page must be able to frame swatches.
 - Plus `no-store`, `nosniff` and `no-referrer`.
 - With sharing turned off after start, non-local requests get 404.
-- **`links(id)`** lists the URLs per interface, labelled "This PC", "Wi-Fi", "Tailscale" and so on, with a QR code
+- **`links(id)`** lists the URLs per interface, labelled "This computer", "Wi-Fi", "Tailscale" and so on, with a QR code
   in the UI.
 
 ## Thumbnails
@@ -83,8 +83,11 @@ Rendering uses an offscreen `BrowserWindow` with the same sandboxing.
 
 ## In the UI
 
-- **Swatches page:** a gallery of every swatch (cover, title, format, chat, updated), opened in a viewer with
-  link, copy, QR, new link, rename and delete. It adds columns as the window widens, up to six.
+- **Swatches page:** what swatches are in one line, and who can open them, with **Share on my network** or
+  **Stop sharing**. **Yours** lists each one with its kind, the chat it was made in and when it changed; **Pictures**
+  shows covers instead, up to six in a row. A swatch opens in a viewer with link, copy, QR, new link, rename and
+  delete.
+- **Examples to start from:** **Make one like this** opens a new chat with the request written and not sent.
 - **The chat's Swatches tab:** that chat's swatches.
 - **Swatch cards in the transcript** open the viewer (`swatchNav`).
 

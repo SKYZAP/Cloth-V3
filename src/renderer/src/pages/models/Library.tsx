@@ -1,91 +1,115 @@
+import { useDeferredValue, useMemo, useState } from 'react'
+import { Cpu, MagnifyingGlass } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import clsx from 'clsx'
-import { CaretDoubleRight, Check, Copy, Cpu, MagnifyingGlass, SidebarSimple, X } from '@phosphor-icons/react'
-import type { EvalSuiteReport } from '@shared/evals'
-import { api, useEvent } from '@/lib/api'
-import { useCachedState } from '@/lib/cache'
-import { attempt, useApp } from '@/lib/store'
-import { Button, Chip, Empty, Input, Select } from '@/components/ui'
+import { api, useAsync } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
+import { sameRef, useApp } from '@/lib/store'
+import { Button, Empty, Input, Segmented, Select } from '@/components/ui'
 import { Inspector, InspectorHead } from '@/components/Inspector'
-import { useNarrow } from '../run/shared'
+import { active, progressKey } from '../run/shared'
+import { openSettingsSection } from '../Settings'
 import { Details } from './Details'
 import { ModelTable } from './ModelTable'
 import { ModelsHeader } from './ModelsHeader'
-import { SourceRail, sameSource, type Source } from './SourceRail'
+import { OfferDetails } from './OfferDetails'
+import { ensureLemonade, isUp, useLemonade } from './lemonade'
 import { ensureLocal, useLocal } from './local'
-import { openSettingsSection } from '../Settings'
-import { CHIPS, ago, buildRows, fetchedTimes, isLocalUrl, isRunning, markFetched, matchesChip, matchesSource, saveSort, savedSort, type CapFilter, type Row } from './rows'
-import { sortRows } from './table'
-import { useModelsUi } from './ui'
+import { downloadChoice, switchLemonade } from './localActions'
+import { useLocalPlan } from './plan'
+import { CAN_DO, ago, buildRows, fetchedTimes, isLocalUrl, isRunning, markFetched, matchesChip, matchesSource, saveSort, savedSort, type CapFilter, type Row } from './rows'
+import { offerRows, rowStatus, sortRows, withChoices, type RowStatus } from './table'
+import { useModelsUi, type SourceFilter } from './ui'
+import { Here } from './words'
 
-const COLLAPSED = 'cloth.models.detailsCollapsed'
+type Show = 'all' | 'ready' | 'here' | 'cloud'
 
-export function LibraryPage({ llama }: { llama?: boolean }) {
+const sourceValue = (s: SourceFilter) => ('id' in s ? s.id : s.kind)
+
+function useRowStatus(): (r: Row) => RowStatus {
+  const settings = useApp((s) => s.settings)
+  const statuses = useLocal((s) => s.statuses)
+  const progress = useLocal((s) => s.progress)
+  const loaded = useLemonade((s) => s.status?.loadedModels)
+  const pulls = useLemonade((s) => s.pulls)
+  return useMemo(() => {
+    const inUse = new Set((loaded ?? []).map((m) => m.model_name))
+    return (r) => {
+      const dl = active(r.runner ? progress[progressKey('model', r.runner.id)] : r.provider?.runnerId === 'lemonade' || r.kind === 'offer' ? pulls[r.id] : undefined)
+      const lemonade = r.provider?.runnerId === 'lemonade'
+      const isDefault = [settings?.defaultModel, settings?.embeddingModel, settings?.imageModel].some((m) => sameRef(m, r.ref))
+      const here = r.runner || lemonade
+      return rowStatus(r, {
+        ...(dl ? { downloading: dl.total ? Math.floor((dl.received / dl.total) * 100) : null } : {}),
+        starting: !!r.runner && statuses[r.runner.id]?.state === 'starting',
+        inUse: r.runner ? isRunning(statuses[r.runner.id]) : lemonade ? inUse.has(r.id) : !here && isDefault && !!r.provider?.enabled
+      })
+    }
+  }, [settings?.defaultModel, settings?.embeddingModel, settings?.imageModel, statuses, progress, loaded, pulls])
+}
+
+export function LibraryPage() {
   const all = useApp((s) => s.providers)
   const loadProviders = useApp((s) => s.loadProviders)
-  const setPage = useApp((s) => s.setPage)
-  const settings = useApp((s) => s.settings)
-  const starredList = settings?.starredModels
+  const starredList = useApp((s) => s.settings?.starredModels)
   const updateSettings = useApp((s) => s.updateSettings)
   const runners = useLocal((s) => s.runners)
-  const statuses = useLocal((s) => s.statuses)
-  const source = useModelsUi((s) => s.source)
+  const lemStatus = useLemonade((s) => s.status)
+  const chosenSource = useModelsUi((s) => s.source)
   const setSource = useModelsUi((s) => s.setSource)
   const selected = useModelsUi((s) => s.selected)
   const select = useModelsUi((s) => s.select)
-  const logsFor = useModelsUi((s) => s.logsFor)
   const openDialog = useModelsUi((s) => s.open)
-  const narrow = useNarrow()
+  const plan = useLocalPlan()
+  const status = useRowStatus()
   const [q, setQ] = useState('')
-  const [chip, setChip] = useState<CapFilter>('any')
-  const [refreshing, setRefreshing] = useState(false)
-  const [fetched, setFetched] = useState(fetchedTimes)
-  const [evals, setEvals] = useCachedState<EvalSuiteReport[]>('evals:history', [])
-  const [inspecting, setInspecting] = useState(false)
+  const [show, setShow] = useState<Show>('all')
+  const [can, setCan] = useState<CapFilter>('any')
   const [sort, setSort] = useState(savedSort)
-  const [collapsed, setCollapsedState] = useState(() => localStorage.getItem(COLLAPSED) === '1')
-  const setCollapsed = (v: boolean) => {
-    setCollapsedState(v)
-    localStorage.setItem(COLLAPSED, v ? '1' : '0')
-  }
-
-  useEffect(ensureLocal, [])
-  useEffect(() => {
-    if (llama) setSource({ kind: 'llama' })
-  }, [llama])
-  const loadEvals = () => void api.evals.history().then(setEvals, () => undefined)
-  useEffect(loadEvals, [])
+  const [refreshing, setRefreshing] = useState(false)
+  const [turningOn, setTurningOn] = useState(false)
+  const [starting, setStarting] = useState<string | null>(null)
+  const [inspecting, setInspecting] = useState(false)
+  const [fetched, setFetched] = useState(fetchedTimes)
+  const { data: evals } = useAsync(() => api.evals.history(), [], 'evals:history')
+  useSyncEffect(() => {
+    ensureLocal()
+    ensureLemonade()
+  }, [])
 
   const starred = useMemo(() => new Set(starredList ?? []), [starredList])
   const providers = useMemo(() => all.filter((p) => !p.runnerId || p.runnerId === 'lemonade'), [all])
-  const cloud = providers.filter((p) => !isLocalUrl(p.baseUrl))
-  const servers = providers.filter((p) => isLocalUrl(p.baseUrl))
-  const rows = useMemo(() => buildRows(all, runners), [all, runners])
-  const deferredQ = useDeferredValue(q)
-  const query = deferredQ.trim().toLowerCase()
-  const matching = useMemo(() => rows.filter((r) => matchesChip(r, chip) && (!query || `${r.id} ${r.source}`.toLowerCase().includes(query))), [rows, chip, query])
-  const shown = useMemo(() => sortRows(matching.filter((r) => matchesSource(r, source, starred)), sort), [matching, source, starred, sort])
-  const current = rows.find((r) => r.key === selected) ?? shown[0] ?? null
-
-  useEffect(() => {
-    if ((source.kind === 'provider' || source.kind === 'server') && !providers.some((p) => p.id === source.id)) setSource({ kind: 'all' })
-  }, [providers, source])
-
-  const runnerCount = runners?.length ?? 0
+  const source: SourceFilter = 'id' in chosenSource && !providers.some((p) => p.id === chosenSource.id) ? { kind: 'all' } : chosenSource
+  const rows = useMemo(() => [...withChoices(buildRows(all, runners), plan), ...(plan ? offerRows(plan) : [])], [all, runners, plan])
+  const query = useDeferredValue(q).trim().toLowerCase()
+  const shown = useMemo(() => {
+    const inShow = (r: Row) => {
+      if (show === 'all') return true
+      if (show === 'ready') return ['use', 'ready'].includes(status(r).kind)
+      return (r.kind === 'cloud') === (show === 'cloud')
+    }
+    return sortRows(rows.filter((r) => inShow(r) && matchesChip(r, can) && matchesSource(r, source, starred) && (!query || `${r.name} ${r.id} ${r.source}`.toLowerCase().includes(query))), sort, status)
+  }, [rows, show, can, source, starred, query, sort, status])
+  const current = rows.find((r) => r.key === selected) ?? null
 
   const toggleStar = (r: Row) => {
     const now = useApp.getState().settings?.starredModels ?? []
     void updateSettings({ starredModels: now.includes(r.starKey) ? now.filter((k) => k !== r.starKey) : [...now, r.starKey] })
   }
+  const download = async (r: Row) => {
+    if (!r.choice) return
+    setStarting(r.key)
+    const started = await downloadChoice(r.choice)
+    if (r.choice.source === 'hub') await started?.done
+    setStarting(null)
+  }
 
-  const refreshTargets = source.kind === 'provider' || source.kind === 'server' ? providers.filter((p) => p.id === source.id) : source.kind === 'llama' ? [] : providers.filter((p) => p.enabled)
+  const targets = 'id' in source ? providers.filter((p) => p.id === source.id) : providers.filter((p) => p.enabled)
   const refresh = async () => {
     setRefreshing(true)
     const before = new Map(providers.map((p) => [p.id, new Set(p.models.map((m) => m.id))]))
     const done: string[] = []
     const lines: string[] = []
-    for (const p of refreshTargets) {
+    for (const p of targets) {
       const next = await api.providers.refreshModels(p.id).catch((err) => {
         useApp.getState().toast(`${p.name}: ${err instanceof Error ? err.message : err}`, 'error')
         return null
@@ -103,148 +127,134 @@ export function LibraryPage({ llama }: { llama?: boolean }) {
     if (lines.length === 1) useApp.getState().toast(lines[0], 'ok')
     else if (lines.length) useApp.getState().toast(`${lines.length} model lists refreshed.`, 'ok')
   }
-  const fetchedLine = (() => {
-    const times = refreshTargets.map((p) => fetched[p.id]).filter((t): t is number => !!t)
-    if (!refreshTargets.length) return source.kind === 'llama' ? 'Models on this PC' : ''
-    if (!times.length) return 'Lists not fetched here yet'
-    const oldest = Math.min(...times)
-    const name = refreshTargets.length === 1 ? `${refreshTargets[0].name} list` : 'Lists'
-    return `${name} fetched ${ago(oldest)}`
-  })()
-
-  const group = (name: string, kind: Source['group'], filter: Source['filter'], off = false): Source => ({ filter, name, group: kind, off, count: matching.filter((r) => matchesSource(r, filter, starred)).length })
-  const sources: Source[] = [
-    group('All models', 'Show', { kind: 'all' }),
-    group('Favourites', 'Show', { kind: 'favourites' }),
-    ...cloud.map((p) => group(p.name, 'Cloud', { kind: 'provider', id: p.id }, !p.enabled)),
-    group('llama.cpp', 'On this PC', { kind: 'llama' }),
-    ...servers.map((p) => group(p.name, 'On this PC', { kind: 'server', id: p.id }, !p.enabled))
-  ]
-
-  const pick = (r: Row) => {
-    select(r.key)
-    if (narrow) setInspecting(true)
-    else if (collapsed) setCollapsed(false)
-  }
-
+  const times = targets.map((p) => fetched[p.id]).filter((t): t is number => !!t)
   const nothing = !rows.length && runners !== null
-  const details = current && <Details key={current.key} row={current} rows={rows} evals={evals} onEvalsChanged={loadEvals} />
-  const logRunner = runners?.find((r) => r.id === logsFor) ?? null
+  const lemonadeOff = !!lemStatus?.installed && !isUp(lemStatus) && lemStatus.state !== 'starting' && show !== 'cloud'
 
   return (
     <div className="flex h-full flex-col">
       <ModelsHeader />
-      <div className="@container flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-5 py-3 mobile:px-3">
-          <label className="relative mr-1 w-[260px] max-w-full">
-            <span className="sr-only">Search models</span>
-            <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
-            <Input type="search" className="h-8 w-full pl-7" aria-label="Search models" placeholder={`Search ${rows.length} models…`} value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} autoComplete="off" />
-          </label>
-          <Select
-            pill
-            aria-label="Provider"
-            className="mr-1 w-auto @min-[1280px]:hidden"
-            value={sources.findIndex((s) => sameSource(source, s.filter))}
-            onChange={(e) => {
-              const s = sources[Number(e.target.value)]
-              if (s) setSource(s.filter)
-            }}
-          >
-            {sources.map((s, i) => (
-              <option key={i} value={i}>
-                {s.group === 'On this PC' ? `${s.name}, this PC` : s.name} ({s.count})
-              </option>
-            ))}
-          </Select>
-          {CHIPS.map((c) => (
-            <Chip key={c.id} on={chip === c.id} onClick={() => setChip(c.id)} className="text-caption">
-              {c.label}
-            </Chip>
-          ))}
-          <Defaults />
-          <span className="text-caption text-dim">{fetchedLine}</span>
-          <Button size="sm" variant="outline" loading={refreshing} onClick={() => void refresh()}>
-            Refresh
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-1">
-          {!nothing && <SourceRail sources={sources} source={source} onPick={setSource} onManage={() => setPage('run')} />}
-          <section aria-label="Models" className="flex min-w-0 flex-1 flex-col">
-            <div className="@container min-h-0 flex-1 overflow-y-auto">
-              {nothing ? (
-                <Empty
-                  icon={<Cpu size={20} />}
-                  title="No models yet"
-                  action={
-                    <div className="flex gap-2">
-                      <Button onClick={() => openDialog('addLocal')}>Add local model</Button>
-                      <Button variant="primary" onClick={() => openDialog('addProvider')}>
-                        Add provider
-                      </Button>
-                    </div>
-                  }
+      <div className="@container min-h-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3 mobile:py-3">
+        <section aria-label="Models" className="grid gap-3.5">
+          {nothing ? (
+            <Empty
+              icon={<Cpu size={20} />}
+              title="No models yet"
+              action={
+                <Button variant="primary" onClick={() => openDialog('add')}>
+                  Add a model
+                </Button>
+              }
+            >
+              Run one on {Here.charAt(0).toLowerCase()}
+              {Here.slice(1)}, or connect an account.
+            </Empty>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="relative w-[280px] max-w-full mobile:w-full">
+                  <span className="sr-only">Search models</span>
+                  <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+                  <Input type="search" className="h-8 w-full pl-7" aria-label="Search models" placeholder={`Search ${rows.length} models`} value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} autoComplete="off" />
+                </label>
+                <div role="group" aria-label="Show">
+                  <Segmented<Show>
+                    value={show}
+                    onChange={setShow}
+                    items={[
+                      { value: 'all', label: 'All' },
+                      { value: 'ready', label: 'Ready now' },
+                      { value: 'here', label: Here },
+                      { value: 'cloud', label: 'Cloud' }
+                    ]}
+                  />
+                </div>
+                <span className="flex-1" />
+                <Select
+                  aria-label="Provider"
+                  className="w-auto max-w-[200px]"
+                  value={sourceValue(source)}
+                  onChange={(e) => {
+                    const p = providers.find((x) => x.id === e.target.value)
+                    setSource(p ? { kind: isLocalUrl(p.baseUrl) ? 'server' : 'provider', id: p.id } : { kind: e.target.value === 'favourites' ? 'favourites' : 'all' })
+                  }}
                 >
-                  Connect OpenAI, Anthropic or a server on this PC, or run a model here with llama.cpp.
-                </Empty>
-              ) : (
-                <>
-                  {shown.length > 0 && (
-                    <ModelTable
-                      rows={shown}
-                      currentKey={current?.key ?? null}
-                      starred={starred}
-                      live={(r) => !!r.runner && isRunning(statuses[r.runner.id])}
-                      sort={sort}
-                      onSort={(next) => {
-                        setSort(next)
-                        saveSort(next)
-                      }}
-                      onPick={pick}
-                      onStar={toggleStar}
-                    />
-                  )}
-                  {!shown.length && (
-                    <p className="py-8 text-center text-ui text-dim">
-                      {source.kind === 'favourites' && !query && chip === 'any'
-                        ? 'No favourites yet. Star the models you reach for; they come first in every model picker.'
-                        : source.kind === 'llama' && !runnerCount
-                          ? 'No local models yet. Add one from Hugging Face or from disk.'
-                          : 'No models match.'}
-                    </p>
-                  )}
-                </>
+                  <option value="all">Any provider</option>
+                  <option value="favourites">Favourites</option>
+                  {providers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.enabled ? '' : ', turned off'}
+                    </option>
+                  ))}
+                </Select>
+                <Select aria-label="Can do" className="w-auto" value={can} onChange={(e) => setCan(CAN_DO.find((c) => c.id === e.target.value)?.id ?? 'any')}>
+                  {CAN_DO.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              {lemonadeOff && (
+                <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line bg-panel px-4 py-2.5 text-ui text-muted">
+                  <span className="min-w-0 flex-1">Lemonade is off, so its models are not listed.</span>
+                  <Button
+                    size="sm"
+                    loading={turningOn}
+                    onClick={() => {
+                      setTurningOn(true)
+                      void switchLemonade(true).then(() => setTurningOn(false))
+                    }}
+                  >
+                    Turn on
+                  </Button>
+                </div>
               )}
-            </div>
-            {logRunner && <LogPanel runnerId={logRunner.id} title={logRunner.alias || logRunner.name} port={logRunner.port} />}
-          </section>
-
-          {!narrow &&
-            current &&
-            (collapsed ? (
-              <aside aria-label="Model details" className="flex w-11 shrink-0 flex-col items-center border-l border-line bg-panel py-3">
-                <button
-                  type="button"
-                  aria-label="Show details"
-                  title="Show details"
-                  aria-expanded={false}
-                  onClick={() => setCollapsed(false)}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-dim hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                >
-                  <SidebarSimple size={16} mirrored />
-                </button>
-              </aside>
-            ) : (
-              <aside aria-label="Model details" className="flex w-[360px] shrink-0 flex-col border-l border-line bg-panel">
-                <SourceHead row={current} onCollapse={() => setCollapsed(true)} />
-                <div className="min-h-0 flex-1 overflow-y-auto">{details}</div>
-              </aside>
-            ))}
-        </div>
+              {shown.length ? (
+                <ModelTable
+                  rows={shown}
+                  currentKey={inspecting ? (current?.key ?? null) : null}
+                  starred={starred}
+                  status={status}
+                  sort={sort}
+                  busy={starting}
+                  onSort={(next) => {
+                    setSort(next)
+                    saveSort(next)
+                  }}
+                  onPick={(r) => {
+                    select(r.key)
+                    setInspecting(true)
+                  }}
+                  onStar={toggleStar}
+                  onDownload={(r) => void download(r)}
+                />
+              ) : (
+                <p className="rounded-[12px] border border-line bg-panel py-8 text-center text-ui text-dim">
+                  {source.kind === 'favourites' && !query && can === 'any' && show === 'all' ? 'No favourites yet. Star the models you use most; they come first in every model picker.' : 'No models match.'}
+                </p>
+              )}
+              <Defaults />
+              <div className="flex items-center justify-end gap-2 text-caption text-dim">
+                {times.length > 0 && `Provider lists fetched ${ago(Math.min(...times))}.`}
+                <Button size="sm" variant="ghost" loading={refreshing} disabled={!targets.length} onClick={() => void refresh()}>
+                  Refresh lists
+                </Button>
+              </div>
+            </>
+          )}
+        </section>
       </div>
-      <Inspector open={narrow && inspecting && !!current} label={current?.id ?? 'Model'} onClose={() => setInspecting(false)} width={420}>
-        <InspectorHead title={<span className="font-mono">{current?.id}</span>} onClose={() => setInspecting(false)} />
-        <div className="min-h-0 flex-1 overflow-y-auto">{details}</div>
+      <Inspector open={inspecting && !!current} label={current?.name ?? 'Model'} onClose={() => setInspecting(false)} width={420}>
+        <InspectorHead title={<span translate="no">{current?.name}</span>} sub={current?.source} onClose={() => setInspecting(false)} />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {current?.kind === 'offer' ? (
+            <OfferDetails key={current.key} row={current} status={status(current)} busy={starting === current.key} onDownload={() => void download(current)} />
+          ) : (
+            current && <Details key={current.key} row={current} rows={rows} evals={evals ?? []} />
+          )}
+        </div>
       </Inspector>
     </div>
   )
@@ -254,126 +264,25 @@ function Defaults() {
   const settings = useApp((s) => s.settings)
   const items = [
     ['Chat', settings?.defaultModel?.modelId ?? 'Not set'],
-    ['Embeddings', settings?.embeddingModel?.modelId ?? 'Keywords only'],
-    ['Images', settings?.imageModel?.modelId ?? 'Auto']
+    ['Images', settings?.imageModel?.modelId ?? 'Picked for you'],
+    ['Search', settings?.embeddingModel?.modelId ?? 'Keywords only']
   ]
   return (
-    <button
-      type="button"
-      title="Default models. Change them in Settings."
-      onClick={() => openSettingsSection('models')}
-      className="ml-auto mr-2 flex min-w-0 max-w-full flex-wrap gap-x-3 rounded px-1.5 py-1 text-left text-caption text-dim transition-colors hover:bg-elev focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-    >
+    <div role="group" aria-label="Default models" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[12px] border border-line bg-panel px-4 py-3 text-ui">
+      <Cpu size={15} className="text-muted" aria-hidden="true" />
+      <span className="text-muted">Used for</span>
       {items.map(([label, value]) => (
-        <span key={label} className="flex min-w-0 gap-1">
-          {label}
-          <span className="max-w-[180px] truncate font-medium text-fg" translate="no">
+        <span key={label} className="flex min-w-0 max-w-full gap-1 text-fg">
+          {label}:
+          <span className="truncate font-semibold" translate="no" title={value}>
             {value}
           </span>
         </span>
       ))}
-    </button>
-  )
-}
-
-function SourceHead({ row, onCollapse }: { row: Row; onCollapse(): void }) {
-  const p = row.provider
-  const local = row.kind !== 'cloud'
-  const name = row.kind === 'runner' || !p ? 'llama.cpp' : p.name
-  const line = row.kind === 'runner' || !p ? 'This PC' : `${p.baseUrl.replace(/^https?:\/\//, '')}${row.kind === 'cloud' ? (p.hasApiKey ? ', key saved' : ', no key') : ''}`
-  return (
-    <div className="flex items-center gap-2.5 border-b border-line bg-elev px-4 py-3">
-      <span aria-hidden="true" className={clsx('grid h-[22px] w-[22px] shrink-0 place-items-center rounded-md text-micro font-semibold', local ? 'border border-line bg-elev text-warn' : 'bg-fg text-bg')}>
-        {name.charAt(0).toUpperCase()}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-ui">{name}</div>
-        <div className="truncate font-mono text-micro text-dim" translate="no">
-          {line}
-        </div>
-      </div>
-      <button
-        type="button"
-        aria-label="Hide details"
-        title="Hide details"
-        aria-expanded={true}
-        onClick={onCollapse}
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-dim hover:bg-elev-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-      >
-        <CaretDoubleRight size={14} />
+      <span className="flex-1" />
+      <button type="button" onClick={() => openSettingsSection('models')} className="rounded text-crimson-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-crimson-line">
+        Change defaults
       </button>
-    </div>
-  )
-}
-
-
-const MAX_LINES = 2000
-
-function LogPanel({ runnerId, title, port }: { runnerId: string; title: string; port: number }) {
-  const setLogsFor = useModelsUi((s) => s.setLogsFor)
-  const [lines, setLines] = useState<string[]>([])
-  const [copied, setCopied] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  useEffect(() => {
-    let on = true
-    setLines([])
-    stick.current = true
-    api.runs.logs(runnerId).then(
-      (l) => on && setLines(l.slice(-MAX_LINES)),
-      () => undefined
-    )
-    return () => {
-      on = false
-    }
-  }, [runnerId])
-  useEvent('runs', (e) => {
-    if (e.type === 'log' && e.id === runnerId) setLines((l) => l.concat(e.lines).slice(-MAX_LINES))
-  })
-  useLayoutEffect(() => {
-    if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight
-  }, [lines])
-  const copy = () => {
-    void navigator.clipboard.writeText(lines.join('\n'))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1200)
-  }
-  const tone = (l: string) => (/error|failed/i.test(l) ? 'text-danger-hi' : /listening on|server is listening/i.test(l) ? 'text-ok' : /print_timing|launch_slot|processing/i.test(l) ? 'text-muted' : 'text-dim')
-  return (
-    <div role="region" aria-label={`Logs for ${title}`} className="flex h-[236px] shrink-0 flex-col border-t border-line-strong bg-bg">
-      <div className="flex items-center gap-2.5 border-b border-line/60 px-4 py-2">
-        <span className="text-ui font-medium">Logs</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted" translate="no">
-          {title}, llama-server on port {port}
-        </span>
-        <Button size="sm" variant="outline" icon={copied ? <Check size={12} className="text-ok" /> : <Copy size={12} />} disabled={!lines.length} onClick={copy}>
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => void attempt(() => api.runs.saveLog(runnerId)).then((p) => { if (p) void api.app.openPath(p) })}>
-          Open log file
-        </Button>
-        <button type="button" aria-label="Close logs" onClick={() => setLogsFor(null)} className="grid h-[26px] w-[26px] place-items-center rounded text-dim hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
-          <X size={12} />
-        </button>
-      </div>
-      <div
-        ref={box}
-        role="log"
-        tabIndex={0}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-        }}
-        className="selectable min-h-0 flex-1 overflow-auto px-4 py-2 font-mono text-micro leading-[1.7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
-        translate="no"
-      >
-        {lines.map((l, i) => (
-          <div key={i} className={clsx('whitespace-pre', tone(l))}>
-            {l || ' '}
-          </div>
-        ))}
-        {!lines.length && <p className="font-sans text-caption text-dim">Nothing yet. llama-server's output shows here once it starts.</p>}
-      </div>
     </div>
   )
 }

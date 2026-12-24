@@ -12,13 +12,15 @@ desktop notification, a note in knowledge, or nothing. This is the Automations p
 
 | File | Role |
 |---|---|
-| `src/main/workflows/workflows.ts` | `WorkflowService`: CRUD, drafting from a description, the scheduler (`croner`), watchers, runs, history, `automationGraph` |
+| `src/main/workflows/workflows.ts` | `WorkflowService`: CRUD, drafting from a description, the scheduler (`croner`), missed runs, watchers, runs, history |
+| `src/main/workflows/automation.ts`, `probe.ts` | The drafting instructions and `automationGraph`; the page and MCP check |
+| `src/main/workflows/clock.ts` | `RunClock`: which scheduled times have been handled and which were missed |
 | `src/main/workflows/engine.ts` | The graph executor (topological order, loops, templates). Automations are a 3-node graph; older free-form flows also run here |
 | `src/main/workflows/report.ts` | The reporting tools (`report_in_chat`, `notify`, `save_to_knowledge`) and `REPORT_GUIDANCE` |
 | `src/main/workflows/convert.ts` | `flowToAutomation`: turns an old graph flow into an automation (done at every startup, after a backup) |
 | `src/main/services.ts` | `workflows.deliver`: reports become chats in the Automation project |
 | `src/main/index.ts` | `notifyAutomation`: desktop notifications |
-| `src/renderer/src/pages/Workflows.tsx`, `pages/automation/*` | The page: list, compose (describe → draft), detail, schedule, pickers, access, export |
+| `src/renderer/src/pages/Workflows.tsx`, `pages/automation/*` | The page: list, New automation (describe → steps → try → turn on), detail, schedule, pickers, access, export |
 
 ## Data model
 
@@ -44,10 +46,16 @@ Plus, on the workflow: `cron` + `cronEnabled`, and `workspace` (the folder it wo
 ## Creating one
 
 - **Describe it:** `draftAutomation(description)` asks the default model (`DRAFT_AUTOMATION_SYSTEM`) for JSON:
-  name, prompt, tools, servers, collections, skills, watch, cron, workspace.
+  name, steps, when to tell you, tools, servers, collections, skills, commands, watch, cron, workspace.
+  - The steps and when to tell you become the prompt (`promptFromSteps` in `shared/automation-steps.ts`).
+  - Commands are only suggestions: `suggestedCommands` drops anything broad or risky, the draft's automation has
+    `commands: null`, and the New automation page shows them as an allowlist you can change.
   - The model is given the catalogue of what exists: built-in tools usable in flows, enabled custom tools, enabled
     MCP servers and their tools, collections, skills.
   - It may pick only from that catalogue. `cleanAutomation` drops anything else.
+- **Check it:** the New automation page shows the steps, when it runs, where it works and what it may do while
+  you're away. **Try it now** saves it turned off and runs it once. **Turn on** saves it turned on. **Cancel** after
+  a try asks before it removes the saved one.
 - **Compose by hand** on the page. Pickers for each list, a cron builder (`schedule.ts`, `cronstrue` for the
   description, `validateCron` for the next run).
 - **From a chat:** the agent's `automation_create` hub tool.
@@ -59,9 +67,26 @@ Every save stores a version (`workflow_versions`).
 ### Schedule
 
 `startScheduler()` at startup → `schedule(id)` for each workflow:
-- a `Cron(expr, {protect: true})` job (no overlapping runs) calls `run(id, defaultInput, 'cron')`;
+- a `Cron(expr, {protect: true})` job (no overlapping runs) calls `tick(id)`, which runs it
+  only when `RunClock` says a scheduled time is due;
 - the next run time goes out on the `workflow` event;
 - `stopScheduler()` at quit.
+
+### Missed runs
+
+`RunClock` keeps, for each scheduled automation, the last scheduled time it handled (`automation.clock` in `kv`). A
+time is handled once, so a late timer, waking up and the schedule itself can't run it twice.
+- **Asleep:** on wake (`wake()`), a time that passed up to 5 minutes ago (`LATE_MS`) still runs. An older one is missed.
+- **Closed:** at startup, every time that passed since is missed.
+- `settings.missedRuns` decides (`settleMissed`), 10 seconds after waking or once local models had time to start:
+  **ask** shows them on the page with **Run it now** and sends one notification; **once** runs each automation once,
+  however many times it missed; **skip** forgets them.
+- Running it, skipping it, turning it off or changing its schedule clears its missed runs.
+
+A run that was going when Cloth closed is marked as an error, "Cloth closed during this run."
+
+Cloth has to be running for a schedule to work: see
+[Running in the background](../architecture/README.md#running-in-the-background).
 
 ### Watches
 
@@ -123,14 +148,13 @@ You can **reply** in the report chat, which carries on as a normal chat with the
 
 ## The page
 
-`pages/Workflows.tsx` lists the automations with a search and an All, Active, Paused filter. Each row has a state
-dot, the name (opens it), the agent, the schedule or watch in words, the next run, the number of runs, **Run now**
-and a switch that turns the schedule or watch on and off (`saveAutomation` with `cronEnabled`).
-- When the page is at least 1240px wide the rows are a table: Automation, Agent, Schedule, Next run, Last run.
-  Narrower, and on phones, each row is two lines.
-- **New automation** is in the header.
+`pages/Workflows.tsx` lists the automations in one table: name with its schedule or watch in words, **Last run** (what
+happened and when, or Missed), **Next run**, **Run now** and an **On** switch (`saveAutomation` with `cronEnabled`).
+- Search and an All, Active, Paused filter show from 6 automations. On a narrow page each row stacks.
+- Above it: whether Cloth keeps running after its window closes, and missed runs with **Run it now** and skip.
+- **New automation** opens its own page (`automation/NewAutomation.tsx`).
 - The one-time notice about retired file watches, when there is one.
-- An automation, or a new one (`Compose`), opens in the inspector.
+- An automation opens in the inspector.
 - **History** (`runs(id)`): runs with input, status, files written and the report chat.
 - **Detail:** prompt, access (tools, servers, knowledge, skills, commands), schedule and watch, versions.
 - **Export:** package an automation as a standalone Windows app; see [app-export](../app-export/README.md).
@@ -149,5 +173,5 @@ conversion is deterministic and idempotent. Exported apps keep their graph.
 
 ## Tests
 
-`automations`, `automation-draft`, `automation-triggers`, `automations-page`, `flow-conversion`, `flow-files`,
+`automations`, `automation-draft`, `automation-missed`, `automation-steps`, `automation-triggers`, `automations-page`, `flow-conversion`, `flow-files`,
 `flow-tool-args`, `flows-overview` and `loops` (all `tests/<name>.test.ts`).

@@ -6,7 +6,7 @@ import { api, useEvent } from '@/lib/api'
 import { pickedServers, withServer } from '@shared/mcp-select'
 import { attempt, useApp } from '@/lib/store'
 import { Segmented } from './StatusLine'
-import { filterOnOff, firstSentence, matches, nothingMatches, onOffCounts, serverMatches, type OnOff } from './setupFilter'
+import { filterOnOff, firstSentence, loadedLabel, loadedNow, loadedTokens, matches, nothingMatches, onOffCounts, serverMatches, type OnOff } from './setupFilter'
 import { takeSetupSection, useSetupNav, type SetupSection } from './setupNav'
 import { ContextSlider } from '@/components/ContextSlider'
 import { agentInitials, BentoTile, Caption, Legend, Toggle } from './SetupCards'
@@ -43,7 +43,7 @@ const SKILL_TOOLS = ['skill_list', 'skill_use']
 const KNOWN = new Set(GROUPS.flatMap((g) => g.names ?? []))
 const groupOf = (name: string) => GROUPS.find((g) => g.names?.includes(name)) ?? GROUPS.find((g) => g.id === 'custom')!
 export const k = (n: number) => (n >= 100 ? `${(n / 1000).toFixed(1)}k` : String(n))
-const sum = (ts: { tokens: number }[]) => ts.reduce((n, t) => n + t.tokens, 0)
+const WHEN_NEEDED = 'when needed'
 
 export function useCapabilities(target: Target, update: Update, setup: ChatSetup | null) {
   const settings = useApp((s) => s.settings)
@@ -78,10 +78,10 @@ export function useCapabilities(target: Target, update: Update, setup: ChatSetup
     const selected = target.knowledgeEnabled ? (target.collectionIds.length ? collections.filter((c) => target.collectionIds.includes(c.id)) : collections) : []
 
     const parts = {
-      servers: sum(external.filter((t) => isOn(t.name))),
-      builtin: sum(builtin.filter((t) => isOn(t.name))),
-      skills: skills.reduce((n, s) => n + skillCost(s), 0) + sum(tools.filter((t) => SKILL_TOOLS.includes(t.name) && isOn(t.name))),
-      knowledge: (setup?.knowledgeTokens ?? 0) + sum(tools.filter((t) => KNOWLEDGE_TOOLS.includes(t.name) && isOn(t.name)))
+      servers: loadedTokens(external.filter((t) => isOn(t.name))),
+      builtin: loadedTokens(builtin.filter((t) => isOn(t.name))),
+      skills: skills.reduce((n, s) => n + skillCost(s), 0) + loadedTokens(tools.filter((t) => SKILL_TOOLS.includes(t.name) && isOn(t.name))),
+      knowledge: (setup?.knowledgeTokens ?? 0) + loadedTokens(tools.filter((t) => KNOWLEDGE_TOOLS.includes(t.name) && isOn(t.name)))
     }
     const total = parts.servers + parts.builtin + parts.skills + parts.knowledge
 
@@ -182,7 +182,7 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
       </div>
     )
 
-  const builtinOn = builtin.filter((t) => isOn(t.name)).length
+  const builtinOn = builtin.filter((t) => isOn(t.name))
   const externalOn = external.filter((t) => isOn(t.name)).length
   const serversOn = configs.filter((c) => chosen.includes(c.id)).length
   const cost = (n: number) => (n ? `+${k(n)}` : undefined)
@@ -287,7 +287,7 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
                 <span className="font-mono text-[11px] tabular-nums text-fg">{tokensLabel(session.contextLimit ?? modelWindow ?? 32_768)}</span>
               </div>
               <div className="truncate text-[11px] text-dim">{contextValue}</div>
-              <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.07]" aria-hidden="true">
+              <div className="h-1 w-full overflow-hidden rounded-full bg-tint/[0.07]" aria-hidden="true">
                 <div className="h-full rounded-full bg-agent" style={{ width: `${Math.min(100, overheadPct * 3)}%` }} />
               </div>
             </button>
@@ -325,9 +325,9 @@ export function SetupPanel({ session, update }: { session: ChatSession; update: 
             <BentoTile
               dot="#ef3d5c"
               label="Tools"
-              count={`${builtinOn}/${builtin.length}`}
+              count={setup ? loadedLabel(builtinOn) : '…'}
               meta={cost(parts.builtin)}
-              on={builtinOn > 0}
+              on={builtinOn.length > 0}
               onOpen={() => setView('tools')}
             />
             <BentoTile
@@ -676,7 +676,7 @@ export function ServersView({ back, target: session, update, m, status }: { back
                 : st?.state === 'auth'
                   ? 'Needs sign-in. See MCP servers'
                   : 'Stopped. Restart it in MCP servers'
-        return { c, own, onTools, st, on, desc, tokens: sum(onTools), toolNames: own.map((t) => t.name.split('__')[2] ?? t.name) }
+        return { c, own, onTools, st, on, desc, tokens: loadedTokens(onTools), toolNames: own.map((t) => t.name.split('__')[2] ?? t.name) }
       }),
     [configs, external, serverOf, isOn, status, chosen]
   )
@@ -691,7 +691,7 @@ export function ServersView({ back, target: session, update, m, status }: { back
   return (
     <Drill title="MCP" back={back} total={total} search={q} onSearch={setQ} placeholder="Filter MCP servers" filters={configs.length ? <OnOffChips value={chip} onChange={setChip} counts={counts} /> : undefined}>
       {shown.map((r) => (
-        <Row key={r.c.id} mono title={r.c.name} sub={r.desc} tokens={r.on && r.own.length ? r.tokens : undefined} dim={!r.on} onClick={() => setOpenId(r.c.id)}>
+        <Row key={r.c.id} mono title={r.c.name} sub={r.desc} tokens={r.on && loadedNow(r.onTools).length ? r.tokens : undefined} meta={r.on && r.onTools.length > 0 && !loadedNow(r.onTools).length ? WHEN_NEEDED : undefined} dim={!r.on} onClick={() => setOpenId(r.c.id)}>
           <Toggle on={r.on} onChange={() => setServer(r.c.id, !r.on)} label={`Use ${r.c.name} in this chat`} />
           <CaretRight size={12} className="shrink-0 text-dim" />
         </Row>
@@ -729,7 +729,7 @@ function ServerPage({ row, m, initialQuery, back, setServer }: { row: ServerRow;
       }
     >
       {shown.map((t) => (
-        <Row key={t.name} mono title={short(t.name)} sub={approval} tooltip={t.description.replace(/ \(external tool from .*\)$/, '')} tokens={t.tokens} dim={!isOn(t.name)}>
+        <Row key={t.name} mono title={short(t.name)} sub={approval} tooltip={t.description.replace(/ \(external tool from .*\)$/, '')} tokens={t.later ? undefined : t.tokens} meta={t.later && isOn(t.name) ? WHEN_NEEDED : undefined} dim={!isOn(t.name)}>
           <Toggle on={isOn(t.name)} onChange={() => toggleTool(t.name)} label={short(t.name)} />
         </Row>
       ))}
@@ -748,6 +748,7 @@ interface ToolItem {
   name: string
   desc: string
   tokens: number
+  later: boolean
   on: boolean
   mono: boolean
   toggle(): void
@@ -764,10 +765,10 @@ export function ToolsView({ back, target: session, update, m, access }: { back?:
       void update({ [flag]: !on, ...(!on ? { disabledTools: session.disabledTools.filter((n) => !members.some((t) => t.name === n)) } : {}) })
     }
     const groups = GROUPS.map((g) => ({ g, members: tools.filter((t) => (g.names ? g.names.includes(t.name) : !KNOWN.has(t.name))) })).filter((x) => x.members.length)
-    const tool = (t: ChatSetup['tools'][number], desc: string): ToolItem => ({ id: t.name, name: t.name, desc, tokens: t.tokens, on: isOn(t.name), mono: true, toggle: () => toggleTool(t.name) })
+    const tool = (t: ChatSetup['tools'][number], desc: string): ToolItem => ({ id: t.name, name: t.name, desc, tokens: t.tokens, later: !!t.later, on: isOn(t.name), mono: true, toggle: () => toggleTool(t.name) })
     const out: ToolItem[] = []
     for (const { g, members } of groups)
-      if (g.flag && g.id !== 'custom') out.push({ id: `group:${g.id}`, name: g.label, desc: members.map((t) => t.name).join(', '), tokens: sum(members), on: session[g.flag], mono: false, toggle: () => switchGroup(g.flag!, members) })
+      if (g.flag && g.id !== 'custom') out.push({ id: `group:${g.id}`, name: g.label, desc: members.map((t) => t.name).join(', '), tokens: loadedTokens(members), later: !loadedNow(members).length, on: session[g.flag], mono: false, toggle: () => switchGroup(g.flag!, members) })
     for (const { g, members } of groups) if (!g.flag) for (const t of members) out.push(tool(t, firstSentence(t.description)))
     for (const { g, members } of groups) if (g.id === 'custom') for (const t of members) out.push(tool(t, `Custom · ${firstSentence(t.description)}`))
     return out
@@ -785,7 +786,7 @@ export function ToolsView({ back, target: session, update, m, access }: { back?:
       filters={<OnOffChips value={chip} onChange={setChip} counts={counts} />}
     >
       {shown.map((i) => (
-        <Row key={i.id} mono={i.mono} title={i.name} sub={i.desc} tokens={i.tokens} dim={!i.on}>
+        <Row key={i.id} mono={i.mono} title={i.name} sub={i.desc} tokens={i.later ? undefined : i.tokens} meta={i.later && i.on ? WHEN_NEEDED : undefined} dim={!i.on}>
           <Toggle on={i.on} onChange={i.toggle} label={i.mono ? i.name : `${i.name} for this chat`} />
         </Row>
       ))}

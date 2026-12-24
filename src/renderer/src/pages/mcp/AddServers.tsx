@@ -31,7 +31,7 @@ export function AddServers({ open, tab, onTab, onClose, servers, onAdded, seed }
   }, [open])
   const waiting = importable?.filter((i) => !i.imported).length ?? 0
   return (
-    <Modal open={open} onClose={onClose} title="Add servers" width={900}>
+    <Modal open={open} onClose={onClose} title="Add connection" width={900}>
       <Tabs
         className="-mx-4 -mt-4 mb-4 px-3"
         value={tab}

@@ -4,6 +4,7 @@ import type { DetectedProvider, Provider, ProviderEvent, ProviderPreset } from '
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal } from '@/components/ui'
+import { HERE } from './words'
 
 export function AddProvider({ open, onClose, onAdded, preset: initial }: { open: boolean; onClose(): void; onAdded(p: Provider): void; preset?: string }) {
   const [presets, setPresets] = useState<ProviderPreset[]>([])
@@ -137,7 +138,7 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
       <div className="grid gap-3.5">
         {detected.length > 0 && (
           <div className="grid gap-1.5 rounded-lg border border-line bg-card p-2.5">
-            <span className="text-micro font-medium text-muted">Detected on this PC</span>
+            <span className="text-micro font-medium text-muted">Found on {HERE}</span>
             <div className="grid gap-1.5">
               {detected.slice(0, 4).map((d) => (
                 <div key={`${d.source}:${d.id}`} className="flex items-center justify-between gap-2 text-caption">

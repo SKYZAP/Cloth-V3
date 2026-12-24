@@ -93,7 +93,7 @@ describe('chat setup', () => {
       const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
       const chat = services.chat.create({ model: { providerId: provider.id, modelId: 'faux-1' }, webEnabled: true, knowledgeEnabled: false })
       services.chat.update(chat.id, { skillsAlways: ['house-style'], skillsOff: ['hidden'], disabledTools: ['web_fetch'] })
-      await services.chat.send(chat.id, 'hi')
+      await services.chat.send(chat.id, 'look on the web')
       for (let i = 0; i < 100 && services.chat.isRunning(chat.id); i++) await new Promise((r) => setTimeout(r, 20))
       const system = (seen[0].systemPrompt ?? '') + JSON.stringify(seen[0].messages.filter((m) => (m.role as string) === 'system'))
       expect(system).toContain('ALWAYS-MARKER')

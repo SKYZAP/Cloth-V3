@@ -104,7 +104,7 @@ export function SideChat({ sessionId, sessionTitle }: { sessionId: string; sessi
           <div ref={logRef} className="max-h-72 min-h-[120px] space-y-2.5 overflow-y-auto px-3 py-3 text-ui">
             {turns.length === 0 ? (
               <p className="text-caption leading-relaxed text-dim">
-                Ask a quick tangential question using <span className="text-muted">“{sessionTitle}”</span> as context without adding to the main thread.
+                Ask a quick side question using <span className="text-muted">“{sessionTitle}”</span> as context without adding to the main chat.
               </p>
             ) : (
               turns.map((t) =>

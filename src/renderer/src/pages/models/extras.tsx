@@ -24,7 +24,7 @@ export function PriceCell({ value, onChange }: { value: { input: number; output:
   if (!editing) {
     return (
       <button onClick={open} className="font-mono text-caption text-muted hover:text-fg" title="Set price (USD per 1M tokens)">
-        {value ? `${value.input} · ${value.output}` : <span className="text-dim">auto</span>}
+        {value ? `${value.input} · ${value.output}` : <span className="font-sans">Set price</span>}
       </button>
     )
   }

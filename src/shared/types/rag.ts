@@ -85,3 +85,11 @@ export interface IngestProgress {
   done: boolean
   error?: string
 }
+
+export interface CollectionFreshness {
+  collectionId: string
+  changed: number
+  missing: number
+  added: number
+  checkedAt: number
+}

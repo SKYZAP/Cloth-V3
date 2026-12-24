@@ -277,8 +277,26 @@ const MIGRATIONS: string[] = [
   ALTER TABLE usage_events ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE usage_events ADD COLUMN cache_write_1h INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE usage_events ADD COLUMN cost_from_provider INTEGER NOT NULL DEFAULT 0;
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS sent_log (
+    id TEXT PRIMARY KEY,
+    at INTEGER NOT NULL,
+    first_at INTEGER NOT NULL,
+    host TEXT NOT NULL,
+    what TEXT NOT NULL,
+    why TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    lan INTEGER NOT NULL DEFAULT 0,
+    chat_id TEXT,
+    times INTEGER NOT NULL DEFAULT 1,
+    bytes INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS sent_log_at ON sent_log(at DESC);
   `
 ]
+
+export const LATEST_VERSION = MIGRATIONS.length
 
 export function openDb(file: string): Db {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true })

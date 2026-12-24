@@ -49,14 +49,14 @@ export function SpecTab({ session, messages, visible }: { session: ChatSession; 
           onChange={pick}
           items={[
             { value: 'plans', label: 'Plans', title: 'The plans Plan mode presented, kept in ~/.cloth/plans' },
-            { value: 'ship', label: 'Spec → Ship', title: 'Questions, spec, tickets, build and review' },
+            { value: 'ship', label: 'Build', title: 'The spec, glossary, decisions and tickets of this chat’s Build' },
             { value: 'openspec', label: 'OpenSpec', title: 'The folder’s OpenSpec changes and specs' }
           ]}
         />
         {running && (
           <span className="flex min-w-0 items-center gap-1.5 truncate text-caption text-dim">
             <span className={running === 'ship' ? 'h-1.5 w-1.5 shrink-0 rounded-full bg-mode' : 'h-1.5 w-1.5 shrink-0 rounded-full bg-ospec'} />
-            {running === 'ship' ? 'Spec → Ship' : 'OpenSpec'} is on in this chat
+            {running === 'ship' ? 'Build' : 'OpenSpec'} is on in this chat
           </span>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
+import { RunService } from '../src/main/run/run'
 import { makeServices } from './helpers'
 
 describe('usage log and dashboard', () => {
@@ -80,5 +81,27 @@ describe('usage log and dashboard', () => {
     expect(s.workflows).toMatchObject({ runs: 1, ok: 1, errors: 0 })
     expect(s.workflows.top[0].name).toBe('loop demo')
     expect(s.bucket).toBe('day')
+  })
+
+  it('says how much work stayed on this computer', async () => {
+    const { services } = makeServices()
+    const add = (name: string, baseUrl: string) => services.providers.create({ name, kind: 'openai-compatible', baseUrl }).id
+    const local = add('Here', 'http://127.0.0.1:1/v1')
+    const lan = add('Next door', 'http://192.168.1.20:8000/v1')
+    const cloud = add('Cloud', 'https://api.example.com/v1')
+    const stopped = RunService.providerId('gone')
+    const log = services.ctx.db.prepare("INSERT INTO usage_events (at, kind, source, provider_id, model_id, input_tokens, output_tokens) VALUES (?, ?, 'chat', ?, ?, ?, ?)")
+    const at = Date.now() - 1000
+    log.run(at, 'llm', local, 'small', 100, 20)
+    log.run(at, 'embed', local, 'embedder', 30, 0)
+    log.run(at, 'llm', stopped, 'runner', 40, 10)
+    log.run(at, 'llm', lan, 'shared', 5, 5)
+    log.run(at, 'llm', cloud, 'big', 60, 40)
+    log.run(at, 'llm', 'deleted', 'old', 7, 0)
+
+    const s = await services.dashboard.stats('7d')
+    expect(s.totals).toMatchObject({ tokens: 317, hereTokens: 200, cloudTokens: 100 })
+    expect(s.timeline.reduce((n, b) => n + b.here, 0)).toBe(200)
+    expect(Object.fromEntries(s.models.map((m) => [m.modelId, m.runsOn]))).toEqual({ small: 'here', runner: 'here', shared: 'network', big: 'cloud', old: 'unknown' })
   })
 })

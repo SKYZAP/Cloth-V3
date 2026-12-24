@@ -3,8 +3,9 @@ import { recall, remember } from '@/lib/prefs'
 import { useEffect } from 'react'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
+import { SetupLater } from '@/components/SetupLater'
 import { BACKEND, FLAVOUR, engineProgress, engineStatus, shortTag } from '../run/Engine'
-import { live, message } from '../run/shared'
+import { fileSize, live, message } from '../run/shared'
 import { ensureLocal, useLocal } from './local'
 import { useModelsUi } from './ui'
 
@@ -36,7 +37,7 @@ export async function updateEngine(): Promise<void> {
 
 export function seeVersions(): void {
   const app = useApp.getState()
-  if (!['providers', 'run', 'arena', 'evals'].includes(app.page)) app.setPage('providers')
+  if (!['providers', 'run', 'arena', 'evals'].includes(app.page)) app.setPage('run')
   useModelsUi.getState().open('engine')
 }
 
@@ -51,6 +52,7 @@ export function EngineUpdateWatcher() {
   }, [engines?.autoCheck, engines?.checkedAt, engines?.installed.length])
 
   const { cur, build, update } = engineStatus(engines)
+  const size = cur && update ? engines?.latest?.[cur.flavour]?.sizes[cur.backend] : undefined
   useEffect(() => {
     if (!update || !build || !cur) return
     if (recall(NOTIFIED) === update.tag) return
@@ -63,7 +65,7 @@ export function EngineUpdateWatcher() {
     app.notify({
       key: 'llama-update',
       title: 'llama.cpp update available',
-      text: `${shortTag(update.tag)} is out. You're on ${shortTag(build.tag)} (${FLAVOUR[cur.flavour].name}, ${BACKEND[cur.backend]}). Running models restart when you update.`,
+      text: `${shortTag(update.tag)} is out. You're on ${shortTag(build.tag)} (${FLAVOUR[cur.flavour].name}, ${BACKEND[cur.backend]}). Running models restart when you update.${size ? ` The download is ${fileSize(size)}.` : ''}`,
       actions: [
         { label: 'Update now', primary: true, run: () => (done(), void updateEngine()) },
         { label: 'See versions', run: seeVersions },
@@ -72,7 +74,7 @@ export function EngineUpdateWatcher() {
     })
   }, [update?.tag])
 
-  return null
+  return <SetupLater />
 }
 
 export function EngineUpdateToast() {

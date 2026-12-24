@@ -175,11 +175,11 @@ function Queue({ onDone }: { onDone(): void }) {
         id: `appr:${a.id}`,
         kind: 'approval',
         group: 'approval',
-        title: s?.title ?? 'Thread waiting for approval',
+        title: s?.title ?? 'Chat waiting for approval',
         subtitle: a.command || a.path || (a.tool ? `${a.tool.server}:${a.tool.name}` : `Approve ${a.kind}`),
         createdAt: a.createdAt,
         sessionId: a.sessionId,
-        sessionTitle: s?.title ?? 'Untitled thread',
+        sessionTitle: s?.title ?? 'Untitled chat',
         approvalId: a.id,
         toolKind: a.kind,
         command: a.command,
@@ -197,11 +197,11 @@ function Queue({ onDone }: { onDone(): void }) {
         id: `q:${q.id}`,
         kind: 'question',
         group: 'approval',
-        title: s?.title ?? 'Thread waiting for answer',
+        title: s?.title ?? 'Chat waiting for an answer',
         subtitle: q.question,
         createdAt: q.createdAt,
         sessionId: q.sessionId,
-        sessionTitle: s?.title ?? 'Untitled thread',
+        sessionTitle: s?.title ?? 'Untitled chat',
         questionId: q.id,
         question: q.question,
         options: q.options,
@@ -462,7 +462,7 @@ function Queue({ onDone }: { onDone(): void }) {
                         Review changes
                       </Button>
                       <Button variant="outline" icon={<ChatCircleDots size={14} />} onClick={() => (onDone(), openChatById(selected.sessionId))}>
-                        Continue thread
+                        Continue chat
                       </Button>
                     </div>
                   </div>

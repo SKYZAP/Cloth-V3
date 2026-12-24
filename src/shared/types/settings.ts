@@ -26,7 +26,18 @@ export const DEFAULT_TIER_INSTRUCTIONS: Record<string, string> = {
   heavy: `${TIER_BASE_RULES}\n- For bugs: reproduce first, confirm the root cause, then fix the cause, not the symptom. If you can't reproduce it, say so and give your strongest hypothesis with its evidence.`
 }
 
+export type Theme = 'system' | 'light' | 'dark'
+export type TextSize = 'small' | 'normal' | 'large' | 'largest'
+export type MissedRuns = 'ask' | 'once' | 'skip'
+
 export interface Settings {
+  theme: Theme
+  textSize: TextSize
+  keepRunning: boolean
+  openAtLogin: boolean
+  missedRuns: MissedRuns
+  askBeforeSending: import('./privacy').AskBeforeSending
+  toolPacks: Record<string, boolean>
   defaultModel: ModelRef | null
   defaultDesignId: string | null
   embeddingModel: ModelRef | null
@@ -93,19 +104,41 @@ export interface McpStatus {
   running: boolean
   url: string
   port: number
-  token: string
-  requireToken: boolean
   error: string | null
   tools: { name: string; description: string }[]
   recent: McpCallLog[]
   suggestedPort: number | null
   apps: McpApp[]
+  refused: McpRefusal | null
+}
+
+export interface AppAccess {
+  read: boolean
+  run: boolean
+  change: boolean
 }
 
 export interface McpApp {
+  id: string
   name: string
-  lastSeen: number
+  can: AppAccess
+  createdAt: number
+  lastUsedAt: number | null
   calls: number
+  hasKey: boolean
+  withoutKey: boolean
+}
+
+export interface McpRefusal {
+  name: string
+  at: number
+  withKey: boolean
+}
+
+export interface McpKey {
+  id: string
+  key: string
+  status: McpStatus
 }
 
 export interface McpCallLog {
@@ -127,6 +160,7 @@ export interface AppInfo {
   rulesDir: string
   configProblems: { file: string; message: string }[]
   platform: string
+  canOpenAtLogin?: boolean
   electron: string
   node: string
 }

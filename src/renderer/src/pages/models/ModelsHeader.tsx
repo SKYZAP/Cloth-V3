@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
+import { Cloud, Desktop, Plus } from '@phosphor-icons/react'
+import { warned } from '@shared/failures'
 import type { SystemUsage } from '@shared/types'
 import { api } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
@@ -16,18 +18,19 @@ import { isLemonade, isOllama } from './rows'
 import { useModelsUi } from './ui'
 import { lemonadeListId } from '@shared/lemonade'
 import { estimateLemonadeMemory, formatGiB } from '@shared/run-memory'
-import { ensureLemonade, useLemonade } from './lemonade'
+import { ensureLemonade, isUp, useLemonade } from './lemonade'
+import { installLemonade, switchLemonade } from './localActions'
+import { HERE, Here, ON_HERE } from './words'
 
 const TABS: { page: Page; label: string }[] = [
-  { page: 'providers', label: 'Library' },
-  { page: 'run', label: 'Local' },
-  { page: 'arena', label: 'Arena' },
-  { page: 'evals', label: 'Evals' }
+  { page: 'run', label: ON_HERE },
+  { page: 'providers', label: 'All models' },
+  { page: 'arena', label: 'Test models' }
 ]
 
 export function useUsage(every: number): SystemUsage | null {
   const [usage, setUsage] = useCachedState<SystemUsage | null>('models:usage', null)
-  useEffect(() => {
+  useSyncEffect(() => {
     let on = true
     const tick = () => void api.runs.usage().then((u) => on && setUsage(u), () => undefined)
     tick()
@@ -73,57 +76,31 @@ export function ModelsHeader() {
   const hardware = useLocal((s) => s.hardware)
   const engines = useLocal((s) => s.engines)
   const runners = useLocal((s) => s.runners)
-  const lemStatus = useLemonade((s) => s.status)
-  const lemModels = useLemonade((s) => s.models)
-  const lemConfig = useLemonade((s) => s.config)
   const usage = useUsage(dialog === 'pc' ? 2000 : 5000)
-  useEffect(ensureLocal, [])
-  useEffect(ensureLemonade, [])
-  useSyncEffect(() => preloadPages(['providers', 'run', 'arena', 'evals']), [])
-  const lemGpuMiB = (lemStatus?.loadedModels ?? [])
-    .filter((l) => !/npu|cpu/i.test(l.device ?? ''))
-    .reduce((n, l) => {
-      const m = lemModels.find((x) => x.id === l.model_name)
-      return n + (m ? estimateLemonadeMemory(m, l.recipe_options, lemConfig?.ctxSize).totalMiB : 0)
-    }, 0)
-  const m = meters(usage, lemGpuMiB)
-
+  useSyncEffect(() => {
+    ensureLocal()
+    ensureLemonade()
+    return preloadPages(['providers', 'run', 'arena', 'evals'])
+  }, [])
   return (
     <header className="shrink-0 border-b border-line bg-bg px-5 py-2 mobile:px-3 mobile:py-2.5">
       <SectionHeader
         title="Models"
-        current={TABS.find((t) => t.page === page)?.page ?? 'providers'}
+        current={page === 'evals' ? 'arena' : (TABS.find((t) => t.page === page)?.page ?? 'run')}
         tabs={TABS.map((t) => ({ id: t.page, label: t.label, open: () => setPage(t.page), onPrefetch: () => preloadPage(t.page) }))}
         actions={
-          <>
-              <button
-                type="button"
-                onClick={() => open('pc')}
-                aria-label={`This PC: GPU ${m[0].pct}%, CPU ${m[1].pct}%, memory ${m[2].pct}%. Show details`}
-                className="flex h-8 items-center gap-3.5 rounded-lg border border-line bg-elev px-2.5 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:hidden"
-              >
-                {m.map((x) => (
-                  <span key={x.label} aria-hidden="true" className="flex w-[78px] flex-col gap-0.5">
-                    <span className="flex justify-between text-micro">
-                      <span className="text-muted">{x.label}</span>
-                      <span className="font-mono tabular-nums">{x.pct}%</span>
-                    </span>
-                    <span className="h-1 overflow-hidden rounded-sm bg-line">
-                      <span className={clsx('block h-full transition-[width] duration-300 ease-out motion-reduce:transition-none', x.color)} style={{ width: `${x.pct}%` }} />
-                    </span>
-                  </span>
-                ))}
-              </button>
-            <Button size="sm" onClick={() => open('addLocal')}>
-              Add local model
-            </Button>
-            <Button size="sm" variant="primary" onClick={() => open('addProvider')}>
-              Add provider
-            </Button>
-          </>
+          <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => open('add')}>
+            Add model
+          </Button>
         }
       />
 
+      <Modal open={dialog === 'add'} onClose={close} title="Add a model" width={520}>
+        <div className="grid gap-2.5">
+          <AddChoice icon={<Desktop size={20} />} title={`Run one on ${HERE}`} text="Free and works offline. You see the size before anything downloads." onClick={() => open('addLocal')} />
+          <AddChoice icon={<Cloud size={20} />} title="Connect an account or server" text="OpenAI, Anthropic, OpenRouter, Ollama and others. The provider may charge you." onClick={() => open('addProvider')} />
+        </div>
+      </Modal>
       <PcDialog open={dialog === 'pc'} usage={usage} onClose={close} />
       <ServerSettingsDialog open={dialog === 'engine'} onClose={close} />
       <AddModelModal
@@ -152,11 +129,25 @@ export function ModelsHeader() {
         onClose={close}
         onAdded={async (p) => {
           await loadProviders()
-          if (page !== 'providers' && page !== 'run') setPage('providers')
+          setPage('providers')
           setSource({ kind: 'provider', id: p.id })
         }}
       />
     </header>
+  )
+}
+
+function AddChoice({ icon, title, text, onClick }: { icon: ReactNode; title: string; text: string; onClick(): void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex items-start gap-3 rounded-[10px] border border-line bg-card p-4 text-left outline-none transition-colors hover:border-line-strong hover:bg-tint/[0.04] focus-visible:ring-2 focus-visible:ring-crimson-line">
+      <span aria-hidden="true" className="mt-0.5 text-muted">
+        {icon}
+      </span>
+      <span>
+        <span className="block text-body font-medium text-fg">{title}</span>
+        <span className="mt-0.5 block text-ui text-muted">{text}</span>
+      </span>
+    </button>
   )
 }
 
@@ -169,9 +160,17 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
   const lemModels = useLemonade((s) => s.models)
   const lemConfig = useLemonade((s) => s.config)
   const [unloading, setUnloading] = useState<string | null>(null)
-  useEffect(() => {
-    if (open) void useLemonade.getState().refresh()
+  const [switching, setSwitching] = useState(false)
+  useSyncEffect(() => {
+    if (open) void useLemonade.getState().refresh().catch(warned('reading the Lemonade state'))
   }, [open])
+  const toggleServer = async () => {
+    setSwitching(true)
+    if (isUp(lemStatus)) await switchLemonade(false)
+    else if (lemStatus?.installed) await switchLemonade(true)
+    else await installLemonade()
+    setSwitching(false)
+  }
   const ollama = providers.find((p) => !p.runnerId && isOllama(p))
   const lemonadeProvider = providers.find((p) => isLemonade(p))
   const lemLoaded = (lemStatus?.loadedModels ?? []).map((l) => {
@@ -209,8 +208,8 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
       width={540}
       title={
         <span>
-          This PC
-          <span className="mt-0.5 block text-caption font-normal text-dim">What local models are using right now.</span>
+          {Here}
+          <span className="mt-0.5 block text-caption font-normal text-dim">What models are using right now.</span>
         </span>
       }
     >
@@ -226,9 +225,9 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
             </div>
           </div>
         ))}
-        {usage?.gpu && <p className="-mt-1.5 text-caption text-dim">GPU memory counts loaded Lemonade and PrismML models on this PC.</p>}
+        {usage?.gpu && <p className="-mt-1.5 text-caption text-dim">GPU memory counts the models loaded here.</p>}
 
-        <div className="pt-1 text-caption text-dim">Local server</div>
+        <div className="pt-1 text-caption text-dim">Model servers</div>
         <div className="flex items-center gap-2.5 rounded-card border border-line px-3 py-2.5">
           <span className="min-w-0 flex-1">
             <span className="block text-ui">Lemonade Server</span>
@@ -239,9 +238,14 @@ function PcDialog({ open, usage, onClose }: { open: boolean; usage: SystemUsage 
                   ? `Installed (${lemStatus.version ?? 'local'}), stopped.`
                   : lemonadeProvider
                     ? `Connected at ${lemonadeProvider.baseUrl}.`
-                    : 'Not installed yet. Multi-backend GPU/NPU/CPU local server.'}
+                    : `Not installed yet. It runs models on ${HERE}.`}
             </span>
           </span>
+          {lemStatus && lemStatus.state !== 'starting' && (
+            <Button size="sm" loading={switching} onClick={() => void toggleServer()}>
+              {isUp(lemStatus) ? (lemStatus.managed ? 'Turn off' : 'Disconnect') : lemStatus.installed ? 'Turn on' : 'Install'}
+            </Button>
+          )}
           <Button size="sm" onClick={() => openDialog('engine')}>
             Settings
           </Button>

@@ -118,6 +118,12 @@ export interface DesignProjectSync {
   files: { path: string; state: DesignFileState }[]
 }
 
+export interface CodeLook {
+  name: string
+  input: DesignInput
+  found: { colors: string[]; fonts: string[]; unknownFonts: string[]; radius: number | null; files: string[]; fileCount: number }
+}
+
 export interface DesignSystem {
   id: string
   name: string
@@ -516,6 +522,9 @@ const stack = (font: string, kind: 'sans' | 'mono' | 'serif') => {
   return `'${font}', ${fallback}`
 }
 const SERIFS = new Set(['Fraunces', 'Playfair Display', 'IBM Plex Serif'])
+export const hasReadableText = (input: DesignInput, d = buildDesign(input)): boolean =>
+  d.checks.every((c) => c.need < 3 || (input.mode !== 'both' && c.mode !== input.mode) || c.ratio >= c.need)
+
 export const fontStack = (input: DesignInput, which: 'sans' | 'heading' | 'mono') =>
   which === 'mono' ? stack(input.fontMono, 'mono') : which === 'heading' ? stack(input.fontHeading, SERIFS.has(input.fontHeading) ? 'serif' : 'sans') : stack(input.fontSans, 'sans')
 

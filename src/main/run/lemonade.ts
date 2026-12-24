@@ -303,6 +303,23 @@ export class LemonadeService {
     return this.status()
   }
 
+  private async latestBuild(signal?: AbortSignal): Promise<LemonadeAsset> {
+    const timeout = AbortSignal.timeout(20_000)
+    const res = await this.deps.fetch(this.deps.releasesUrl, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: { accept: 'application/vnd.github+json', 'user-agent': USER_AGENT }
+    })
+    if (!res.ok) throw new Error(`Couldn't read Lemonade releases (HTTP ${res.status})`)
+    const asset = pickLemonadeAsset((await res.json()) as LemonadeReleaseJson[], { platform: this.deps.platform, arch: this.deps.arch })
+    if (!asset) throw new Error(`No embeddable Lemonade Server build is available for ${this.deps.platform}/${this.deps.arch}`)
+    return asset
+  }
+
+  async installInfo(): Promise<{ version: string; bytes: number }> {
+    const asset = await this.latestBuild()
+    return { version: asset.tag.replace(/^v/, ''), bytes: asset.size }
+  }
+
   async install(): Promise<LemonadeStatus> {
     if (this.activeDownloads.has('install')) throw new Error('Lemonade Server download is already running')
     const ac = new AbortController()
@@ -310,14 +327,7 @@ export class LemonadeService {
     const emit = (p: Omit<Extract<LemonadeEvent, { type: 'progress' }>, 'type' | 'kind' | 'id'>) =>
       this.ctx.emit('lemonade', { type: 'progress', kind: 'install', id: 'install', ...p } satisfies LemonadeEvent)
     try {
-      const res = await this.deps.fetch(this.deps.releasesUrl, {
-        signal: AbortSignal.any([ac.signal, AbortSignal.timeout(20_000)]),
-        headers: { accept: 'application/vnd.github+json', 'user-agent': USER_AGENT }
-      })
-      if (!res.ok) throw new Error(`Couldn't read Lemonade releases (HTTP ${res.status})`)
-      const releases = (await res.json()) as LemonadeReleaseJson[]
-      const asset = pickLemonadeAsset(releases, { platform: this.deps.platform, arch: this.deps.arch })
-      if (!asset) throw new Error(`No embeddable Lemonade Server build is available for ${this.deps.platform}/${this.deps.arch}`)
+      const asset = await this.latestBuild(ac.signal)
 
       const safeTag = asset.tag.replace(/[^\w.-]+/g, '_')
       const destDir = join(this.runtimesDir(), safeTag)
@@ -634,7 +644,7 @@ export class LemonadeService {
       if (started.state === 'running' || started.state === 'external') return started
       throw new Error(started.error || 'Lemonade Server did not start.')
     }
-    throw new Error('Install Lemonade Server first (Models › Local).')
+    throw new Error('Install Lemonade Server first, in Models.')
   }
 
   async addHubModel(input: {

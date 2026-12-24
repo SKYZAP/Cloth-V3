@@ -8,8 +8,9 @@ const gate = (stage: StageGate['stage'], findings?: ReviewFinding[]): StageGate 
 const mustFix = (status?: 'open' | 'fixed'): ReviewFinding => ({ axis: 'break', fix: true, title: 'invalid date saved', ...(status ? { status } : {}) })
 
 describe('Spec → Ship on its own', () => {
-  it('goes on from the spec, the build and a review with nothing left to fix; the grilling always waits', () => {
-    expect(autoAdvances(gate('spec'), flow())).toBe(true)
+  it('goes on from the build and a review with nothing left to fix; the spec always waits', () => {
+    expect(autoAdvances(gate('spec'), flow())).toBe(false)
+    expect(autoAdvances(gate('tickets'), flow())).toBe(false)
     expect(autoAdvances(gate('build'), flow())).toBe(true)
     expect(autoAdvances(gate('review', [mustFix('fixed'), { axis: 'standards', fix: false, title: 'name' }]), flow())).toBe(true)
     expect(autoAdvances(gate('grill'), flow())).toBe(false)
@@ -25,13 +26,13 @@ describe('Spec → Ship on its own', () => {
   it('reports back when it finishes, stops for the person, or fails, and stays quiet when it goes on', () => {
     expect(workflowReport({ finished: gate('build'), onward: true, wrapped: false, slug: 'due-dates', reply: '' })).toBeNull()
     expect(workflowReport({ onward: false, wrapped: false, slug: null, reply: 'just chatting' })).toBeNull()
-    expect(workflowReport({ onward: false, wrapped: true, slug: 'due-dates', reply: 'Shipped AC-1 to AC-5; all checks pass.' })).toEqual({ title: 'Spec → Ship finished (due-dates)', body: 'Shipped AC-1 to AC-5; all checks pass.' })
+    expect(workflowReport({ onward: false, wrapped: true, slug: 'due-dates', reply: 'Shipped AC-1 to AC-5; all checks pass.' })).toEqual({ title: 'Build finished (due-dates)', body: 'Shipped AC-1 to AC-5; all checks pass.' })
     expect(workflowReport({ finished: gate('review', [mustFix('open'), mustFix('fixed')]), onward: false, wrapped: false, slug: 'due-dates', reply: '' })).toEqual({
-      title: 'Spec → Ship needs you (due-dates)',
+      title: 'Build needs you (due-dates)',
       body: '1 finding to fix before shipping still open: pick what to fix.'
     })
     expect(workflowReport({ finished: gate('grill'), onward: false, wrapped: false, slug: null, reply: '' })?.body).toMatch(/spec is written/)
-    expect(workflowReport({ error: 'Model overloaded', finished: gate('build'), onward: true, wrapped: false, slug: 'x', reply: '' })).toEqual({ title: 'Spec → Ship stopped (x)', body: 'Model overloaded' })
+    expect(workflowReport({ error: 'Model overloaded', finished: gate('build'), onward: true, wrapped: false, slug: 'x', reply: '' })).toEqual({ title: 'Build stopped (x)', body: 'Model overloaded' })
   })
 })
 

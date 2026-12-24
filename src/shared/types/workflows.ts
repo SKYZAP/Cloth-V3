@@ -81,6 +81,9 @@ export interface AutomationDraft {
   automation: Automation
   cron: string | null
   workspace: string | null
+  steps?: string[]
+  tell?: string
+  commands?: string[]
 }
 
 export interface AutomationInput {
@@ -136,14 +139,27 @@ export interface WorkflowRunSummary {
   steps: number
   error: string | null
   failedStep: string | null
+  reports?: WorkflowRunReport[]
+}
+
+export type MissedWhy = 'asleep' | 'closed'
+
+export interface MissedRun {
+  id: string
+  name: string
+  count: number
+  last: number
+  why: MissedWhy
 }
 
 export interface WorkflowOverview {
   flows: { id: string; runs: WorkflowRunSummary[]; upcoming: number[] }[]
   recent: WorkflowRunSummary[]
+  missed: MissedRun[]
 }
 
 export type WorkflowEvent =
   | { type: 'run'; run: WorkflowRun }
   | { type: 'automation'; workflowId: string; name: string; runId: string; ok: boolean; summary: string; chatId: string | null; notify: boolean; title?: string }
   | { type: 'schedule'; workflowId: string; nextRunAt: number | null }
+  | { type: 'missed'; missed: MissedRun[]; notify: boolean }

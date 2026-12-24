@@ -98,6 +98,14 @@ describe('drafting an automation', () => {
     expect(draft.cron).toBeNull()
   })
 
+  it('keeps the steps, when to tell you, and only narrow commands, which stay suggestions', async () => {
+    const { services } = setup()
+    faux!.setResponses([() => fauxAssistantMessage(JSON.stringify({ name: 'Morning tests', steps: ['Run the tests', 'List what broke'], tell: 'Only when something broke', commands: ['npm test', 'rm -rf .'], tools: [], cron: '30 8 * * 1-5' }))])
+    const draft = await services.workflows.draftAutomation('Run my tests every morning')
+    expect(draft).toMatchObject({ steps: ['Run the tests', 'List what broke'], tell: 'Only when something broke', commands: ['npm test'] })
+    expect(draft.automation).toMatchObject({ prompt: '1. Run the tests\n2. List what broke\n\nWhen to tell me: Only when something broke', commands: null })
+  })
+
   it('turns an invalid cron into null', async () => {
     const { services } = setup()
     faux!.setResponses([

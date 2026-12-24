@@ -1,18 +1,16 @@
 import type { RefObject } from 'react'
 import clsx from 'clsx'
-import { motion } from 'motion/react'
-import { Archive, ArrowsIn, ArrowsOut, FolderOpen, ListBullets, SidebarSimple, Sparkle } from '@phosphor-icons/react'
+import { Archive, ArrowsIn, SidebarSimple } from '@phosphor-icons/react'
 import type { ChatSession, Project } from '@shared/types'
-import { api } from '@/lib/api'
-import { attempt } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
+import { useComputerWord } from '@/lib/computer'
 import { SplitBack } from '@/components/SplitView'
 import { Tooltip } from '@/components/Tooltip'
 import { Breadcrumb } from './Switcher'
 import { ContainerPill } from './ContainerChanges'
-import { ChatMenu } from './Menus'
-import { openSetupSection } from './setupNav'
-import { SPRING_PRESS } from './state'
+import { HeaderMenu } from './HeaderMenu'
+
+const HEADER_BUTTON = 'flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-tint/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line'
 
 export function ThreadHeader({
   session,
@@ -65,9 +63,12 @@ export function ThreadHeader({
   onToggleZen(): void
   onToggleMobilePanel(): void
 }) {
-  const folderName = (session.worktree?.origin ?? session.workspace)?.split(/[\\/]/).pop()
+  const computer = useComputerWord(isMobile)
+  const folder = (session.worktree?.origin ?? session.workspace)?.split(/[\\/]/).filter(Boolean).pop()
+  const where = isMobile && computer ? (folder ? `${folder} on your ${computer}` : `On your ${computer}`) : null
+  const keys = isMac ? '⌘⇧D' : 'Ctrl+Shift+D'
   return (
-    <header className={clsx('@container z-10 flex h-12 shrink-0 items-center justify-between gap-2 px-4 mobile:border-b mobile:border-line mobile:bg-bg/95 mobile:px-3', isMac && 'drag', isMac && zenMode && !isMobile && 'pl-[76px]')}>
+    <header className={clsx('@container z-10 flex h-12 shrink-0 items-center justify-between gap-2 px-4 mobile:h-14 mobile:border-b mobile:border-line mobile:bg-bg/95 mobile:px-3', isMac && 'drag', isMac && zenMode && !isMobile && 'pl-[76px]')}>
       <div className="no-drag flex min-w-0 flex-1 items-center gap-2">
         <SplitBack />
         {renamingTitle ? (
@@ -88,133 +89,59 @@ export function ThreadHeader({
             }}
           />
         ) : (
-          <Breadcrumb session={session} project={project} projects={projects} chats={chats} showProject={!isMobile} onOpen={onOpen} onNewChat={onNewChat} />
-        )}
-        {session.titleSource && (
-          <Tooltip content={titling ? 'Writing a title…' : 'Write a new title with AI'}>
-            <button
-              type="button"
-              onClick={onRetitle}
-              disabled={titling}
-              aria-label="Write a new title with AI"
-              className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-elev hover:text-fg disabled:opacity-60 @[540px]:flex mobile:hidden"
-            >
-              <Sparkle size={14} className={titling ? 'animate-pulse text-fg' : undefined} />
-            </button>
-          </Tooltip>
+          <div className="min-w-0">
+            <Breadcrumb session={session} project={project} projects={projects} chats={chats} showProject={!isMobile} onOpen={onOpen} onNewChat={onNewChat} />
+            {where && <p className="-mt-0.5 truncate px-1.5 text-caption text-muted">{where}</p>}
+          </div>
         )}
         {session.archivedAt && (
-          <Tooltip content="Unarchive thread">
+          <Tooltip content="Unarchive chat">
             <button
               type="button"
               onClick={() => onArchive(false)}
-              aria-label="Unarchive thread"
+              aria-label="Unarchive chat"
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-elev hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
             >
               <Archive size={15} />
             </button>
           </Tooltip>
         )}
+        {titling && <span role="status" className="shrink-0 text-caption text-dim">Writing a title…</span>}
         {session.container && <ContainerPill session={session} running={running} />}
       </div>
 
-      <div className="no-drag flex shrink-0 items-center gap-1.5">
-        {!isMobile ? (
-          <div className="inline-flex items-center gap-0.5 rounded-full border border-line bg-panel/85 p-[3px] backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)]">
-            {session.workspace && (
-              <Tooltip content={folderName ? `Open ${folderName} in Explorer` : 'Open in Explorer'}>
-                <button
-                  type="button"
-                  onClick={() => void attempt(() => api.app.openPath(session.workspace!))}
-                  aria-label="Open in Explorer"
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-dim transition-colors hover:bg-white/[0.07] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                >
-                  <FolderOpen size={15} />
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip content={panelOpen ? 'Toggle Overview tab' : 'Thread Overview'}>
-              <button
-                type="button"
-                onClick={onToggleOverview}
-                aria-label="Toggle thread overview"
-                aria-pressed={overviewControlActive}
-                className={clsx(
-                  'flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                  overviewControlActive ? 'bg-elev-2 text-fg' : 'text-dim hover:bg-white/[0.07] hover:text-fg'
-                )}
-              >
-                <ListBullets size={15} weight={overviewControlActive ? 'bold' : 'regular'} />
-              </button>
-            </Tooltip>
-            <Tooltip content={panelOpen ? 'Close sidebar (⌘⇧D)' : gitChanges > 0 ? `Open sidebar (${gitChanges} changed) (⌘⇧D)` : 'Open sidebar (⌘⇧D)'}>
-              <button
-                type="button"
-                onClick={onToggleSidebar}
-                aria-label={panelOpen ? 'Close sidebar' : 'Open sidebar'}
-                aria-pressed={panelOpen}
-                className={clsx(
-                  'relative flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                  panelOpen ? 'bg-elev-2 text-fg' : 'text-dim hover:bg-white/[0.07] hover:text-fg'
-                )}
-              >
-                <SidebarSimple size={15} weight={panelOpen ? 'fill' : 'regular'} className="-scale-x-100" />
-                {gitChanges > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />}
-              </button>
-            </Tooltip>
-            <ChatMenu
-              archived={!!session.archivedAt}
-              projects={projects}
-              projectId={session.projectId}
-              onRename={() => setRenamingTitle(true)}
-              onSetup={() => openSetupSection('knowledge')}
-              onMove={(p) => onUpdate({ projectId: p?.id ?? null, sortOrder: null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) })}
-              onArchive={onArchive}
-              onDelete={onDelete}
-            />
-          </div>
-        ) : (
-          <ChatMenu
-            archived={!!session.archivedAt}
-            projects={projects}
-            projectId={session.projectId}
-            onRename={() => setRenamingTitle(true)}
-            onSetup={() => openSetupSection('knowledge')}
-            onMove={(p) => onUpdate({ projectId: p?.id ?? null, sortOrder: null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) })}
-            onArchive={onArchive}
-            onDelete={onDelete}
-          />
-        )}
-        {!isMobile && (
-          <Tooltip content={zenMode ? 'Exit fullscreen' : 'Fullscreen'}>
-            <button
-              type="button"
-              onClick={onToggleZen}
-              aria-label="Fullscreen"
-              aria-pressed={zenMode}
-              className={clsx(
-                'flex h-8 w-8 items-center justify-center rounded-full border transition-colors backdrop-blur-md shadow-[0_6px_18px_-6px_rgb(0_0_0/0.5)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                zenMode ? 'border-line-strong bg-elev-2 text-fg' : 'border-line bg-panel/85 text-dim hover:border-line-strong hover:text-fg'
-              )}
-            >
-              {zenMode ? <ArrowsIn size={15} /> : <ArrowsOut size={15} />}
+      <div className="no-drag flex shrink-0 items-center gap-1">
+        {zenMode && !isMobile && (
+          <Tooltip content="Exit fullscreen">
+            <button type="button" onClick={onToggleZen} aria-label="Exit fullscreen" className={HEADER_BUTTON}>
+              <ArrowsIn size={16} />
             </button>
           </Tooltip>
         )}
-        {isMobile && (
-          <Tooltip content={panelOpen ? 'Close sidebar' : 'Open sidebar'}>
-            <motion.button
-              whileTap={{ scale: 0.88 }}
-              transition={SPRING_PRESS}
-              onClick={onToggleMobilePanel}
-              aria-pressed={panelOpen}
-              aria-label={panelOpen ? 'Close sidebar' : 'Open sidebar'}
-              className={clsx('flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-elev-2', panelOpen ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg')}
-            >
-              <SidebarSimple size={17} weight={panelOpen ? 'fill' : 'regular'} className="-scale-x-100" />
-            </motion.button>
+        {!isMobile && (
+          <Tooltip content={panelOpen ? `Close sidebar (${keys})` : gitChanges > 0 ? `Open sidebar (${gitChanges} changed) (${keys})` : `Open sidebar (${keys})`}>
+            <button type="button" onClick={onToggleSidebar} aria-label={panelOpen ? 'Close sidebar' : 'Open sidebar'} aria-pressed={panelOpen} className={clsx(HEADER_BUTTON, 'relative', panelOpen && 'bg-tint/[0.08] text-fg')}>
+              <SidebarSimple size={16} weight={panelOpen ? 'fill' : 'regular'} className="-scale-x-100" />
+              {gitChanges > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />}
+            </button>
           </Tooltip>
         )}
+        <HeaderMenu
+          session={session}
+          projects={projects}
+          fullscreen={zenMode}
+          overview={overviewControlActive}
+          actions={{
+            rename: () => setRenamingTitle(true),
+            retitle: () => !titling && onRetitle(),
+            move: (p) => onUpdate({ projectId: p?.id ?? null, sortOrder: null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) }),
+            archive: onArchive,
+            remove: onDelete,
+            overview: onToggleOverview,
+            fullscreen: onToggleZen,
+            panel: onToggleMobilePanel
+          }}
+        />
       </div>
     </header>
   )

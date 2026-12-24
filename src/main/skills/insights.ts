@@ -24,6 +24,21 @@ const RISKS: { kind: SkillSafetyFinding['kind']; re: RegExp; scripts?: boolean; 
 const STOP = new Set('this that with when from your have will them they then than what which into about such also uses using used user users skill skills these those their there where while more most must should would could each other only very just like make made does when'.split(' '))
 const words = (s: string) => new Set(s.toLowerCase().match(/[a-z][a-z-]{3,}/g)?.filter((w) => !STOP.has(w)) ?? [])
 
+export function scanSkillFiles(files: Map<string, string>): SkillSafetyFinding[] {
+  const out: SkillSafetyFinding[] = []
+  for (const [file, text] of files) {
+    const script = SCRIPT.test(file)
+    const doc = /\.md$/i.test(file)
+    text.split(/\r?\n/).forEach((line, i) => {
+      for (const r of RISKS) {
+        if ((r.scripts && !script) || (r.docs && !doc)) continue
+        if (r.re.test(line)) out.push({ kind: r.kind, file, line: i + 1, text: line.trim().slice(0, 160) })
+      }
+    })
+  }
+  return out.slice(0, 60)
+}
+
 export class SkillInsights {
   private runtimes = new Map<string, boolean>()
 
@@ -41,7 +56,7 @@ export class SkillInsights {
     return {
       usage: this.usage(name),
       checks: await this.checks(skill, files, overlaps),
-      safety: { findings: this.scan(files), ...this.review(name, files) },
+      safety: { findings: scanSkillFiles(files), ...this.review(name, files) },
       triggers: this.ctx.kv.get<SkillTrigger[]>(`skillTriggers:${name}`, []),
       lastTrigger: this.ctx.kv.get<SkillTriggerRun | null>(`skillTriggerRun:${name}`, null),
       overlaps
@@ -144,21 +159,6 @@ export class SkillInsights {
       }
     }
     return out
-  }
-
-  private scan(files: Map<string, string>): SkillSafetyFinding[] {
-    const out: SkillSafetyFinding[] = []
-    for (const [file, text] of files) {
-      const script = SCRIPT.test(file)
-      const doc = /\.md$/i.test(file)
-      text.split(/\r?\n/).forEach((line, i) => {
-        for (const r of RISKS) {
-          if ((r.scripts && !script) || (r.docs && !doc)) continue
-          if (r.re.test(line)) out.push({ kind: r.kind, file, line: i + 1, text: line.trim().slice(0, 160) })
-        }
-      })
-    }
-    return out.slice(0, 60)
   }
 
   private hash(files: Map<string, string>): string {

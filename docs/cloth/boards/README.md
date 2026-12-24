@@ -12,24 +12,22 @@ computer.
 
 ## The page
 
-- **Setup.** With no provider connected, the page is a four-step checklist (`pages/boards/Setup.tsx`), with a
-  preview of the board's agent beside it (click its face for another look): GitHub (the
-  `gh` CLI, signed in, or skipped), where tickets come from, the code folder, and **Cloth Agent**: the board's own
-  agent, which you name and give a look. Cloth Agent is a saved agent with memory on, write access, the shell,
-  web and knowledge; setup makes it the board's planner and implementer, and turns on pull requests when GitHub
-  is signed in and the folder is a git repository. "Use Cloth's built-in agents instead" skips it. Setup stays
-  open (`cloth.boards.setup` in local storage) until it's finished.
+- **Sample.** With no board, the page opens a sample (`shared/board-sample.ts`, `main/boards/sample.ts`,
+  `pages/boards/Sample.tsx`), marked as one. Its tickets can be handed over, answered, approved, sent back, added and
+  deleted. No agent runs and no file changes: working tickets move on a timer. It lives in `boards.sample` in `kv`,
+  apart from real boards. **Clear sample** removes it, and **Show the sample** brings it back. Anyone who has, or had,
+  a board never gets it: a closed Cloth board offers **Open my board**.
+- **Setup line** (`pages/boards/Setup.tsx`) at the bottom: GitHub (the `gh` CLI, optional), the code folder, the
+  agent's name, and Plane or Jira. **Use my folder** opens a Cloth board on the folder you pick. Naming the agent
+  makes a saved agent with memory, write access, the shell, web and knowledge, and makes it the board's planner and
+  implementer; it can turn on pull requests when GitHub is signed in and the folder is a git repository. Without it
+  the built-in agents work. On your own board the line stays until there is a folder and an agent, and can be hidden
+  once there is a folder (`cloth.boards.setup.hidden`).
 - **Empty board.** One action in the middle: Add a ticket.
-- **Gathered** (the default layout): tickets as cards gathered in the centre, spreading as more arrive.
-  **Columns** is the stage-by-stage alternative. The choice is kept in `cloth.boards.layout`.
-- **Holographic cards** (`pages/boards/HoloCard.tsx`, `.holo-*` in `styles.css`): on the gathered board each card
-  is full-art (`.holo-full`, `.foil-*`): the working agent's face (else the implementer's) fills a metallic card in
-  the state's colour, with the title and merge-confidence score on glass at the top and the state, agent, checks and
-  key at the bottom; a rainbow sheen and sparkles follow the pointer, with a slight tilt. Columns use the compact
-  card. The state (`cardState` in `shared/boards.ts`) is **To
-  do**, **Building**, **In review**, **Failing** or **Done**, from the agents' progress, else a linked PR. Cards
-  show the PR's checks, review and merge confidence, and the working agent's face. Past 300 cards (`LIVE_LIMIT`)
-  or with reduced motion, cards stay flat and still.
+- **Columns** (the default, `pages/boards/Columns.tsx`): **To do**, **Working**, **Needs you** and **Done**
+  (`boardColumn` in `shared/boards.ts`). Needs you holds every ticket that is waiting for an answer, stopped or
+  paused, and its card names what it needs (`askWord`). Done shows the latest 20 finished tickets (`overview().done`).
+- **List** shows key, stage, branch and status, with a stage filter. The choice is kept in `cloth.boards.view`.
 - **Ticket panel** (440 px), in tabs (arrow keys move between them):
   - **Overview:** the note, the goal, merge confidence (with "See what cost points"), and the agents' steps. A
     manual ticket shows its own controls here.
@@ -82,7 +80,7 @@ marked by where they came from.
 | `src/main/boards/details.ts` | Ticket details: what the tracker says, the gaps inferred (criteria, specs, files) |
 | `src/renderer/src/pages/Boards.tsx` | The board UI: gathered or column layout, the ticket panel, connect, project settings, "Open in chat" |
 | `src/renderer/src/pages/boards/` | `HoloCard` (the cards), `Details` (ticket details, linked PR, merge confidence), `Setup` (board setup and Cloth Agent) |
-| `src/renderer/src/lib/tickets.ts` | Ticket progress, shared with Spec → Ship |
+| `src/renderer/src/lib/tickets.ts` | Ticket progress, shared with Build mode |
 
 ## Storage (`kv`)
 
@@ -119,7 +117,7 @@ marked by where they came from.
 - `start()` syncs every 60 s (`SYNC_MS`), and also on demand.
 - `sync()` reads the selected project's tickets (`RawTicket`), PR states (`checkPrs`) and pipelines, and emits
   `boards`.
-- `overview()` returns columns and tickets for the UI.
+- `overview()` returns open tickets, the latest finished ones and the settings for the UI.
 - At most **2 tickets run at once** (`MAX_RUNNING`).
 
 ## The pipeline (`drive`)
@@ -183,7 +181,7 @@ The **reviewer**, also read-only, judges the requirements against the goal and t
 - **Failing checks:** `fix` downloads the failed jobs' logs (`checkLogs`, `cleanLog`), gives them to an
   implementer in the worktree to fix and push, up to `checkFixes` times; then it hands over to you.
 - `tryAutoMerge` merges when checks pass and the review approves (experimental).
-- A merged PR moves the ticket to the `merged` state, and it leaves the board.
+- A merged PR moves the ticket to the `merged` state, and it goes to Done.
 
 ### Controls
 
@@ -216,9 +214,9 @@ rename and delete projects.
   the project's context.
 - **Open in chat.** A ticket's "Open in chat" starts a chat in the linked project and leaves a prompt with the
   ticket (`lib/drafts.ts › leaveDraft`), which lands in the message box.
-- **Spec → Ship.** Spec → Ship workflows show their tickets' progress (`lib/tickets.ts`); see
+- **Build mode.** Build mode workflows show their tickets' progress (`lib/tickets.ts`); see
   [spec-to-ship](../spec-to-ship/README.md).
 
 ## Tests
 
-`boards`, `board-details` and `tickets` (all `tests/<name>.test.ts`), with stub trackers and git.
+`boards`, `board-details`, `board-sample` and `tickets` (all `tests/<name>.test.ts`), with stub trackers and git.

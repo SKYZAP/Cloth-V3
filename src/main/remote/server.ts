@@ -244,7 +244,7 @@ export class RemoteHost {
 
   private accept(ws: WebSocket, deviceId: string): void {
     const device = this.devices().find((d) => d.id === deviceId)
-    if (!device) return void ws.close(4401, 'This phone is not paired with this PC')
+    if (!device) return void ws.close(4401, 'This phone is not paired with this computer')
     const challenge = randomBytes(16)
     let channel: SecureChannel | null = null
     let client: Client | null = null

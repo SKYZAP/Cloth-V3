@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { commandRisk, commandRiskResolved, pathRisk, pathRiskResolved, RISK, type RiskContext } from '../src/main/agent/risk'
+import { commandRisk, commandRiskResolved, commandRisks, pathRisk, pathRiskResolved, RISK, type RiskContext } from '../src/main/agent/risk'
 
 const bash: RiskContext = { root: '/home/me/proj', shell: 'bash', platform: 'posix', home: '/home/me' }
 const ps: RiskContext = { root: 'C:\\Users\\me\\proj', shell: 'powershell', platform: 'win32', home: 'C:\\Users\\me' }
@@ -264,5 +264,66 @@ describe('risky paths', () => {
     expect(commandRisk('rm -rf link/cache', { root, shell })).toBeNull()
     expect(await commandRiskResolved(process.platform === 'win32' ? 'Remove-Item -Recurse link\\cache' : 'rm -rf link/cache', { root, shell })).toBe(RISK.deleteOutside)
     expect(await commandRiskResolved(process.platform === 'win32' ? 'Remove-Item -Recurse src\\cache' : 'rm -rf src/cache', { root, shell })).toBeNull()
+  })
+})
+
+describe('every risk in a command', () => {
+  const ids = (command: string, ctx = bash) => commandRisks(command, ctx).map((r) => r.id)
+  const CASES: [string, string[]][] = [
+    ['npm install left-pad && git push', ['install', 'push']],
+    ['git push; npm install left-pad', ['push', 'install']],
+    ['npm install left-pad || git push', ['install', 'push']],
+    ['npm install left-pad\ngit push', ['install', 'push']],
+    ['npm install left-pad & git push', ['install', 'push']],
+    ['(npm install left-pad; git push)', ['install', 'push']],
+    ['npm test && git push', ['push']],
+    ['git push && git push --tags', ['push']],
+    ['bash -c "npm install left-pad && git push"', ['install', 'push']],
+    ['echo $(git push)', ['push']],
+    ['echo "`git push`"', ['push']],
+    ['for f in a b; do git push; done', ['push']],
+    ['if true; then npm install left-pad; else git push; fi', ['install', 'push']],
+    ["echo 'git push && npm install left-pad'", []],
+    ['npm test', []]
+  ]
+  for (const [command, want] of CASES) it(`${JSON.stringify(command)} → ${want.join(', ') || 'none'}`, () => expect(ids(command).sort()).toEqual([...want].sort()))
+
+  it('sees both administrator rights and what they are used for', () => {
+    expect(ids('sudo rm -rf /')).toEqual(expect.arrayContaining(['elevated', 'delete-broad']))
+  })
+
+  it('names each risk plainly, with the part of the command it comes from', () => {
+    const [install, push] = commandRisks('npm install left-pad && git push origin main', bash)
+    expect(install).toMatchObject({ title: 'Installs packages', commands: ['npm install left-pad'] })
+    expect(push).toMatchObject({ title: 'Publishes your commits', commands: ['git push origin main'], serious: true })
+    expect(push.detail).toContain('Undo in Cloth won’t reverse this')
+  })
+
+  it('keeps the old single text: the first risk', () => {
+    expect(commandRisk('npm install left-pad && git push', bash)).toBe(RISK.install)
+  })
+})
+
+describe('publishing and changing what others see', () => {
+  const ASKS: [string, string][] = [
+    ...['npm publish', 'npm publish --access public', 'npm pub', 'npm --workspace a publish', 'npm -w a publish', 'pnpm publish', 'pnpm -r publish --no-git-checks', 'pnpm --filter x publish', 'yarn publish', 'yarn npm publish', 'yarn workspace a npm publish', 'yarn workspaces foreach -A npm publish', 'yarn publish --dry-run', 'bun publish', 'npx npm publish', 'npx -y npm publish', 'npm exec -- npm publish', 'pnpm dlx npm publish', 'npm publish --dry-run=false', 'npm publish --dry-run false', 'npm publish --no-dry-run', 'npm publish --dry-run --no-dry-run', 'npm publish --tag --dry-run', 'npm publish -- --dry-run', 'npm publish $FLAGS', 'cargo publish', 'cargo +nightly publish', 'twine upload dist/*', 'python -m twine upload dist/*', 'gem push a.gem', 'uv publish', 'poetry publish --build', 'CI=1 npm publish', 'env CI=1 npm publish', 'bash -c "npm publish"', 'echo $(npm publish)'].map((c): [string, string] => [c, 'publish']),
+    ...['npm unpublish a@1.0.0', 'npm unp a', 'npm deprecate a "old"', 'npm deprecate a "old" --dry-run', 'pnpm deprecate a x', 'npm dist-tag add a@1 latest', 'npm owner add me a', 'cargo yank --version 1.0.0', 'gem yank a -v 1'].map((c): [string, string] => [c, 'publish-change']),
+    ...['docker push me/app', 'podman push me/app', 'docker image push me/app', 'docker --context x push me/app', 'docker compose push', 'docker compose -f a.yml push', 'docker-compose push', 'docker manifest push me/app', 'docker buildx build --push -t me/app .', 'docker build -o type=registry .'].map((c): [string, string] => [c, 'publish-image']),
+    ...['pr create --fill', 'pr new', 'pr merge 1 --squash', 'pr close 1', 'pr comment 1 -b hi', 'pr review 1 --approve', 'pr edit 1', 'pr ready', 'pr create --dry-run', 'pr create --body --help', '-R o/r pr create', 'pr -R o/r create', 'pr --repo=o/r create', 'release create v1', 'release upload v1 a.zip', 'release delete v1', 'issue create -t a', 'issue comment 1 -b view', 'issue close 1', 'repo create a', 'repo delete a --yes', 'repo edit --visibility public', 'repo fork', 'repo deploy-key add k.pub', 'workflow run ci.yml', 'run rerun 1', 'run cancel 1', 'secret set A', 'variable set A', 'label create a', 'gist create a.txt',
+      'api -X POST repos/o/r/issues', 'api -XDELETE repos/o/r', 'api -X=PATCH x', 'api --method PUT x', 'api --method=put x', 'api -iXPOST x', 'api x -f a=b', 'api x -Fa=b', 'api x --field a=b', 'api x --raw-field=a=b', 'api x --input b.json', 'api -X $M x', 'api -X GET -X POST x', 'api x -f a=b -H -X GET', 'api graphql -f query=x'].map((c): [string, string] => [`gh ${c}`, 'github'])
+  ]
+  for (const [command, id] of ASKS) it(`asks: ${command}`, () => expect(commandRisks(command, bash).map((r) => r.id)).toContain(id))
+
+  const QUIET = [
+    'npm publish --dry-run', 'npm publish --dry-run=true', 'npm --dry-run publish', 'npm publish --access public --dry-run', 'npm publish --json --dry-run', 'npm publish --tag=next --dry-run', 'npm unpublish a --dry-run', 'pnpm publish --dry-run', 'bun publish --dry-run', 'cargo publish --dry-run', 'cargo publish -n', 'uv publish --dry-run', 'npm pack', 'npm view a', 'npm dist-tag ls a', 'npm owner ls a', 'npm run publish-docs', 'npm test publish', 'cargo build', 'twine check dist/*', 'gem list',
+    'docker build -t a .', 'docker pull a', 'docker images', 'docker run a push', 'docker compose up', 'docker build --push=false .', 'podman ps',
+    'gh', 'gh pr', 'gh pr view 1', 'gh pr view 1 --comments', 'gh pr list', 'gh -R o/r pr list', 'gh pr -R o/r list', 'gh pr status', 'gh pr diff 1', 'gh pr checks 1 --watch', 'gh pr checkout 1', 'gh pr create --help', 'gh issue list --search "create"', 'gh issue view 1', 'gh release list', 'gh release view v1', 'gh release download v1', 'gh repo view', 'gh repo clone o/r', 'gh repo deploy-key list', 'gh workflow list', 'gh workflow view ci.yml', 'gh run list', 'gh run view 1 --log', 'gh run watch 1', 'gh secret list', 'gh auth status', 'gh search issues create', 'gh api repos/o/r/pulls', 'gh api -X GET search/issues -f q=x', 'gh api --method=GET x -F a=b', 'gh api x -H "X-Method: POST"', 'gh api x --jq ".f"', 'gh api x --paginate',
+    "echo 'npm publish'", "git commit -m 'gh pr create'"
+  ]
+  for (const command of QUIET) it(`does not ask: ${command}`, () => expect(commandRisks(command, bash)).toEqual([]))
+
+  it('names them plainly, on PowerShell too', () => {
+    expect(commandRisks('npm publish; docker push a; gh pr create', bash).map((r) => r.title)).toEqual(['Publishes a package', 'Publishes a container image', 'Changes something on GitHub'])
+    expect(commandRisks('npm.cmd publish; gh.exe pr merge 1', ps).map((r) => r.id)).toEqual(['publish', 'github'])
   })
 })

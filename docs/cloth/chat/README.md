@@ -10,7 +10,7 @@ What the agent can *do* inside a turn is covered elsewhere:
 - tools: [agent-runtime](../agent-runtime/README.md);
 - permissions: [permissions-and-safety](../permissions-and-safety/README.md);
 - subagents: [agents-and-subagents](../agents-and-subagents/README.md);
-- Spec → Ship and OpenSpec: [spec-to-ship](../spec-to-ship/README.md).
+- Build mode and OpenSpec: [spec-to-ship](../spec-to-ship/README.md).
 
 ## Code map
 
@@ -70,7 +70,7 @@ view each time it's needed.
   `mcpServers` (null = every switched-on server) and `disabledTools`.
 - **Identity:** `agentId` (set up from a saved agent), `systemPrompt` (the chat's own instructions), `origin`
   (made by an automation), and `titleSource`/`titleTurns`.
-- **Lifecycle:** `archivedAt`, `pinnedAt`, `sortOrder`, `workflow` (Spec → Ship) and `openspec` (OpenSpec mode).
+- **Lifecycle:** `archivedAt`, `pinnedAt`, `sortOrder`, `workflow` (Build mode) and `openspec` (OpenSpec mode).
 
 ### UI messages
 
@@ -195,7 +195,7 @@ sequenceDiagram
    **system sections** are appended as `SystemMessage`s, each only when its text differs from what the agent was
    last told:
    - `permissions`: the permission mode, phrased for this folder or container;
-   - the Spec → Ship stage;
+   - the Build mode stage;
    - the OpenSpec step.
 
    This keeps the cached prompt prefix stable, and tells the model about a mode change mid-conversation without
@@ -224,13 +224,29 @@ sequenceDiagram
     - for an `openai-compatible` provider (LM Studio and similar), re-read the model's real context size, since
       it's only known once the model has loaded;
     - return unread nudges to the queue;
-    - emit `end` with any error.
+    - emit `end`. An error the transcript already shows is only marked `failed: true`, so it is reported once.
 11. **After the run:**
-    - Spec → Ship auto-advance, workflow clean-up and the final commit (see [spec-to-ship](../spec-to-ship/README.md));
+    - Build mode auto-advance, workflow clean-up and the final commit (see [spec-to-ship](../spec-to-ship/README.md));
     - a `report` event, which becomes a desktop notification when Cloth isn't in front;
     - `retitle`.
 
 Usage made by the run is attributed with `usage.run({source: 'chat', ref: id})`.
+
+### When the model fails or is stuck
+
+- **Failed.** The reply keeps the raw error. `FailureCard.tsx` shows it in plain words with the fix as the main button
+  (`shared/model-failure.ts › modelFailure`): start Lemonade and carry on, open Models, use another model, or try again. The raw
+  text is behind Technical details. A model whose server was never started fails the same way, with the message kept.
+- **Stuck** (`agent/stuck.ts › StuckWatch`), for models on this computer or network only: the same step failed 3 times, 3 steps
+  failed in a row, the same step gave the same result 3 times in a row, or the reply stayed empty after its retry. What the
+  person denied doesn't count, nor does waiting on a command.
+- **Offer** (`agent/stronger.ts › StrongerOffers`, `StuckCard.tsx`): names a stronger model the user already has (heavy tier,
+  careful tier, default, starred, other cloud models, then larger local ones; none means no offer) and shows the exact text:
+  the last message, the last error and up to 4 files touched. Files that look secret (`.env`, keys) are left out, and
+  so are the files of container chats. Nothing is sent until **Send this once**, which stops the run, asks that model one time and sends its advice
+  to the chat. The chat keeps its own model. The offer goes away when the model succeeds, on a new message, or on
+  **Keep trying here**.
+- Events: `stuck` with the offer or null. API: `chat.stuckOffer`, `askStronger`, `dismissStuck`.
 
 ### Stop, rewind, resend
 
@@ -250,7 +266,7 @@ A message written while the chat is working can go two ways:
 | Composer action | What happens | Where it lives |
 |---|---|---|
 | **Enter** (nudge) | `chat.nudge(id, input)`. Held in main and handed to the agent at the next `turn_end` with `agent.steer()` (`steeringMode = 'all'`). The agent reads it before its next model call and carries on | Main process, `HeldNudge[]`; `nudges` events keep the UI in step |
-| **Send after reply** | `enqueue(sessionId, m)` in `lib/queue.ts`. Sent as a normal message once the chat is free (`drain`) | Renderer zustand store, not saved across restarts |
+| **Send when done** | `enqueue(sessionId, m)` in `lib/queue.ts`. Sent as a normal message once the chat is free (`drain`) | Renderer zustand store, not saved across restarts |
 
 How a nudge travels:
 - One written while the run is still preparing is delivered together with the first message.
@@ -410,15 +426,33 @@ The **menu key** and **Shift+F10** open it from the keyboard.
 - **Project:** picking one opens its newest chat, or creates one if it has none.
 - **Chat:** Recent and Archived tabs, plus "New chat in …". **Ctrl+P** toggles it.
 
-The ··· menu has Rename, which turns the title into a text box; plus move, archive and delete.
+Chats with no project show "Chats" as the first part.
 
-On the right of the top bar (desktop):
-- **Open in Explorer** (folder icon) opens the chat's folder in the system file manager (`app.openPath`).
-- **Overview** toggles the thread overview. Its Background Tasks list counts the chat's tool calls, except
-  `todo_write` and MCP tools (`mcp__…`), which aren't background work (`backgroundTasks` in `lib/activity.ts`).
-  Its extensions section ends with a **Setup** button that opens the Setup tab.
-- **Open sidebar / Close sidebar** (⌘⇧D) shows or hides the side panel.
-- **Fullscreen** hides the app sidebar and the side panel so only the chat shows; pressed again it brings them back.
+On a phone the header shows the chat's name with where it works under it, such as "cloth-site on your Mac", and the ··· menu
+opens the side panel (Files, changes and more).
+
+On the right (desktop), **Open sidebar / Close sidebar** (⌘⇧D) shows or hides the side panel. The **··· menu**
+(`HeaderMenu.tsx`) has the rest:
+- Rename, which turns the title into a text box; Write a new title with AI, for a title Cloth or you wrote before;
+- Move to project; Chat setup, which opens the Setup tab; Archive or Unarchive; Delete;
+- **Show overview** (desktop) toggles the chat overview. Its Background Tasks list counts the chat's tool calls,
+  except `todo_write` and MCP tools (`mcp__…`), which aren't background work (`backgroundTasks` in
+  `lib/activity.ts`). Its extensions section ends with a **Setup** button that opens the Setup tab;
+- **Fullscreen** (desktop) hides the app sidebar and the side panel so only the chat shows. The header then has an Exit
+  fullscreen button;
+- **Open folder** (desktop) opens the chat's folder in the system file manager (`app.openPath`).
+
+## The new-chat screen (renderer)
+
+An empty chat (`NewChat.tsx`) asks "What would you like done?" with four starting points. On the desktop, Chat opens on
+it when no chat is open.
+- **Ask about a folder** and **Fix or build something** use the chat's folder, or ask for one and set it, then put a
+  first message in the box to finish or send.
+- **Write from my files** picks files, attaches them and drafts the request.
+- **Do something regularly** opens a new automation.
+
+It works before a model is set up: the message can be written, and a notice offers **Set up a model**, or a model picker
+when there are models but no default. A chat made before there was a default model takes the default once there is one.
 
 ## The transcript and composer (renderer)
 
@@ -477,7 +511,12 @@ The copy button and Ctrl+C on a selection both write Markdown as `text/plain` an
 
 ### The message box
 
-- `/` opens the skill picker (`slash.tsx`) and `@` opens the agent picker.
+- `/` opens one menu in three groups (`shared/slash.ts`): ways to work (`/plan`, `/openspec`, `/squads`), this chat
+  (`/undo`, `/compact`, `/fork`…) and skills. `@` opens the agent and file picker.
+- `/openspec` and `/squads` show as a chip in the box; its × leaves that way of working. A message that starts with
+  `/plan` or `/openspec` switches first, then sends the rest.
+- **Enter** sends. While Cloth works it adds a message Cloth reads after the current step; while Cloth waits for an
+  answer or an approval it answers that. **Alt+Enter** or **Send when done** queues it. The placeholder says which.
 - Skills and agents named inline are highlighted.
 - Unsent text is saved per chat in `localStorage 'cloth.unsent.<id>'`: 300 ms after typing stops, when leaving
   the chat, and on window unload. It's restored when the chat opens and cleared when the message is sent or the
@@ -486,10 +525,41 @@ The copy button and Ctrl+C on a selection both write Markdown as `text/plain` an
 
 ### Composer bar
 
-`ComposerBar.tsx`: Attach (straight to the picker, no menu; knowledge, skills and tools are set in the Setup tab),
-folder, mode (Chat / Spec → Ship / OpenSpec), permission mode, and the model and effort picker. Changing the model
-applies straight away; the context meter updates when the provider answers. The folder pop-up picks the folder and
-where the chat runs; code intelligence is switched in the Setup tab.
+`ComposerBar.tsx`: **+** (files and images, folder, skills and commands, agents), **Mode** (Chat, Plan, Build),
+**Permissions** (Manual or Auto, and the Private chat switch), the context ring, and one button that says **Send**, or
+**Stop** while Cloth works. Knowledge, skills and tools are set in the Setup tab. On a narrow box the icons and the
+context number go, never the names.
+
+The quiet line under the box (`QuietLine.tsx`) has the folder with its branch, worktree or "in container", and the
+model with its reasoning level. The folder menu's **Run in** picks this computer, a worktree or a container, and offers
+to set up a container runtime when none is there. Changing the model applies straight away; the context ring updates
+when the provider answers.
+
+### The strip and its light
+
+The strip above the box (`Strip.tsx`, worked out by the pure `buildStrip` in `lib/strip.ts`) says one thing at a time,
+in this order: an approval or question, the running step or task list, a plan or stage waiting for the user, changes
+waiting in a container, how the last run ended, Ready. Its arrow opens the details (`WorkBarBody`: tasks, agents,
+stages, cost; or the OpenSpec steps).
+
+A light runs round the strip and the box (`Pulse.tsx`): blue while working, amber while waiting for the user, one green
+pass when done, none when idle. It stops while the window is hidden, and is a plain coloured border with reduced motion.
+
+A plan waiting for approval takes the strip's place (`PlanPopup.tsx`); see
+[permissions-and-safety](../permissions-and-safety/README.md).
+
+### Private chat
+
+`privateChat` on a session keeps it on this computer (`src/main/agent/private-chat.ts`). In every run, and in every job
+the chat starts:
+- only models at a local address are used, for replies, titles, side questions and summaries; another model is refused
+  with a plain message. Models a local server relays to a cloud (`…:cloud`, `…-cloud`) count as not local;
+- web tools, custom tools, connected apps, image generation and computer use are off;
+- knowledge collections searched through a hosted embedding model are left out;
+- a stronger hosted model isn't offered.
+
+It belongs to that chat and isn't shared with others; a fork keeps it. Commands the agent runs in the folder can still
+use the network: Permissions decides those.
 
 ## API surface (`chat.*`)
 
@@ -507,12 +577,12 @@ Events go out on `chat`, with the `ChatEvent` union: `start`, `message`, `end`, 
 
 ## Tests
 
-`chat-archive`, `chat-order`, `chat-picks`, `chat-shared-setup`, `chat-titles`, `chat-cost`, `auto-compaction`, `context-limit`, `cut-off-reply`, `strip-tool-results`, `nudge`, `send-ready`, `reply-speed` and `attachments` (all `tests/<name>.test.ts`). They drive `ChatService` with stubbed providers, or `scripts/mock-llm.mjs`.
+`chat-strip`, `private-chat`, `chat-archive`, `chat-order`, `chat-picks`, `chat-shared-setup`, `chat-titles`, `chat-cost`, `auto-compaction`, `context-limit`, `cut-off-reply`, `strip-tool-results`, `nudge`, `send-ready`, `reply-speed` and `attachments` (all `tests/<name>.test.ts`). They drive `ChatService` with stubbed providers, or `scripts/mock-llm.mjs`.
 
 ## Known gaps
 
-- The send-after-reply queue lives in the renderer and is lost on restart. Nudges are lost too if the app quits
+- The send-when-done queue lives in the renderer and is lost on restart. Nudges are lost too if the app quits
   mid-run.
-- `update()`'s explicit field list is easy to forget when adding a config field.
+- `configOf`'s explicit field list (`session-config.ts`) is easy to forget when adding a config field.
 - The 32,768-token fallback window can trigger early compaction on models whose window the provider doesn't
   report. Setting a context limit on the chat fixes it.

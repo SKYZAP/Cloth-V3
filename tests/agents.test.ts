@@ -5,7 +5,10 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ToolTrace } from '../src/shared/types'
-import { makeServices } from './helpers'
+import { openDb } from '../src/main/core/db'
+import { plainSecrets } from '../src/main/core/context'
+import { createServices } from '../src/main/services'
+import { REPO, makeServices } from './helpers'
 import { weekDayStarts } from '../src/main/agent/agents'
 import { wait } from '@shared/time'
 
@@ -16,6 +19,16 @@ afterEach(() => {
 })
 
 const systemText = (ctx: TranscriptContext) => JSON.stringify(ctx.messages.filter((m) => (m.role as string) === 'system'))
+
+function oldInstall(rows: { id: string; name: string; builtin: string | null; config: object }[]) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'cloth-old-'))
+  const dbFile = join(dataDir, 'cloth.db')
+  const db = openDb(dbFile)
+  const insert = db.prepare('INSERT INTO agents (id, name, builtin, config, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)')
+  for (const r of rows) insert.run(r.id, r.name, r.builtin, JSON.stringify(r.config))
+  db.close()
+  return { services: createServices({ dataDir, dbFile, secrets: plainSecrets, emit: () => undefined, sidecarsDir: join(REPO, 'sidecars'), examplesDir: join(REPO, 'resources', 'examples') }) }
+}
 
 describe('agents', () => {
   it('starts with three built-in agents, which can be edited but not deleted', () => {
@@ -31,10 +44,10 @@ describe('agents', () => {
   })
 
   it('keeps old Scout and Worker rows out of every list and lookup, moving their instructions to Settings → Subagents once', () => {
-    const { services } = makeServices()
-    const insert = services.ctx.db.prepare('INSERT INTO agents (id, name, builtin, config, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)')
-    insert.run('agt_scout', 'Scout', 'scout', JSON.stringify({ instructions: 'Cite files as path:line.', fileAccess: 'read' }))
-    insert.run('agt_worker', 'Worker', 'worker', JSON.stringify({ instructions: 'Keep diffs small.', fileAccess: 'write' }))
+    const { services } = oldInstall([
+      { id: 'agt_scout', name: 'Scout', builtin: 'scout', config: { instructions: 'Cite files as path:line.', fileAccess: 'read' } },
+      { id: 'agt_worker', name: 'Worker', builtin: 'worker', config: { instructions: 'Keep diffs small.', fileAccess: 'write' } }
+    ])
     const list = services.agents.list()
     expect(list.map((a) => a.name)).not.toContain('Scout')
     expect(list.map((a) => a.name)).not.toContain('Worker')
@@ -58,8 +71,7 @@ describe('agents', () => {
   })
 
   it('turns an agent the user already named Researcher into the built-in, keeping its setup', () => {
-    const { services } = makeServices()
-    services.ctx.db.prepare("INSERT INTO agents (id, name, builtin, config, created_at, updated_at) VALUES ('agt_mine', 'researcher', NULL, ?, 1, 1)").run(JSON.stringify({ purpose: 'Mine', instructions: 'MY-NOTES', asChat: true, asSubagent: false, fileAccess: 'write' }))
+    const { services } = oldInstall([{ id: 'agt_mine', name: 'researcher', builtin: null, config: { purpose: 'Mine', instructions: 'MY-NOTES', asChat: true, asSubagent: false, fileAccess: 'write' } }])
     const list = services.agents.list()
     expect(list.filter((a) => a.name === 'Researcher')).toHaveLength(1)
     const r = services.agents.builtin('researcher')

@@ -1,45 +1,58 @@
-import { warned } from '@shared/failures'
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, Paperclip } from '@phosphor-icons/react'
-import type { Agent, ApprovalDecision, ChatSession, WorkspaceFile, Project, ContextUsage, PendingApproval, PendingQuestion, Skill, UiMessage } from '@shared/types'
+import type { ApprovalDecision, ChatSession, PendingApproval, Project, UiMessage, WorkspaceFile } from '@shared/types'
+import { warned } from '@shared/failures'
+import { leadingWay, SLASH_COMMANDS, type SlashName } from '@shared/slash'
 import { api, useEvent } from '@/lib/api'
-import { lruSet } from '@/lib/cache'
-import { attempt, useApp } from '@/lib/store'
-import { openSwatchInPanel } from '@/lib/swatchNav'
-import { resolveOverviewToggle, resolveOverviewUnpin, resolveSidebarToggle, useDiffComment, useHarness } from '@/lib/harness'
+import { useChatFeed } from '@/lib/chatFeed'
+import { useContainerChanges } from '@/lib/containerInfo'
+import { copyMarkdown, copySelection, joinText } from '@/lib/copy'
 import { useSessionGitInfo } from '@/lib/gitInfo'
-import { loadUnsent, loadUnsentFiles, saveUnsentFiles, takeDraft, useUnsentDraftSync } from '@/lib/drafts'
-import { useThreads } from '@/lib/threads'
-import { copyMarkdown, copySelection, joinText, markdownFromPaste } from '@/lib/copy'
-import { confirmAction } from '@/components/ui'
-import { WorkBar } from '@/components/WorkBar'
-import { buildWorkBar } from '@/lib/workbar'
-import { stageRecords } from '@/lib/stages'
+import { useDiffComment } from '@/lib/harness'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
+import { accessLevel, accessOf, cyclesPermission } from '@/lib/permissions'
+import { openPlanOf } from '@/lib/plan'
 import { isMobile } from '@/lib/platform'
-import { MAX_ATTACHMENTS, PendingAttachments, pickFiles, readAttachments, restorePending, type Pending } from './Attachments'
-import { SidePanel, usePanelState } from './SidePanel'
-import { SideChat } from './SideChat'
-import { ThreadHeader } from './ThreadHeader'
-import { ComposerHeader } from './ComposerHeader'
-import { FileLinks } from '@/components/FileLink'
-import { ChatBackdrop } from '@/components/ChatBackdrop'
-import { showTab, shownTabs } from '@shared/panel-stack'
-import { ComposerBar } from './ComposerBar'
-import { OpenSpecBar } from './OpenSpec'
-import { squadHint, useSquadRoom } from './SquadRoom'
-import { openSpecDocs } from './setupNav'
-import { docsVersion, ticketProgress } from '@/lib/tickets'
-import { cyclesPermission, nextModePatch } from '@/lib/permissions'
 import { drain, enqueue, promote, requeue, setNudges, unqueue, useQueue, type QueuedMessage } from '@/lib/queue'
-import { agentSlug, invokedSkills, mentionAt, mentionedAgents, SkillText, slashAt, unknownSkills } from './slash'
-import { chatMessagesCache, chatUsageCache, specWaiting } from './state'
-import { type BuiltinSlash, type SlashItem, type MentionItem, SlashMenu, AgentMenu } from './Menus'
-import { SendButton, NO_QUEUE, NO_NUDGES, NudgeList, QueuedList } from './SendControls'
+import { stageRecords } from '@/lib/stages'
+import { useStickyScroll } from '@/lib/stickyScroll'
+import { attempt, useApp } from '@/lib/store'
+import { buildStrip, placeholderFor, traces, waitingGate, type StripAction } from '@/lib/strip'
+import { openSwatchInPanel } from '@/lib/swatchNav'
+import { useThreads } from '@/lib/threads'
+import { docsVersion, ticketProgress } from '@/lib/tickets'
+import { useElementHeight } from '@/lib/visibility'
+import { buildWorkBar } from '@/lib/workbar'
+import { ChatBackdrop } from '@/components/ChatBackdrop'
+import { FileLinks } from '@/components/FileLink'
+import { liveStep } from '@/components/ToolTrace'
+import { confirmAction } from '@/components/ui'
+import { WorkBarBody } from '@/components/WorkBar'
+import { Composer } from './Composer'
+import { ComposerBar } from './ComposerBar'
+import { ContainerSheet } from './ContainerChanges'
+import { OpenSpecDetails } from './OpenSpec'
+import { PlanPopup } from './PlanPopup'
+import { QuietLine } from './QuietLine'
+import { NO_NUDGES, NO_QUEUE } from './SendControls'
+import { openSpecDocs } from './setupNav'
+import { SideChat } from './SideChat'
+import { SidePanel } from './SidePanel'
+import { squadHint, useSquadRoom } from './SquadRoom'
+import { Strip } from './Strip'
+import { ThreadHeader } from './ThreadHeader'
 import { TranscriptLog } from './TranscriptLog'
+import { useChatPanel } from './useChatPanel'
+import { useDraft } from './useDraft'
+import { useModes } from './useModes'
+import { useSuggest, type RunnableCommand } from './useSuggest'
 
 const ThreadOverview = lazy(() => import('./ThreadOverview').then((m) => ({ default: m.ThreadOverview })))
+const SquadsModal = lazy(() => import('../agents/Squads').then((m) => ({ default: m.SquadsModal })))
+
+const LOG_SPACE = isMobile ? 190 : 250
 
 export function ChatView({
   session,
@@ -66,1215 +79,614 @@ export function ChatView({
   onNewChat(projectId: string | null): void
   onFork(session: ChatSession): void
 }) {
-  const overviewOpen = useHarness((s) => s.overviewOpen)
-  const setOverviewOpen = useHarness((s) => s.setOverviewOpen)
-  const zenMode = useHarness((s) => s.zenMode)
-  const setZenMode = useHarness((s) => s.setZenMode)
-  const gitInfo = useSessionGitInfo(session)
-  const titleInput = useRef<HTMLInputElement>(null)
-  const [renamingTitle, setRenamingTitle] = useState(false)
-  useEffect(() => setRenamingTitle(false), [session.id])
-  const cachedMsgs = chatMessagesCache.get(session.id)
-  const [messages, setMessages] = useState<UiMessage[]>(() => cachedMsgs ?? [])
-  const msgsSynced = useRef(cachedMsgs !== undefined)
-  const setDraftPresent = useThreads((s) => s.setDraftPresent)
+  const id = session.id
+  const git = useSessionGitInfo(session)
+  const feed = useChatFeed(session, running)
+  const { messages, setMessages, approvals, questions } = feed
+  const scroll = useStickyScroll(id, messages, running, feed.initialIds)
+  const box = useDraft(session)
+  const side = useChatPanel()
   const markKept = useThreads((s) => s.markKept)
-  const [attachments, setAttachments] = useState<Pending[]>([])
-  const [draft, setDraft] = useState(() => loadUnsent(session.id))
-  useEffect(() => {
-    const text = takeDraft(session.id)
-    if (text) setDraft(text)
-  }, [session.id])
-  useUnsentDraftSync(session.id, draft, attachments.length > 0, setDraftPresent)
-  const [approvals, setApprovals] = useState<PendingApproval[]>([])
-  const [questions, setQuestions] = useState<PendingQuestion[]>([])
-  const [workOpen, setWorkOpen] = useState(false)
-  const [usage, setUsage] = useState<ContextUsage | null>(() => chatUsageCache.get(session.id) ?? null)
-  const [compacting, setCompacting] = useState(false)
-  const [showArchived, setShowArchived] = useState(false)
-  const [skills, setSkills] = useState<Skill[]>([])
-  const [slash, setSlash] = useState<{ query: string; start: number; end: number } | null>(null)
-  const [slashIndex, setSlashIndex] = useState(0)
-  const [savedAgents, setSavedAgents] = useState<Agent[]>([])
-  const [mention, setMention] = useState<{ query: string; start: number; end: number } | null>(null)
-  const [mentionIndex, setMentionIndex] = useState(0)
-  const [mentionFiles, setMentionFiles] = useState<string[]>([])
-  const [altVersions, setAltVersions] = useState<Record<string, { versions: UiMessage[]; index: number }>>({})
-  const pendingRegenUser = useRef<string | null>(null)
-  const lastEscRef = useRef(0)
-  const reconnectTick = useApp((s) => s.reconnectTick)
-  const filesLoaded = useRef(false)
-  useEffect(() => {
-    let cancelled = false
-    filesLoaded.current = false
-    void loadUnsentFiles(session.id).then((files) => {
-      if (cancelled) return
-      if (files.length) setAttachments((cur) => [...files.map(restorePending), ...cur])
-      filesLoaded.current = true
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [session.id])
-  useEffect(() => {
-    if (filesLoaded.current) void saveUnsentFiles(session.id, attachments)
-  }, [attachments, session.id])
-  const [dragging, setDragging] = useState(false)
-  const [hint, setHint] = useState<string | null>(null)
-  const queued = useQueue((s) => s.bySession[session.id]) ?? NO_QUEUE
-  useEffect(() => {
-    if (!running) void drain(session.id)
-  }, [running, session.id])
-  const nudges = useQueue((s) => s.nudges[session.id]) ?? NO_NUDGES
-  useEffect(() => {
-    void api.chat.nudges(session.id).then((p) => setNudges(session.id, p), () => undefined)
-  }, [session.id])
-  const nudge = (m: Omit<QueuedMessage, 'id'>) =>
-    void api.chat.nudge(session.id, m).catch((e: unknown) => {
-      requeue(session.id, [m])
-      const msg = e instanceof Error ? e.message : String(e)
-      if (!/isn't running/i.test(msg)) useApp.getState().toast(`Couldn’t nudge, so it was queued: ${msg}`, 'error')
-      else void drain(session.id)
-    })
-  const sendNow = (m: QueuedMessage) => {
-    if (!running) {
-      promote(session.id, m.id)
-      return void drain(session.id)
-    }
-    unqueue(session.id, m.id)
-    nudge(m)
-  }
-  const editQueued = (m: QueuedMessage) => {
-    unqueue(session.id, m.id)
-    setDraft((d) => (d.trim() ? `${d}\n${m.text}` : m.text))
-    textarea.current?.focus()
-  }
-  const [specArmed, setSpecArmedState] = useState(() => specWaiting.has(session.id))
-  const setSpecArmed = (on: boolean) => {
-    if (on) specWaiting.add(session.id)
-    else specWaiting.delete(session.id)
-    setSpecArmedState(on)
-  }
-  const flowRunning = !!session.workflow && session.workflow.stage !== 'done'
-  if (specArmed && flowRunning) setSpecArmed(false)
-  const fileInput = useRef<HTMLInputElement>(null)
   const collections = useApp((s) => s.collections)
   const providers = useApp((s) => s.providers)
-  const scroller = useRef<HTMLDivElement>(null)
-  const textarea = useRef<HTMLTextAreaElement>(null)
-  const mirror = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const lastTop = useRef(0)
-  const [away, setAway] = useState(false)
-  const [unseen, setUnseen] = useState(false)
-  const initialIds = useRef<Set<string> | null>(cachedMsgs ? new Set(cachedMsgs.map((m) => m.id)) : null)
-
-  useEffect(() => void api.skills.list().then(setSkills).catch(warned('listing skills')), [])
-  const [agent, setAgent] = useState<Agent | null>(null)
-  useEffect(() => {
-    if (!session.agentId) return setAgent(null)
-    void api.agents.list().then((list) => setAgent(list.find((a) => a.id === session.agentId) ?? null), () => undefined)
-  }, [session.agentId])
-  const loadAgents = () => void api.agents.list().then(setSavedAgents, () => undefined)
-  useEffect(loadAgents, [])
-  useEvent('agents', (e) => e.type === 'changed' && loadAgents())
-
-  const pendingMsgs = useRef(new Map<string, UiMessage>())
-  const msgRaf = useRef(0)
-  const cancelPendingMsgs = () => {
-    if (msgRaf.current) {
-      cancelAnimationFrame(msgRaf.current)
-      msgRaf.current = 0
-    }
-    pendingMsgs.current.clear()
-  }
-  const flushPendingMsgs = () => {
-    msgRaf.current = 0
-    if (!pendingMsgs.current.size) return
-    const batch = new Map(pendingMsgs.current)
-    pendingMsgs.current.clear()
-    setMessages((ms) => {
-      const next = ms.slice()
-      for (const msg of batch.values()) {
-        const i = next.findIndex((m) => m.id === msg.id)
-        if (i < 0) next.push(msg)
-        else next[i] = msg
-      }
-      return next
-    })
-  }
-
-  useEffect(() => {
-    if (msgsSynced.current) lruSet(chatMessagesCache, session.id, messages, 30)
-  }, [session.id, messages])
-
-  useEffect(() => {
-    cancelPendingMsgs()
-    let live = true
-    void api.chat.messages(session.id).then((ms) => {
-      if (!live) return
-      msgsSynced.current = true
-      lruSet(chatMessagesCache, session.id, ms, 30)
-      initialIds.current = new Set(ms.map((m) => m.id))
-      setMessages(ms)
-    })
-    void api.chat.pendingApprovals(session.id).then((as) => live && setApprovals(as))
-    void api.chat.pendingQuestions(session.id).then((qs) => live && setQuestions(qs))
-    setShowArchived(false)
-    setAltVersions({})
-    pendingRegenUser.current = null
-    return () => {
-      live = false
-      cancelPendingMsgs()
-    }
-  }, [session.id])
-  useEffect(() => {
-    if (!reconnectTick) return
-    void api.chat.messages(session.id).then((ms) => {
-      msgsSynced.current = true
-      lruSet(chatMessagesCache, session.id, ms, 30)
-      setMessages(ms)
-    }).catch(warned('reloading the messages'))
-    void api.chat.pendingApprovals(session.id).then(setApprovals).catch(warned('loading approvals'))
-    void api.chat.pendingQuestions(session.id).then(setQuestions).catch(warned('loading questions'))
-  }, [reconnectTick, session.id])
-
-  const refreshUsage = () =>
-    void api.chat
-      .contextUsage(session.id)
-      .then((u) => {
-        lruSet(chatUsageCache, session.id, u, 30)
-        setUsage(u)
-      })
-      .catch(() => setUsage(null))
-  useEffect(refreshUsage, [session.id, session.model?.modelId, session.contextLimit])
-
-  useEvent('chat', (e) => {
-    if (e.sessionId !== session.id) return
-    if (e.type === 'setup') refreshUsage()
-    if (e.type === 'message') {
-      pendingMsgs.current.set(e.message.id, e.message)
-      if (!msgRaf.current) msgRaf.current = requestAnimationFrame(flushPendingMsgs)
-    }
-    if (e.type === 'approval') setApprovals((as) => (as.some((a) => a.id === e.approval.id) ? as : [...as, e.approval]))
-    if (e.type === 'approval-done') setApprovals((as) => as.filter((a) => a.id !== e.id))
-    if (e.type === 'question') setQuestions((qs) => (qs.some((q) => q.id === e.question.id) ? qs : [...qs, e.question]))
-    if (e.type === 'question-done') setQuestions((qs) => qs.filter((q) => q.id !== e.id))
-    if (e.type === 'compacting') setCompacting(true)
-    if (e.type === 'compacted') {
-      cancelPendingMsgs()
-      setCompacting(false)
-      void api.chat.messages(session.id).then((ms) =>
-        setMessages((cur) => {
-          const ids = new Set(ms.map((m) => m.id))
-          const last = ms.at(-1)?.createdAt ?? 0
-          return [...ms, ...cur.filter((m) => !ids.has(m.id) && m.createdAt > last)]
-        })
-      )
-      refreshUsage()
-      if (e.error) useApp.getState().toast(`Couldn't summarise: ${e.error}`, 'error')
-    }
-    if (e.type === 'end') {
-      cancelPendingMsgs()
-      setApprovals([])
-      setQuestions([])
-      refreshUsage()
-      void api.chat.messages(session.id).then((ms) => {
-        setMessages(ms)
-        const uId = pendingRegenUser.current
-        if (uId) {
-          pendingRegenUser.current = null
-          const ui = ms.findIndex((m) => m.id === uId)
-          const nextReply = ui >= 0 ? ms[ui + 1] : undefined
-          if (nextReply?.role === 'assistant') {
-            setAltVersions((prev) => {
-              const cur = prev[uId]
-              if (!cur) return prev
-              const versions = cur.versions.some((v) => v.id === nextReply.id)
-                ? cur.versions.map((v) => (v.id === nextReply.id ? nextReply : v))
-                : [...cur.versions, nextReply]
-              return { ...prev, [uId]: { versions, index: versions.length - 1 } }
-            })
-          }
-        }
-      })
-      if (e.error && !/abort/i.test(e.error)) useApp.getState().toast(e.error, 'error')
-    }
-  })
-
-  useEffect(() => {
-    if (!stick.current && messages.length) setUnseen(true)
-  }, [messages])
-  useEffect(() => {
-    stick.current = true
-    setAway(false)
-    setUnseen(false)
-  }, [session.id])
-  useEffect(() => {
-    const el = scroller.current
-    const log = el?.firstElementChild
-    if (!el || !log) return
-    const check = () => {
-      if (stick.current) el.scrollTop = el.scrollHeight
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) {
-        stick.current = true
-        setAway(false)
-        setUnseen(false)
-      }
-    }
-    const ro = new ResizeObserver(check)
-    ro.observe(log)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  useEffect(() => {
-    const el = scroller.current
-    if (el && stick.current) {
-      el.scrollTo({ top: el.scrollHeight, behavior: !running && initialIds.current && initialIds.current.size !== messages.length ? 'smooth' : 'auto' })
-    }
-  }, [messages, running])
-
-  useEffect(() => {
-    if (!isMobile) textarea.current?.focus()
-    setHint(null)
-  }, [session.id])
-
-  useLayoutEffect(() => {
-    const el = textarea.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(220, el.scrollHeight)}px`
-  }, [draft])
-
+  const queued = useQueue((s) => s.bySession[id]) ?? NO_QUEUE
+  const nudges = useQueue((s) => s.nudges[id]) ?? NO_NUDGES
+  const composer = useRef<HTMLDivElement>(null)
+  const composerHeight = useElementHeight(composer)
+  const titleInput = useRef<HTMLInputElement>(null)
+  const [renamingTitle, setRenamingTitle] = useState(false)
   const [titling, setTitling] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [folderOpen, setFolderOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [containerOpen, setContainerOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [planView, setPlanView] = useState<{ id: string; view: 'folded' | 'asking' } | null>(null)
+
+  useSyncEffect(() => {
+    if (!running) void drain(id)
+  }, [running, id])
+  useSyncEffect(() => {
+    void api.chat.nudges(id).then((p) => setNudges(id, p), warned('listing added messages'))
+  }, [id])
+
   const update = async (patch: Partial<ChatSession>) => {
-    if (patch.title && patch.title !== session.title) markKept(session.id)
+    if (patch.title && patch.title !== session.title) markKept(id)
     onChange({ ...session, ...patch })
-    const s = await attempt(() => api.chat.update(session.id, patch, { local: true }))
-    onChange(s ?? session)
+    onChange((await attempt(() => api.chat.update(id, patch, { local: true }))) ?? session)
   }
+  const modes = useModes({ session, running, onUpdate: update, onChange, onNeedFolder: () => setFolderOpen(true), onFocus: box.focus })
 
-  const known = useMemo(() => new Set(skills.map((sk) => sk.name)), [skills])
-  const inline = useMemo(() => invokedSkills(draft, known), [draft, known])
-  const taggable = useMemo(() => savedAgents.filter((a) => a.id !== session.agentId), [savedAgents, session.agentId])
-  const agentsBySlug = useMemo(() => new Map(taggable.map((a) => [agentSlug(a.name), a.name] as const)), [taggable])
-  const slugs = useMemo(() => new Set(agentsBySlug.keys()), [agentsBySlug])
-  const tagged = useMemo(() => mentionedAgents(draft, slugs), [draft, slugs])
-
-  const send = async (text = draft, later = false) => {
-    const t = text.trim()
-    const files = attachments
-    const withSkills = invokedSkills(t, known)
-    const withAgents = mentionedAgents(t, slugs).map((slug) => agentsBySlug.get(slug)!)
-    if (!t && !files.length) return
-    markKept(session.id)
-    if (running) {
-      const m = { text: t, skills: withSkills, agents: withAgents, attachments: files.map(({ name, mimeType, data }) => ({ name, mimeType, data })) }
-      if (later) enqueue(session.id, m)
-      else nudge(m)
-      setDraft('')
-      setHint(null)
-      setSlash(null)
-      setMention(null)
-      setAttachments([])
-      files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview))
-      return
-    }
-    if (specArmed) return startSpec(t, files.length > 0)
-    stick.current = true
-    setDraft('')
-    setHint(null)
-    setSlash(null)
-    setMention(null)
-    setAttachments([])
-    const sent = await attempt(async () => {
-      await api.chat.send(session.id, t, withSkills, files.map(({ name, mimeType, data }) => ({ name, mimeType, data })), withAgents)
-      return true
-    })
-    if (!sent) {
-      setDraft((d) => d || t)
-      setAttachments(files)
-    } else files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview))
-  }
-
-  const attach = async (files: File[]) => {
-    if (!files.length) return
-    const room = MAX_ATTACHMENTS - attachments.length
-    if (room <= 0) return void useApp.getState().toast(`Attach up to ${MAX_ATTACHMENTS} files at a time`, 'error')
-    const { ok, errors } = await readAttachments(files.slice(0, room))
-    if (files.length > room) errors.push(`Only the first ${room} file${room > 1 ? 's were' : ' was'} added (${MAX_ATTACHMENTS} at most)`)
-    setAttachments((cur) => [...cur, ...ok])
-    if (errors.length) useApp.getState().toast(errors.join(' · '), 'error')
-    textarea.current?.focus()
-  }
-  const [panel, setPanel] = usePanelState()
-  const prevPanelBeforeZen = useRef(false)
-  const toggleSidebarExclusive = () => {
-    const res = resolveSidebarToggle(panel.open, panel.tabs, overviewOpen)
-    setOverviewOpen(res.overviewOpen)
-    if (res.panelOpen && zenMode) setZenMode(false)
-    if (res.tabs && res.activeTab) {
-      setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker ?? false })
-    } else {
-      setPanel({ open: res.panelOpen })
+  const act = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    scroll.follow()
+    setBusy(true)
+    try {
+      return await attempt(fn)
+    } finally {
+      setBusy(false)
     }
   }
-  const toggleOverviewExclusive = () => {
-    const res = resolveOverviewToggle(panel.open, panel.tabs, shownTabs(panel, isMobile)[0], !!panel.picker, overviewOpen)
-    setOverviewOpen(res.overviewOpen)
-    if (res.tabs && res.activeTab) {
-      setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker ?? false })
-    }
-  }
-  const unpinOverview = () => {
-    const res = resolveOverviewUnpin(panel.tabs)
-    setOverviewOpen(res.overviewOpen)
-    setPanel({ open: res.panelOpen, tabs: res.tabs, stack: [res.activeTab], picker: res.picker })
-  }
-  const toggleZenFocus = () => {
-    if (!zenMode) {
-      prevPanelBeforeZen.current = panel.open
-      setOverviewOpen(false)
-      setPanel({ open: false })
-      setZenMode(true)
-    } else {
-      setZenMode(false)
-      if (prevPanelBeforeZen.current) setPanel({ open: true })
-    }
-  }
-  const prevPanelOpen = useRef(panel.open)
-  useEffect(() => {
-    if (panel.open && !prevPanelOpen.current && !isMobile && window.innerWidth <= 1220) {
-      useApp.getState().setSidebarFolded(true)
-    }
-    prevPanelOpen.current = panel.open
-  }, [panel.open])
-  const panelKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
-  panelKeyRef.current = (e: KeyboardEvent) => {
-    if (e.key === '.' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !isMobile) {
-      e.preventDefault()
-      toggleSidebarExclusive()
-      return
-    }
-    if (isMobile && e.key === '`' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault()
-      setPanel(panel.open && shownTabs(panel, true).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', true) })
-    }
-  }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => panelKeyRef.current(e)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-  useDiffComment(session.id, ({ file, line, code, text }) => {
-    const loc = line ? `${file}:${line}` : file
-    const snippet = code.trim() ? `\n> \`${code.trim().slice(0, 140)}\`\n\n` : '\n\n'
-    const formatted = `Review comment on \`${loc}\`:${snippet}${text}`
-    if (session.model) {
-      void send(formatted)
-      useApp.getState().toast(`Sent review comment on ${file.split('/').pop()}`, 'ok')
-    } else {
-      setDraft((d) => (d.trim() ? `${d}\n\n${formatted}` : formatted))
-      textarea.current?.focus()
-    }
-  })
-  const cyclePermission = () => {
-    if (specArmed) return setSpecArmed(false)
-    const patch = nextModePatch(session)
-    if (patch) void update(patch)
-  }
-  const permKeyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
-  permKeyRef.current = (e: KeyboardEvent) => {
-    if (e.defaultPrevented) return
-    const active = document.activeElement
-    const focus = active === textarea.current ? 'composer' : !active || active === document.body ? 'none' : 'other'
-    if (focus === 'composer' || !cyclesPermission(e, focus)) return
-    e.preventDefault()
-    cyclePermission()
-  }
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => permKeyRef.current(e)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-  const approvePlan = async (mode: 'auto' | 'manual') => {
-    stick.current = true
-    const s = await attempt(() => api.chat.approvePlan(session.id, mode))
+  const actOnSession = async (fn: () => Promise<ChatSession>) => {
+    const s = await act(fn)
     if (s) onChange(s)
-  }
-  const workflowAction = async (action: 'arm' | 'disarm' | 'stop' | 'docs') => {
-    if (action === 'docs') return openSpecDocs()
-    if (action === 'arm' || action === 'disarm') {
-      setSpecArmed(action === 'arm')
-      if (action === 'arm') textarea.current?.focus()
-      return
-    }
-    const s = await attempt(() => api.chat.stopWorkflow(session.id))
-    if (s) onChange(s)
-  }
-  const startSpec = async (idea: string, hasFiles: boolean) => {
-    if (!idea) return void useApp.getState().toast('Describe what you want to build to start Spec → Ship', 'error')
-    if (hasFiles) return void useApp.getState().toast('Spec → Ship starts from text: remove the attachments, then send', 'error')
-    markKept(session.id)
-    stick.current = true
-    setDraft('')
-    setHint(null)
-    const s = await attempt(() => api.chat.startWorkflow(session.id, idea))
-    if (s) {
-      setSpecArmed(false)
-      onChange(s)
-      openSpecDocs()
-    } else setDraft(idea)
-  }
-  const answerRound = async (text: string) => {
-    stick.current = true
-    await attempt(() => api.chat.send(session.id, text))
-  }
-  const approveStage = async () => {
-    stick.current = true
-    const s = await attempt(() => api.chat.advanceWorkflow(session.id))
-    if (s) onChange(s)
-  }
-  const fixFindings = async (text: string) => {
-    stick.current = true
-    await attempt(() => api.chat.send(session.id, text))
-  }
-  const setAutoContinue = async (on: boolean) => {
-    const s = await attempt(() => api.chat.setWorkflowAutoContinue(session.id, on))
-    if (s) onChange(s)
-  }
-  const reviseStage = () => {
-    setHint('Say what to change')
-    textarea.current?.focus()
-  }
-  const revisePlan = () => {
-    setHint('Say what to change in the plan')
-    textarea.current?.focus()
-  }
-  const pickAttachments = async () => (isMobile ? fileInput.current?.click() : attach((await attempt(pickFiles)) ?? []))
-  const attachWorkspaceFile = async (f: WorkspaceFile) => {
-    const bytes = f.kind === 'image' && f.data ? Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)) : new TextEncoder().encode(f.text ?? '')
-    await attach([new File([bytes], f.path.split('/').pop() || 'file', { type: f.mimeType ?? 'text/plain' })])
-    if (isMobile) setPanel({ open: false })
-  }
-  const insertPath = (path: string) => {
-    setDraft((d) => `${d}${d && !/\s$/.test(d) ? ' ' : ''}\`${path}\` `)
-    if (isMobile) setPanel({ open: false })
-    textarea.current?.focus()
-  }
-  const pickFolder = async () => {
-    const [folder] = await api.app.pickPaths({ directory: true, title: 'Choose a folder for this chat' })
-    if (folder) await update({ workspace: folder })
-  }
-
-  const unattach = (key: string) =>
-    setAttachments((cur) => {
-      const gone = cur.find((a) => a.key === key)
-      if (gone?.preview) URL.revokeObjectURL(gone.preview)
-      return cur.filter((a) => a.key !== key)
-    })
-
-  const exportMarkdown = () => {
-    const md = messages
-      .filter((m) => !m.archived)
-      .map((m) => {
-        const body = joinText(m.blocks).trim()
-        if (!body) return ''
-        return `### ${m.role === 'user' ? 'User' : m.model || 'Assistant'}\n\n${body}`
-      })
-      .filter(Boolean)
-      .join('\n\n---\n\n')
-    if (!md) return void useApp.getState().toast('Nothing to export yet', 'info')
-    void copyMarkdown(md)
-    useApp.getState().toast('Conversation copied as Markdown', 'ok')
-  }
-
-  const undoLatestEdit = () => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i]
-      if (m.role !== 'assistant' || m.archived) continue
-      for (let j = m.blocks.length - 1; j >= 0; j--) {
-        const b = m.blocks[j]
-        if (b.type === 'tool' && b.trace.changes?.length) {
-          void undo(b.trace.id)
-          return
-        }
-      }
-    }
-    useApp.getState().toast('No file edit to undo in this chat', 'info')
-  }
-
-  const toggleWorktree = async () => {
-    if (!session.workspace) return void useApp.getState().toast('Choose a folder for this chat first', 'info')
-    if (session.worktree) return void setPanel({ open: true, ...showTab(panel, 'git', isMobile) })
-    const res = await attempt(() => api.worktrees.start(session.id), 'Worktree branch created')
-    if (res) {
-      const fresh = (await api.chat.list()).find((c) => c.id === session.id)
-      if (fresh) onChange(fresh)
-    }
-  }
-
-  const builtinCommands = useMemo<BuiltinSlash[]>(
-    () => [
-      { id: 'plan', name: 'plan', description: session.permissions === 'plan' ? 'Switch back to Chat mode' : 'Switch to Plan mode (Shift+Tab)', run: () => cyclePermission() },
-      { id: 'model', name: 'model', description: 'Switch the active chat model', run: () => useApp.getState().setPaletteOpen(true, 'Switch model: ') },
-      { id: 'compact', name: 'compact', description: 'Summarise earlier messages to free context', run: () => void compactNow() },
-      { id: 'strip', name: 'strip', description: 'Trim large tool outputs from context', run: () => void stripNow() },
-      { id: 'fork', name: 'fork', description: 'Branch this conversation into a new chat', run: () => void forkChat() },
-      { id: 'worktree', name: 'worktree', description: session.worktree ? 'Open worktree status in Git panel' : 'Isolate this chat in its own git worktree', run: () => void toggleWorktree() },
-      { id: 'undo', name: 'undo', description: 'Undo the most recent agent file edit', run: () => undoLatestEdit() },
-      {
-        id: 'terminal',
-        name: 'terminal',
-        description: 'Open the terminal in the sidebar (Ctrl+`)',
-        run: () => setPanel(panel.open && shownTabs(panel, isMobile).includes('terminal') ? { open: false } : { open: true, ...showTab(panel, 'terminal', isMobile) })
-      },
-      { id: 'export', name: 'export', description: 'Copy this conversation as Markdown', run: () => exportMarkdown() },
-      { id: 'clear', name: 'clear', description: 'Start a fresh chat in this project', run: () => onNewChat(session.projectId ?? null) },
-      { id: 'new', name: 'new', description: 'Start a new chat in this project', run: () => onNewChat(session.projectId ?? null) }
-    ],
-    [session.permissions, session.id, session.projectId, session.workspace, session.worktree, panel, messages]
-  )
-  const builtinNames = useMemo(() => new Set(builtinCommands.map((c) => c.name)), [builtinCommands])
-
-  const slashItems = useMemo<SlashItem[]>(() => {
-    if (!slash) return []
-    const q = slash.query.toLowerCase()
-    const cmds: SlashItem[] = builtinCommands
-      .filter((c) => !q || c.name.includes(q) || c.description.toLowerCase().includes(q))
-      .map((cmd) => ({ kind: 'cmd', cmd }))
-    const sks: SlashItem[] = skills
-      .filter((sk) => (sk.name === q || !inline.includes(sk.name)) && (!q || sk.name.includes(q) || sk.description.toLowerCase().includes(q)))
-      .sort((a, b) => Number(b.name.startsWith(q)) - Number(a.name.startsWith(q)) || a.name.localeCompare(b.name))
-      .slice(0, 8)
-      .map((skill) => ({ kind: 'skill', skill }))
-    return [...cmds, ...sks]
-  }, [slash, builtinCommands, skills, inline])
-  const unknown = useMemo(
-    () => (slash || !skills.length ? [] : unknownSkills(draft, new Set([...known, ...builtinNames]))),
-    [slash, skills.length, draft, known, builtinNames]
-  )
-
-  const detectSlash = (value: string, caret: number) => {
-    detectMention(value, caret)
-    const at = slashAt(value, caret)
-    if (!at) return setSlash(null)
-    if (!slash) void api.skills.list().then(setSkills).catch(warned('listing skills'))
-    setSlash(at)
-    setSlashIndex(0)
-  }
-
-  useEffect(() => {
-    if (!mention || !session.workspace) {
-      setMentionFiles([])
-      return
-    }
-    let cancelled = false
-    void api.panel
-      .searchFiles(session.id, mention.query, true)
-      .then((files) => !cancelled && setMentionFiles(files.slice(0, 8)))
-      .catch(() => !cancelled && setMentionFiles([]))
-    return () => {
-      cancelled = true
-    }
-  }, [mention, session.id, session.workspace])
-
-  const mentionItems = useMemo<MentionItem[]>(() => {
-    if (!mention) return []
-    const q = mention.query.toLowerCase()
-    const items: MentionItem[] = []
-    if (session.workspace) {
-      const gitOpts: { label: string; description: string; insert: string }[] = [
-        { label: 'git:diff', description: 'Review current uncommitted workspace changes', insert: 'Please inspect the current uncommitted `git diff` in this workspace. ' },
-        { label: 'git:staged', description: 'Review currently staged git changes', insert: 'Please inspect the currently staged changes (`git diff --cached`). ' },
-        { label: 'git:branch', description: 'Compare current branch against its base', insert: 'Please inspect the commits and diff on the current git branch. ' }
-      ]
-      for (const g of gitOpts) {
-        if (!q || g.label.includes(q) || g.description.toLowerCase().includes(q)) items.push({ kind: 'git', ...g })
-      }
-      for (const path of mentionFiles) {
-        items.push(path.endsWith('/') ? { kind: 'folder', path } : { kind: 'file', path })
-      }
-    }
-    if (!q || 'url'.includes(q) || 'web'.includes(q) || 'fetch'.includes(q)) {
-      items.push({ kind: 'url', label: 'url', description: 'Fetch and reference a web page in this turn' })
-    }
-    for (const col of collections) {
-      const slug = col.name.toLowerCase()
-      if (!q || `knowledge:${slug}`.includes(q) || slug.includes(q) || 'knowledge'.startsWith(q)) {
-        items.push({ kind: 'knowledge', id: col.id, name: col.name, docs: col.docCount })
-      }
-    }
-    const matchedAgents = taggable
-      .map((a) => ({ agent: a, slug: agentSlug(a.name) }))
-      .filter(({ agent: a, slug }) => (slug === q || !tagged.includes(slug)) && (!q || slug.includes(q) || a.name.toLowerCase().includes(q)))
-      .sort((a, b) => Number(b.slug.startsWith(q)) - Number(a.slug.startsWith(q)) || a.agent.name.localeCompare(b.agent.name))
-      .slice(0, 6)
-    for (const entry of matchedAgents) items.push({ kind: 'agent', agent: entry.agent, slug: entry.slug })
-    return items
-  }, [mention, session.workspace, mentionFiles, collections, taggable, tagged])
-
-  const detectMention = (value: string, caret: number) => {
-    const at = mentionAt(value, caret)
-    if (!at) return setMention(null)
-    setMention(at)
-    setMentionIndex(0)
-  }
-
-  const pickMention = (item: MentionItem) => {
-    if (!mention) return
-    let insert = ''
-    if (item.kind === 'agent') insert = `@${item.slug} `
-    else if (item.kind === 'file' || item.kind === 'folder') insert = `\`${item.path}\` `
-    else if (item.kind === 'git') insert = item.insert
-    else if (item.kind === 'url') insert = 'Fetch and reference https://'
-    else if (item.kind === 'knowledge') {
-      insert = `Search the "${item.name}" knowledge collection for context. `
-      if (!session.knowledgeEnabled || (session.collectionIds.length && !session.collectionIds.includes(item.id))) {
-        const nextIds = session.collectionIds.length ? [...new Set([...session.collectionIds, item.id])] : []
-        void update({ knowledgeEnabled: true, collectionIds: nextIds })
-      }
-    }
-    const head = `${draft.slice(0, mention.start)}${insert}`
-    setDraft(head + draft.slice(mention.end).replace(/^\s/, ''))
-    setMention(null)
-    requestAnimationFrame(() => {
-      const el = textarea.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(head.length, head.length)
-    })
-  }
-
-  const pickSlash = (item: SlashItem) => {
-    if (!slash) return
-    if (item.kind === 'cmd') {
-      const cleaned = `${draft.slice(0, slash.start)}${draft.slice(slash.end).replace(/^\s/, '')}`
-      setDraft(cleaned)
-      setSlash(null)
-      item.cmd.run()
-      requestAnimationFrame(() => textarea.current?.focus())
-      return
-    }
-    const head = `${draft.slice(0, slash.start)}/${item.skill.name} `
-    setDraft(head + draft.slice(slash.end).replace(/^\s/, ''))
-    setSlash(null)
-    requestAnimationFrame(() => {
-      const el = textarea.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(head.length, head.length)
-    })
-  }
-
-  const decide = async (a: PendingApproval, decision: ApprovalDecision, reason?: string) => {
-    await attempt(() => api.chat.resolveApproval(a.id, decision, reason))
-    if (decision === 'always') {
-      const s = (await api.chat.list()).find((x) => x.id === session.id)
-      if (s) onChange(s)
-    }
   }
 
   const undo = async (toolCallId: string) => {
     try {
-      setMessages(await api.chat.undoChange(session.id, toolCallId))
+      setMessages(await api.chat.undoChange(id, toolCallId))
       useApp.getState().toast('Changes undone', 'ok')
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       if (!/changed since/.test(msg)) return void useApp.getState().toast(msg, 'error')
       if (!(await confirmAction(`${msg}.`, { title: 'Undo anyway?', confirmLabel: 'Overwrite newer changes', danger: true }))) return
-      const ms = await attempt(() => api.chat.undoChange(session.id, toolCallId, true))
+      const ms = await attempt(() => api.chat.undoChange(id, toolCallId, true))
       if (ms) setMessages(ms)
     }
   }
+  const undoLatest = () => {
+    for (const m of [...messages].reverse()) {
+      if (m.role !== 'assistant' || m.archived) continue
+      for (const b of [...m.blocks].reverse()) if (b.type === 'tool' && b.trace.changes?.some((c) => !c.undone)) return void undo(b.trace.id)
+    }
+    useApp.getState().toast('No file change to undo in this chat', 'info')
+  }
   const compactNow = async () => {
-    const ms = await attempt(() => api.chat.compact(session.id), 'Earlier messages summarised')
+    const ms = await attempt(() => api.chat.compact(id), 'Earlier messages shortened')
     if (ms) setMessages(ms)
   }
   const stripNow = async () => {
-    const out = await attempt(() => api.chat.stripToolResults(session.id))
+    const out = await attempt(() => api.chat.stripToolResults(id))
     if (!out) return
     setMessages(out.messages)
-    refreshUsage()
+    feed.refreshUsage()
     useApp.getState().toast(out.count ? `Removed ${out.count} tool result${out.count === 1 ? '' : 's'} from the context` : 'No tool results big enough to remove', out.count ? 'ok' : 'info')
   }
+  const forkChat = async (upTo?: string) => {
+    const forked = await attempt(() => api.chat.fork(id, upTo), 'Chat forked')
+    if (forked) onFork(forked)
+  }
+  const exportMarkdown = () => {
+    const md = messages
+      .filter((m) => !m.archived)
+      .map((m) => ({ who: m.role === 'user' ? 'User' : m.model || 'Assistant', body: joinText(m.blocks).trim() }))
+      .filter((m) => m.body)
+      .map((m) => `### ${m.who}\n\n${m.body}`)
+      .join('\n\n---\n\n')
+    if (!md) return void useApp.getState().toast('Nothing to export yet', 'info')
+    void copyMarkdown(md)
+    useApp.getState().toast('Conversation copied as Markdown', 'ok')
+  }
+  const openWorktree = async () => {
+    if (!session.workspace) return setFolderOpen(true)
+    if (session.worktree) return side.show('git')
+    if (!(await attempt(() => api.worktrees.start(id), 'Worktree branch created'))) return
+    const fresh = (await attempt(() => api.chat.list()))?.find((c) => c.id === id)
+    if (fresh) onChange(fresh)
+  }
+
+  const run: Record<SlashName, () => void> = {
+    plan: () => void modes.pick(modes.mode === 'plan' ? 'chat' : 'plan'),
+    openspec: () => void modes.pick('openspec'),
+    squads: () => void modes.pick('squads'),
+    undo: undoLatest,
+    compact: () => void compactNow(),
+    strip: () => void stripNow(),
+    fork: () => void forkChat(),
+    worktree: () => void openWorktree(),
+    model: () => useApp.getState().setPaletteOpen(true, 'Switch model: '),
+    terminal: side.toggleTerminal,
+    export: exportMarkdown,
+    new: () => onNewChat(session.projectId ?? null)
+  }
+  const runRef = useRef(run)
+  runRef.current = run
+  const commands = useMemo<RunnableCommand[]>(() => SLASH_COMMANDS.map((c) => ({ ...c, run: () => runRef.current[c.name]() })), [])
+  const suggest = useSuggest({ session, box, commands, onUpdate: update })
+  const agent = suggest.agents.find((a) => a.id === session.agentId) ?? null
+
+  const nudge = (m: Omit<QueuedMessage, 'id'>) =>
+    void api.chat.nudge(id, m).catch((e: unknown) => {
+      requeue(id, [m])
+      const msg = e instanceof Error ? e.message : String(e)
+      if (!/isn't running/i.test(msg)) useApp.getState().toast(`Couldn’t add it now, so it is queued: ${msg}`, 'error')
+      else void drain(id)
+    })
+
+  const startFlow = async (idea: string) => {
+    if (!idea) return void useApp.getState().toast('Describe what you want to build first', 'info')
+    if (box.attachments.length) return void useApp.getState().toast('This mode starts from text: remove the attachments, then send', 'error')
+    markKept(id)
+    box.setDraft('')
+    const s = await act(() => api.chat.startWorkflow(id, idea, modes.squad?.id))
+    if (!s) return box.setDraft(idea)
+    modes.disarm()
+    onChange(s)
+    openSpecDocs()
+  }
+
+  const send = async (text = box.draft, later = false) => {
+    let t = text.trim()
+    const files = box.attachments
+    if (!t && !files.length) return
+    markKept(id)
+    const { skills, agents } = suggest.namesIn(t)
+    const attachments = files.map(({ name, mimeType, data }) => ({ name, mimeType, data }))
+    if (running) {
+      const answering = !later && !files.length
+      box.clear()
+      suggest.close()
+      if (answering && questions.length) return void (await attempt(() => api.chat.answerQuestion(questions[0].id, t)))
+      if (answering && approvals.length) return void (await attempt(() => Promise.all(approvals.map((a) => api.chat.resolveApproval(a.id, 'deny', t)))))
+      if (later) enqueue(id, { text: t, skills, agents, attachments })
+      else nudge({ text: t, skills, agents, attachments })
+      box.release(files)
+      return
+    }
+    const way = leadingWay(t)
+    if (way) {
+      box.setDraft(way.rest)
+      if (!(await modes.pick(way.name)) || way.name === 'squads' || !way.rest) return
+      t = way.rest
+    }
+    if (!session.model) return void useApp.getState().toast('Pick a model first', 'info')
+    if (modes.armed && !way) return startFlow(t)
+    box.clear()
+    suggest.close()
+    setPlanView(null)
+    const sent = await act(async () => {
+      await api.chat.send(id, t, skills, attachments, agents)
+      return true
+    })
+    if (sent) box.release(files)
+    else box.restore(t, files)
+  }
+
+  useDiffComment(id, ({ file, line, code, text }) => {
+    const loc = line ? `${file}:${line}` : file
+    const snippet = code.trim() ? `\n> \`${code.trim().slice(0, 140)}\`\n\n` : '\n\n'
+    const formatted = `Review comment on \`${loc}\`:${snippet}${text}`
+    if (!session.model) return box.append(formatted, '\n\n')
+    void send(formatted)
+    useApp.getState().toast(`Sent review comment on ${file.split('/').pop()}`, 'ok')
+  })
+  useWindowKey((e) => {
+    if (e.defaultPrevented) return
+    const active = document.activeElement
+    if (active === box.textarea.current || !cyclesPermission(e, !active || active === document.body ? 'none' : 'other')) return
+    e.preventDefault()
+    modes.cycle()
+  })
 
   const openedSwatches = useRef<Set<string>>(new Set())
   useEvent('swatches', (e) => {
-    if (isMobile || !running || e.type !== 'changed' || !e.id) return
-    const id = e.id
-    if (openedSwatches.current.has(id)) return
+    if (isMobile || !running || e.type !== 'changed' || !e.id || openedSwatches.current.has(e.id)) return
+    const swatch = e.id
     void api.swatches
       .list()
       .then((list) => {
-        const hit = list.find((sw) => sw.id === id)
-        if (hit && hit.sessionId === session.id) {
-          openedSwatches.current.add(id)
-          openSwatchInPanel(id)
-        }
+        if (list.find((sw) => sw.id === swatch)?.sessionId !== id) return
+        openedSwatches.current.add(swatch)
+        openSwatchInPanel(swatch)
       })
       .catch(warned('listing swatches'))
   })
+
+  const flow = session.workflow && session.workflow.stage !== 'done' ? session.workflow : null
   const flowStart = useMemo(() => (session.workflow ? messages.findIndex((m) => m.workflowStage === 'grill') : -1), [messages, session.workflow])
   const archived = useMemo(() => messages.filter((m, i) => m.archived && (flowStart < 0 || i < flowStart)), [messages, flowStart])
   const live = useMemo(() => messages.filter((m, i) => !m.archived || (flowStart >= 0 && i >= flowStart)), [messages, flowStart])
   const workBar = useMemo(() => buildWorkBar(messages), [messages])
-  const flowBar = !!session.workflow && session.workflow.stage !== 'done'
-  const stages = useMemo(() => (flowBar ? stageRecords(messages) : undefined), [flowBar, messages])
+  const stages = useMemo(() => (flow ? stageRecords(messages) : undefined), [flow, messages])
   const tix = useMemo(() => ticketProgress(messages), [messages])
   const docsAt = useMemo(() => docsVersion(messages), [messages])
-  const specDocs = useMemo(() => (session.workflow ? { sessionId: session.id, slug: session.workflow.slug, version: docsAt, active: tix.active, finished: tix.finished } : undefined), [session.id, session.workflow, docsAt, tix])
-  const openspecRun = session.openspec && session.openspec.step !== 'done' ? session.openspec : null
-  const showBar = !!workBar || flowBar || !!openspecRun
+  const specDocs = useMemo(() => (session.workflow ? { sessionId: id, slug: session.workflow.slug, version: docsAt, active: tix.active, finished: tix.finished } : undefined), [id, session.workflow, docsAt, tix])
+  const openspec = session.openspec && session.openspec.step !== 'done' ? session.openspec : null
   const squadRoom = useSquadRoom(session.workflow?.squadId)
   const awaiting = useMemo(() => new Set([...approvals, ...questions].map((a) => a.toolCallId).filter((x): x is string => !!x)), [approvals, questions])
 
-  const regenerate = async (assistantId: string) => {
-    const idx = messages.findIndex((m) => m.id === assistantId)
-    const user = [...messages.slice(0, idx)].reverse().find((m) => m.role === 'user')
-    const current = messages[idx]
-    if (!user) return
-    if (current?.role === 'assistant') {
-      pendingRegenUser.current = user.id
-      setAltVersions((prev) => {
-        const cur = prev[user.id]
-        const versions = cur
-          ? cur.versions.some((v) => v.id === current.id)
-            ? cur.versions
-            : [...cur.versions, current]
-          : [current]
-        return { ...prev, [user.id]: { versions, index: versions.length - 1 } }
-      })
-    }
-    setMessages((ms) => ms.slice(0, ms.indexOf(user)))
-    await attempt(() => api.chat.resend(session.id, user.id))
-    void api.chat.messages(session.id).then(setMessages)
-  }
+  const container = useContainerChanges(session, running, containerOpen)
+  const waitingFiles = container?.folder ? container.changes.length : 0
+  const plan = useMemo(() => (session.permissions === 'plan' ? openPlanOf(live, running) : null), [live, running, session.permissions])
+  const planId = plan ? (live.at(-1)?.id ?? '') : ''
+  const planMode = !plan ? null : planView?.id === planId ? planView.view : 'shown'
+  const gate = waitingGate(messages, session.workflow, running)
+  const action = running ? traces(messages).findLast((t) => t.status === 'running') : undefined
+  const step = action ? liveStep(action) : null
+  const strip = buildStrip({
+    mode: modes.mode,
+    running,
+    messages,
+    approvals,
+    questions,
+    plan: plan ? { title: plan.plan.title, steps: plan.plan.steps.length } : null,
+    workflow: session.workflow ?? null,
+    openspec,
+    bar: workBar,
+    finished: running ? null : feed.finished,
+    toReview: git.changes,
+    container: session.container ? { waiting: waitingFiles } : null,
+    now: feed.compacting ? 'Shortening earlier messages' : step ? `${step.verb} ${step.target}`.trim() : ''
+  })
+  const placeholder = placeholderFor({
+    model: !!session.model,
+    running,
+    approvals: approvals.length,
+    questions: questions.length,
+    mode: modes.mode,
+    armed: modes.armed,
+    plan: planMode,
+    gate,
+    apply: strip.action === 'apply',
+    built: session.workflow?.stage === 'done',
+    squad: squadHint(squadRoom, session.workflow)
+  })
 
+  const setAutoContinue = (on: boolean) => actOnSession(() => api.chat.setWorkflowAutoContinue(id, on))
+  const approvePlan = () => actOnSession(() => api.chat.approvePlan(id, accessOf(session)))
+  const askForChanges = () => {
+    setPlanView({ id: planId, view: 'asking' })
+    box.focus()
+  }
+  const onStripAction = (a: Exclude<StripAction, null>) => {
+    if (a === 'request') scroll.jump()
+    if (a === 'changes') side.review()
+    if (a === 'plan') setPlanView(null)
+    if (a === 'apply') setContainerOpen(true)
+    if (a === 'agree') void act(() => api.chat.send(id, 'The proposal looks good. Build it.'))
+  }
+  const details = openspec ? (
+    <OpenSpecDetails run={openspec} running={running} onWait={(on) => void update({ openspec: { ...openspec, waitAfterPropose: on, ...(on ? {} : { awaitingReview: false }) } })} />
+  ) : workBar || flow ? (
+    <WorkBarBody bar={workBar} flow={session.workflow} stages={stages} onAutoContinue={(on) => void setAutoContinue(on)} />
+  ) : null
+
+  const decide = async (a: PendingApproval, decision: ApprovalDecision, reason?: string) => {
+    await attempt(() => api.chat.resolveApproval(a.id, decision, reason))
+    if (decision !== 'always') return
+    const s = (await attempt(() => api.chat.list()))?.find((x) => x.id === id)
+    if (s) onChange(s)
+  }
+  const regenerate = async (assistantId: string) => {
+    const at = messages.findIndex((m) => m.id === assistantId)
+    const user = messages.slice(0, at).findLast((m) => m.role === 'user')
+    if (!user) return
+    if (messages[at]?.role === 'assistant') feed.markRegen(user, messages[at])
+    setMessages((ms) => ms.slice(0, ms.findIndex((m) => m.id === user.id)))
+    await attempt(() => api.chat.resend(id, user.id))
+    void api.chat.messages(id).then(setMessages, warned('loading the messages'))
+  }
   const editAndResend = async (message: UiMessage) => {
     if (running) return
-    const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('')
-    const rewound = await attempt(() => api.chat.rewind(session.id, message.id))
+    const rewound = await attempt(() => api.chat.rewind(id, message.id))
     if (!rewound) return
     setMessages(rewound)
-    setDraft(text)
-    refreshUsage()
-    requestAnimationFrame(() => {
-      const el = textarea.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(text.length, text.length)
-    })
+    box.write(message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''))
+    feed.refreshUsage()
   }
+  const sendText = async (text: string) => void (await act(() => api.chat.send(id, text)))
 
-  const forkChat = async (upToMessageId?: string) => {
-    const forked = await attempt(() => api.chat.fork(session.id, upToMessageId), 'Chat forked')
-    if (forked) onFork(forked)
-  }
-
-  const latest = useRef({ regenerate, editAndResend, forkChat, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue })
-  latest.current = { regenerate, editAndResend, forkChat, undo, approvePlan, revisePlan, answerRound, approveStage, reviseStage, fixFindings, setAutoContinue }
+  const actions = { regenerate, editAndResend, forkChat, undo, sendText, approveStage: () => actOnSession(() => api.chat.advanceWorkflow(id)), focus: box.focus }
+  const latest = useRef(actions)
+  latest.current = actions
   const turnActions = useMemo(
     () => ({
-      regenerate: (id: string) => void latest.current.regenerate(id),
+      regenerate: (m: string) => void latest.current.regenerate(m),
       editAndResend: (m: UiMessage) => void latest.current.editAndResend(m),
-      forkFrom: (id: string) => void latest.current.forkChat(id),
+      forkFrom: (m: string) => void latest.current.forkChat(m),
       undo: (toolCallId: string) => latest.current.undo(toolCallId),
-      approvePlan: (mode: 'auto' | 'manual') => latest.current.approvePlan(mode),
-      revisePlan: () => latest.current.revisePlan(),
-      answerRound: (text: string) => latest.current.answerRound(text),
+      answerRound: (text: string) => latest.current.sendText(text),
       approveStage: () => latest.current.approveStage(),
-      reviseStage: () => latest.current.reviseStage(),
-      fixFindings: (text: string) => latest.current.fixFindings(text),
-      setAutoContinue: (on: boolean) => void latest.current.setAutoContinue(on)
+      reviseStage: () => latest.current.focus(),
+      fixFindings: (text: string) => latest.current.sendText(text)
     }),
     []
   )
 
+  const pickFolder = async () => {
+    const [folder] = (await attempt(() => api.app.pickPaths({ directory: true, title: 'Choose a folder for this chat' }))) ?? []
+    if (folder) await update({ workspace: folder })
+  }
+  const attachWorkspaceFile = async (f: WorkspaceFile) => {
+    const bytes = f.kind === 'image' && f.data ? Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)) : new TextEncoder().encode(f.text ?? '')
+    await box.attach([new File([bytes], f.path.split('/').pop() || 'file', { type: f.mimeType ?? 'text/plain' })])
+    if (isMobile) side.setPanel({ open: false })
+  }
+
   const provider = providers.find((p) => p.id === session.model?.providerId)
-  const waiting = running && messages.at(-1)?.role === 'user'
   const noVision = !!provider && !provider.models.find((m) => m.id === session.model?.modelId)?.vision
   const fileLinks = useMemo(() => (session.workspace ? { root: session.workspace } : null), [session.workspace])
-  const isMac = !isMobile && window.cloth.platform === 'darwin'
-  const overviewControlActive = !panel.open ? overviewOpen : !panel.picker && shownTabs(panel, isMobile)[0] === 'overview'
+  const typed = !!box.draft.trim() || box.attachments.length > 0
 
   return (
     <FileLinks.Provider value={fileLinks}>
-    <div className={clsx('relative flex h-full min-w-0', isMobile ? 'bg-bg' : 'gap-2 bg-shell')}>
-    <div className={clsx('flex h-full min-w-0 flex-1 flex-col overflow-hidden', !isMobile && 'atelier-pane bg-bg')}>
-    <div
-      className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg"
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'copy'
-        setDragging(true)
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
-      }}
-      onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return
-        e.preventDefault()
-        setDragging(false)
-        void attach([...e.dataTransfer.files])
-      }}
-    >
-      <ChatBackdrop />
-      <AnimatePresence>
-        {dragging && (
-          <motion.div
-            key="drop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed border-crimson-line bg-bg/85 text-body text-fg backdrop-blur-sm"
-          >
-            <Paperclip size={26} className="text-muted" />
-            Drop files or images to attach
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <ThreadHeader
-        session={session}
-        project={project}
-        projects={projects}
-        chats={chats}
-        running={running}
-        isMac={isMac}
-        zenMode={zenMode}
-        panelOpen={panel.open}
-        overviewControlActive={overviewControlActive}
-        gitChanges={gitInfo.changes}
-        renamingTitle={renamingTitle}
-        setRenamingTitle={setRenamingTitle}
-        titleInput={titleInput}
-        titling={titling}
-        onRetitle={async () => {
-          setTitling(true)
-          await attempt(() => api.chat.retitle(session.id))
-          setTitling(false)
-        }}
-        onArchive={onArchive}
-        onDelete={onDelete}
-        onOpen={onOpen}
-        onNewChat={onNewChat}
-        onUpdate={(patch) => void update(patch)}
-        onToggleOverview={toggleOverviewExclusive}
-        onToggleSidebar={toggleSidebarExclusive}
-        onToggleZen={toggleZenFocus}
-        onToggleMobilePanel={() => setPanel({ open: !panel.open })}
-      />
-
-      {!isMobile && overviewOpen && !panel.open && (
-        <section
-          aria-label="Floating Thread Overview"
-          className="absolute right-3.5 top-14 z-30 flex max-h-[calc(100%-72px)] w-[320px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-panel/95 shadow-[0_24px_56px_-12px_rgb(0_0_0/0.85)] backdrop-blur-xl"
-        >
-          <Suspense fallback={null}>
-            <ThreadOverview
-              session={session}
-              messages={messages}
-              gitChanges={gitInfo.changes}
-              running={running}
-              pinned={false}
-              onPinToggle={() => {
-                const res = resolveSidebarToggle(false, panel.tabs, true)
-                setOverviewOpen(false)
-                setPanel({
-                  open: true,
-                  tabs: res.tabs ?? [...panel.tabs, 'overview'],
-                  stack: [res.activeTab ?? 'overview'],
-                  picker: false
-                })
-              }}
-              onClose={() => setOverviewOpen(false)}
-              onOpenTab={(tab) => {
-                setOverviewOpen(false)
-                setPanel({ open: true, ...showTab(panel, tab, false) })
-              }}
-            />
-          </Suspense>
-        </section>
-      )}
-
-      <div
-        ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto"
-        onCopy={copySelection}
-        onLoadCapture={(e) => {
-          const el = e.currentTarget
-          if (stick.current && e.target instanceof HTMLImageElement) el.scrollTo({ top: el.scrollHeight })
-        }}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120
-          if (near) stick.current = true
-          else if (el.scrollTop < lastTop.current - 2) stick.current = false
-          lastTop.current = el.scrollTop
-          if (away === stick.current) setAway(!stick.current)
-          if (stick.current && unseen) setUnseen(false)
-        }}
-      >
-        <TranscriptLog
-          session={session}
-          project={project}
-          agent={agent}
-          hasKnowledge={collections.length > 0 && session.knowledgeEnabled}
-          running={running}
-          messages={messages}
-          archived={archived}
-          live={live}
-          waiting={waiting}
-          compacting={compacting}
-          approvals={approvals}
-          questions={questions}
-          awaiting={awaiting}
-          usage={usage}
-          showBar={showBar}
-          showArchived={showArchived}
-          setShowArchived={setShowArchived}
-          altVersions={altVersions}
-          setAltVersions={setAltVersions}
-          initialIds={initialIds}
-          squadRoom={squadRoom}
-          specDocs={specDocs}
-          turnActions={turnActions}
-          decide={decide}
-          send={send}
-        />
-      </div>
-
-      <AnimatePresence>
-        {away && messages.length > 0 && (
-          <motion.button
-            key="jump"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.18 }}
-            onClick={() => {
-              stick.current = true
-              setUnseen(false)
-              scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
+      <div className={clsx('relative flex h-full min-w-0', isMobile ? 'bg-bg' : 'gap-2 bg-shell')}>
+        <div className={clsx('flex h-full min-w-0 flex-1 flex-col overflow-hidden', !isMobile && 'atelier-pane bg-bg')}>
+          <div
+            className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg"
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes('Files')) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'copy'
+              setDragging(true)
             }}
-            className={clsx('absolute left-1/2 z-30', showBar ? 'bottom-[220px] mobile:bottom-[200px]' : 'bottom-[170px] mobile:bottom-[150px]', 'flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-line-strong bg-panel px-3 text-caption text-muted shadow-lg shadow-black/40 hover:text-fg')}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
+            }}
+            onDrop={(e) => {
+              if (!e.dataTransfer.files.length) return
+              e.preventDefault()
+              setDragging(false)
+              void box.attach([...e.dataTransfer.files])
+            }}
           >
-            <ArrowDown size={13} />
-            {unseen && running ? 'New output' : 'Jump to latest'}
-          </motion.button>
-        )}
-      </AnimatePresence>
-
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 has-[[role=menu]]:z-40 has-[[role=dialog]]:z-40 has-[[role=listbox]]:z-40 bg-gradient-to-b from-transparent via-bg/90 via-40% to-bg pb-[22px] pt-12 mobile:pb-2.5 mobile:pt-8">
-        <AnimatePresence>
-          {openspecRun && (
-            <div key="openspec" className="pointer-events-auto mx-auto mb-2 w-[min(var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
-              <OpenSpecBar
-                run={openspecRun}
-                running={running}
-                onWait={(on) => void update({ openspec: { ...openspecRun, waitAfterPropose: on, ...(on ? {} : { awaitingReview: false }) } })}
-                onStop={() => {
-                  if (running) void api.chat.abort(session.id)
-                  void update({ openspec: null })
-                }}
-              />
-            </div>
-          )}
-          {isMobile && (!!workBar || flowBar) && (
-            <div key="workbar" className="pointer-events-auto mx-auto mb-2 w-[min(var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
-              <WorkBar bar={workBar} flow={session.workflow} stages={stages} onAutoContinue={(on) => void setAutoContinue(on)} />
-            </div>
-          )}
-        </AnimatePresence>
-        <div
-          className={clsx(
-            'group/composer pointer-events-auto relative mx-auto w-[min(var(--chat-col),calc(100%-48px))] rounded-[14px] mobile:w-[calc(100%-20px)] border transition-all duration-200',
-            'bg-gradient-to-b from-[#1e1e23] via-elev to-[#19191d]',
-            running
-              ? 'border-crimson/30 shadow-[0_24px_56px_-12px_rgb(0_0_0/0.8),0_0_28px_-10px_rgb(239_61_92/0.28),inset_0_1px_0_rgb(255_255_255/0.06)]'
-              : 'border-line-strong shadow-[0_20px_48px_-12px_rgb(0_0_0/0.72),0_4px_14px_rgb(0_0_0/0.45),inset_0_1px_0_rgb(255_255_255/0.055)] focus-within:border-white/20 focus-within:shadow-[0_24px_56px_-12px_rgb(0_0_0/0.78),0_4px_16px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_255_255/0.07)]'
-          )}
-        >
-          <div className="loom-orbit-ring" data-streaming={running ? 'true' : 'false'} aria-hidden="true" />
-          {!isMobile && (
-            <ComposerHeader
+            <ChatBackdrop />
+            <AnimatePresence>
+              {dragging && (
+                <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed border-crimson-line bg-bg/85 text-body text-fg backdrop-blur-sm">
+                  <Paperclip size={26} className="text-muted" />
+                  Drop files or images to attach
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <ThreadHeader
               session={session}
               project={project}
+              projects={projects}
+              chats={chats}
               running={running}
-              workBar={workBar}
-              flowBar={flowBar}
-              stages={stages}
-              workOpen={workOpen}
-              onToggleWork={() => setWorkOpen((o) => !o)}
-              onAutoContinue={(on) => void setAutoContinue(on)}
-              gitInfo={gitInfo}
-              onUpdate={update}
-              onSessionChange={(s) => {
-                onChange(s)
-                gitInfo.refresh()
+              isMac={!isMobile && window.cloth.platform === 'darwin'}
+              zenMode={side.zenMode}
+              panelOpen={side.panel.open}
+              overviewControlActive={side.overviewActive}
+              gitChanges={git.changes}
+              renamingTitle={renamingTitle}
+              setRenamingTitle={setRenamingTitle}
+              titleInput={titleInput}
+              titling={titling}
+              onRetitle={async () => {
+                setTitling(true)
+                await attempt(() => api.chat.retitle(id))
+                setTitling(false)
               }}
-              onReview={() => setPanel({ open: true, stack: ['git'], sizes: [1], focus: 0 })}
+              onArchive={onArchive}
+              onDelete={onDelete}
+              onOpen={onOpen}
+              onNewChat={onNewChat}
+              onUpdate={(patch) => void update(patch)}
+              onToggleOverview={side.toggleOverview}
+              onToggleSidebar={side.toggleSidebar}
+              onToggleZen={side.toggleZen}
+              onToggleMobilePanel={() => side.setPanel({ open: !side.panel.open })}
             />
-          )}
-          <AnimatePresence>
-            {slash && <SlashMenu key="slash" items={slashItems} totalSkills={skills.length} index={slashIndex} query={slash.query} onPick={pickSlash} onHover={setSlashIndex} />}
-            {mention && <AgentMenu key="mention" items={mentionItems} totalAgents={taggable.length} hasWorkspace={!!session.workspace} index={mentionIndex} query={mention.query} onPick={pickMention} onHover={setMentionIndex} />}
-          </AnimatePresence>
-          <NudgeList items={nudges} approving={approvals.length > 0 || questions.length > 0} onRemove={(n) => void attempt(() => api.chat.unnudge(session.id, n.id))} />
-          <QueuedList items={queued} running={running} onSendNow={sendNow} onEdit={editQueued} onRemove={(m) => unqueue(session.id, m.id)} />
-          <PendingAttachments items={attachments} onRemove={unattach} noVision={noVision} />
-          <div className="relative">
-          {(inline.length > 0 || tagged.length > 0) && (
-            <div ref={mirror} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-[18px] pb-1.5 pt-4 text-body leading-relaxed text-fg [scrollbar-gutter:stable]">
-              <SkillText text={`${draft}\u200b`} known={known} agents={agentsBySlug} />
-            </div>
-          )}
-          <textarea
-            ref={textarea}
-            onScroll={(e) => mirror.current && (mirror.current.scrollTop = e.currentTarget.scrollTop)}
-            value={draft}
-            onPaste={(e) => {
-              const files = [...e.clipboardData.files]
-              if (files.length) {
-                e.preventDefault()
-                void attach(files)
-                return
-              }
-              const markdown = markdownFromPaste(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html'))
-              if (!markdown) return
-              e.preventDefault()
-              document.execCommand('insertText', false, markdown)
-            }}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              detectSlash(e.target.value, e.target.selectionStart)
-            }}
-            onSelect={(e) => {
-              const el = e.currentTarget
-              if (slash && (el.selectionStart < slash.start || el.selectionStart !== el.selectionEnd)) setSlash(null)
-              if (mention && (el.selectionStart < mention.start || el.selectionStart !== el.selectionEnd)) setMention(null)
-            }}
-            onBlur={() =>
-              setTimeout(() => {
-                setSlash(null)
-                setMention(null)
-              }, 120)
-            }
-            onKeyDown={(e) => {
-              if (mention && mentionItems.length) {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  e.preventDefault()
-                  setMentionIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : mentionItems.length - 1)) % mentionItems.length)
-                  return
-                }
-                if (e.key === 'Enter' || e.key === 'Tab') {
-                  e.preventDefault()
-                  pickMention(mentionItems[Math.min(mentionIndex, mentionItems.length - 1)])
-                  return
-                }
-              }
-              if (mention && e.key === 'Escape') {
-                e.preventDefault()
-                setMention(null)
-                return
-              }
-              if (slash && slashItems.length) {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  e.preventDefault()
-                  setSlashIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : slashItems.length - 1)) % slashItems.length)
-                  return
-                }
-                if (e.key === 'Enter' || e.key === 'Tab') {
-                  e.preventDefault()
-                  pickSlash(slashItems[Math.min(slashIndex, slashItems.length - 1)])
-                  return
-                }
-              }
-              if (slash && e.key === 'Escape') {
-                e.preventDefault()
-                setSlash(null)
-                return
-              }
-              if (e.key === 'Escape' && running) {
-                const now = Date.now()
-                if (now - lastEscRef.current < 450) {
-                  lastEscRef.current = 0
-                  e.preventDefault()
-                  void api.chat.abort(session.id)
-                } else {
-                  lastEscRef.current = now
-                  useApp.getState().toast('Press Esc again to stop', 'info')
-                }
-                return
-              }
-              if (cyclesPermission(e, 'composer')) {
-                e.preventDefault()
-                cyclePermission()
-                return
-              }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isMobile) {
-                e.preventDefault()
-                void send(draft, e.altKey)
-              }
-            }}
-            rows={1}
-            placeholder={!session.model ? 'Pick a model below to start' : specArmed ? 'Describe what you want to build. Spec → Ship starts when you send it.' : (hint ?? squadHint(squadRoom, session.workflow) ?? 'Ask anything — / for commands & skills, @ for files & agents')}
-            className={clsx(
-              'relative block max-h-[220px] w-full resize-none bg-transparent px-[18px] pb-1.5 pt-4 text-body leading-relaxed text-fg outline-none [scrollbar-gutter:stable] placeholder:text-dim focus-visible:outline-none',
-              (inline.length > 0 || tagged.length > 0) && 'text-transparent caret-fg'
+
+            {!isMobile && side.overviewOpen && !side.panel.open && (
+              <section aria-label="Floating Thread Overview" className="absolute right-3.5 top-14 z-30 flex max-h-[calc(100%-72px)] w-[320px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-panel/95 shadow-[0_24px_56px_-12px_rgb(0_0_0/0.85)] backdrop-blur-xl">
+                <Suspense fallback={null}>
+                  <ThreadOverview
+                    session={session}
+                    messages={messages}
+                    gitChanges={git.changes}
+                    running={running}
+                    pinned={false}
+                    onPinToggle={side.pinOverview}
+                    onClose={() => side.setOverviewOpen(false)}
+                    onOpenTab={(tab) => {
+                      side.setOverviewOpen(false)
+                      side.show(tab)
+                    }}
+                  />
+                </Suspense>
+              </section>
             )}
-          />
-          </div>
-          {unknown.length > 0 && (
-            <div className="truncate px-[18px] pb-0.5 text-caption text-dim" role="status">
-              No skill called {unknown.join(', ')}. It will be sent as text.
+
+            <div ref={scroll.scroller} className="min-h-0 flex-1 overflow-y-auto" onCopy={copySelection} onLoadCapture={scroll.onLoadCapture} onScroll={scroll.onScroll}>
+              <div>
+                <TranscriptLog
+                  session={session}
+                  project={project}
+                  agent={agent}
+                  hasKnowledge={collections.length > 0 && session.knowledgeEnabled}
+                  running={running}
+                  messages={messages}
+                  archived={archived}
+                  live={live}
+                  waiting={running && messages.at(-1)?.role === 'user'}
+                  compacting={feed.compacting}
+                  approvals={approvals}
+                  questions={questions}
+                  awaiting={awaiting}
+                  usage={feed.usage}
+                  showBar={false}
+                  showArchived={showArchived}
+                  setShowArchived={setShowArchived}
+                  altVersions={feed.altVersions}
+                  setAltVersions={feed.setAltVersions}
+                  initialIds={feed.initialIds}
+                  squadRoom={squadRoom}
+                  specDocs={specDocs}
+                  turnActions={turnActions}
+                  decide={decide}
+                  send={send}
+                  newChat={{ draft: box.write, attach: box.attach, browse: pickFolder, update }}
+                />
+                <div aria-hidden="true" style={{ height: Math.max(0, composerHeight + 12 - LOG_SPACE) }} />
+              </div>
             </div>
-          )}
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              void attach([...(e.target.files ?? [])])
-              e.target.value = ''
-            }}
-          />
-          <ComposerBar
-            session={session}
-            update={update}
-            usage={usage}
-            compacting={compacting}
-            onCompact={() => void compactNow()}
-            onStrip={() => void stripNow()}
-            attach={{ count: attachments.length, onClick: () => void pickAttachments() }}
-            onWorkflow={workflowAction}
-            specArmed={specArmed}
-            send={<SendButton running={running} queue={running && (!!draft.trim() || attachments.length > 0)} disabled={!running && ((!draft.trim() && !attachments.length) || !session.model)} onSend={() => void send()} onLater={() => void send(draft, true)} onStop={() => void api.chat.abort(session.id)} />}
-          />
+
+            <AnimatePresence>
+              {scroll.away && messages.length > 0 && (
+                <motion.button
+                  key="jump"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.18 }}
+                  onClick={scroll.jump}
+                  style={{ bottom: composerHeight - 24 }}
+                  className="absolute left-1/2 z-30 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-line-strong bg-panel px-3 text-caption text-muted shadow-lg shadow-black/40 hover:text-fg"
+                >
+                  <ArrowDown size={13} />
+                  {scroll.unseen && running ? 'New output' : 'Jump to latest'}
+                </motion.button>
+              )}
+            </AnimatePresence>
+
+            <Composer
+              outer={composer}
+              box={box}
+              suggest={suggest}
+              tone={strip.tone}
+              pulseRun={strip.tone === 'done' ? strip.title : ''}
+              top={
+                plan && planMode !== 'folded' ? (
+                  <PlanPopup
+                    key={planId}
+                    open={plan}
+                    asking={planMode === 'asking'}
+                    access={accessLevel(accessOf(session)).name}
+                    busy={busy}
+                    onAsk={askForChanges}
+                    onCancelAsk={() => setPlanView(null)}
+                    onApprove={() => void approvePlan()}
+                    onFold={() => setPlanView({ id: planId, view: 'folded' })}
+                  />
+                ) : (
+                  <Strip strip={strip} since={feed.since} busy={busy} onAction={onStripAction} details={details} open={detailsOpen} onOpen={setDetailsOpen} />
+                )
+              }
+              chip={modes.chip}
+              notice={
+                modes.choices &&
+                modes.choices.length > 0 && (
+                  <div role="group" aria-label="Pick a squad" className="flex flex-wrap items-center gap-1.5 border-b border-line px-3.5 py-2 text-caption text-muted">
+                    Which squad?
+                    {modes.choices.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          modes.setSquad(s)
+                          box.focus()
+                        }}
+                        className="h-7 rounded-md border border-line-strong px-2.5 font-medium text-fg outline-none hover:bg-tint/[0.06] focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9"
+                      >
+                        {s.name}
+                      </button>
+                    ))}
+                  </div>
+                )
+              }
+              placeholder={placeholder}
+              running={running}
+              addLabel={questions.length ? 'Answer' : approvals.length ? 'Do this instead' : 'Add now'}
+              waitingForYou={approvals.length > 0 || questions.length > 0}
+              hasFolder={!!session.workspace}
+              noVision={noVision}
+              nudges={nudges}
+              queued={queued}
+              onSend={(later) => void send(box.draft, later)}
+              onStop={() => void api.chat.abort(id)}
+              onCycleMode={modes.cycle}
+              onRemoveNudge={(n) => void attempt(() => api.chat.unnudge(id, n.id))}
+              onSendNow={(m) => {
+                if (!running) {
+                  promote(id, m.id)
+                  return void drain(id)
+                }
+                unqueue(id, m.id)
+                nudge(m)
+              }}
+              onEditQueued={(m) => {
+                unqueue(id, m.id)
+                box.append(m.text)
+              }}
+              onRemoveQueued={(m) => void unqueue(id, m.id)}
+              bar={
+                <ComposerBar
+                  session={session}
+                  mode={modes.mode}
+                  running={running}
+                  usage={feed.usage}
+                  compacting={feed.compacting}
+                  attached={box.attachments.length}
+                  canSend={typed && !!session.model}
+                  onMode={(m) => void modes.pick(m)}
+                  onUpdate={update}
+                  onDocs={openSpecDocs}
+                  onFiles={() => void box.pick()}
+                  onFolder={() => setFolderOpen(true)}
+                  onSkills={() => suggest.start('/')}
+                  onAgents={() => suggest.start('@')}
+                  onCompact={() => void compactNow()}
+                  onStrip={() => void stripNow()}
+                  onSend={() => void send()}
+                  onStop={() => void api.chat.abort(id)}
+                />
+              }
+              line={
+                <QuietLine
+                  session={session}
+                  git={git}
+                  running={running}
+                  folderOpen={folderOpen}
+                  onFolderOpen={setFolderOpen}
+                  onUpdate={update}
+                  onSession={(s) => {
+                    onChange(s)
+                    git.refresh()
+                  }}
+                />
+              }
+            />
+          </div>
         </div>
+        {side.panel.open && (
+          <SidePanel
+            session={session}
+            messages={messages}
+            update={update}
+            state={side.panel}
+            set={side.setPanel}
+            gitChanges={git.changes}
+            running={running}
+            onUnpinOverview={side.unpinOverview}
+            onAttach={(f) => void attachWorkspaceFile(f)}
+            onInsert={(path) => {
+              box.append(`\`${path}\` `, /\s$/.test(box.draft) ? '' : ' ')
+              if (isMobile) side.setPanel({ open: false })
+            }}
+            onPickFolder={() => void pickFolder()}
+          />
+        )}
+        {session.container && <ContainerSheet session={session} data={container} open={containerOpen} onClose={() => setContainerOpen(false)} />}
+        {modes.choices?.length === 0 && (
+          <Suspense fallback={null}>
+            <SquadsModal open onClose={modes.closeChoices} agents={suggest.agents} onOpenAgent={modes.closeChoices} />
+          </Suspense>
+        )}
+        {!isMobile && <SideChat sessionId={id} sessionTitle={session.title} />}
       </div>
-    </div>
-    </div>
-    {panel.open && (
-      <SidePanel
-        session={session}
-        messages={messages}
-        update={update}
-        state={panel}
-        set={setPanel}
-        gitChanges={gitInfo.changes}
-        running={running}
-        onUnpinOverview={unpinOverview}
-        onAttach={(f) => void attachWorkspaceFile(f)}
-        onInsert={insertPath}
-        onPickFolder={() => void pickFolder()}
-      />
-    )}
-    {!isMobile && <SideChat sessionId={session.id} sessionTitle={session.title} />}
-    </div>
     </FileLinks.Provider>
   )
 }

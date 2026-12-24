@@ -20,6 +20,8 @@ export interface Pricing {
 
 const origin = new AsyncLocalStorage<UsageOrigin>()
 
+export const currentOrigin = (): UsageOrigin | null => origin.getStore() ?? null
+
 export class UsageService {
   pricing: (providerId: string, modelId: string) => Pricing | null = () => null
 

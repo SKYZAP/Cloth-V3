@@ -24,7 +24,7 @@ subagent run is shown in a chat.
 | `src/main/agent/runtime.ts` | `resolveDelegation()`, `subagentSlot()`, `SUBAGENT_INSTRUCTIONS`, `AgentRuntime.run()` (the headless run used by subagents, automations and MCP) |
 | `src/main/agent/session-config.ts` | `agentScope()` |
 | `src/main/agent/checks.ts` | `VERIFIER_INSTRUCTIONS`, `parseCheckReport()`, `checkNote()`: verifiers must prove findings |
-| `src/main/agent/worktrees.ts` | Git worktrees for Spec → Ship workers and verifiers |
+| `src/main/agent/worktrees.ts` | Git worktrees for Build mode workers and verifiers |
 | `src/shared/access.ts` | Access levels, `capAccess`, `maxDelegatedAccess` |
 | `src/shared/settings-defaults.ts` | Default tiers, subagent settings |
 | `src/renderer/src/pages/Agents.tsx`, `pages/agents/*` | Agents page: list, editor, "describe → draft → generate", activity |
@@ -121,9 +121,9 @@ The description adapts to what's allowed.
 | `tier` | A tier id, when auto tiers is on |
 | `model` | Optional: the model the job runs on, as `provider/model` (or a model id only one switched-on provider has). The description lists the user's starred models. An unknown or ambiguous name is ignored with a note in the result. It wins over the tier, the agent's own model and the review model |
 | `step` | Which todo item this job is for (chat, top level) |
-| `continueFrom` | Spec → Ship Build: a parked branch to carry on from |
-| `background` | Run as a [background job](#background-jobs): a chat of its own that reports back. Offered in a top-level chat that isn't in a container, Spec → Ship or OpenSpec |
-| `worktree` | A job that changes files works in a git worktree of its own (see step 5). Offered when jobs may change files and the chat has a folder and no container; not in Spec → Ship's Build and Review, which always use one |
+| `continueFrom` | Build mode Build: a parked branch to carry on from |
+| `background` | Run as a [background job](#background-jobs): a chat of its own that reports back. Offered in a top-level chat that isn't in a container, Build mode or OpenSpec |
+| `worktree` | A job that changes files works in a git worktree of its own (see step 5). Offered when jobs may change files and the chat has a folder and no container; not in Build mode's Build and Review, which always use one |
 
 ### What happens when it runs
 
@@ -139,7 +139,7 @@ The description adapts to what's allowed.
    - Scouts are read-only. Verifiers read and have a shell. Workers can write, and run commands only when they're
      operators.
    - A named agent's own scope replaces this (`agentScope`), and its MCP servers are started.
-   - Spec → Ship reviewers (scouts in Review) lose web, knowledge, MCP, custom tools, computer use and images.
+   - Build mode reviewers (scouts in Review) lose web, knowledge, MCP, custom tools, computer use and images.
 3. **Model and effort** (`resolveDelegation`), first match wins:
    1. An explicit `tier` (with auto tiers on); an unknown tier adds a note and is ignored.
    2. The agent's own model and effort.
@@ -151,14 +151,14 @@ The description adapts to what's allowed.
    own misses. Unusable models (provider gone or disabled) fall through.
 4. **Concurrency.** `subagentSlot` limits subagents across **all chats** to `maxParallel` (default 4). Extra jobs
    wait, shown as "Queued…", and can be cancelled while waiting.
-5. **Workspace.** In a Spec → Ship Build or Review stage, or with `worktree: true` in any chat, a worker or
+5. **Workspace.** In a Build mode chat's Build or Review stage, or with `worktree: true` in any chat, a worker or
    verifier gets its **own git worktree** (`createWorkerTree`):
    - Workers are on a branch that Cloth commits and merges back when they finish. A merge that conflicts, or a chat
      folder now on another branch, keeps the work on its branch and says so.
    - Verifiers get a throwaway copy with the uncommitted changes copied in, deleted afterwards.
    - When the workflow goes on by itself, these trees auto-approve (risky actions still ask in Manual). Outside a
      workflow the chat's own approvals apply.
-   - Outside Spec → Ship the tree starts from the last commit and nothing is committed first (`commitDocs: false`),
+   - Outside Build mode the tree starts from the last commit and nothing is committed first (`commitDocs: false`),
      so the person's uncommitted files stay as they are and aren't in the copy. A folder that isn't in a git
      repository on a branch refuses `worktree` with an error, rather than sharing the folder.
 
@@ -240,7 +240,7 @@ the chat that started it, which carries on. Built on `JobLauncher` (`AgentRuntim
 > You check work by running it, never by reading alone… Prove every finding by running code: a failing test, a
 > repro script, or command output.
 
-This is the backbone of Spec → Ship's Review stage, and of any `kind: "check"` job. Verifiers run with operator
+This is the backbone of Build mode's Review stage, and of any `kind: "check"` job. Verifiers run with operator
 access in their own copy, so their probe scripts never reach the real folder.
 
 ## Tiers
@@ -279,14 +279,24 @@ agent, prompts it and returns `{text, turn, messages}`. It's used by:
   `openAgentRun()` jumps to one.
 - **Cost:** a reply's cost shows its own cost plus its subagents' (`agentCost.ts`); the context meter's `cost`
   includes them.
-- **Agents page,** a team gallery:
-  - **Cloth and its team:** a banner with Cloth's face, how many agents are working now and this week's jobs.
-  - **Agents:** a portrait card per agent (its face large, name, purpose, what it's doing now as a pill, and its
-    access), and **Describe an agent** as the last card.
-  - **Squads** (below).
-  - **Compare what each agent may use** shows the side-by-side table (`CompareTable`).
+- **Agents page** (Library › Agents):
+  - **Cards:** face, name, purpose, what it's doing now or when it last worked, what it can do in plain words, and
+    **Start chat**. The words come from the agent's real access, tools and connections (`agentAbilities` in
+    `shared/abilities.ts`): Reads only, Reads, Edits, Runs commands, Web, Connected apps.
+  - **Compare what they can do** opens the side-by-side table (`CompareTable`).
+  - **Squads** (below), marked experimental, with **Try /squads**.
   - An agent opens in the inspector: the editor (switches, model, tier, instructions with AI rewrite), duplicate
     and delete. Built-ins can be edited except their fixed fields.
+
+### Sharing an agent as one file
+
+**Share as a file…** writes a `.cloth-pack` file (`shared/agent-pack.ts`, `main/export/agent-pack.ts`): the agent, the
+skills and the automations picked. Models, collections, connected apps, approvals and secrets are never in it.
+
+**Import file** reads it and shows what it holds before anything is added: what the agent may do, each skill's safety
+findings and each automation. Nothing runs on import. The agent asks before every action, automations arrive off, and
+a skill you already have is never replaced. If one part can't be added, everything added so far is taken back. Phones
+don't show either button, because the file dialogs open on the computer.
 
 ## Settings › Subagents (`SubagentSettings`)
 
@@ -295,7 +305,7 @@ agent, prompts it and returns `{text, turn, messages}`. It's used by:
 
 ## Tests
 
-`agents`, `subagents`, `background-jobs`, `tiers`, `checks`, `reviewer`, `merge-confidence`, `handover`, `worktrees` and `agentCost` (all
+`agents`, `library-skills` (sharing), `library-knowledge` (what an agent can do), `subagents`, `background-jobs`, `tiers`, `checks`, `reviewer`, `merge-confidence`, `handover`, `worktrees` and `agentCost` (all
 `tests/<name>.test.ts`).
 
 ## Merge confidence
@@ -348,12 +358,12 @@ reviewer and release / DevOps.
 - **Make a squad** creates an agent per role (`ROLES`: a first name, a purpose, instructions, file access and shell,
   memory on, a look of its own). They are ordinary agents: rename them, change their look, model or instructions
   on their pages. Deleting a squad, or removing a role, keeps the agents.
-- **Squads**, a button beside New agent on the Agents page, opens them in a dialog (`SquadsModal`), with **Make a squad**
+- **Manage squads** on the Agents page opens them in a dialog (`SquadsModal`), with **Make a squad**
   at its foot. Each squad shows as its stages: Grill, Build, Review and Done, each with what it does,
   who leads it (face, name, role; click to open the agent), the model it runs on, and buttons to add the optional
   roles that would join it. Under them, **Meet with the squad** has the ceremonies.
 - **Talk to squad** opens the pitch: the squad's faces (the product manager and analyst, who ask first, lit), the
-  feature, and the project folder; **Pitch it** starts a Spec → Ship chat with the squad (`squads.talk`); see
+  feature, and the project folder; **Pitch it** starts a Build mode chat with the squad (`squads.talk`); see
   [spec-to-ship](../spec-to-ship/README.md) for who leads each stage.
 - **The squad's chat** (`pages/chat/SquadRoom.tsx`) opens with the squad room: the squad's name, Grill → Build →
   Review → Done with the current stage lit, who is on it now ("Priya and Ben are asking") and who takes over next.

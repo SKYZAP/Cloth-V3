@@ -14,6 +14,7 @@ A project can follow one, and then its chats build UI with it.
 |---|---|
 | `src/shared/design.ts` | **Pure functions** behind the editor's live preview and the exporter: OKLCH colour maths, scales, roles, contrast, `buildDesign`, `toCss`, `toTailwind`, `toTokensJson`, `toDesignMd`, `designFiles`, component sanitising and linting, presets, palette import |
 | `src/shared/guided.ts`, `kit.ts`, `shadcn.ts` | The guided editor's choices (swatches, text feels, corners); component kit pages; shadcn-compatible variables |
+| `src/main/design/read-code.ts` | `readLookFromFolder`: finds the look a project's code already uses |
 | `src/main/design/designs.ts` | `DesignService`: CRUD, AI generation (`generate`, `looks`), files, export, syncing into project folders |
 | `src/renderer/src/pages/Design.tsx`, `pages/design/*` | Editor: Guided and Simple modes, live sample, projects sync |
 | `src/renderer/src/lib/designFonts.ts` | Bundled `@fontsource` fonts for previews |
@@ -60,7 +61,8 @@ linted (`componentLint` flags raw colours instead of tokens).
 
 | Route | How |
 |---|---|
-| **Presets** | `PRESETS`: named starting points |
+| **Read it from my code** | `readFolder(folder)` reads style files (CSS, Tailwind and the like) for colours, fonts and corners, and shows what it found. No model is used and nothing is sent. Then the guided steps |
+| **Presets** | `PRESETS`: named starting points, drawn as real pages. Finished looks on the page are only ones that pass `hasReadableText` |
 | **Guided** | Pick a swatch colour, a "text feel" (font trio + weights), corners and density. `withTextFeel` etc. |
 | **Simple** | Every field |
 | **Describe it** | `generate({prompt, model, current})`: the model returns a `DesignDraft` (JSON parsed with `parseJsonObject`, cleaned by `sanitizeDesign`) |
@@ -85,4 +87,4 @@ linted (`componentLint` flags raw colours instead of tokens).
 
 ## Tests
 
-`design`, `design-projects` and `guided-design` (all `tests/<name>.test.ts`).
+`design`, `design-looks`, `read-code-look`, `design-projects` and `guided-design` (all `tests/<name>.test.ts`).

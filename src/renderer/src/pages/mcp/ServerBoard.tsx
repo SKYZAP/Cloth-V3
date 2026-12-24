@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { MagnifyingGlass, X } from '@phosphor-icons/react'
-import type { McpClientConfig } from '@shared/types'
+import { MagnifyingGlass, Plug } from '@phosphor-icons/react'
+import type { McpClientConfig, McpPreset } from '@shared/types'
 import { STATE, aboutOf, type ExternalServers } from './ExternalServers'
-import { ServerDrawer } from './ServerDrawer'
+import type { AddSeed, AddTab } from './AddServers'
+import { attempt } from '@/lib/store'
+import { Button } from '@/components/ui'
 import { plural } from '@shared/text'
 
 type Group = 'needs' | 'ready' | 'off'
@@ -32,107 +34,118 @@ export function toolsOf(c: McpClientConfig, servers: ExternalServers) {
   return st?.state === 'ready' ? st.tools : (st?.knownTools ?? [])
 }
 
-export function ServerBoard({ servers, selected, onSelect, top }: { servers: ExternalServers; selected: string | null; onSelect(id: string | null): void; top?: ReactNode }) {
+export function ServerBoard({ servers, onManage, onOpen, onAdded }: { servers: ExternalServers; onManage(id: string): void; onOpen(tab: AddTab, seed?: AddSeed): void; onAdded(id: string): void }) {
   const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
   const q = query.trim().toLowerCase()
   const order = { needs: 0, ready: 1, off: 2 } as const
-  const all = servers.configs
+  const connected = servers.configs
     .map((c) => ({ c, tools: toolsOf(c, servers), about: aboutOf(c, servers.presets), look: stateOf(c, servers) }))
+    .filter((m) => !q || `${m.c.name} ${m.about} ${m.tools.map((t) => t.name).join(' ')}`.toLowerCase().includes(q))
     .sort((a, b) => order[a.look.group] - order[b.look.group])
-  const shown = all
-    .map((m) => ({ ...m, hits: q ? m.tools.filter((t) => t.name.toLowerCase().includes(q)).map((t) => t.name) : [] }))
-    .filter((m) => !q || m.c.name.toLowerCase().includes(q) || m.about.toLowerCase().includes(q) || m.hits.length > 0)
-  const open = (selected ? servers.configs.find((c) => c.id === selected) : undefined) ?? all[0]?.c
-  useEffect(() => {
-    if (selected && !servers.configs.some((c) => c.id === selected)) onSelect(null)
-  }, [selected, servers.configs, onSelect])
-  const searchRef = useRef<HTMLInputElement>(null)
+  const matching = servers.unused.filter((p) => !q || `${p.name} ${p.about ?? ''}`.toLowerCase().includes(q))
+  const suggested = q ? matching : matching.slice(0, 4)
+
+  const add = async (p: McpPreset) => {
+    if (p.needsToken) return onOpen('registry', { preset: p.name })
+    const { about: _a, needsToken: _n, tokenQuery: _t, ...config } = p
+    setBusy(p.name)
+    const id = await attempt(() => servers.add({ ...config, enabled: true }))
+    setBusy(null)
+    if (id) onAdded(id)
+  }
 
   return (
-    <div className="flex min-h-0 flex-1 gap-4 max-[960px]:flex-col max-[960px]:overflow-y-auto">
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6 pr-1 max-[960px]:flex-none max-[960px]:overflow-visible max-[960px]:pb-0">
-        <div className="grid gap-4">
-          {top}
-          <section aria-labelledby="mcp-servers" className="@container overflow-hidden rounded-xl border border-line bg-elev">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5">
-              <h2 id="mcp-servers" className="text-ui font-semibold">
-                Servers Cloth’s chats use <span className="font-normal tabular-nums text-dim">{all.length}</span>
-              </h2>
-              <span className="flex-1" />
-              <label className="flex h-8 w-[240px] max-w-full items-center gap-2 rounded-md border border-line bg-panel px-2.5 focus-within:border-crimson-line">
-                <MagnifyingGlass size={14} className="shrink-0 text-dim" aria-hidden="true" />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && query) {
-                      e.preventDefault()
-                      setQuery('')
-                    }
-                  }}
-                  placeholder="Find a server or a tool…"
-                  aria-label="Find a server or a tool"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="min-w-0 flex-1 bg-transparent text-ui text-fg placeholder:text-dim focus:outline-none [&::-webkit-search-cancel-button]:hidden"
-                />
-                {query && (
-                  <button type="button" onClick={() => (setQuery(''), searchRef.current?.focus())} aria-label="Clear the search" className="flex h-5 w-5 items-center justify-center rounded text-dim hover:text-fg">
-                    <X size={12} />
-                  </button>
-                )}
-              </label>
-            </div>
-            <ul className="divide-y divide-line">
-              {shown.map((m) => (
-                <li key={m.c.id}>
-                  <ServerLine m={m} selected={m.c.id === open?.id} onPick={() => onSelect(m.c.id)} />
-                </li>
-              ))}
-            </ul>
-            {q && !shown.length && <p className="px-4 py-4 text-ui text-dim">No server or tool matches “{query.trim()}”.</p>}
-          </section>
-        </div>
+    <section aria-labelledby="mcp-servers" className="grid content-start gap-3 rounded-xl border border-line bg-elev p-4">
+      <div className="grid gap-1.5">
+        <h2 id="mcp-servers" className="text-section font-semibold">
+          Let Cloth use other apps
+        </h2>
+        <p className="text-ui text-muted">Connect an app and chats can read issues, drive a browser or query a database.</p>
       </div>
-
-      {open && (
-        <aside aria-label={open.name} className="mb-6 flex max-h-[calc(100%-24px)] w-[clamp(340px,26%,520px)] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-line bg-elev max-[960px]:max-h-none max-[960px]:w-full max-[960px]:flex-none">
-          <ServerDrawer key={open.id} config={open} servers={servers} />
-        </aside>
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault()
+          onOpen('registry', { query: query.trim() })
+        }}
+      >
+        <label className="flex h-9 items-center gap-2 rounded-md border border-line-strong bg-panel px-2.5 focus-within:border-crimson-line">
+          <MagnifyingGlass size={14} className="shrink-0 text-dim" aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search, for example GitHub, Postgres or browser"
+            aria-label="Search connections"
+            autoComplete="off"
+            spellCheck={false}
+            className="min-w-0 flex-1 bg-transparent text-ui text-fg placeholder:text-dim focus:outline-none"
+          />
+        </label>
+      </form>
+      {connected.length + suggested.length > 0 && (
+        <ul className="divide-y divide-line border-y border-line">
+          {connected.map((m) => (
+            <Row key={m.c.id} name={m.c.name} about={aboutLine(m)} dot={m.look.dot} tone={m.look.group === 'needs' ? TONE[m.look.tone] : 'text-muted'}>
+              <Button size="sm" data-focus-key={m.c.id} aria-label={`Manage ${m.c.name}`} onClick={() => onManage(m.c.id)}>
+                Manage
+              </Button>
+            </Row>
+          ))}
+          {suggested.map((p) => (
+            <Row key={p.name} name={p.name} about={p.about ?? ''} tone="text-muted">
+              <Button size="sm" loading={busy === p.name} disabled={!!busy} aria-label={`Add ${p.name}`} onClick={() => void add(p)}>
+                Add
+              </Button>
+            </Row>
+          ))}
+        </ul>
       )}
-    </div>
+      {q && (
+        <div className="flex flex-wrap items-center gap-2 text-ui text-muted">
+          {!connected.length && !suggested.length && <span>Nothing here matches “{query.trim()}”.</span>}
+          <Button size="sm" onClick={() => onOpen('registry', { query: query.trim() })}>
+            Search the MCP registry
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui text-muted">
+        <span>Already use Claude Code, Cursor or VS Code?</span>
+        <LinkButton onClick={() => onOpen('import')}>Import from them</LinkButton>
+        <LinkButton onClick={() => onOpen('new')}>Paste a config</LinkButton>
+      </div>
+    </section>
   )
 }
 
-type Match = { c: McpClientConfig; tools: { name: string }[]; hits: string[]; about: string; look: ReturnType<typeof stateOf> }
+type Match = { c: McpClientConfig; tools: { name: string }[]; about: string; look: ReturnType<typeof stateOf> }
 
-function ServerLine({ m, selected, onPick }: { m: Match; selected: boolean; onPick(): void }) {
-  const { c, look } = m
+function aboutLine({ c, tools, look, about }: Match): string {
+  if (look.tone !== 'ok') return `${look.short}. ${about}`
+  return tools.length ? `Connected. ${plural(tools.length, 'tool')}, used when a chat needs ${tools.length === 1 ? 'it' : 'them'}` : `Connected. ${c.name} has no tools`
+}
+
+function Row({ name, about, dot, tone, children }: { name: string; about: string; dot?: string; tone: string; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      data-focus-key={c.id}
-      onClick={onPick}
-      aria-current={selected ? 'true' : undefined}
-      aria-label={`${c.name}: ${look.short}`}
-      className={clsx(
-        'grid w-full grid-cols-[10px_minmax(0,1fr)_48px_minmax(0,150px)_64px] items-center gap-3 px-4 py-3 text-left @min-[900px]:grid-cols-[10px_minmax(0,1fr)_minmax(0,1.8fr)_60px_minmax(0,180px)_80px] @min-[900px]:gap-x-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line max-[720px]:grid-cols-[10px_minmax(0,1fr)_auto]',
-        selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
-      )}
-    >
-      <span className={clsx('h-2 w-2 rounded-full', look.dot)} aria-hidden="true" />
-      <span className={clsx('min-w-0 @min-[900px]:contents', !c.enabled && 'opacity-70 @min-[900px]:*:opacity-70')}>
-        <span className="block truncate text-ui font-semibold" translate="no">
-          {c.name}
-          {m.hits.length > 0 && <span className="ml-2 font-mono text-micro font-normal text-dim">{m.hits.slice(0, 2).join(', ')}</span>}
-        </span>
-        <span className="block truncate text-caption text-muted">{m.about}</span>
-      </span>
-      <span className="text-caption text-dim max-[720px]:hidden">{c.transport === 'http' ? 'Web' : 'Local'}</span>
-      <span className={clsx('truncate text-caption', TONE[look.tone])}>{look.short}</span>
-      <span className="text-right text-caption tabular-nums text-dim max-[720px]:hidden">{m.tools.length ? plural(m.tools.length, 'tool') : ''}</span>
+    <li className="flex items-center gap-3 py-3">
+      <Plug size={16} className="shrink-0 text-muted" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-ui font-semibold" translate="no">
+          {name}
+        </div>
+        <div className={clsx('line-clamp-2 text-caption', tone)}>{about}</div>
+      </div>
+      {dot && <span className={clsx('h-2 w-2 shrink-0 rounded-full', dot)} aria-hidden="true" />}
+      {children}
+    </li>
+  )
+}
+
+function LinkButton({ onClick, children }: { onClick(): void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="rounded font-medium text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
+      {children}
     </button>
   )
 }

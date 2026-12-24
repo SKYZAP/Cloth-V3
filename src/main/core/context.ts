@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { Db } from './db'
 import { Kv } from './db'
+import type { SentLog } from './sent-log'
 
 export interface Secrets {
   encrypt(plain: string): Uint8Array
   decrypt(data: Uint8Array): string
 }
 
-export type EventChannel = 'chat' | 'workflow' | 'ingest' | 'mcp' | 'skills' | 'tools' | 'web' | 'remote' | 'export' | 'terminal' | 'mcpClients' | 'agents' | 'mcpCalls' | 'containers' | 'runs' | 'computer' | 'updates' | 'boards' | 'swatches' | 'themes' | 'languageServers' | 'formatters' | 'settings' | 'panel' | 'providers' | 'lemonade'
+export type EventChannel = 'chat' | 'workflow' | 'ingest' | 'mcp' | 'skills' | 'tools' | 'web' | 'remote' | 'export' | 'terminal' | 'mcpClients' | 'agents' | 'mcpCalls' | 'containers' | 'runs' | 'computer' | 'updates' | 'boards' | 'swatches' | 'themes' | 'languageServers' | 'formatters' | 'settings' | 'panel' | 'providers' | 'lemonade' | 'agentCheck' | 'evals' | 'sent'
 
 export interface Ctx {
   db: Db
@@ -18,6 +19,7 @@ export interface Ctx {
   sidecarsDir: string
   examplesDir: string
   secrets: Secrets
+  sent?: SentLog
   emit(channel: EventChannel, payload: unknown): void
   log(scope: string, ...args: unknown[]): void
 }

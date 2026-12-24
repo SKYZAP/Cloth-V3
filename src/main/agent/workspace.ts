@@ -21,11 +21,13 @@ import {
   withFileMutationQueue,
   type BashOperations
 } from '@earendil-works/pi-coding-agent'
-import type { ApprovalDecision, AutoApprove, BuiltinToolInfo, ChatEvent, FileAccess, FileChange, PendingApproval, PendingQuestion } from '@shared/types'
+import type { ApprovalDecision, AutoApprove, BuiltinToolInfo, ChatEvent, FileAccess, FileChange, PendingApproval, PendingQuestion, SafePart } from '@shared/types'
 import { newId } from '../core/context'
 import { Type } from 'typebox'
 import { astRewrite, astSearch, resolveLanguage, supportedLanguages } from './ast'
-import { commandRisk, commandRiskResolved, pathRiskResolved } from './risk'
+import { commandRisk, commandRisksResolved, pathRiskResolved, type CommandRisks, type RiskContext } from './risk'
+import { describeRisks } from './risk-text'
+import { safePart } from './safe-part'
 import { BACKGROUND_FIRST_LOOK, CwdReportFilter, cwdMarker, gitBashPath, shellCwd, withCwdReport, type BackgroundShells, type ShellKind } from './shell'
 import { DOCS_ONLY_REFUSAL, isDocPath } from './workflow'
 import { fileURLToPath } from 'node:url'
@@ -111,7 +113,8 @@ export class ApprovalService {
   constructor(private emit: (e: ChatEvent) => void) {}
 
   request(input: Omit<PendingApproval, 'id' | 'createdAt'>, signal?: AbortSignal): Promise<ApprovalDecision> {
-    const approval: PendingApproval = { ...input, id: newId('apr_'), createdAt: Date.now() }
+    const risks = input.risks ?? (input.risk ? describeRisks([{ why: input.risk }]) : null)
+    const approval: PendingApproval = { ...input, ...(risks?.length ? { risks } : {}), id: newId('apr_'), createdAt: Date.now() }
     this.onWait?.(input.sessionId)
     return new Promise((resolvePromise) => {
       const done = (d: ApprovalDecision) => {
@@ -131,6 +134,7 @@ export class ApprovalService {
   resolve(id: string, decision: ApprovalDecision, reason?: string): void {
     const p = this.pending.get(id)
     if (!p) throw new Error('This request is no longer waiting for an answer')
+    if (decision === 'safe' && !p.approval.safePart) throw new Error('This request has no safe part to run on its own')
     if (decision === 'deny' && reason?.trim()) this.denyReasons.set(p.approval.sessionId, reason.trim())
     else this.denyReasons.delete(p.approval.sessionId)
     p.done(decision)
@@ -443,25 +447,32 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
   const inside = (p: string) => confine(o.root, p)
   const readable = (p: string) => confine(o.root, p, { read: true, extraRoots: o.extraRoots })
   const commandShell: 'bash' | 'powershell' = o.shellExec || process.platform !== 'win32' ? 'bash' : 'powershell'
-  const commandRiskOf = async (command: string, cwd: string, shell: 'bash' | 'powershell' = commandShell): Promise<string | null> =>
-    o.checkRisk && !o.shellExec ? commandRiskResolved(command, { root: await realpath(o.root), cwd, shell, home: homedir() }) : null
-  const ask = async (input: Omit<PendingApproval, 'id' | 'createdAt' | 'sessionId' | 'toolCallId'>, risk: string | null = null): Promise<void> => {
+  const riskContext = async (cwd: string, shell: 'bash' | 'powershell'): Promise<RiskContext> => ({ root: await realpath(o.root), cwd, shell, home: homedir() })
+  const commandRiskOf = async (command: string, cwd: string, shell: 'bash' | 'powershell'): Promise<AskRisk> => {
+    if (!o.checkRisk || o.shellExec) return NO_RISK
+    const ctx = await riskContext(cwd, shell)
+    const found = await commandRisksResolved(command, ctx)
+    return found.text ? { ...found, safe: () => safePart(command, ctx) } : found
+  }
+  const ask: Ask = async (input, found = NO_RISK) => {
+    let risk = found.text
     if (o.readOnly?.()) throw new Error(PLAN_REFUSAL)
     if (o.docsOnly?.() && input.kind === 'command') throw new Error(DOCS_ONLY_REFUSAL)
     if (input.kind === 'command' && o.commandAllow?.length) {
       if (!commandAllowed(input.command ?? '', o.commandAllow)) {
         throw new Error(`This automation may only run these commands, one at a time: ${o.commandAllow.join(', ')}. Use one of them, or do without.`)
       }
-      if (!risk || allowCovers(input.command ?? '', o.commandAllow, commandShell, o.root)) return
+      if (!risk || allowCovers(input.command ?? '', o.commandAllow, commandShell, o.root)) return null
       throw new Error(`${risk}. ${NEEDS_PERSON}`)
     }
     if (risk && o.asksBeforeRisky && !o.asksBeforeRisky()) risk = null
     const policy = o.autoApprove()
     const auto = policy === 'all' || (policy === 'edits' && input.kind !== 'command')
-    if (auto && !risk) return
+    if (auto && !risk) return null
     if (!o.approvals || !o.sessionId) throw new Error(risk ? `${risk}. ${NEEDS_PERSON}` : 'This action needs approval, and there is no one to ask in this context')
     const state = call.getStore()
-    const decision = await o.approvals.request({ ...input, ...(risk ? { risk } : {}), sessionId: o.sessionId, toolCallId: state?.toolCallId ?? null }, state?.signal)
+    const safe = risk ? ((await found.safe?.()) ?? null) : null
+    const decision = await o.approvals.request({ ...input, ...(risk ? { risk, risks: found.risks } : {}), ...(safe ? { safePart: safe } : {}), sessionId: o.sessionId, toolCallId: state?.toolCallId ?? null }, state?.signal)
     if (decision === 'deny') {
       const why = o.approvals?.consumeReason?.(o.sessionId) ?? null
       const note = why ? ` User feedback: "${why}". Follow their feedback.` : ' Do not retry it; ask the user how to proceed.'
@@ -472,6 +483,9 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
       )
     }
     if (decision === 'always') o.onAlways?.(input.kind === 'command' ? 'all' : 'edits')
+    if (decision !== 'safe') return null
+    if (!safe || (await found.safe?.())?.command !== safe.command) throw new Error('The folder changed while this was waiting, so nothing was run. Ask again.')
+    return safe
   }
 
   const commit = async (files: { abs: string; before: string | null; after: string }[], kind: 'write' | 'edit') => {
@@ -486,9 +500,9 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     if (o.docsOnly?.() && !planned.every((p) => isDocPath(p.rel))) throw new Error(DOCS_ONLY_REFUSAL)
     const added = planned.reduce((n, p) => n + p.added, 0)
     const removed = planned.reduce((n, p) => n + p.removed, 0)
-    let risk: string | null = null
-    if (o.checkRisk && !o.shellExec) for (const p of planned) risk ??= await pathRiskResolved(rootReal, p.abs, 'write')
-    await ask({ kind, path: planned.length === 1 ? planned[0].rel : `${planned.length} files`, diff: planned.map((p) => p.diff).join('\n'), added, removed }, risk)
+    const reasons = o.checkRisk && !o.shellExec ? await Promise.all(planned.map(async (p) => ({ why: await pathRiskResolved(rootReal, p.abs, 'write'), part: p.rel }))) : []
+    const risky = reasons.flatMap((r) => (r.why ? [{ why: r.why, part: r.part }] : []))
+    await ask({ kind, path: planned.length === 1 ? planned[0].rel : `${planned.length} files`, diff: planned.map((p) => p.diff).join('\n'), added, removed }, { text: risky[0]?.why ?? null, risks: describeRisks(risky) })
     const state = call.getStore()
     const changes: FileChange[] = []
     await Promise.all(
@@ -747,7 +761,11 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
   return tools.map(withCallState)
 }
 
-type Ask = (input: Omit<PendingApproval, 'id' | 'createdAt' | 'sessionId' | 'toolCallId'>, risk?: string | null) => Promise<void>
+type AskRisk = CommandRisks & { safe?: () => Promise<SafePart | null> }
+type Ask = (input: Omit<PendingApproval, 'id' | 'createdAt' | 'sessionId' | 'toolCallId'>, risk?: AskRisk) => Promise<SafePart | null>
+const NO_RISK: AskRisk = { text: null, risks: [] }
+
+export const safePartNote = (p: SafePart) => `[The user allowed only the first part of this command: ${p.command}\nThis was NOT run: ${p.rest}\nDon't run it or work around it unless they ask.]\n`
 
 interface Shell {
   name: 'bash' | 'powershell'
@@ -756,7 +774,7 @@ interface Shell {
   run(command: string, rel: string, options: ExecOptions): Promise<{ exitCode: number | null }>
 }
 
-function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>, ask: Ask, riskOf: (command: string, cwd: string, shell: 'bash' | 'powershell') => Promise<string | null>): AgentTool<any>[] {
+function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>, ask: Ask, riskOf: (command: string, cwd: string, shell: 'bash' | 'powershell') => Promise<AskRisk>): AgentTool<any>[] {
   const shells: Shell[] = []
   if (o.shellExec) {
     const run = o.shellExec
@@ -826,9 +844,11 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
   const tools: AgentTool<any>[] = []
   for (const sh of shells) {
     const operations: BashOperations = {
-      exec: async (command, _cwd, options) => {
+      exec: async (asked, _cwd, options) => {
         const { dir, rel } = await start()
-        await ask({ kind: 'command', command, path: rel || '.' }, await riskOf(command, dir, sh.risk))
+        const only = await ask({ kind: 'command', command: asked, path: rel || '.' }, await riskOf(asked, dir, sh.risk))
+        const command = only?.command ?? asked
+        if (only) options.onData(Buffer.from(safePartNote(only)))
         const marker = cwdMarker()
         const wrapped = withCwdReport(command, sh.kind, marker)
         const filter = new CwdReportFilter(marker, options.onData)
@@ -852,15 +872,16 @@ function shellTools(o: WorkspaceOptions, inside: (p: string) => Promise<string>,
       async execute(id, params, signal, onUpdate) {
         const { run_in_background: inBackground, ...rest } = (params ?? {}) as { run_in_background?: boolean; command?: string; timeout?: number }
         if (!inBackground || !background) return base.execute(id, rest, signal, onUpdate)
-        const command = String(rest.command ?? '').trim()
-        if (!command) throw new Error('Give the command to run')
+        const asked = String(rest.command ?? '').trim()
+        if (!asked) throw new Error('Give the command to run')
         const { dir, rel } = await start()
-        await ask({ kind: 'command', command, path: rel || '.' }, await riskOf(command, dir, sh.risk))
+        const only = await ask({ kind: 'command', command: asked, path: rel || '.' }, await riskOf(asked, dir, sh.risk))
+        const command = only?.command ?? asked
         const info = background.bg.start({ sessionId: background.sessionId, command, cwd: rel || '.', shell: sh.name, container: sh.kind === 'container', run: (onData, sig) => sh.run(command, rel, { onData, signal: sig }) })
         await background.bg.settled(background.sessionId, info.id, BACKGROUND_FIRST_LOOK.ms)
         const first = background.bg.read(background.sessionId, info.id)
         const state = first.info.status === 'running' ? `It is running as ${info.id}.` : `It already ended (${first.info.status}${first.info.exitCode !== null ? `, exit code ${first.info.exitCode}` : ''}).`
-        const text = `Started in the background in ${rel || 'the workspace root'}. ${state} Read new output with shell_output (id ${info.id}); stop it with shell_stop. The user sees it as a tab in the chat's Terminals panel and can stop it there.${first.text.trim() ? `\n\nOutput so far:\n${capOutput(first.text)}` : ''}`
+        const text = `${only ? safePartNote(only) : ''}Started in the background in ${rel || 'the workspace root'}. ${state} Read new output with shell_output (id ${info.id}); stop it with shell_stop. The user sees it as a tab in the chat's Terminals panel and can stop it there.${first.text.trim() ? `\n\nOutput so far:\n${capOutput(first.text)}` : ''}`
         return { content: [{ type: 'text', text }], details: { background: info.id } }
       }
     })

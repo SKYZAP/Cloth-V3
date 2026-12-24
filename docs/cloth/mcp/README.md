@@ -12,12 +12,14 @@ Cloth works with MCP in both directions:
 |---|---|
 | `src/main/mcp/client.ts` | `McpClientService`: start and stop servers, list tools, turn them into agent tools, approvals, the call log, presets, CA certificate for child processes |
 | `src/main/mcp/oauth.ts` | `McpOAuth`: the MCP authorization flow (discovery, dynamic client registration, PKCE, refresh) through the system browser |
-| `src/main/mcp/server.ts` | `McpHost`: Cloth's own MCP server on `127.0.0.1:<mcpPort>/mcp`, token auth |
+| `src/main/mcp/server.ts` | `McpHost`: Cloth's own MCP server on `127.0.0.1:<mcpPort>/mcp` |
+| `src/main/mcp/keys.ts` | `ConnectedApps`: a key for each app, what each may do, moving old setups over |
+| `src/shared/mcp-setup.ts` | The setup text for each app (`appSetup`) and app names |
 | `src/main/mcp/http.ts` | `serveMcp`: stateless Streamable HTTP with **chunked** replies (works around Windows security software that breaks `Content-Length` MCP replies) |
 | `src/shared/mcp-config.ts` | Read and write the standard JSON config (Claude Desktop, Cursor, VS Code, Claude Code shapes); `detectServers` reads whatever was pasted |
 | `src/shared/mcp-registry.ts`, `src/main/mcp/registry.ts` | The official MCP Registry: search it, turn an entry into ways to run it and what each needs (`fromRegistryEntry`, `fillWay`) |
 | `src/shared/mcp-select.ts` | `pickedServers`: which servers a chat uses |
-| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | MCP page (see [The MCP page](#the-mcp-page)) |
+| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | The page (see [The Connections page](#the-connections-page-extensions--connections)) |
 
 ## Cloth as a client
 
@@ -43,7 +45,7 @@ Cloth works with MCP in both directions:
 
 Secret values (env, headers, OAuth client secret and tokens) are encrypted at rest (`secret-fields.ts`).
 
-**Adding servers** (the MCP page's Add servers dialog, below, or the agent with `mcp_server_add`):
+**Adding servers** (the Connections page's Add connection dialog, below, or the agent with `mcp_server_add`):
 - **Presets** (`MCP_PRESETS`): Playwright (`@playwright/mcp`, with file access so it can open pages built in a
   chat folder; calls ask) and Context7 (library docs; auto).
 - **The MCP Registry** (`registry.modelcontextprotocol.io`, `mcp.registrySearch`). It matches anywhere in the name
@@ -113,43 +115,44 @@ Every server added this way is on, asks before each tool call, and starts at onc
 - `isError` throws with the text.
 
 **Call log:** every call (in or out) is recorded (`record`: tool, args, ok, duration, peer, error) and goes out on
-the `mcpCalls` event. The MCP page shows it.
+the `mcpCalls` event. The Activity view shows it.
 
-`call(id, tool, args)` runs one tool directly, for the MCP page's "try it".
+`call(id, tool, args)` runs one tool directly, for the page's "try it".
 
-## The MCP page (Extensions → MCP servers)
+## The Connections page (Extensions → Connections)
 
-- **Extensions header** (`components/ExtensionsHeader.tsx`, shared with the Tools page): the title, then MCP servers
-  (with the count), Tools (with the count of tools you made) and Activity, and the open view's button on the right:
-  Add server on MCP servers, Add tool on Tools, none on Activity. Which MCP view is open lives in the `useMcpSection`
-  store, so the Tools page and Ctrl+K (Extensions · MCP servers / Tools / Activity) can open Activity.
-- **No servers yet:** "Give Cloth's chats more tools", a search of the MCP registry (opens Add servers on the
-  registry tab with the search typed), **Often added first** (up to six of Cloth's presets not added yet; Add adds
-  one at once, or opens it in the registry when it needs a token), and Import from Claude Code, Cursor or VS Code /
-  Paste a config. Use Cloth from other apps sits beside it, open.
-- **With servers**, on the left:
-  - **Use Cloth from other apps**: one line with whether other apps can use Cloth, a restart button and the on/off
-    switch. It opens to how to connect an app (Claude Code, Cursor, GitHub Copilot, Claude Desktop, curl), connected
-    apps, access (Require a token, with an amber warning while it's off) and the tools other apps get. Folded by
-    default once there are servers; the choice is remembered (`localStorage`).
-  - **Servers Cloth's chats use**: one row per server (state dot, name and what it does, Local or Web, state, number
-    of tools), the ones that need you (a sign-in, or couldn't start or connect) first, then ready, then off. One
-    search matches names, descriptions and tool names, and shows the matching tools on the row.
-- **The sidebar** (right, always shown; the first server until you pick one, below the list on a narrow window):
-  name with Local or Web, what it does, its state, Sign in or Restart / Try again / Start now / Turn on, Use in
-  chats, Before a tool runs (Ask first / Just run), the error in full, **Tools available** (Reads only where the
-  server marks a tool `readOnlyHint`; a filter past 8), and the connection with Edit (fields or JSON) and Remove….
-- **Activity**: every tool call either way (Cloth's chats calling servers, other apps calling Cloth), filterable. On a
-  wide window the tool and its input are separate columns.
-- **Add servers** (a dialog like Add skills): MCP registry (with Cloth's own presets as Ready to add before a search),
-  Import, and Add new server (paste, or field by field). The server added opens in the sidebar.
+- **Extensions header** (`components/ExtensionsHeader.tsx`, shared with the Tools page): Connections (with the count
+  of servers), Tools (with the count of tools you made) and Activity, and the open view's button on the right: Add
+  connection, Add tool, or none on Activity. Which view is open lives in the `useMcpSection` store.
+- **Let Cloth use other apps** (`ServerBoard`): one search over servers, their tools and Cloth's presets (Enter
+  searches the MCP registry), a row for each server with its state and **Manage**, up to four presets not added yet
+  with **Add**, Import from them, and Paste a config. Servers that need you come first.
+- **Manage** opens `ServerDrawer` from the right: state, Sign in / Restart / Turn on, Use in chats, Before a tool runs
+  (Ask first / Just run), the error in full, the tools, Edit (fields or JSON) and Remove….
+- **Waiting for your OK** (`WaitingTools`): tools made by outside apps that you haven't checked. **Check it** shows
+  everything the tool would do before **Turn on**. See [custom-tools](../custom-tools/README.md).
+- **Let other apps use Cloth** (`ShareCard`): the on/off switch, the connected apps, **Connect an app**, and under
+  Advanced the address, Restart and the tools other apps get.
+- **Activity**: every tool call either way, filterable.
+- **On a phone** the apps are listed, but connecting, disconnecting, changing what an app can do and approving its
+  tools are left out. `remoteAllowed` refuses those calls from a phone as well.
 
 ## Cloth as a server (`McpHost`)
 
 - **Settings:** `mcpEnabled`, `mcpPort`. The server restarts when they change.
 - **Address:** `http://127.0.0.1:<port>/mcp`, local only.
-- **Auth:** a **Bearer token**, generated once (24 random bytes, base64url) and kept in `kv` (`mcpToken`).
-  `rotateToken()` makes a new one. The MCP page shows the address, the token and ready-made JSON for other apps.
+- **A key for each app** (`ConnectedApps`): `connectApp({ name, can })` makes `cloth_` plus 32 random bytes and
+  returns it once. Only its SHA-256 hash is kept (`kv 'mcp.appKeys'`), and keys are compared in constant time. The app
+  sends it as `Authorization: Bearer <key>`. Disconnecting an app ends its key at once.
+- **What an app may do** (`AppAccess`): `read` (search knowledge, skills, code and the web, list things), `run`
+  (`workflow_run`), `change` (`rag_index`, `skill_create`, `tool_create` and the agent changes). A new app starts with
+  the first two. Tools an app may not use aren't offered to it.
+- **Anything else gets a 401** that says where to connect, and the page shows who tried (`status.refused`).
+- **Setups from before keys** are moved once (`kv 'mcp.appKeysMoved'`) and can do everything they could:
+  - no token was needed: each app Cloth had seen stays connected **without a key**, matched by its program name. The
+    page says so and offers **Give it a key**; once it uses the key, it always needs it. A program name can be faked,
+    so this is as open as before until then. Apps Cloth had never seen need a key.
+  - a token was needed: the old token becomes one entry, "Apps with the old shared key", which can be disconnected.
 - **Transport:** stateless Streamable HTTP. `serveMcp` writes JSON replies **chunked**, because some Windows
   security software rewrites `Content-Length` MCP replies into broken chunked ones.
 
@@ -160,7 +163,7 @@ the `mcpCalls` event. The MCP page shows it.
 | `skill_list`, `skill_use` | [skills](../skills/README.md) |
 | `rag_search`, `rag_collections`, `rag_index` | [knowledge](../knowledge/README.md) |
 | `web_search` | [web-search](../web-search/README.md) |
-| `tool_create` | [custom-tools](../custom-tools/README.md). Created switched on, whatever its kind |
+| `tool_create` | [custom-tools](../custom-tools/README.md). Off until you check it |
 | `skill_create` | skills |
 | `code_search` | code search over a folder |
 | `list_agents`, `create_agent`, `edit_agent` | agents (`AgentService`). Changes are recorded with source `mcp` and the calling app |
@@ -170,8 +173,8 @@ the `mcpCalls` event. The MCP page shows it.
 | `local_models` | local model runs |
 | `swatch_list` | swatches |
 
-Tools whose service isn't there (agents, workflows, boards, runs, swatches) aren't offered. The MCP page's
-**What other apps get** lists what is offered right now, with the agent tools side by side.
+Tools whose service isn't there (agents, workflows, boards, runs, swatches) aren't offered. The page lists
+what can be offered right now under Advanced.
 
 Calls run with usage source `mcp` and are logged as `in` calls.
 

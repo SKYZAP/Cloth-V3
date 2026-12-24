@@ -1,28 +1,45 @@
 import clsx from 'clsx'
 import { CaretDown, CaretUp, Star } from '@phosphor-icons/react'
 import { contextIsGuess } from '@shared/types'
-import { CAP_LABEL, CAP_TONE, ctxLabel, type Row } from './rows'
-import { SORT_START, priceCell, providerName, type ModelSort, type SortKey } from './table'
+import { Button } from '@/components/ui'
+import { CAP_LABEL, ctxLabel, type Row } from './rows'
+import { SORT_START, costCell, runsOn, type ModelSort, type RowStatus, type SortKey } from './table'
+import { Here, aboutWords, gb } from './words'
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line'
+const FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-crimson-line'
 const COLS =
-  'grid items-center gap-x-3 pl-3 pr-5 grid-cols-[24px_minmax(0,1fr)_64px] @min-[560px]:grid-cols-[24px_minmax(160px,2.2fr)_minmax(90px,1fr)_64px_72px_72px] @min-[780px]:grid-cols-[24px_minmax(170px,2.2fr)_minmax(112px,1fr)_minmax(168px,1.2fr)_64px_72px_72px]'
-const MID = 'hidden @min-[560px]:block'
-const WIDE = 'hidden @min-[780px]:block'
+  'grid items-center gap-x-4 pl-3 pr-4 grid-cols-[24px_minmax(0,1fr)_auto] @min-[620px]:grid-cols-[24px_minmax(150px,2fr)_minmax(110px,1.2fr)_minmax(90px,1fr)_120px] @min-[900px]:grid-cols-[24px_minmax(170px,2fr)_minmax(110px,1.1fr)_minmax(170px,1.5fr)_84px_minmax(120px,1fr)_120px]'
+const MID = 'hidden @min-[620px]:block'
+const WIDE = 'hidden @min-[900px]:block'
 
 const HEADS: { key: SortKey; label: string; className?: string; right?: boolean }[] = [
   { key: 'id', label: 'Model' },
-  { key: 'provider', label: 'Provider', className: MID },
+  { key: 'where', label: 'Runs on', className: MID },
   { key: 'caps', label: 'Can do', className: WIDE },
-  { key: 'ctx', label: 'Context', className: MID, right: true },
-  { key: 'input', label: 'In / 1M', className: MID, right: true },
-  { key: 'output', label: 'Out / 1M', right: true }
+  { key: 'ctx', label: 'Remembers', className: WIDE, right: true },
+  { key: 'cost', label: 'Cost', className: MID, right: true },
+  { key: 'status', label: 'Status', right: true }
 ]
 
-export function ModelTable({ rows, currentKey, starred, live, sort, onSort, onPick, onStar }: { rows: Row[]; currentKey: string | null; starred: Set<string>; live(r: Row): boolean; sort: ModelSort; onSort(s: ModelSort): void; onPick(r: Row): void; onStar(r: Row): void }) {
+const TONE: Record<RowStatus['kind'], string> = { use: 'text-ok', ready: 'text-fg', busy: 'text-info', off: 'text-dim', download: 'text-fg', big: 'text-warn', none: 'text-dim' }
+
+export interface TableProps {
+  rows: Row[]
+  currentKey: string | null
+  starred: Set<string>
+  status(r: Row): RowStatus
+  sort: ModelSort
+  busy: string | null
+  onSort(s: ModelSort): void
+  onPick(r: Row): void
+  onStar(r: Row): void
+  onDownload(r: Row): void
+}
+
+export function ModelTable({ rows, currentKey, starred, status, sort, busy, onSort, onPick, onStar, onDownload }: TableProps) {
   return (
-    <div role="table" aria-label="Models" aria-rowcount={rows.length + 1}>
-      <div role="rowgroup" className="sticky top-0 z-10 border-b border-line bg-panel">
+    <div role="table" aria-label="Models" aria-rowcount={rows.length + 1} className="overflow-hidden rounded-[12px] border border-line bg-panel">
+      <div role="rowgroup" className="border-b border-line">
         <div role="row" className={clsx(COLS, 'h-9')}>
           <span role="columnheader">
             <span className="sr-only">Favourite</span>
@@ -45,76 +62,76 @@ export function ModelTable({ rows, currentKey, starred, live, sort, onSort, onPi
           })}
         </div>
       </div>
-      <div role="rowgroup">
+      <div role="rowgroup" className="divide-y divide-line">
         {rows.map((r) => (
-          <ModelRow key={r.key} row={r} on={r.key === currentKey} fav={starred.has(r.starKey)} live={live(r)} onPick={() => onPick(r)} onStar={() => onStar(r)} />
+          <ModelRow key={r.key} row={r} on={r.key === currentKey} fav={starred.has(r.starKey)} status={status(r)} busy={busy === r.key} onPick={() => onPick(r)} onStar={() => onStar(r)} onDownload={() => onDownload(r)} />
         ))}
       </div>
     </div>
   )
 }
 
-function ModelRow({ row, on, fav, live, onPick, onStar }: { row: Row; on: boolean; fav: boolean; live: boolean; onPick(): void; onStar(): void }) {
-  const guess = !!row.model && contextIsGuess(row.model)
-  const ctx = guess ? '?' : ctxLabel(row.ctx)
-  const name = providerName(row)
-  const off = row.provider && !row.provider.enabled
+function ModelRow({ row, on, fav, status, busy, onPick, onStar, onDownload }: { row: Row; on: boolean; fav: boolean; status: RowStatus; busy: boolean; onPick(): void; onStar(): void; onDownload(): void }) {
+  const known = row.ctx && !(row.model && contextIsGuess(row.model)) && !row.model?.image ? row.ctx : null
+  const where = runsOn(row, Here)
+  const size = row.choice?.downloadGB ? gb(row.choice.downloadGB) : null
   return (
-    <div
-      role="row"
-      className={clsx(COLS, 'relative min-h-[52px] @min-[560px]:min-h-[34px] border-b border-line/60 transition-colors [contain-intrinsic-size:auto_34px] [content-visibility:auto]', on ? 'bg-elev-2' : 'hover:bg-elev/60')}
-    >
+    <div role="row" className={clsx(COLS, 'relative min-h-[52px] transition-colors [contain-intrinsic-size:auto_52px] [content-visibility:auto] @min-[620px]:min-h-[43px]', on ? 'bg-tint/[0.08]' : 'hover:bg-tint/[0.04]')}>
       <span role="cell" className="relative z-[1]">
-        <button
-          type="button"
-          aria-pressed={fav}
-          aria-label={`Favourite ${row.id}`}
-          title={fav ? 'Remove from favourites' : 'Add to favourites'}
-          onClick={onStar}
-          className={clsx('grid h-6 w-6 place-items-center rounded', FOCUS, fav ? 'text-crimson' : 'text-dim hover:text-muted')}
-        >
-          <Star size={14} weight={fav ? 'fill' : 'regular'} />
-        </button>
-      </span>
-      <span role="cell" className="min-w-0">
-        <span className="flex min-w-0 items-center gap-2">
+        {row.starKey && (
           <button
             type="button"
-            aria-current={on ? 'true' : undefined}
-            title={row.id}
-            onClick={onPick}
-            className="min-w-0 truncate text-left font-mono text-ui font-medium text-fg after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-crimson-line"
-            translate="no"
+            aria-pressed={fav}
+            aria-label={`Favourite ${row.name}`}
+            title={fav ? 'Remove from favourites' : 'Add to favourites'}
+            onClick={onStar}
+            className={clsx('grid h-6 w-6 place-items-center rounded', FOCUS, fav ? 'text-crimson' : 'text-dim hover:text-muted')}
           >
-            {row.id}
+            <Star size={14} weight={fav ? 'fill' : 'regular'} />
           </button>
-          {live && <span className="shrink-0 rounded bg-ok/15 px-1.5 py-px text-micro font-medium text-ok">Running</span>}
-        </span>
-        <span className="block truncate text-caption text-dim @min-[560px]:hidden">
-          {name}
-          {off && ', off'}
-          {!guess && row.ctx ? `, ${ctx} context` : ''}
-        </span>
+        )}
       </span>
-      <span role="cell" className={clsx(MID, 'truncate text-ui text-muted')} title={off ? `${name} is turned off` : name}>
-        {name}
-        {off && <span className="text-dim">, off</span>}
+      <span role="cell" className="min-w-0 py-1.5">
+        <button
+          type="button"
+          aria-current={on ? 'true' : undefined}
+          title={row.id}
+          onClick={onPick}
+          className="block max-w-full truncate text-left text-ui font-medium text-fg outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-crimson-line"
+          translate="no"
+        >
+          {row.name}
+        </button>
+        <span className="block truncate text-caption text-dim @min-[620px]:hidden">{[where, costCell(row)].filter(Boolean).join(', ')}</span>
+      </span>
+      <span role="cell" className={clsx(MID, 'truncate text-ui text-muted')} title={where}>
+        {where}
       </span>
       <span role="cell" className={clsx(WIDE, 'truncate')}>
         {row.caps.map((c) => (
-          <span key={c} className={clsx('mr-1 rounded px-1.5 py-px text-micro', CAP_TONE[c])}>
+          <span key={c} className="mr-1.5 inline-block rounded-md bg-elev-2 px-2 py-0.5 text-caption text-fg">
             {CAP_LABEL[c]}
           </span>
         ))}
       </span>
-      <span role="cell" className={clsx(MID, 'text-right text-ui tabular-nums text-muted')} title={guess ? 'The provider does not report this' : undefined}>
-        {ctx}
+      <span role="cell" className={clsx(WIDE, 'text-right text-ui tabular-nums text-muted')} title={known ? `About ${aboutWords(known)} words` : 'Not reported'}>
+        {ctxLabel(known)}
       </span>
-      <span role="cell" className={clsx(MID, 'text-right text-ui tabular-nums text-muted')}>
-        {priceCell(row, 'input')}
+      <span role="cell" className={clsx(MID, 'relative text-right text-ui tabular-nums text-muted')}>
+        {costCell(row) ?? (
+          <button type="button" aria-label={`Set the price of ${row.name}`} onClick={onPick} className={clsx('z-[1] rounded text-muted hover:text-fg', FOCUS)}>
+            Set price
+          </button>
+        )}
       </span>
-      <span role="cell" className="text-right text-ui tabular-nums text-muted">
-        {priceCell(row, 'output')}
+      <span role="cell" className={clsx('text-right text-ui tabular-nums', TONE[status.kind])} title={status.kind === 'big' && row.choice ? `Needs about ${gb(row.choice.needGB)} of memory` : undefined}>
+        {status.kind === 'download' ? (
+          <Button size="sm" className="relative z-[1]" loading={busy} aria-label={`Download ${row.name}, ${size}`} onClick={onDownload}>
+            Download {size}
+          </Button>
+        ) : (
+          status.label
+        )}
       </span>
     </div>
   )

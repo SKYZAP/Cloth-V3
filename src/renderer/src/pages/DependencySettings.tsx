@@ -38,7 +38,7 @@ export function DependencySettings() {
   return (
     <>
       <DependencyGroup title="Shipped with Cloth" items={bundled} />
-      <DependencyGroup title="On this PC" items={system} />
+      <DependencyGroup title="On this computer" items={system} />
       <ContainerEngine onChange={() => void refresh()} />
       <div className="flex items-center gap-3 px-1 text-caption text-dim">
         <span>Checked {new Date(report.checkedAt).toLocaleTimeString()}</span>

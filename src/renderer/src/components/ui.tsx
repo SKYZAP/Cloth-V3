@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { Loader2, X } from 'lucide-react'
 import { isMobile, useSideBySide } from '@/lib/platform'
@@ -198,9 +199,9 @@ export function Tabs<T extends string>({ value, onChange, items, className }: { 
   )
 }
 
-export function Segmented<T extends string>({ value, onChange, items }: { value: T; onChange(v: NoInfer<T>): void; items: { value: NoInfer<T>; label: ReactNode; title?: string }[] }) {
+export function Segmented<T extends string>({ value, onChange, items, label }: { value: T; onChange(v: NoInfer<T>): void; items: { value: NoInfer<T>; label: ReactNode; title?: string }[]; label?: string }) {
   return (
-    <div className="inline-flex rounded-md border border-line bg-panel p-0.5">
+    <div role="group" aria-label={label} className="inline-flex rounded-md border border-line bg-panel p-0.5">
       {items.map((it) => (
         <button
           key={it.value}
@@ -263,7 +264,7 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
     }
   }, [open])
   if (!open) return null
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] mobile:items-end" onMouseDown={onClose}>
       <div
         ref={panelRef}
@@ -284,7 +285,8 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
         <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatSession } from '../src/shared/types'
-import { accessLevel, accessOf, chatMode, chatModeInfo, cyclesPermission, knowledgeCount, nextModePatch, planStatus } from '../src/renderer/src/lib/permissions'
+import { MENU_MODES, accessLevel, accessOf, chatMode, chatModeInfo, cyclesPermission, knowledgeCount, nextModePatch, planStatus } from '../src/renderer/src/lib/permissions'
 
 const key = (over: Partial<{ key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({ key: 'Tab', shiftKey: true, ctrlKey: false, altKey: false, metaKey: false, ...over })
 
@@ -12,12 +12,13 @@ describe('mode and access', () => {
     expect(chatMode(chat('plan', 'auto'))).toBe('plan')
     expect(chatMode(chat('manual', 'manual', { kind: 'spec-ship', stage: 'build', slug: 'x' }))).toBe('spec')
     expect(chatMode(chat('manual', 'manual', { kind: 'spec-ship', stage: 'done', slug: 'x' }))).toBe('chat')
+    expect(chatMode(chat('manual', 'manual', { kind: 'spec-ship', stage: 'build', slug: 'x', squadId: 'q' }))).toBe('squads')
     expect(accessOf(chat('auto'))).toBe('auto')
     expect(accessOf(chat('plan', 'auto'))).toBe('auto')
     expect(accessOf(chat('plan'))).toBe('manual')
   })
 
-  it('switches Chat and Plan on Shift+Tab, keeping the access, and leaves Spec → Ship alone', () => {
+  it('switches Chat and Plan on Shift+Tab, keeping the access, and leaves Build alone', () => {
     expect(nextModePatch(chat('auto'))).toEqual({ permissions: 'plan' })
     expect(nextModePatch(chat('plan', 'auto'))).toEqual({ permissions: 'auto' })
     expect(nextModePatch(chat('plan'))).toEqual({ permissions: 'manual' })
@@ -26,8 +27,9 @@ describe('mode and access', () => {
 
   it('names each mode and access level', () => {
     expect(accessLevel('manual').name).toBe('Manual')
-    expect(chatModeInfo('plan').sub).toMatch(/after you approve/)
-    expect(chatModeInfo('spec').name).toBe('Spec → Ship')
+    expect(MENU_MODES.map((m) => m.name)).toEqual(['Chat', 'Plan', 'Build'])
+    expect(chatModeInfo('plan').sub).toMatch(/changes nothing/)
+    expect(chatModeInfo('spec').name).toBe('Build')
   })
 
   it('cycles on Shift+Tab only in the composer or with nothing focused', () => {

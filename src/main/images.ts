@@ -1,7 +1,7 @@
 import { absent, jsonOrNull } from '@shared/failures'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { ImageModel } from '@earendil-works/pi-ai'
 import { Agent, fetch as undiciFetch } from 'undici'
 import type { GeneratedImage, ImageSize, ModelRef } from '@shared/types'
@@ -60,7 +60,7 @@ export class ImageService {
     let revisedPrompt: string | undefined
     try {
       if (/openrouter\.ai/i.test(provider.baseUrl)) ({ bytes, mime, revisedPrompt } = await this.viaOpenRouter(ref, prompt, input.signal))
-      else ({ bytes, mime, revisedPrompt } = await this.viaImagesApi(ref, prompt, size, input.signal))
+      else ({ bytes, mime, revisedPrompt } = await this.providers.sending(provider.baseUrl, `Cloud model ${ref.modelId}`, 'A picture request', prompt.length, () => this.viaImagesApi(ref, prompt, size, input.signal), input.signal))
       this.providers.usage.tool('generate_image', ref.modelId, Date.now() - started, true)
     } catch (err) {
       this.providers.usage.tool('generate_image', ref.modelId, Date.now() - started, false)
@@ -82,7 +82,8 @@ export class ImageService {
     if (!IMAGE_ID.test(id)) return null
     try {
       const meta = JSON.parse(await readFile(join(this.dir, `${id}.json`), 'utf8')) as ImageMeta
-      return existsSync(meta.file) ? { file: meta.file, mime: meta.mime } : null
+      const file = existsSync(meta.file) ? meta.file : join(this.dir, basename(meta.file.replace(/\\/g, '/')))
+      return existsSync(file) ? { file, mime: meta.mime } : null
     } catch {
       for (const f of await readdir(this.dir).catch(absent<string[]>([], 'listing the images'))) if (f.startsWith(`${id}.`) && !f.endsWith('.json')) return { file: join(this.dir, f), mime: 'image/png' }
       return null

@@ -681,9 +681,9 @@ export class RunService {
     if (!providerId.startsWith(PROVIDER_PREFIX)) return null
     const id = providerId.slice(PROVIDER_PREFIX.length)
     try {
-      return `Start ${this.get(id).name} on the Run page first.`
+      return `Start ${this.get(id).name} in Models first.`
     } catch {
-      return 'That local model was removed from the Run page. Pick another model.'
+      return 'That local model is not available any more. Pick another model.'
     }
   }
 
@@ -1202,7 +1202,7 @@ export class RunService {
   }
 
   async addHubModel(input: { repo: string; quant: string; projector?: string | null; name?: string; params?: number | null }): Promise<Runner> {
-    if (diffusionKit(input.repo)) throw new Error(`${IMAGE_MODEL_HINT} Add it from Models › Local with Lemonade running.`)
+    if (diffusionKit(input.repo)) throw new Error(`${IMAGE_MODEL_HINT} Add it from Models with Lemonade running.`)
     const files = await this.hubFiles(input.repo, input.params ?? null)
     const group = files.groups.find((g) => g.quant === input.quant)
     if (!group) throw new Error(`${input.repo} has no ${input.quant} files`)

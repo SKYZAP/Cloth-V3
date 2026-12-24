@@ -115,7 +115,7 @@ export function ThreadOverview({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden text-fg" aria-label="Thread Overview">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden text-fg" aria-label="Chat overview">
       <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2.5">
         <div className="flex items-center gap-2">
           <h2 className="text-[12.5px] font-semibold tracking-tight text-fg">Overview</h2>
@@ -138,8 +138,8 @@ export function ThreadOverview({
             className={clsx(
               'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
               pinned
-                ? 'border-line-strong bg-white/[0.08] text-fg'
-                : 'border-line bg-white/[0.03] text-muted hover:border-line-strong hover:bg-white/[0.07] hover:text-fg'
+                ? 'border-line-strong bg-tint/[0.08] text-fg'
+                : 'border-line bg-tint/[0.03] text-muted hover:border-line-strong hover:bg-tint/[0.07] hover:text-fg'
             )}
           >
             {pinned ? <PushPinSlash size={12} aria-hidden="true" /> : <PushPin size={12} aria-hidden="true" />}
@@ -151,7 +151,7 @@ export function ThreadOverview({
               onClick={onClose}
               aria-label="Close Overview"
               title="Close Overview"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-dim transition-colors hover:bg-white/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-dim transition-colors hover:bg-tint/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -170,7 +170,7 @@ export function ThreadOverview({
             <button
               type="button"
               onClick={() => openAndDismiss('git')}
-              className="flex w-full flex-col gap-1.5 rounded-[10px] border border-line bg-white/[0.03] px-2.5 py-2 text-left transition-colors hover:border-line-strong hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+              className="flex w-full flex-col gap-1.5 rounded-[10px] border border-line bg-tint/[0.03] px-2.5 py-2 text-left transition-colors hover:border-line-strong hover:bg-tint/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
             >
               <div className="flex items-center justify-between text-[12.5px] font-medium">
                 <span className="inline-flex items-center gap-2 text-fg">
@@ -185,19 +185,19 @@ export function ThreadOverview({
                   )}
                 </span>
               </div>
-              <div className="flex h-[3px] w-full overflow-hidden rounded-full bg-white/[0.08]" aria-hidden="true">
+              <div className="flex h-[3px] w-full overflow-hidden rounded-full bg-tint/[0.08]" aria-hidden="true">
                 <span
-                  className={clsx('h-full transition-all', gitChanges > 0 ? 'w-[72%] bg-ok' : 'w-full bg-white/15')}
+                  className={clsx('h-full transition-all', gitChanges > 0 ? 'w-[72%] bg-ok' : 'w-full bg-tint/15')}
                 />
                 {gitChanges > 0 && <span className="h-full w-[28%] bg-crimson-hi" />}
               </div>
             </button>
 
-            <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
+            <div className="overflow-hidden rounded-[10px] border border-line bg-tint/[0.02]">
               <button
                 type="button"
                 onClick={() => openAndDismiss('files')}
-                className="flex w-full items-center justify-between border-b border-line px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                className="flex w-full items-center justify-between border-b border-line px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
               >
                 <span className="inline-flex items-center gap-2">
                   <FolderSimple size={14} aria-hidden="true" />
@@ -210,7 +210,7 @@ export function ThreadOverview({
               <button
                 type="button"
                 onClick={() => openAndDismiss('terminal')}
-                className="flex w-full items-center justify-between border-b border-line px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                className="flex w-full items-center justify-between border-b border-line px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
               >
                 <span className="inline-flex items-center gap-2">
                   <TerminalWindow size={14} aria-hidden="true" />
@@ -221,7 +221,7 @@ export function ThreadOverview({
               <button
                 type="button"
                 onClick={() => openAndDismiss('swatches')}
-                className="flex w-full items-center justify-between border-b border-line px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                className="flex w-full items-center justify-between border-b border-line px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
               >
                 <span className="inline-flex items-center gap-2">
                   <Globe size={14} aria-hidden="true" />
@@ -232,7 +232,7 @@ export function ThreadOverview({
               <button
                 type="button"
                 onClick={() => setSlideSetup(true)}
-                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
               >
                 <span className="inline-flex items-center gap-2">
                   <PlugsConnected size={14} aria-hidden="true" />
@@ -245,12 +245,12 @@ export function ThreadOverview({
               </button>
             </div>
 
-            <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
+            <div className="overflow-hidden rounded-[10px] border border-line bg-tint/[0.02]">
               <button
                 type="button"
                 aria-expanded={sections.subagents}
                 onClick={() => setSections((s) => ({ ...s, subagents: !s.subagents }))}
-                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:bg-tint/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
               >
                 <span className="inline-flex items-center gap-2">
                   <span>Subagents</span>
@@ -277,7 +277,7 @@ export function ThreadOverview({
                           openAgentRun(r.cardId)
                           if (!pinned) onClose?.()
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[12px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[12px] text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
                       >
                         <span className="inline-flex min-w-0 items-center gap-1.5">
                           <span
@@ -304,12 +304,12 @@ export function ThreadOverview({
               )}
             </div>
 
-            <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
+            <div className="overflow-hidden rounded-[10px] border border-line bg-tint/[0.02]">
               <button
                 type="button"
                 aria-expanded={sections.tasks}
                 onClick={() => setSections((s) => ({ ...s, tasks: !s.tasks }))}
-                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:bg-tint/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
               >
                 <span className="inline-flex items-center gap-2">
                   <span>Background Tasks</span>
@@ -351,7 +351,7 @@ export function ThreadOverview({
                           else onOpenTab('agents')
                           if (!pinned) onClose?.()
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[12px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[12px] text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg"
                       >
                         <span className="truncate">{t.label}</span>
                         <span className="shrink-0 font-mono text-[10.5px] text-dim">
@@ -364,12 +364,12 @@ export function ThreadOverview({
               )}
             </div>
 
-            <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
+            <div className="overflow-hidden rounded-[10px] border border-line bg-tint/[0.02]">
               <button
                 type="button"
                 aria-expanded={sections.artifacts}
                 onClick={() => setSections((s) => ({ ...s, artifacts: !s.artifacts }))}
-                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+                className="flex w-full items-center justify-between px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:bg-tint/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
               >
                 <span className="inline-flex items-center gap-2">
                   <span>Artifacts</span>
@@ -399,7 +399,7 @@ export function ThreadOverview({
                             else onOpenTab('spec')
                             if (!pinned) onClose?.()
                           }}
-                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12px] text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12px] text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg"
                         >
                           {art.kind === 'swatch' ? (
                             <Swatches size={13} className="shrink-0 text-dim" aria-hidden="true" />
@@ -413,7 +413,7 @@ export function ThreadOverview({
                         <button
                           type="button"
                           onClick={() => setSeeAllArtifacts((s) => !s)}
-                          className="rounded-md px-2 py-1 text-left text-[11.5px] text-dim transition-colors hover:bg-white/[0.05] hover:text-fg"
+                          className="rounded-md px-2 py-1 text-left text-[11.5px] text-dim transition-colors hover:bg-tint/[0.05] hover:text-fg"
                         >
                           {seeAllArtifacts ? 'Show less' : `See all (${artifacts.length})`}
                         </button>
@@ -429,7 +429,7 @@ export function ThreadOverview({
             <button
               type="button"
               onClick={() => setSlideSetup(false)}
-              className="flex w-full items-center gap-2 rounded-lg border border-line bg-white/[0.03] px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:border-line-strong hover:bg-white/[0.06]"
+              className="flex w-full items-center gap-2 rounded-lg border border-line bg-tint/[0.03] px-2.5 py-2 text-left text-[12px] font-medium text-fg transition-colors hover:border-line-strong hover:bg-tint/[0.06]"
             >
               <ArrowLeft size={13} aria-hidden="true" />
               <span>Back to Overview</span>
@@ -449,7 +449,7 @@ export function ThreadOverview({
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-[10px] border border-line bg-white/[0.02]">
+            <div className="overflow-hidden rounded-[10px] border border-line bg-tint/[0.02]">
               {clients.length === 0 ? (
                 <div className="px-2.5 py-2 text-[11.5px] text-dim">No MCP servers configured</div>
               ) : (

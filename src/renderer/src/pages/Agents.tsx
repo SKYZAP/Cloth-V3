@@ -2,7 +2,7 @@ import { warned } from '@shared/failures'
 import { remember } from '@/lib/prefs'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, UsersThree, Wrench } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, DownloadSimple, Export, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, UsersThree, Wrench } from '@phosphor-icons/react'
 import { AGENT_TEMPLATES, type Agent, type AgentActivity, type AgentInput, type AgentSetup, type ChatSetup, type McpClientStatus, type ModelRef } from '@shared/types'
 import { EFFORT_OPTIONS, effortLabel, normalizeEffortOrNull, type Effort } from '@shared/effort'
 import { ACCESS_LEVELS, accessCaps, accessLabel, accessOf } from '@shared/access'
@@ -25,7 +25,12 @@ import { CompareTable, WeekStrip, alwaysSkills } from './agents/Compare'
 import { SquadsModal } from './agents/Squads'
 import { AgentHistory } from './agents/History'
 import { plural } from '@shared/text'
-import { PageBody, RowGrid } from '@/components/Page'
+import { PageBody } from '@/components/Page'
+import { isMobile } from '@/lib/platform'
+import { startChat } from '@/lib/startChat'
+import type { AgentPackPreview } from '@shared/agent-pack'
+import { AbilityChips, AgentCard } from './agents/AgentCard'
+import { ImportPackDialog, SharePackDialog, pickAgentPack } from './agents/PackDialogs'
 
 export { initials } from './agents/Tile'
 
@@ -43,6 +48,10 @@ export function AgentsPage() {
   const [creating, setCreating] = useState(false)
   const [comparing, setComparing] = useState(false)
   const [squadsOpen, setSquadsOpen] = useState(false)
+  const [sharing, setSharing] = useState<Agent | null>(null)
+  const [incoming, setIncoming] = useState<AgentPackPreview | null>(null)
+  const clients = useApp((s) => s.settings?.mcpClients)
+  const servers = useMemo(() => (clients ?? []).filter((c) => c.enabled).map((c) => c.id), [clients])
 
   const load = async () => {
     const [list, act, chats] = await Promise.all([api.agents.list(), api.agents.activity().catch(warned('loading agent activity', {})), api.chat.list().catch(warned('listing chats', []))])
@@ -68,11 +77,10 @@ export function AgentsPage() {
     setSelected(null)
     refocus(key && `agent-${key}`)
   }
-
-  const week = Object.values(activity)
-  const jobs = week.reduce((n, a) => n + (a.jobs ?? 0), 0)
-  const failed = week.reduce((n, a) => n + (a.failed ?? 0), 0)
-  const working = agents.filter((a) => team.live[a.id]?.state === 'working').length
+  const duplicate = async (a: Agent) => {
+    const copy = await attempt(() => api.agents.duplicate(a.id))
+    if (copy) void load().then(() => setSelected(copy.id))
+  }
 
   return (
     <div className="relative flex h-full flex-col bg-bg">
@@ -81,9 +89,11 @@ export function AgentsPage() {
         count={loaded ? agents.length : null}
         actions={
           <>
-            <Button size="sm" className={FOCUS} icon={<UsersThree size={13} aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setSquadsOpen(true)}>
-              Squads
-            </Button>
+            {!isMobile && (
+              <Button size="sm" className={FOCUS} icon={<DownloadSimple size={13} aria-hidden="true" />} onClick={() => void pickAgentPack().then(setIncoming)}>
+                Import file
+              </Button>
+            )}
             <Button size="sm" variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>
               New agent
             </Button>
@@ -91,22 +101,11 @@ export function AgentsPage() {
         }
       />
       <PageBody className="flex flex-col gap-4">
-        <section aria-label="Team overview" className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-          <div className="flex flex-wrap items-center gap-2 text-ui text-muted">
-            <span className="tabular-nums font-medium text-fg">{plural(agents.length, 'agent')}</span>
-            {loaded && (
-              <>
-                <span className="text-dim">·</span>
-                <span className="tabular-nums">{working ? `${working} working now` : 'None running'}</span>
-                <span className="text-dim">·</span>
-                <span className="tabular-nums">
-                  {plural(jobs, 'job')} this week{failed ? `, ${failed} failed` : ''}
-                </span>
-              </>
-            )}
-            <span className="hidden text-caption text-dim lg:inline">· Mention with @ in any thread</span>
-          </div>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-ui text-muted">
+            Agents are helpers with one job. Type <span className="font-mono text-fg">@</span> in a chat to call one.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
             {agents.length > 3 && (
               <div className="relative w-56 max-w-full">
                 <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
@@ -115,31 +114,54 @@ export function AgentsPage() {
             )}
             {agents.length > 0 && (
               <Button size="sm" variant="outline" className={FOCUS} aria-expanded={comparing} aria-controls="agents-compare" onClick={() => setComparing(!comparing)}>
-                {comparing ? 'Hide compare' : 'Compare'}
+                {comparing ? 'Hide comparison' : 'Compare what they can do'}
               </Button>
             )}
           </div>
-        </section>
+        </div>
+
+        {comparing && agents.length > 0 && (
+          <div id="agents-compare">
+            <CompareTable agents={agents} servers={servers} activity={activity} selected={selected} onOpen={setSelected} />
+          </div>
+        )}
 
         <section aria-label="Agents directory" className="min-w-0">
           {shown.length > 0 ? (
-            <div className="overflow-hidden rounded-xl border border-line bg-panel">
-              <RowGrid>
-                {shown.map((a) => (
-                  <AgentRow key={a.id} agent={a} activity={activity[a.id]} live={team.live[a.id]} chats={chatsUsing[a.id] ?? 0} selected={a.id === selected} onOpen={() => setSelected(a.id)} />
-                ))}
-              </RowGrid>
-            </div>
+            <ul className="grid grid-cols-1 gap-3 @min-[760px]:grid-cols-2 @min-[1500px]:grid-cols-3">
+              {shown.map((a) => (
+                <AgentCard
+                  key={a.id}
+                  agent={a}
+                  activity={activity[a.id]}
+                  live={team.live[a.id]}
+                  servers={servers}
+                  selected={a.id === selected}
+                  onOpen={() => setSelected(a.id)}
+                  onStart={() => void startChat({ agentId: a.id })}
+                  onDuplicate={() => void duplicate(a)}
+                  onShare={() => setSharing(a)}
+                  onRemove={() => void attempt(() => api.agents.remove(a.id)).then(load)}
+                />
+              ))}
+            </ul>
           ) : q ? (
             <p className="py-8 text-center text-ui text-dim">No agent matches “{filter.trim()}”.</p>
           ) : null}
         </section>
 
-        {comparing && agents.length > 0 && (
-          <div id="agents-compare">
-            <CompareTable agents={agents} activity={activity} selected={selected} onOpen={setSelected} />
-          </div>
-        )}
+        <section aria-label="Squads" className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line px-4 py-3">
+          <UsersThree size={18} className="text-dim" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-ui text-muted">
+            Want a whole team on one feature? Type <span className="font-mono text-fg">/squads</span> in any chat. <span className="text-warn">Experimental.</span>
+          </p>
+          <Button size="sm" variant="ghost" className={FOCUS} aria-haspopup="dialog" onClick={() => setSquadsOpen(true)}>
+            Manage squads
+          </Button>
+          <Button size="sm" className={FOCUS} onClick={() => void startChat({ draft: '/squads ' })}>
+            Try /squads
+          </Button>
+        </section>
       </PageBody>
 
       <SquadsModal open={squadsOpen} onClose={() => setSquadsOpen(false)} agents={agents} onOpenAgent={setSelected} />
@@ -154,6 +176,8 @@ export function AgentsPage() {
               activity={activity[current.id]}
               live={team.live[current.id]}
               chats={chatsUsing[current.id] ?? 0}
+              servers={servers}
+              onShare={() => setSharing(current)}
               onSaved={(a) => setAgents((list) => list.map((x) => (x.id === a.id ? a : x)))}
               onRemoved={() => {
                 setSelected(null)
@@ -173,54 +197,18 @@ export function AgentsPage() {
           void load().then(() => setSelected(a.id))
         }}
       />
+      {sharing && <SharePackDialog agent={sharing} onClose={() => setSharing(null)} />}
+      {incoming && (
+        <ImportPackDialog
+          preview={incoming}
+          onClose={() => setIncoming(null)}
+          onAdded={(done) => {
+            setIncoming(null)
+            void load().then(() => setSelected(done.agentId))
+          }}
+        />
+      )}
     </div>
-  )
-}
-
-function status(activity: AgentActivity | undefined, live: Live | undefined): { text: string; tone?: string } {
-  if (live?.state === 'working') return { text: live.text ? `Working: ${live.text}` : 'Working', tone: 'text-info' }
-  if (live?.state === 'done') return { text: 'Done just now', tone: 'text-ok' }
-  if (live?.state === 'failed') return { text: 'Failed just now', tone: 'text-danger-hi' }
-  return { text: activity?.jobs ? `${plural(activity.jobs, 'job')} this week${activity.failed ? `, ${activity.failed} failed` : ''}` : 'Not used yet' }
-}
-
-const DOT: Record<string, string> = { 'text-info': 'bg-info', 'text-ok': 'bg-ok', 'text-danger-hi': 'bg-danger' }
-
-function AgentRow({ agent: a, activity, live, chats, selected, onOpen }: { agent: Agent; activity?: AgentActivity; live?: Live; chats: number; selected: boolean; onOpen(): void }) {
-  const s = status(activity, live)
-  const level = accessOf(a)
-  return (
-    <li>
-      <button
-        type="button"
-        data-focus-key={`agent-${a.id}`}
-        onClick={onOpen}
-        aria-haspopup="dialog"
-        aria-current={selected ? 'true' : undefined}
-        className={clsx(
-          'flex h-full w-full items-center gap-3.5 px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
-          selected ? 'bg-elev-2' : 'hover:bg-elev/60'
-        )}
-      >
-        <AgentFace agent={a} size={32} mood={live?.state === 'working' ? 'working' : live?.state === 'failed' ? 'failed' : 'idle'} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-ui font-medium text-fg">{a.name}</span>
-            {a.builtin && <span className="rounded border border-line bg-bg px-1.5 py-px text-micro text-dim">Built-in</span>}
-            <span className={clsx('text-micro', ACCESS_TONE[level])}>{accessLabel(level)}</span>
-          </div>
-          <p className="mt-0.5 line-clamp-1 text-caption text-dim @min-[1080px]:line-clamp-2">{a.purpose || 'No purpose given yet.'}</p>
-        </div>
-        <div className="hidden shrink-0 items-center gap-4 text-caption sm:flex">
-          <span className={clsx('inline-flex items-center gap-1.5 tabular-nums', s.tone ?? 'text-muted')}>
-            <span aria-hidden="true" className={clsx('h-1.5 w-1.5 rounded-full', (s.tone && DOT[s.tone]) ?? 'bg-line-strong')} />
-            <span>{s.text}</span>
-          </span>
-          {chats > 0 && <span className="tabular-nums text-dim">{plural(chats, 'thread')}</span>}
-        </div>
-        <CaretRight size={14} className="shrink-0 text-dim" aria-hidden="true" />
-      </button>
-    </li>
   )
 }
 
@@ -233,6 +221,8 @@ function AgentDetail({
   activity,
   live,
   chats,
+  servers: installed,
+  onShare,
   onSaved,
   onRemoved,
   onDuplicated
@@ -241,6 +231,8 @@ function AgentDetail({
   activity?: AgentActivity
   live?: Live
   chats: number
+  servers: string[]
+  onShare(): void
   onSaved(a: Agent): void
   onRemoved(): void
   onDuplicated(a: Agent): void
@@ -251,7 +243,6 @@ function AgentDetail({
   const [setup, setSetup] = useState<ChatSetup | null>(null)
   const [servers, setServers] = useState<McpClientStatus[]>([])
   const [open, setOpen] = useState<Open>(null)
-  const setPage = useApp((s) => s.setPage)
   const tiers = useApp((s) => s.settings?.agentTiers) ?? []
   const tier = agent.tier ? (tiers.find((t) => t.id === agent.tier) ?? null) : null
   const fixedRead = agent.builtin === 'researcher' || agent.builtin === 'reviewer' || agent.builtin === 'merger'
@@ -277,15 +268,6 @@ function AgentDetail({
   const update = (p: Partial<AgentSetup>) => save(p)
   const m = useCapabilities(agent, update, setup)
 
-  const useInChat = async () => {
-    const s = await attempt(async () => {
-      const chat = await api.chat.create({})
-      return api.chat.useAgent(chat.id, agent.id)
-    })
-    if (!s) return
-    remember('cloth.chat', s.id)
-    setPage('chat')
-  }
   const duplicate = async () => {
     const a = await attempt(() => api.agents.duplicate(agent.id))
     if (a) onDuplicated(a)
@@ -334,8 +316,8 @@ function AgentDetail({
             <span className={ACCESS_TONE[level]}>{accessLabel(level)}</span> · {effort ? `${effortLabel(effort)} reasoning` : 'Chat’s reasoning'}
           </p>
         </div>
-        <Button className={FOCUS} icon={<ChatCircleDots size={14} aria-hidden="true" />} onClick={() => void useInChat()}>
-          New chat with it
+        <Button className={FOCUS} icon={<ChatCircleDots size={14} aria-hidden="true" />} onClick={() => void startChat({ agentId: agent.id })}>
+          Start chat
         </Button>
       </div>
 
@@ -401,6 +383,9 @@ function AgentDetail({
             <MemoryEditor agent={agent} onToggle={(memory) => void save({ memory })} />
           </UseRow>
         </div>
+        <div className="mt-3">
+          <AbilityChips agent={agent} servers={installed} />
+        </div>
         <p className="mt-2 text-caption text-dim">
           {fixedRead ? 'Built in as a Reader: it never changes anything.' : `${ACCESS_LEVELS.find((l) => l.value === level)!.sub}.`} The chat it works for can only lower this: in Plan mode it is a Reader.
         </p>
@@ -458,6 +443,14 @@ function AgentDetail({
         <FooterButton icon={Copy} onClick={() => void duplicate()}>
           Duplicate
         </FooterButton>
+        {!isMobile && (
+          <>
+            <span aria-hidden="true">·</span>
+            <FooterButton icon={Export} onClick={onShare}>
+              Share as a file…
+            </FooterButton>
+          </>
+        )}
         {!agent.builtin && (
           <>
             <span aria-hidden="true">·</span>

@@ -110,7 +110,7 @@ export class DependencyService {
         source: 'system',
         status: git ? 'ok' : 'missing',
         version: versionIn(git),
-        usedFor: 'The Changes panel, Spec → Ship, and Boards (separate copies of your code, commits, applying changes)',
+        usedFor: 'The Changes panel, Build mode, and Boards (separate copies of your code, commits, applying changes)',
         ...(git ? {} : { detail: 'Those features stop with an error until Git is installed.' }),
         url: 'https://git-scm.com/downloads'
       },
@@ -120,7 +120,7 @@ export class DependencyService {
         source: 'system',
         status: !gh ? 'missing' : ghAuth ? 'ok' : 'warn',
         version: versionIn(gh),
-        usedFor: 'Pull requests: Boards set to “Commit and open a PR”, and OpenSpec or Spec → Ship when you ask one to open a PR',
+        usedFor: 'Pull requests: Boards set to “Commit and open a PR”, and OpenSpec or Build mode when you ask one to open a PR',
         ...(!gh ? { detail: 'Boards can still build without commits or commit locally.' } : ghAuth ? {} : { detail: 'Installed but not signed in. Run `gh auth login` in a terminal.' }),
         url: 'https://cli.github.com'
       },
@@ -131,7 +131,7 @@ export class DependencyService {
         status: !docker ? 'missing' : dockerServer ? 'ok' : 'warn',
         version: versionIn(dockerServer) ?? versionIn(docker),
         usedFor: 'Container chats, where the agent works inside a Linux container, with their terminals and ports',
-        ...(!docker ? { detail: 'Chats run on this PC instead. Install Docker Desktop or Rancher Desktop.' } : dockerServer ? {} : { detail: `Installed but not running. Start ${rt.name === 'Docker' ? 'Docker Desktop or Rancher Desktop' : rt.name}.` }),
+        ...(!docker ? { detail: 'Chats run on this computer instead. Install Docker Desktop or Rancher Desktop.' } : dockerServer ? {} : { detail: `Installed but not running. Start ${rt.name === 'Docker' ? 'Docker Desktop or Rancher Desktop' : rt.name}.` }),
         optional: true,
         url: 'https://www.docker.com/products/docker-desktop/'
       },

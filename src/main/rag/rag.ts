@@ -21,6 +21,7 @@ import { parseJsonLoose } from '../core/llm-json'
 import type { ProviderService } from '../providers/providers'
 import type { SettingsService } from '../core/settings'
 import { chunkText } from './chunker'
+import { rememberRoots, rootsKey } from './freshness'
 import { expandPaths, extractFile, loadUrl, type Extracted, type PageRenderer } from './extract'
 import type { CollectionSnapshot } from '@shared/flow-bundle'
 
@@ -225,6 +226,7 @@ export class RagService {
       this.ctx.db.prepare('DELETE FROM collections WHERE id = ?').run(id)
     })
     this.evictVectorCache(id)
+    this.ctx.kv.delete(rootsKey(id))
   }
 
   listDocuments(collectionId: string): RagDocument[] {
@@ -293,6 +295,7 @@ export class RagService {
 
   async ingestPaths(collectionId: string, paths: string[]): Promise<{ queued: number }> {
     const files = await expandPaths(paths)
+    await rememberRoots(this.ctx.kv, collectionId, paths)
     this.progress({ collectionId, message: `Found ${files.length} indexable files`, done: false }, true)
     if (!files.length) {
       this.progress({ collectionId, message: 'No indexable files found', done: true }, true)

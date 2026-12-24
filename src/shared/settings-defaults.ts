@@ -9,6 +9,13 @@ export const DEFAULT_AGENT_TIERS: AgentTier[] = [
 ]
 
 export const DEFAULT_SETTINGS: Settings = {
+  theme: 'dark',
+  textSize: 'normal',
+  keepRunning: true,
+  openAtLogin: false,
+  missedRuns: 'ask',
+  askBeforeSending: 'never',
+  toolPacks: {},
   defaultModel: null,
   defaultDesignId: null,
   embeddingModel: null,

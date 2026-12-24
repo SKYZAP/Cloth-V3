@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { RemoteClient, type RemoteInfo, type RemoteState } from '@shared/remote-client'
 import { decodePairing, type PairingPayload } from '@shared/remote'
+import { fillGaps, plainError } from './compat'
 import { deviceName, getPref, native, onResume, openExternal, setPref, shareImage } from './native'
 
 const PAIRING_KEY = 'cloth.pairing'
@@ -173,7 +174,7 @@ async function route(path: string, args: unknown[]): Promise<unknown> {
 
 function call(path: string, args: unknown[]): Promise<unknown> {
   if (!client) return Promise.reject(new Error('Not paired with a PC'))
-  return client.call(path, args)
+  return client.call(path, args).then((value) => fillGaps(path, value))
 }
 
 export function installBridge(): void {
@@ -183,7 +184,7 @@ export function installBridge(): void {
         return { ok: true, value: await route(path, args ?? []) }
       } catch (err) {
         if (useConnection.getState().state !== 'online') missedCalls = true
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        return { ok: false, error: plainError(err instanceof Error ? err.message : String(err), useConnection.getState().info?.platform) }
       }
     },
     onEvent: (listener) => {

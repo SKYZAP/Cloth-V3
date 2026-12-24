@@ -1,6 +1,6 @@
 # Local models (real models of every kind)
 
-Models › Local driven end to end with real, small models: one Lemonade Server model of each kind (reasoning, vision,
+Models › On this Mac (On this computer off macOS) driven end to end with real, small models: one Lemonade Server model of each kind (reasoning, vision,
 embedding, reranking, image generation, upscaling, transcription, classification) and one llama.cpp runner added from
 Hugging Face. Proves each kind downloads, lands in the right model lists, loads with its options, does its job, and
 unloads. The read-only page checks live in [models.md](./models.md) (`local-table`, `local-settings`, `local-log`).
@@ -9,7 +9,7 @@ unloads. The read-only page checks live in [models.md](./models.md) (`local-tabl
 
 Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, upscaling, transcription, classification):
 
-- `<kind>-download` Add local model › Lemonade catalog › search and choose the model › Download to Lemonade: the dialog closes, Local selects it, the pill shows `Downloading N%`, then `On this PC`;
+- `<kind>-download` Add model › Run one on this Mac › Lemonade catalog › choose the model › Download <size>: the dialog closes, the list shows it, the pill shows `Downloading N%`, then `On disk`;
   Lemonade's `/models` lists it as downloaded.
 - `<kind>-listed` chat, embedding and image models reach the `run-lemonade` provider with the right flags
   (`reasoning`, `vision`, `embedding`, `image`); rerankers, speech, classifiers and upscalers are in no model list,
@@ -21,25 +21,25 @@ Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, up
 - `reasoning-chat`, `vision-chat` Open chat opens a chat on that model and it finishes a real reply to 17 × 3 (more
   than one token; reasoning shows its thinking). Whether the answer is 51 is recorded, not required: tiny models get
   sums wrong.
-- `image-generate` Models › Library › the model › Generate an image › Generate: an image appears.
+- `image-generate` Models › All models › the model › Generate an image › Generate: an image appears.
 - `upscaling-not-generator` the upscaler is never an image-generation model.
-- `<kind>-unload` Unload: pill back to `On this PC`, gone from `/health`.
+- `<kind>-unload` Unload: pill back to `On disk`, gone from `/health`.
 - `reranking-delete` Delete from disk (confirmed) removes the download (only when this run downloaded it).
 - `lemonade-log` the Lemonade log tab says Cloth can't read a server it didn't start.
 
 llama.cpp runner:
 
-- `runner-engine` the llama.cpp chip › Install puts an engine build in this run's CLOTH_HOME.
-- `runner-add` Add local model › search `Qwen3-0.6B` › `Qwen3 0.6B unsloth` › Q4_K_M › Download and add.
-- `runner-start` Start: Running, the log fills, the memory bar names it.
+- `runner-engine` Manage › Settings › Manage builds › Install puts an engine build in this run's CLOTH_HOME.
+- `runner-add` Add model › Run one on this Mac › Hugging Face › search `Qwen3-0.6B` › `Qwen3 0.6B unsloth` › Q4_K_M › Download <size>.
+- `runner-start` Load: Loaded, the log fills, the memory bar names it.
 - `runner-settings` Sampling › Temperature 0.6: the footer says "1 unsaved change: temperature"; Save and restart
   stores `sampling.temp` 0.6 and it runs again.
 - `runner-chat` Open chat: it finishes a real reply and shows its thinking (correctness recorded).
-- `runner-stop-delete` Stop, then Server › Delete model… › Delete: the runner is gone, its GGUF file stays.
+- `runner-stop-delete` Unload, then Server › Delete model… › Delete: the runner is gone, its GGUF file stays.
 
 ## How to get to it (user POV)
 
-- Sidebar › Models › Local (phones: More › Models › Local). Image generation: Models › Library › the image model.
+- Sidebar › Models › On this Mac. Image generation: Models › All models › the image model.
 
 ## Driving it with journeys.mjs
 
@@ -52,7 +52,7 @@ Preconditions:
 
 - Side effects are read from Lemonade itself (`<url>/health`, `<url>/models?show_all=true`, url from
   `window.cloth.invoke('lemonade.status')`) and from `providers.list`, `runs.list`, `runs.checkEngines`.
-- The panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
+- Choose a model, then `Advanced options`: the panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
 - The chat model picker is the composer button titled "Model and reasoning effort"; its list is
   `[role=listbox][aria-label=Models]`.
 
@@ -63,7 +63,7 @@ Preconditions:
 - Lemonade allows one loaded model per kind (`max_models`): loading a second chat model unloads the first.
 - The Hugging Face size list shows each quant as a radio inside a `label`; click the label whose first line is the
   quant name.
-- "Add from disk" lists only GGUFs already in Cloth's models folder; "Choose a .gguf file" opens a native picker the
+- "From disk" lists only GGUFs already in Cloth's models folder; "Choose a .gguf file" opens a native picker the
   harness can't drive. That is why the runner comes from Hugging Face.
 - Small models are slow to warm up: chat replies get two minutes, image generation five.
 - A chat model needs ≥ 24K context in Cloth: the chat prompt is ~13K tokens and pi-ai keeps a 4K margin, so at 16K

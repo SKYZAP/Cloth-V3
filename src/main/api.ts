@@ -16,11 +16,22 @@ import type { ClothApi } from '@shared/api'
 import type { McpClientConfig, Provider, Settings, ToolRunResult } from '@shared/types'
 import { mapClient, mapSecrets, masker, restoreClient } from './core/secret-fields'
 import { scheduleReset } from './core/reset'
+import { watchSending } from './core/sent-log'
+import { startAppearance } from './appearance'
+import { backupApi, privacyApi } from './backup-api'
 import { swatchFileName } from '@shared/swatches'
 import { copyFile, writeFile } from 'node:fs/promises'
 import type { Services } from './services'
+import { checkFreshness, updateChanged } from './rag/freshness'
+import { turnOnMeaning } from './rag/meaning'
+import { PACK_SKILLS } from './skills/packs'
+import { readLookFromFolder } from './design/read-code'
+import { AGENT_PACK_EXT } from '@shared/agent-pack'
 import { validateCron } from './workflows/workflows'
+import { loginItemsAvailable } from './login-item'
+import { SampleBoards } from './boards/sample'
 import { describeBuiltins } from './agent/tools'
+import { toolPackReport } from './agent/pack-report'
 import { TRYABLE } from './agent/runtime'
 import { openPermissionPane } from './computer/host'
 import { globalRulesDir } from './agent/rules'
@@ -48,7 +59,12 @@ function serverFor(id: string): InstallableServer {
 const formattersDir = (s: Services) => join(s.ctx.dataDir, 'formatters')
 
 export function createApi(s: Services): ClothApi {
+  const sample = new SampleBoards(s.ctx)
   const onboarding = new OnboardingService(s)
+  if (process.versions.electron) {
+    watchSending(s)
+    startAppearance(s.settings, () => s.ctx.emit('settings', { type: 'changed' }))
+  }
   return {
     app: {
       info: async () => ({
@@ -59,6 +75,7 @@ export function createApi(s: Services): ClothApi {
         rulesDir: globalRulesDir(s.ctx.configDir),
         configProblems: s.settings.files.listProblems(),
         platform: process.platform,
+        canOpenAtLogin: loginItemsAvailable(),
         electron: process.versions.electron,
         node: process.versions.node
       }),
@@ -98,6 +115,8 @@ export function createApi(s: Services): ClothApi {
       get: async () => maskSettings(s.settings.get()),
       update: async (patch) => maskSettings(s.settings.update(restoreSettings(s, patch)))
     },
+    backup: backupApi(s),
+    privacy: privacyApi(s),
     network: {
       check: () => checkNetwork(),
       useSystemCertificate: async (fingerprint) => maskSettings(s.settings.update({ webCaCertPath: saveSystemCertificate(fingerprint, s.ctx.dataDir) }))
@@ -133,6 +152,7 @@ export function createApi(s: Services): ClothApi {
       config: async () => s.lemonade.config(),
       configure: async (patch) => s.lemonade.configure(patch),
       install: () => s.lemonade.install(),
+      installInfo: () => s.lemonade.installInfo(),
       cancelInstall: async () => s.lemonade.cancelInstall(),
       start: () => s.lemonade.start(),
       stop: () => s.lemonade.stop(),
@@ -164,6 +184,9 @@ export function createApi(s: Services): ClothApi {
       embedMissing: (id) => s.rag.embedMissing(id),
       search: (input) => s.rag.search(input),
       ask: (input) => s.rag.ask(input),
+      freshness: (id) => checkFreshness(s.ctx, id),
+      updateChanged: (id) => updateChanged(s.ctx, s.rag, id),
+      turnOnMeaning: (ref) => turnOnMeaning(s, ref),
       loadExamples: () => s.examples.load()
     },
     tools: {
@@ -173,10 +196,12 @@ export function createApi(s: Services): ClothApi {
       tryable: async () => TRYABLE,
       usedBy: async () => toolUsers(s),
       builtins: async () => describeBuiltins(),
+      packs: () => toolPackReport(s),
       list: async () => s.custom.list(),
       create: async (input) => s.custom.create(input),
       update: async (id, input) => s.custom.update(id, input),
       setEnabled: async (id, enabled) => s.custom.setEnabled(id, enabled),
+      approve: async (id, seen) => s.custom.approve(id, seen),
       remove: async (id) => s.custom.remove(id),
       test: (tool, args) => s.custom.test(tool, args)
     },
@@ -194,6 +219,10 @@ export function createApi(s: Services): ClothApi {
     },
     skills: {
       list: () => s.skills.list(),
+      packs: async () => {
+        const all = await s.skills.listAll()
+        return Object.entries(PACK_SKILLS).map(([id, names]) => ({ id, skills: all.filter((k) => names.includes(k.name)).map((k) => k.name) }))
+      },
       get: (name) => s.skills.get(name),
       create: (input) => s.skills.create(input),
       update: (name, input) => s.skills.update(name, input),
@@ -340,6 +369,9 @@ export function createApi(s: Services): ClothApi {
       resolveApproval: async (approvalId, decision, reason) => s.chat.resolveApproval(approvalId, decision, reason),
       pendingQuestions: async (id) => s.chat.pendingQuestions(id),
       answerQuestion: async (questionId, answer) => s.chat.answerQuestion(questionId, answer),
+      stuckOffer: async (id) => s.chat.stronger.get(id),
+      askStronger: (id, offerId, model) => s.chat.stronger.ask(id, offerId, model),
+      dismissStuck: async (id) => s.chat.stronger.dismiss(id),
       undoChange: (id, toolCallId, force) => s.chat.undoChange(id, toolCallId, force),
       retitle: (id) => s.chat.retitle(id, { force: true }),
       sideAsk: (id, question, history) => s.chat.sideAsk(id, question, history),
@@ -367,6 +399,15 @@ export function createApi(s: Services): ClothApi {
       remove: async (id) => s.agents.remove(id),
       history: async (id) => s.agents.history(id),
       deleted: async () => s.agents.deleted(),
+      packChoices: (id) => s.agentPacks.choices(id),
+      packSave: async (id, include) => {
+        const opts = { title: 'Share this agent', defaultPath: `${s.agents.get(id).name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'agent'}.${AGENT_PACK_EXT}`, filters: [{ name: 'Cloth agent', extensions: [AGENT_PACK_EXT] }] }
+        const win = BrowserWindow.getFocusedWindow()
+        const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+        return res.canceled || !res.filePath ? null : s.agentPacks.write(id, include, res.filePath)
+      },
+      packPreview: (file) => s.agentPacks.preview(file),
+      packAdd: (token) => s.agentPacks.add(token),
       rollback: async (id, version, note) => s.agents.rollback(id, version, { source: 'app', note: note ?? null }),
       setup: (id) => s.chat.agentSetup(id),
       draft: (description, model, thinking) => s.agents.draft(description, model, thinking),
@@ -417,6 +458,10 @@ export function createApi(s: Services): ClothApi {
     },
     boards: {
       overview: async () => s.boards.overview(),
+      sample: async () => sample.state(),
+      playSample: async (action) => sample.play(action),
+      removeSample: async () => sample.remove(),
+      restoreSample: async () => sample.restore(),
       connect: (input) => s.boards.connect(input),
       disconnect: () => s.boards.disconnect(),
       selectProject: (id) => s.boards.selectProject(id),
@@ -502,6 +547,7 @@ export function createApi(s: Services): ClothApi {
       remove: async (id) => s.designs.remove(id),
       generate: (input) => s.designs.generate(input),
       looks: (input) => s.designs.looks(input),
+      readFolder: (folder) => readLookFromFolder(folder),
       projects: (designId) => s.designs.projectSync(designId),
       projectDiff: (designId, projectId, path) => s.designs.projectDiff(designId, projectId, path),
       writeProject: (designId, projectId, paths) => s.designs.writeProject(designId, projectId, paths),
@@ -562,6 +608,8 @@ export function createApi(s: Services): ClothApi {
       retiredWatches: async () => s.workflows.retiredWatches(),
       dismissRetiredWatches: async () => s.workflows.dismissRetiredWatches(),
       checkNow: (id) => s.workflows.checkNow(id),
+      runMissed: async (id) => s.workflows.runMissed(id),
+      skipMissed: async (id) => s.workflows.skipMissed(id),
       overview: async () => s.workflows.overview(),
       list: async () => s.workflows.list(),
       get: async (id) => s.workflows.get(id),
@@ -578,11 +626,24 @@ export function createApi(s: Services): ClothApi {
     },
     memories: {
       list: async (scope, scopeId, limit) => s.memories.list(scope, scopeId, limit),
-      search: async (opts) => s.memories.search(opts),
+      search: async (opts) => s.memories.withOrigin(s.memories.search(opts)),
+      recent: async (since) => s.memories.withOrigin(s.memories.savedByCloth(since)),
+      count: async () => s.memories.count(),
+      update: async (id, patch) => s.memories.withOrigin([s.memories.update(id, patch)])[0],
       save: async (input) => s.memories.save(input),
       delete: async (id) => s.memories.delete(id)
     },
+    agentCheck: {
+      results: async () => s.agentCheck.results(),
+      active: async () => s.agentCheck.active(),
+      run: (model) => s.agentCheck.run(model),
+      cancel: async (model) => s.agentCheck.cancel(model)
+    },
     evals: {
+      sets: async () => s.evals.sets(),
+      saveSet: async (input) => s.evals.saveSet(input),
+      removeSet: async (id) => s.evals.removeSet(id),
+      cancel: async () => s.evals.cancel(),
       history: async () => s.evals.history(),
       runSuite: (input) => s.evals.runSuite(input),
       compareModels: (input) => s.evals.compareModels(input)
@@ -619,7 +680,9 @@ export function createApi(s: Services): ClothApi {
       status: async () => s.mcp.status(),
       callTool: (id, tool, args) => timedRun(() => s.mcpClients.call(id, tool, args)),
       restart: () => s.mcp.restart(),
-      rotateToken: async () => s.mcp.rotateToken(),
+      connectApp: async (input) => s.mcp.connectApp(input),
+      disconnectApp: async (id) => s.mcp.disconnectApp(id),
+      setAppAccess: async (id, can) => s.mcp.setAppAccess(id, can),
       clients: async () => s.mcpClients.status(),
       clientPresets: async () => MCP_PRESETS.map((p) => mapClient(p, masker)),
       registrySearch: (query) => searchMcpRegistry(query),

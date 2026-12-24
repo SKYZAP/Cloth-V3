@@ -11,7 +11,8 @@ other tools, installs from the skills.sh registry, and checks them for quality a
 | `src/main/skills/skills.ts` | `SkillService`: the skills folder, `SKILL.md` parsing and serialising, CRUD, AI generation, bundled files, discovering and importing from other tools, export |
 | `src/main/skills/registry.ts` | `SkillRegistry`: skills.sh search, preview, install, update, link and unlink, security audits, repo groups |
 | `src/main/skills/insights.ts` | `SkillInsights`: usage stats, quality checks, safety scan, trigger checks |
-| `src/main/skills/builtin.ts` | Skills Cloth ships, with their bundled files, seeded once |
+| `src/main/skills/builtin.ts`, `everyday.ts` | Skills Cloth ships, with their bundled files, seeded once |
+| `src/main/skills/packs.ts` | Which skills belong to an optional pack |
 | `src/main/agent/tools.ts` | `skill_list`, `skill_use`, `skill_create` |
 | `src/main/agent/chat-text.ts` | `/skill` invocation blocks |
 | `src/main/agent/runtime.ts` | Always skills in the system prompt |
@@ -163,6 +164,12 @@ join, in order, into one working script:
 `shared.md` is not shipped as a file: `index.ts` puts its parts (plumbing, sky, camera look, controls, frame loop) where a
 page says `{{name}}`, so each page is complete on its own.
 
+The everyday ones (`everyday.ts`): `code-review`, `write-tests`, `release-notes`, `summarise-documents`, `check-my-app`.
+
+The 3D skills are the **3D and games** pack (`PACK_SKILLS`). While `settings.toolPacks['3d']` is not true they are
+hidden from chats and the Skills page, and stay on disk. `keepUsedPacksOn` runs once and leaves a pack on for someone
+who has used it.
+
 `seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
 deletes or edits stays that way. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).
 
@@ -172,4 +179,4 @@ Cloth's own MCP server exposes skills to other agents; see [mcp](../mcp/README.m
 
 ## Tests
 
-`skills-library`, `skill-insights`, `registry`, `builtin-skills` and `slash` (all `tests/<name>.test.ts`).
+`skills-library`, `library-skills`, `skill-insights`, `registry`, `builtin-skills` and `slash` (all `tests/<name>.test.ts`).

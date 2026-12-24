@@ -22,8 +22,8 @@ describe('model colours', () => {
 
 describe('the hours heatmap', () => {
   it('goes from faint to strong in one hue, with the busiest hour strongest', () => {
-    expect(heat(1)).toBe('#ec6d80')
-    expect(heat(0.01)).toBe('#3a1d25')
+    expect(heat(1)).toBe('var(--color-heat-6)')
+    expect(heat(0.01)).toBe('var(--color-heat-1)')
     expect(heat(0.5)).not.toBe(heat(1))
   })
 })

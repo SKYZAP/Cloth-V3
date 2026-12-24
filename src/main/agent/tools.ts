@@ -1,5 +1,5 @@
 import { savePlan } from './plans'
-import type { AutoApprove, FileAccess, FileChange, Permissions, PlanFileChange, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem } from '@shared/types'
+import type { AutoApprove, ChatSession, FileAccess, FileChange, Permissions, PlanFileChange, PlanProposal, QuestionRound, SpecWorkflow, StageGate, TodoItem } from '@shared/types'
 import type { SettingsService } from '../core/settings'
 import type { LspManager } from './lsp'
 import { asksBeforeRisky } from '@shared/permissions'
@@ -17,7 +17,8 @@ import type { McpClientService } from '../mcp/client'
 import type { SwarmBlackboard } from './blackboard'
 import type { MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
 import type { MemoryStore, SessionSearchIndex } from './memory-store'
-import { TOOLKIT3D_SPECS, TOOLKIT3D_WHERE } from '../toolkit3d/specs'
+import { TOOLKIT3D_SPECS } from '../toolkit3d/specs'
+import { W, WHERE } from './tool-where'
 import { absent, isMissing, warn, warned } from '@shared/failures'
 
 const execFileAsync = promisify(execFile)
@@ -36,7 +37,7 @@ async function resolveRg(): Promise<string | null> {
 }
 import { Type, type Static, type TSchema } from 'typebox'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
-import type { BuiltinToolInfo, RagHit, RagMode, ToolWhere, WebResult } from '@shared/types'
+import type { BuiltinToolInfo, RagHit, RagMode, WebResult } from '@shared/types'
 import { formatHitsForModel, type RagService } from '../rag/rag'
 import type { SkillService } from '../skills/skills'
 import type { WebService } from '../web/web'
@@ -83,7 +84,7 @@ export interface ToolDeps {
   sessionSearch?: SessionSearchIndex
 }
 
-export interface ToolScope {
+export interface ToolScope extends Pick<ChatSession, 'privateChat'> {
   collectionIds: string[]
   knowledgeEnabled?: boolean
   skillsEnabled: boolean
@@ -117,6 +118,9 @@ export interface ToolScope {
   onFile?: (abs: string) => void
   mcpServers?: string[]
   mcpLoaded?: Set<string>
+  packs?: Set<string>
+  packsKept?: Set<string>
+  everyPack?: boolean
   onToolsChanged?: () => void
   container?: { image: string; folder: string | null; exec: NonNullable<WorkspaceOptions['shellExec']> }
   autoTiers?: boolean
@@ -295,7 +299,7 @@ export const BUILTINS: BuiltinSpec[] = [
     name: 'ask_questions',
     label: 'Ask questions',
     group: 'planning',
-    availability: 'Chats grilling in Spec → Ship',
+    availability: 'Build chats that are writing the spec',
     parameters: Type.Object({
       round: Type.Integer({ description: 'Which round this is, from 1' }),
       questions: Type.Array(
@@ -328,7 +332,7 @@ export const BUILTINS: BuiltinSpec[] = [
     name: 'finish_stage',
     label: 'Finish stage',
     group: 'planning',
-    availability: 'Chats running Spec → Ship',
+    availability: 'Chats in Build mode',
     parameters: Type.Object({
       summary: Type.Array(Type.String(), { description: 'What this stage produced, one short line each' }),
       files: Type.Optional(Type.Array(Type.String(), { description: 'Files this stage wrote, relative to the workspace' })),
@@ -573,7 +577,7 @@ export const BUILTINS: BuiltinSpec[] = [
     name: 'openspec',
     label: 'OpenSpec',
     group: 'planning',
-    availability: 'Chats in OpenSpec mode with a folder on this PC',
+    availability: 'Chats in OpenSpec mode with a folder on this computer',
     parameters: Type.Object({
       args: Type.Array(Type.String(), { description: 'The CLI arguments, e.g. ["validate", "add-rate-limit", "--strict", "--json"]' })
     }),
@@ -1190,62 +1194,7 @@ export const BUILTINS: BuiltinSpec[] = [
   ...TOOLKIT3D_SPECS
 ]
 
-export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'look_at_swatch', 'walk_test', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree']
-
-const W = (chats: boolean, subagents: boolean, flows: boolean, apps: boolean): ToolWhere => ({ chats, subagents, flows, apps })
-const WHERE: Record<string, ToolWhere> = {
-  code_search: W(true, true, true, true),
-  mcp_discover: W(true, true, false, false),
-  mcp_resource: W(true, true, false, false),
-  mcp_prompt: W(true, true, false, false),
-  blackboard_write: W(true, true, false, false),
-  blackboard_read: W(true, true, false, false),
-  memory_save: W(true, true, false, false),
-  memory_recall: W(true, true, true, false),
-  session_search: W(true, true, false, false),
-  run_script: W(true, true, true, false),
-  ...TOOLKIT3D_WHERE,
-  todo_write: W(true, false, false, false),
-  present_plan: W(true, false, false, false),
-  ask_questions: W(true, false, false, false),
-  finish_stage: W(true, false, false, false),
-  ask_user: W(true, false, false, false),
-  rag_search: W(true, true, true, true),
-  rag_index: W(true, false, false, true),
-  web_search: W(true, true, true, true),
-  web_fetch: W(true, true, true, false),
-  skill_list: W(true, true, true, true),
-  skill_use: W(true, true, true, true),
-  skill_create: W(true, false, false, true),
-  tool_create: W(true, false, false, true),
-  openspec: W(true, true, false, false),
-  openspec_step: W(true, false, false, false),
-  session_list: W(true, true, false, false),
-  session_read: W(true, true, false, false),
-  agent_create: W(true, false, false, false),
-  automation_create: W(true, false, false, false),
-  mcp_server_add: W(true, false, false, false),
-  provider_add: W(true, false, false, false),
-  read: W(true, true, true, false),
-  ls: W(true, true, true, false),
-  find: W(true, true, true, false),
-  grep: W(true, true, true, false),
-  ast_grep: W(true, true, true, false),
-  ast_edit: W(true, true, true, false),
-  git_diff: W(true, true, true, false),
-  remember: W(true, true, true, false),
-  merge_confidence: W(true, true, true, false),
-  write: W(true, true, true, false),
-  edit: W(true, true, true, false),
-  lsp: W(true, true, false, false),
-  bash: W(true, true, false, false),
-  powershell: W(true, true, false, false),
-  shell_output: W(true, true, false, false),
-  shell_stop: W(true, true, false, false),
-  terminal_read: W(true, true, false, false),
-  task: W(true, false, false, false),
-  work_in_worktree: W(true, false, false, false)
-}
+export const BUILTIN_NAMES = [...BUILTINS.map((b) => b.name), ...WORKSPACE_TOOL_NAMES, 'task', 'generate_image', 'publish_swatch', 'look_at_swatch', 'walk_test', 'publish_mockup', 'look_at_mockup', 'chat_theme', 'work_in_worktree', 'load_tools']
 
 export function describeBuiltins(): BuiltinToolInfo[] {
   return BUILTINS.map((b) => ({
@@ -1275,6 +1224,15 @@ export function describeBuiltins(): BuiltinToolInfo[] {
       availability: 'Chats that can change files in a git repository',
       where: WHERE.work_in_worktree,
       schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } }
+    })
+    .concat({
+      name: 'load_tools',
+      label: 'Load tools',
+      description: 'Load a tool pack into the chat when the task needs it, so a new chat starts with only the tools most tasks use.',
+      group: 'tools',
+      availability: 'Chats and their subagents',
+      where: WHERE.load_tools,
+      schema: { type: 'object', required: ['packs'], properties: { packs: { type: 'array', items: { type: 'string' } } } }
     })
 }
 

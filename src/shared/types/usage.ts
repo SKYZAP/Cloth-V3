@@ -1,6 +1,8 @@
 export type UsageSource = 'chat' | 'workflow' | 'skills' | 'knowledge' | 'mcp' | 'builder' | 'tools' | 'other'
 export type UsageRange = '24h' | '7d' | '30d' | '90d' | 'all'
 
+export type RunsOn = 'here' | 'network' | 'cloud' | 'unknown'
+
 export interface DashboardTotals {
   calls: number
   errors: number
@@ -11,6 +13,8 @@ export interface DashboardTotals {
   tokens: number
   cost: number
   unpricedTokens: number
+  hereTokens: number
+  cloudTokens: number
   avgLatencyMs: number | null
   toolCalls: number
   toolErrors: number
@@ -24,7 +28,7 @@ export interface DashboardStats {
   totals: DashboardTotals
   previous: DashboardTotals | null
   bucket: 'hour' | 'day'
-  timeline: { t: number; input: number; output: number; calls: number; errors: number; cost: number; bySource: Partial<Record<UsageSource, number>>; byModel: Record<string, number> }[]
+  timeline: { t: number; input: number; output: number; calls: number; errors: number; cost: number; bySource: Partial<Record<UsageSource, number>>; byModel: Record<string, number>; here: number }[]
   models: {
     providerId: string
     provider: string
@@ -35,6 +39,7 @@ export interface DashboardStats {
     output: number
     cost: number
     priced: boolean
+    runsOn: RunsOn
     avgLatencyMs: number | null
     lastUsed: number
   }[]

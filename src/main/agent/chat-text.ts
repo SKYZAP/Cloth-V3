@@ -7,7 +7,6 @@ import { FILE_OPEN } from './attachments'
 
 export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | null | undefined): boolean {
   if (!gate || !flow || flow.autoContinue === false || gate.problems?.length) return false
-  if (gate.stage === 'spec' || gate.stage === 'tickets') return true
   if (gate.stage === 'build') return true
   if (gate.stage === 'review') return !(gate.findings ?? []).some(openFix)
   return false
@@ -16,17 +15,17 @@ export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | n
 export function workflowReport(r: { error?: string; finished?: StageGate; onward: boolean; wrapped: boolean; slug: string | null; reply: string }): { title: string; body: string } | null {
   const what = r.slug ? ` (${r.slug})` : ''
   const clipped = (s: string) => (s.length > 180 ? `${s.slice(0, 180)}…` : s)
-  if (r.wrapped && !r.error) return { title: `Spec → Ship finished${what}`, body: clipped(r.reply.replace(/\s+/g, ' ').trim()) || 'The feature is built, checked and committed.' }
-  if (r.error && (r.finished || r.wrapped)) return { title: `Spec → Ship stopped${what}`, body: clipped(r.error) }
+  if (r.wrapped && !r.error) return { title: `Build finished${what}`, body: clipped(r.reply.replace(/\s+/g, ' ').trim()) || 'The feature is built, checked and committed.' }
+  if (r.error && (r.finished || r.wrapped)) return { title: `Build stopped${what}`, body: clipped(r.error) }
   if (!r.finished || r.onward) return null
   const open = (r.finished.findings ?? []).filter(openFix).length
   const body =
     r.finished.stage === 'review' && open
       ? `${open} finding${open === 1 ? '' : 's'} to fix before shipping still open: pick what to fix.`
-      : r.finished.stage === 'grill'
+      : r.finished.stage === 'grill' || r.finished.stage === 'spec' || r.finished.stage === 'tickets'
         ? 'The spec is written: approve it to start building.'
         : `${STAGE_NAME[r.finished.stage]} is waiting for your OK.`
-  return { title: `Spec → Ship needs you${what}`, body }
+  return { title: `Build needs you${what}`, body }
 }
 
 export function parseOutcome(text: string): SubagentRun['outcome'] {

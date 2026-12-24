@@ -78,6 +78,7 @@ describe('agent reliability upgrades', () => {
 
   it('skill_use handles missing skills gracefully with closest suggestions instead of throwing ENOENT', async () => {
     const { services } = makeServices()
+    services.settings.update({ toolPacks: { '3d': true } })
     await services.skills.create({
       name: 'threejs-environments',
       description: 'Three.js photorealism',

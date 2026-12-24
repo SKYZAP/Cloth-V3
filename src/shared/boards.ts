@@ -206,6 +206,33 @@ export function cardState(t: Pick<BoardTicket, 'stage' | 'pipeline' | 'linkedPr'
   return t.stage === 'new' ? 'todo' : t.stage === 'pr' ? 'review' : 'building'
 }
 
+export type BoardColumn = 'todo' | 'working' | 'you'
+
+export function boardColumn(t: Pick<BoardTicket, 'stage' | 'pipeline' | 'linkedPr'>): BoardColumn {
+  const p = t.pipeline
+  if (p) return p.status === 'needsYou' || p.status === 'error' || p.status === 'paused' ? 'you' : 'working'
+  return t.stage === 'new' && !t.linkedPr ? 'todo' : 'working'
+}
+
+export function askWord(t: Pick<BoardTicket, 'pipeline'>): string {
+  const p = t.pipeline
+  if (!p) return 'Open'
+  if (p.status === 'paused') return 'Resume'
+  if (p.status === 'error') return 'See why'
+  if (p.stage === 'pr') return p.pr?.checks === 'fail' ? 'Fix' : 'Review'
+  return p.review?.verdict === 'approve' ? 'Approve' : 'Answer'
+}
+
+export interface DoneTicket {
+  id: string
+  key: string
+  title: string
+  url: string
+  at: number | null
+  how: 'merged' | 'applied' | 'done'
+  agent: string | null
+}
+
 export interface BoardLink {
   kind: TrackerKind
   projectId: string
@@ -220,6 +247,7 @@ export interface BoardOverview {
   settings: BoardProjectSettings | null
   repoGit: boolean | null
   tickets: BoardTicket[]
+  done: DoneTicket[]
   syncedAt: number | null
   chatProjectId: string | null
   error?: string

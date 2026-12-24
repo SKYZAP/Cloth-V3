@@ -38,7 +38,7 @@ export function SectionHeader({
               onFocus={t.onPrefetch}
               className={clsx(
                 'relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-caption whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
-                on ? 'bg-white/[0.1] font-medium text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
+                on ? 'bg-tint/[0.1] font-medium text-fg' : 'text-dim hover:bg-tint/[0.04] hover:text-fg'
               )}
             >
               <span className="flex items-center gap-1.5">

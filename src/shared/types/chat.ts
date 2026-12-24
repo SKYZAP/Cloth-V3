@@ -21,6 +21,7 @@ export interface ChatSession {
   workspace: string | null
   permissions: Permissions
   access?: 'auto' | 'manual'
+  privateChat?: boolean
   workflow?: SpecWorkflow | null
   openspec?: OpenSpecRun | null
   fileAccess: FileAccess
@@ -65,7 +66,7 @@ export interface JobReport {
   branch?: string | null
 }
 export interface ChatSetup {
-  tools: { name: string; description: string; tokens: number; on: boolean }[]
+  tools: { name: string; description: string; tokens: number; on: boolean; later?: boolean }[]
   skills: { name: string; description: string; mode: SkillMode; listedTokens: number; fullTokens: number }[]
   knowledgeTokens: number
 }
@@ -125,10 +126,45 @@ export interface PendingApproval {
   added?: number
   removed?: number
   risk?: string
+  risks?: ApprovalRisk[]
+  safePart?: SafePart
   createdAt: number
 }
 
-export type ApprovalDecision = 'allow' | 'deny' | 'always'
+export interface ApprovalRisk {
+  id: string
+  title: string
+  detail: string
+  commands?: string[]
+  serious?: boolean
+}
+
+export interface SafePart {
+  command: string
+  rest: string
+}
+
+export interface StrongerModel {
+  ref: ModelRef
+  name: string
+  provider: string
+  host: string
+  local: boolean
+}
+
+export interface StuckOffer {
+  id: string
+  sessionId: string
+  title: string
+  model: StrongerModel
+  others: StrongerModel[]
+  files: string[]
+  withError: boolean
+  tokens: number
+  sent: string
+}
+
+export type ApprovalDecision = 'allow' | 'deny' | 'always' | 'safe'
 
 export interface PendingQuestion {
   id: string
@@ -242,7 +278,8 @@ export interface BackgroundCommand {
 export type ChatEvent =
   | { sessionId: string; type: 'start' }
   | { sessionId: string; type: 'message'; message: UiMessage }
-  | { sessionId: string; type: 'end'; error?: string }
+  | { sessionId: string; type: 'end'; error?: string; failed?: boolean }
+  | { sessionId: string; type: 'stuck'; offer: StuckOffer | null }
   | { sessionId: string; type: 'title'; title: string }
   | { sessionId: string; type: 'setup' }
   | { sessionId: string; type: 'approval'; approval: PendingApproval }

@@ -379,7 +379,7 @@ function PanelLauncher({
             type="button"
             onClick={() => setQuery('')}
             aria-label="Clear search"
-            className="flex h-5 w-5 items-center justify-center rounded-full text-dim hover:bg-white/[0.08] hover:text-fg"
+            className="flex h-5 w-5 items-center justify-center rounded-full text-dim hover:bg-tint/[0.08] hover:text-fg"
           >
             <X size={12} />
           </button>
@@ -394,7 +394,7 @@ function PanelLauncher({
               key={v.id}
               type="button"
               onClick={() => triggerView(v.id)}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
             >
               <Icon size={15} className="shrink-0 text-dim" />
               <span className="min-w-0 flex-1 truncate">{v.label}</span>
@@ -413,7 +413,7 @@ function PanelLauncher({
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
             <span>Files</span>
-            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{files.length}</span>
+            <span className="rounded bg-tint/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{files.length}</span>
           </div>
           <div className="space-y-0.5">
             {files.map((path) => (
@@ -421,7 +421,7 @@ function PanelLauncher({
                 key={path}
                 type="button"
                 onClick={() => openWorkspaceFile(path)}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg"
               >
                 <FileText size={14} className="shrink-0 text-dim" />
                 <span className="min-w-0 flex-1 truncate font-mono text-caption">{path}</span>
@@ -435,7 +435,7 @@ function PanelLauncher({
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
             <span>Artifacts</span>
-            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{artifacts.length}</span>
+            <span className="rounded bg-tint/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{artifacts.length}</span>
           </div>
           <div className="space-y-0.5">
             {shownArtifacts.map((a) => (
@@ -447,7 +447,7 @@ function PanelLauncher({
                   else if (a.doc) openPlan(a.doc)
                   else onPickTab('spec')
                 }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg"
               >
                 {a.kind === 'swatch' ? <Swatches size={14} className="shrink-0 text-dim" /> : <FileText size={14} className="shrink-0 text-dim" />}
                 <span className="min-w-0 flex-1 truncate">{a.title}</span>
@@ -466,7 +466,7 @@ function PanelLauncher({
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
             <span>Subagents</span>
-            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{runs.length}</span>
+            <span className="rounded bg-tint/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{runs.length}</span>
           </div>
           <div className="space-y-0.5">
             {runs.slice(0, 4).map((r) => (
@@ -474,7 +474,7 @@ function PanelLauncher({
                 key={r.id}
                 type="button"
                 onClick={() => openAgentRun(r.cardId)}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg"
               >
                 {r.status === 'failed' ? (
                   <WarningCircle size={14} className="shrink-0 text-danger-hi" />
@@ -494,7 +494,7 @@ function PanelLauncher({
         <div className="mt-5">
           <div className="mb-1.5 flex items-center gap-2 px-2 text-caption font-medium text-dim">
             <span>Background Tasks</span>
-            <span className="rounded bg-white/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{tasks.length}</span>
+            <span className="rounded bg-tint/[0.06] px-1.5 py-px font-mono text-micro tabular-nums">{tasks.length}</span>
           </div>
           <div className="space-y-0.5">
             {shownTasks.map((t) => (
@@ -502,7 +502,7 @@ function PanelLauncher({
                 key={t.id}
                 type="button"
                 onClick={() => (t.hasRun ? openAgentRun(t.id) : onPickTab('agents'))}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-white/[0.05] hover:text-fg"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg"
               >
                 <TerminalWindow size={14} className={clsx('shrink-0', t.status === 'running' ? 'text-info' : t.status === 'error' ? 'text-danger-hi' : 'text-dim')} />
                 <span className="min-w-0 flex-1 truncate">{t.label}</span>
@@ -635,7 +635,7 @@ export const SidePanel = memo(function SidePanel({
                 key={t.id}
                 className={clsx(
                   'group/tab relative flex h-7 shrink-0 items-center rounded-md transition-colors',
-                  on ? 'bg-white/[0.1] text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
+                  on ? 'bg-tint/[0.1] text-fg' : 'text-dim hover:bg-tint/[0.04] hover:text-fg'
                 )}
               >
                 <button
@@ -669,7 +669,7 @@ export const SidePanel = memo(function SidePanel({
                     }}
                     aria-label={`Close ${t.label} tab`}
                     className={clsx(
-                      'mr-0.5 flex h-4 w-4 items-center justify-center rounded text-dim transition-opacity hover:bg-white/[0.1] hover:text-fg focus-visible:opacity-100',
+                      'mr-0.5 flex h-4 w-4 items-center justify-center rounded text-dim transition-opacity hover:bg-tint/[0.1] hover:text-fg focus-visible:opacity-100',
                       on ? 'opacity-70 hover:opacity-100' : 'opacity-0 group-hover/tab:opacity-100 mobile:opacity-100'
                     )}
                   >
@@ -687,7 +687,7 @@ export const SidePanel = memo(function SidePanel({
             title="Open view or file"
             className={clsx(
               'ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-              picker ? 'bg-white/[0.12] text-fg' : 'text-dim hover:bg-white/[0.06] hover:text-fg'
+              picker ? 'bg-tint/[0.12] text-fg' : 'text-dim hover:bg-tint/[0.06] hover:text-fg'
             )}
           >
             <Plus size={13} weight="bold" />
@@ -699,7 +699,7 @@ export const SidePanel = memo(function SidePanel({
             onClick={() => set({ open: false })}
             aria-label="Close side panel"
             title="Close inspector (⌘⇧D)"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-white/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-tint/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
           >
             <SidebarSimple size={15} weight="fill" className="-scale-x-100" />
           </button>

@@ -1,6 +1,11 @@
+import { publishReason } from './risk-publish'
 import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
+import type { ApprovalRisk } from '@shared/types'
+import { describeRisks, RISK, riskId, type RiskReason } from './risk-text'
+
+export { RISK }
 
 export interface RiskContext {
   root: string
@@ -10,29 +15,6 @@ export interface RiskContext {
   home?: string
   unknownCwd?: boolean
 }
-
-export const RISK = {
-  deleteOutside: "Deletes files outside the chat's folder",
-  moveOutside: "Moves files outside the chat's folder",
-  writeOutside: "Writes outside the chat's folder",
-  deleteBroad: (p: string) => `Recursively deletes a broad path (${p})`,
-  deleteFolder: "Deletes everything in the chat's folder",
-  push: 'Pushes to a remote',
-  forcePush: 'Force-pushes to a remote',
-  resetHard: 'Discards uncommitted changes (git reset --hard)',
-  clean: 'Deletes untracked files (git clean)',
-  discard: 'Discards uncommitted changes',
-  gitGlobal: 'Changes global git settings',
-  install: 'Installs packages',
-  installGlobal: 'Installs packages globally',
-  download: 'Downloads from the network',
-  runDownload: 'Runs a script downloaded from the network',
-  elevated: 'Runs with administrator rights',
-  shutdown: 'Shuts down or restarts the computer',
-  disk: 'Changes disks or partitions',
-  registry: 'Changes the registry',
-  system: 'Changes system or global settings'
-} as const
 
 type PathMod = typeof posix
 
@@ -85,6 +67,14 @@ function resolveArg(raw: string, ctx: RiskContext): string | 'provider' | null {
 
 type PathKind = 'delete' | 'move' | 'write'
 
+const OUTSIDE: Record<PathKind, string> = { delete: RISK.deleteOutside, move: RISK.moveOutside, write: RISK.writeOutside }
+
+interface Target {
+  abs: string
+  kind: PathKind
+  recursive: boolean
+}
+
 function pathReason(abs: string, kind: PathKind, recursive: boolean, ctx: RiskContext): string | null {
   const win = platformOf(ctx) === 'win32'
   const mod = modOf(platformOf(ctx))
@@ -97,14 +87,14 @@ function pathReason(abs: string, kind: PathKind, recursive: boolean, ctx: RiskCo
   }
   if (within(mod, root, abs, win)) return null
   if (kind === 'write' && !win && (within(mod, '/tmp', abs, false) || within(mod, '/var/tmp', abs, false)) && !same(mod, abs, '/tmp', false)) return null
-  return kind === 'delete' ? RISK.deleteOutside : kind === 'move' ? RISK.moveOutside : RISK.writeOutside
+  return OUTSIDE[kind]
 }
 
 export function pathRisk(root: string, path: string, kind: PathKind = 'write', opts: { platform?: 'win32' | 'posix'; home?: string; recursive?: boolean } = {}): string | null {
   const ctx: RiskContext = { root, shell: 'bash', platform: opts.platform, home: opts.home }
   const abs = resolveArg(path, ctx)
   if (abs === 'provider') return null
-  if (abs === null) return kind === 'delete' ? RISK.deleteOutside : kind === 'move' ? RISK.moveOutside : RISK.writeOutside
+  if (abs === null) return OUTSIDE[kind]
   return pathReason(abs, kind, !!opts.recursive, ctx)
 }
 
@@ -135,6 +125,7 @@ interface Segment {
   words: string[]
   redirects: string[]
   piped: boolean
+  text: string
 }
 
 export function parseCommand(command: string, shell: 'bash' | 'powershell'): Segment[] {
@@ -145,6 +136,7 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
   let quoted = false
   let piped = false
   let redirectNext = false
+  let from = 0
   const flushWord = () => {
     if (word || quoted) {
       if (redirectNext) redirects.push(word)
@@ -154,9 +146,10 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
     word = ''
     quoted = false
   }
-  const flushSeg = (nextPiped: boolean) => {
+  const flushSeg = (nextPiped: boolean, at: number) => {
     flushWord()
-    if (words.length || redirects.length) out.push({ words, redirects, piped })
+    if (words.length || redirects.length) out.push({ words, redirects, piped, text: command.slice(from, at).replace(/^[\s;&|()]+/, '').trim() })
+    from = at
     words = []
     redirects = []
     redirectNext = false
@@ -191,24 +184,24 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
       continue
     }
     if (c === '\n' || c === ';') {
-      flushSeg(false)
+      flushSeg(false, i)
       continue
     }
     if (c === '|') {
       if (command[i + 1] === '|') {
+        flushSeg(false, i)
         i++
-        flushSeg(false)
-      } else flushSeg(true)
+      } else flushSeg(true, i)
       continue
     }
     if (c === '&') {
       if (command[i + 1] === '&') {
+        flushSeg(false, i)
         i++
-        flushSeg(false)
         continue
       }
       if (shell === 'powershell' && !word) continue
-      flushSeg(false)
+      flushSeg(false, i)
       continue
     }
     if (c === '>') {
@@ -224,7 +217,7 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
       continue
     }
     if (c === '<' && shell === 'bash' && command[i + 1] === '(') {
-      flushSeg(false)
+      flushSeg(false, i)
       i++
       continue
     }
@@ -233,16 +226,16 @@ export function parseCommand(command: string, shell: 'bash' | 'powershell'): Seg
       continue
     }
     if ((c === '(' || c === ')') && !word) {
-      flushSeg(false)
+      flushSeg(false, i)
       continue
     }
     if (c === ')') {
-      flushSeg(false)
+      flushSeg(false, i)
       continue
     }
     word += c
   }
-  flushSeg(false)
+  flushSeg(false, command.length)
   return out
 }
 
@@ -318,17 +311,15 @@ function splitArgs(words: string[], ctx: RiskContext): Args {
 const recursiveFlag = (flags: string[], ps: boolean) =>
   flags.some((f) => (ps ? /^-r/i.test(f) : /^-[a-z]*r/i.test(f) || f === '--recursive') || /^\/s$/i.test(f))
 
-function pathsReason(paths: string[], kind: PathKind, recursive: boolean, ctx: RiskContext, targets: string[]): string | null {
+function* pathsReasons(paths: string[], kind: PathKind, recursive: boolean, ctx: RiskContext, targets: Target[]): Generator<string> {
   for (const raw of paths) {
     if (NULL_TARGETS.test(raw)) continue
     const abs = resolveArg(raw, ctx)
     if (abs === 'provider') continue
-    if (abs === null) return kind === 'delete' ? RISK.deleteOutside : kind === 'move' ? RISK.moveOutside : RISK.writeOutside
-    targets.push(abs)
-    const why = pathReason(abs, kind, recursive, ctx)
-    if (why) return why
+    const why = abs === null ? OUTSIDE[kind] : pathReason(abs, kind, recursive, ctx)
+    if (why) yield why
+    else if (abs !== null) targets.push({ abs, kind, recursive })
   }
-  return null
 }
 
 function gitArgs(words: string[]): string[] {
@@ -404,13 +395,62 @@ const INNER: Record<string, { flag: RegExp; shell: 'bash' | 'powershell' }> = {
 }
 
 interface Found {
-  reason: string | null
-  targets: { abs: string; kind: PathKind; recursive: boolean }[]
+  reasons: RiskReason[]
+  targets: (Target & { part: string })[]
 }
 
 const CD = new Set(['cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-location'])
+const BLOCK_WORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{'])
+const MAX_DEPTH = 4
+
+function closingParen(text: string, from: number): number {
+  let depth = 1
+  for (let i = from; i < text.length; i++) {
+    const c = text[i]
+    if (c === '\\') i++
+    else if (c === "'") {
+      const end = text.indexOf("'", i + 1)
+      if (end < 0) return text.length
+      i = end
+    } else if (c === '(') depth++
+    else if (c === ')' && --depth === 0) return i
+  }
+  return text.length
+}
+
+const QUOTED_DOCUMENT = /(\bcat[ \t]+<<-?[ \t]*(['"])(\w+)\2)[ \t]*\n[\s\S]*?\n[ \t]*\3(?=[\s)]|$)/g
+
+export function substitutions(command: string, shell: 'bash' | 'powershell'): string[] {
+  const text = shell === 'bash' ? command.replace(QUOTED_DOCUMENT, '$1') : command
+  const out: string[] = []
+  let double = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === (shell === 'bash' ? '\\' : '`')) {
+      i++
+      continue
+    }
+    if (c === '"') double = !double
+    else if (c === "'" && !double) {
+      const end = text.indexOf("'", i + 1)
+      if (end < 0) break
+      i = end
+    } else if (c === '`' && shell === 'bash') {
+      const end = text.indexOf('`', i + 1)
+      out.push(text.slice(i + 1, end < 0 ? undefined : end))
+      if (end < 0) break
+      i = end
+    } else if (text[i + 1] === '(' && (c === '$' || (shell === 'bash' && !double && (c === '<' || c === '>')))) {
+      const end = closingParen(text, i + 2)
+      out.push(text.slice(i + 2, end))
+      i = end
+    }
+  }
+  return out.filter((t) => t.trim())
+}
 
 function analyze(command: string, ctx: RiskContext, depth = 0): Found {
+  const reasons: RiskReason[] = []
   const targets: Found['targets'] = []
   const text = command.toLowerCase()
   const segments = parseCommand(command, ctx.shell)
@@ -419,145 +459,274 @@ function analyze(command: string, ctx: RiskContext, depth = 0): Found {
   const remote = webClient || (fetcher && command.split(/[\s"'()|;&]+/).some(remoteUrl))
   const interpreter = (words: string[]) => SHELLS.has(prog(words.find((w) => !ELEVATE.has(prog(w)) && !w.startsWith('-')) ?? ''))
   const interpreted = segments.some((s, i) => i > 0 && s.piped && interpreter(s.words)) || /\b(iex|invoke-expression)\b/.test(text) || /<\(\s*(curl|wget)/.test(text) || /\$\(\s*(curl|wget|irm|iwr)/.test(text)
-  if (remote && interpreted) return { reason: RISK.runDownload, targets }
+  const whole = command.trim()
+  if (remote && interpreted) reasons.push({ why: RISK.runDownload, part: whole })
   let cur = ctx
   for (const seg of segments) {
-    const first = seg.words[0] ? prog(seg.words[0]) : ''
-    if (CD.has(first)) {
-      const arg = seg.words.slice(1).find((w) => !w.startsWith('-'))
+    const found: Target[] = []
+    for (const why of segmentReasons(seg, cur, found, depth)) reasons.push({ why, part: seg.text })
+    targets.push(...found.map((t) => ({ ...t, part: seg.text })))
+    const words = plainWords(seg.words, ctx.shell === 'powershell')
+    if (words[0] && CD.has(prog(words[0]))) {
+      const arg = words.slice(1).find((w) => !w.startsWith('-'))
       const to = arg === undefined ? (ctx.home ?? null) : arg === '-' ? null : resolveArg(arg, cur)
       cur = typeof to === 'string' && to !== 'provider' ? { ...cur, cwd: to, unknownCwd: false } : { ...cur, unknownCwd: true }
-      continue
     }
-    const reason = segmentReason(seg, cur, targets, depth)
-    if (reason) return { reason, targets }
   }
-  if (/\[(system\.)?environment\]::setenvironmentvariable\(.*(machine|user)/.test(text)) return { reason: RISK.system, targets }
-  if (webClient) return { reason: RISK.download, targets }
-  return { reason: null, targets }
+  if (/\[(system\.)?environment\]::setenvironmentvariable\(.*(machine|user)/.test(text)) reasons.push({ why: RISK.system, part: whole })
+  if (webClient) reasons.push({ why: RISK.download, part: whole })
+  if (depth < MAX_DEPTH) {
+    for (const inner of substitutions(command, ctx.shell)) {
+      const found = analyze(inner, { ...cur, unknownCwd: cur.unknownCwd || cur.cwd !== ctx.cwd }, depth + 1)
+      reasons.push(...found.reasons)
+      targets.push(...found.targets)
+    }
+  }
+  const runs = reasons.some((r) => r.why === RISK.runDownload)
+  return { reasons: runs ? reasons.filter((r) => r.why !== RISK.download) : reasons, targets }
 }
 
-function segmentReason(seg: Segment, ctx: RiskContext, targets: Found['targets'], depth: number): string | null {
+function plainWords(words: string[], ps: boolean): string[] {
+  let i = 0
+  while (i < words.length && (words[i] === '{' || (!ps && (BLOCK_WORDS.has(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))))) i++
+  return words.slice(i)
+}
+
+function* inside(command: string, ctx: RiskContext, targets: Target[], depth: number): Generator<string> {
+  if (depth >= MAX_DEPTH) return
+  const found = analyze(command, ctx, depth + 1)
+  targets.push(...found.targets)
+  for (const r of found.reasons) yield r.why
+}
+
+const ELEVATE_VALUE = /^-(u|g|h|p|C|D|R|T|U|r|t)$/
+
+function elevatedWords(words: string[]): string[] {
+  let i = 1
+  while (i < words.length && (/^[-/]/.test(words[i]) || /^[A-Za-z_]\w*=/.test(words[i]))) i += ELEVATE_VALUE.test(words[i]) ? 2 : 1
+  return words.slice(i)
+}
+
+function* segmentReasons(seg: Segment, ctx: RiskContext, targets: Target[], depth: number): Generator<string> {
   const ps = ctx.shell === 'powershell'
-  let words = seg.words
-  for (const r of seg.redirects) {
-    if (NULL_TARGETS.test(r)) continue
-    const abs = resolveArg(r, ctx)
-    if (abs === 'provider') continue
-    if (abs === null) return RISK.writeOutside
-    targets.push({ abs, kind: 'write', recursive: false })
-    const why = pathReason(abs, 'write', false, ctx)
-    if (why) return why
-  }
-  while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]) && !ps) words = words.slice(1)
-  if (!words.length) return null
+  yield* pathsReasons(seg.redirects, 'write', false, ctx, targets)
+  let words = plainWords(seg.words, ps)
+  if (!words.length) return
   let p = prog(words[0])
-  if (ELEVATE.has(p)) return RISK.elevated
+  if (ELEVATE.has(p)) {
+    yield RISK.elevated
+    const at = p === 'su' ? words.indexOf('-c') : -1
+    if (at > 0) yield* inside(words.slice(at + 1).join(' '), ctx, targets, depth)
+    else yield* segmentReasons({ ...seg, words: elevatedWords(words), redirects: [] }, ctx, targets, depth)
+    return
+  }
   while (['env', 'nohup', 'time', 'command', 'exec', 'nice', 'timeout', 'xargs', 'stdbuf', 'npx', 'call'].includes(p) && words.length > 1) {
     let i = 1
     while (i < words.length && (words[i].startsWith('-') || /^\d+[smhd]?$/.test(words[i]) || /^[A-Za-z_]\w*=/.test(words[i]))) i++
-    if (p === 'xargs' && i < words.length && (DELETE.has(prog(words[i])) || MOVE.has(prog(words[i])))) return RISK.deleteOutside
-    if (p === 'npx') return null
+    if (p === 'xargs' && i < words.length && (DELETE.has(prog(words[i])) || MOVE.has(prog(words[i])))) {
+      yield RISK.deleteOutside
+      return
+    }
+    if (p === 'npx') {
+      const why = i < words.length ? publishReason(prog(words[i]), words.slice(i)) : null
+      if (why) yield why
+      return
+    }
     words = words.slice(i)
-    if (!words.length) return null
+    if (!words.length) return
     p = prog(words[0])
-    if (ELEVATE.has(p)) return RISK.elevated
+    if (ELEVATE.has(p)) {
+      yield* segmentReasons({ ...seg, words, redirects: [] }, ctx, targets, depth)
+      return
+    }
   }
   const lower = words.map((w) => w.toLowerCase())
 
   const inner = INNER[p]
-  if (inner && depth < 3) {
+  if (inner) {
     const at = lower.findIndex((w, i) => i > 0 && inner.flag.test(w))
     if (at > 0 && at + 1 < words.length) {
-      const found = analyze(words.slice(at + 1).join(' '), { ...ctx, shell: inner.shell }, depth + 1)
-      targets.push(...found.targets)
-      if (found.reason) return found.reason
-      return null
+      yield* inside(words.slice(at + 1).join(' '), { ...ctx, shell: inner.shell }, targets, depth)
+      return
     }
   }
-  if ((p === 'iex' || p === 'invoke-expression') && depth < 3 && words.length > 1) {
-    const found = analyze(words.slice(1).join(' '), ctx, depth + 1)
-    targets.push(...found.targets)
-    return found.reason
+  if (p === 'iex' || p === 'invoke-expression' || (!ps && p === 'eval')) {
+    yield* inside(words.slice(1).join(' '), ctx, targets, depth)
+    return
+  }
+  if (!ps && p === 'trap' && words.length > 2) {
+    yield* inside(words[1], ctx, targets, depth)
+    return
+  }
+  if (!ps && p === 'find') {
+    const until = words.findIndex((w, i) => i > 0 && w.startsWith('-'))
+    const roots = words.slice(1, until < 0 ? undefined : until)
+    const from = roots.length ? roots : ['.']
+    if (lower.includes('-delete')) yield* pathsReasons(from, 'delete', false, ctx, targets)
+    for (const [i, w] of lower.entries()) {
+      if (!/^-(exec|execdir|ok|okdir)$/.test(w)) continue
+      const end = words.findIndex((x, j) => j > i && (x === ';' || x === '+'))
+      const run = words.slice(i + 1, end < 0 ? undefined : end)
+      yield* segmentReasons({ ...seg, words: run.flatMap((x) => (x === '{}' ? from : [x])), redirects: [] }, ctx, targets, depth)
+    }
+    return
   }
 
   if (p === 'start-process' || p === 'saps' || (p === 'start' && ps)) {
     const verb = lower.indexOf('-verb')
-    if (verb >= 0 && lower[verb + 1] === 'runas') return RISK.elevated
-    if (lower.some((w) => w === '-verb:runas')) return RISK.elevated
+    if (verb >= 0 && lower[verb + 1] === 'runas') {
+      yield RISK.elevated
+      return
+    }
+    if (lower.some((w) => w === '-verb:runas')) {
+      yield RISK.elevated
+      return
+    }
   }
-  if (SHUTDOWN.has(p)) return RISK.shutdown
-  if (p === 'systemctl' && /^(reboot|poweroff|halt|suspend|hibernate|kexec)$/.test(lower[1] ?? '')) return RISK.shutdown
-  if (p === 'init' && /^[06]$/.test(lower[1] ?? '')) return RISK.shutdown
-  if (p === 'systemctl' && /^(enable|disable|mask|unmask|stop|start|restart|daemon-reload|set-default)$/.test(lower[1] ?? '')) return RISK.system
-  if (DISK.has(p) || p.startsWith('mkfs')) return RISK.disk
-  if (p === 'format' && words.slice(1).some((w) => /^[a-z]:\\?$/i.test(w))) return RISK.disk
+  if (SHUTDOWN.has(p)) {
+    yield RISK.shutdown
+    return
+  }
+  if (p === 'systemctl' && /^(reboot|poweroff|halt|suspend|hibernate|kexec)$/.test(lower[1] ?? '')) {
+    yield RISK.shutdown
+    return
+  }
+  if (p === 'init' && /^[06]$/.test(lower[1] ?? '')) {
+    yield RISK.shutdown
+    return
+  }
+  if (p === 'systemctl' && /^(enable|disable|mask|unmask|stop|start|restart|daemon-reload|set-default)$/.test(lower[1] ?? '')) {
+    yield RISK.system
+    return
+  }
+  if (DISK.has(p) || p.startsWith('mkfs')) {
+    yield RISK.disk
+    return
+  }
+  if (p === 'format' && words.slice(1).some((w) => /^[a-z]:\\?$/i.test(w))) {
+    yield RISK.disk
+    return
+  }
   if (p === 'dd') {
     const of = words.find((w) => w.toLowerCase().startsWith('of='))
-    if (of && /^of=\/dev\//i.test(of) && !NULL_TARGETS.test(of.slice(3))) return RISK.disk
-    if (of) {
-      const why = pathsReason([of.slice(3)], 'write', false, ctx, [])
-      if (why) return why
+    if (of && /^of=\/dev\//i.test(of) && !NULL_TARGETS.test(of.slice(3))) {
+      yield RISK.disk
+      return
     }
-    return null
+    if (of) yield* pathsReasons([of.slice(3)], 'write', false, ctx, targets)
+    return
   }
-  if (p === 'reg' && /^(add|delete|import|copy|restore|load|unload)$/.test(lower[1] ?? '')) return RISK.registry
+  if (p === 'reg' && /^(add|delete|import|copy|restore|load|unload)$/.test(lower[1] ?? '')) {
+    yield RISK.registry
+    return
+  }
   if (/-itemproperty$|^(sp|rp)$/.test(p) || ['set-item', 'si', 'new-item', 'ni', 'remove-item', 'ri', 'rm', 'del', 'rd', 'rmdir', 'erase'].includes(p)) {
-    if (words.slice(1).some((w) => /^(hklm|hkcu|hkcr|hku|hkcc):|^registry::/i.test(w))) return RISK.registry
+    if (words.slice(1).some((w) => /^(hklm|hkcu|hkcr|hku|hkcc):|^registry::/i.test(w))) {
+      yield RISK.registry
+      return
+    }
   }
   if (SYSTEM.has(p)) {
-    if (p === 'net' && !/^(user|localgroup|share|use|start|stop)$/.test(lower[1] ?? '')) return null
-    return RISK.system
+    if (p === 'net' && !/^(user|localgroup|share|use|start|stop)$/.test(lower[1] ?? '')) return
+    yield RISK.system
+    return
   }
-  if (p === 'crontab' && words.length > 1 && !lower.includes('-l')) return RISK.system
-  if (p === 'defaults' && lower[1] === 'write') return RISK.system
-  if (p === 'git') return gitReason(words)
+  if (p === 'crontab' && words.length > 1 && !lower.includes('-l')) {
+    yield RISK.system
+    return
+  }
+  if (p === 'defaults' && lower[1] === 'write') {
+    yield RISK.system
+    return
+  }
+  if (p === 'git') {
+    const why = gitReason(words)
+    if (why) yield why
+    return
+  }
+  const publish = publishReason(p, words)
+  if (publish) {
+    yield publish
+    return
+  }
   const install = installReason(p, words, ctx)
-  if (install) return install
+  if (install) {
+    yield install
+    return
+  }
   if (DOWNLOAD.has(p) || p === 'certutil') {
-    if (words.slice(1).some(remoteUrl)) return RISK.download
-    if (p === 'certutil' && lower.includes('-urlcache')) return RISK.download
-    if (p !== 'curl' && p !== 'wget' && words.slice(1).some((w) => /^\$/.test(w))) return RISK.download
+    const saveTo = p === 'curl' ? /^(-[a-zA-Z]*o|--output)$/ : p === 'wget' ? /^(-[a-zA-Z]*O|--output-document|-P|--directory-prefix)$/ : null
+    if (saveTo) yield* pathsReasons(words.filter((w, i) => i > 0 && w !== '-' && saveTo.test(words[i - 1])), 'write', false, ctx, targets)
+    if (words.slice(1).some(remoteUrl)) {
+      yield RISK.download
+      return
+    }
+    if (p === 'certutil' && lower.includes('-urlcache')) {
+      yield RISK.download
+      return
+    }
+    if (p !== 'curl' && p !== 'wget' && words.slice(1).some((w) => /^\$/.test(w))) {
+      yield RISK.download
+      return
+    }
   }
 
   const { flags, paths } = splitArgs(words.slice(1), ctx)
-  if (DELETE.has(p)) return trackPaths(paths, 'delete', recursiveFlag(flags, ps), ctx, targets)
-  if (MOVE.has(p)) return trackPaths(paths, 'move', false, ctx, targets)
+  if (DELETE.has(p)) return yield* pathsReasons(paths, 'delete', recursiveFlag(flags, ps), ctx, targets)
+  if (MOVE.has(p)) return yield* pathsReasons(paths, 'move', false, ctx, targets)
   if (COPY.has(p)) {
     const named = ps ? lower.findIndex((w) => w === '-destination') : -1
     const dest = named >= 0 && named + 1 < words.length ? [words[named + 1]] : p === 'robocopy' ? paths.slice(1, 2) : paths.slice(-1)
-    return trackPaths(dest, 'write', false, ctx, targets)
+    return yield* pathsReasons(dest, 'write', false, ctx, targets)
   }
   if (WRITE.has(p)) {
     const files = ['chmod', 'chown', 'chgrp'].includes(p) ? paths.slice(1) : ['ln'].includes(p) ? paths.slice(-1) : paths
-    return trackPaths(files, 'write', false, ctx, targets)
+    return yield* pathsReasons(files, 'write', false, ctx, targets)
   }
   if ((p === 'sed' || p === 'perl') && flags.some((f) => /^-[a-z]*i/.test(f) || f.startsWith('--in-place'))) {
     const hasScriptFlag = lower.includes('-e')
-    return trackPaths(hasScriptFlag ? paths : paths.slice(1), 'write', false, ctx, targets)
+    return yield* pathsReasons(hasScriptFlag ? paths : paths.slice(1), 'write', false, ctx, targets)
   }
-  return null
 }
 
-function trackPaths(paths: string[], kind: PathKind, recursive: boolean, ctx: RiskContext, targets: Found['targets']): string | null {
-  const abs: string[] = []
-  const why = pathsReason(paths, kind, recursive, ctx, abs)
-  for (const a of abs) targets.push({ abs: a, kind, recursive })
-  return why
+function reasonsOf(found: Found): RiskReason[] {
+  const seen = new Set<string>()
+  return found.reasons.filter((r) => {
+    const key = `${riskId(r.why)}\n${r.part}`
+    return !seen.has(key) && !!seen.add(key)
+  })
 }
 
 export function commandRisk(command: string, ctx: RiskContext): string | null {
-  return analyze(command, ctx).reason
+  return analyze(command, ctx).reasons[0]?.why ?? null
+}
+
+export function commandRisks(command: string, ctx: RiskContext): ApprovalRisk[] {
+  return describeRisks(reasonsOf(analyze(command, ctx)))
+}
+
+async function resolvedReasons(command: string, ctx: RiskContext): Promise<RiskReason[]> {
+  const found = analyze(command, ctx)
+  if (found.targets.length) {
+    const rootReal = await real(modOf(platformOf(ctx)).resolve(ctx.root))
+    for (const t of found.targets) {
+      const why = pathReason(await real(t.abs), t.kind, t.recursive, { ...ctx, root: rootReal })
+      if (why) found.reasons.push({ why, part: t.part })
+    }
+  }
+  return reasonsOf(found)
 }
 
 export async function commandRiskResolved(command: string, ctx: RiskContext): Promise<string | null> {
-  const found = analyze(command, ctx)
-  if (found.reason) return found.reason
-  if (!found.targets.length) return null
-  const rootReal = await real(modOf(platformOf(ctx)).resolve(ctx.root))
-  for (const t of found.targets) {
-    const why = pathReason(await real(t.abs), t.kind, t.recursive, { ...ctx, root: rootReal })
-    if (why) return why
-  }
-  return null
+  return (await resolvedReasons(command, ctx))[0]?.why ?? null
+}
+
+export interface CommandRisks {
+  text: string | null
+  risks: ApprovalRisk[]
+}
+
+export async function commandRisksResolved(command: string, ctx: RiskContext): Promise<CommandRisks> {
+  const reasons = await resolvedReasons(command, ctx)
+  return { text: reasons[0]?.why ?? null, risks: describeRisks(reasons) }
 }

@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { Broadcast, CaretRight, Cube, Warning } from '@phosphor-icons/react'
 import type { ChatSession, ContainerChange, ContainerChanges, ContainerPort } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { setContainerChanges, useContainerChanges } from '@/lib/containerInfo'
 import { isMobile } from '@/lib/platform'
 import { attempt, useApp } from '@/lib/store'
 import { Badge, Button, confirmAction } from '@/components/ui'
@@ -16,10 +17,8 @@ const KIND: Record<ContainerChange['kind'], { label: string; tone: 'ok' | 'info'
 }
 
 export function ContainerPill({ session, running }: { session: ChatSession; running: boolean }) {
-  const [data, setData] = useState<ContainerChanges | null>(null)
   const [open, setOpen] = useState(false)
-  const load = () => void api.containers.changes(session.id).then(setData, () => undefined)
-  useEffect(load, [session.id, session.workspace, running, open])
+  const data = useContainerChanges(session, running, open)
   const [ports, setPorts] = useState<ContainerPort[]>([])
   useEffect(() => void api.containers.ports(session.id).then(setPorts, () => undefined), [session.id, running, open])
   useEvent('containers', (e) => e.sessionId === session.id && setPorts(e.ports))
@@ -43,10 +42,17 @@ export function ContainerPill({ session, running }: { session: ChatSession; runn
           </span>
         )}
       </button>
-      <BottomSheet open={open} onClose={() => setOpen(false)} title="Container" description={session.workspace ? `Copy of ${session.workspace} · ${image}` : `Empty workspace · ${image}`} snapPoints={[0.85]} portal>
-        {data && <ChangesBody session={session} data={data} onData={setData} ports={ports} />}
-      </BottomSheet>
+      <ContainerSheet session={session} data={data} ports={ports} open={open} onClose={() => setOpen(false)} />
     </>
+  )
+}
+
+export function ContainerSheet({ session, data, ports = [], open, onClose }: { session: ChatSession; data: ContainerChanges | null; ports?: ContainerPort[]; open: boolean; onClose(): void }) {
+  const image = session.container?.image ?? ''
+  return (
+    <BottomSheet open={open} onClose={onClose} title="Container" description={session.workspace ? `Copy of ${session.workspace} · ${image}` : `Empty workspace · ${image}`} snapPoints={[0.85]} portal>
+      {data && <ChangesBody session={session} data={data} onData={(d) => setContainerChanges(session.id, d)} ports={ports} />}
+    </BottomSheet>
   )
 }
 
@@ -55,7 +61,7 @@ function RunningServers({ ports }: { ports: ContainerPort[] }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="text-ui text-muted">Running servers</span>
-        <span className="text-caption text-dim">Only this PC can open them</span>
+        <span className="text-caption text-dim">Only this computer can open them</span>
       </div>
       <div className="overflow-hidden rounded-[14px] border border-line">
         {ports.map((p) =>

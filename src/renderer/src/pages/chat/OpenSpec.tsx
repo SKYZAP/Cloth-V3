@@ -2,7 +2,7 @@ import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
-import { ArrowSquareOut, CaretRight, CheckCircle, FileText, FolderSimple, GitPullRequest, Pause, Stop } from '@phosphor-icons/react'
+import { ArrowSquareOut, CaretRight, CheckCircle, FileText, FolderSimple, GitPullRequest, Pause } from '@phosphor-icons/react'
 import { OPENSPEC_STEP_LABEL, OPENSPEC_STEPS, type OpenSpecRun, type OpenSpecStepReport, type ToolTrace } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { Modal, Segmented, Switch } from '@/components/ui'
@@ -10,10 +10,10 @@ import { Markdown } from '@/components/Markdown'
 
 const ENTER = { type: 'spring', stiffness: 260, damping: 28 } as const
 
-export function OpenSpecBar({ run, running, onWait, onStop }: { run: OpenSpecRun; running: boolean; onWait(on: boolean): void; onStop(): void }) {
+export function OpenSpecDetails({ run, running, onWait }: { run: OpenSpecRun; running: boolean; onWait(on: boolean): void }) {
   const at = run.step === 'done' ? OPENSPEC_STEPS.length : OPENSPEC_STEPS.indexOf(run.step)
   return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={ENTER} className="rounded-xl border border-line bg-elev px-3.5 pb-2.5 pt-2" role="group" aria-label="OpenSpec progress">
+    <div className="px-3.5 pb-3 pt-2.5" role="group" aria-label="OpenSpec progress">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-caption">
         <span className="flex items-center gap-1.5 font-semibold text-ospec">
           <FileText size={13} weight="bold" /> OpenSpec
@@ -21,36 +21,23 @@ export function OpenSpecBar({ run, running, onWait, onStop }: { run: OpenSpecRun
         {run.change && <span className="font-mono text-muted">{run.change}</span>}
         {run.tasks && run.tasks.total > 0 && (
           <span className="tabular-nums text-dim">
-            tasks {run.tasks.done} of {run.tasks.total}
+            {run.tasks.done} of {run.tasks.total} tasks
           </span>
         )}
-        {run.awaitingReview && <span className="font-medium text-warn">Waiting for you to read the proposal. Reply to carry on.</span>}
-        <span className="ml-auto flex items-center gap-3">
-          <span className="flex items-center gap-1.5 text-dim" title="Stop after the proposal validates, so you can read it before anything is built">
-            <Pause size={12} /> Wait for me after Propose
-            <Switch checked={run.waitAfterPropose} onChange={onWait} ariaLabel="Wait for me after Propose" />
-          </span>
-          <button onClick={onStop} className="flex h-6 items-center gap-1 rounded-md border border-line px-2 text-dim transition-colors hover:border-line-strong hover:text-fg" title={running ? 'Stop the run and leave OpenSpec mode' : 'Leave OpenSpec mode'}>
-            <Stop size={11} weight="fill" /> {running ? 'Stop' : 'Leave'}
-          </button>
+        <span className="ml-auto flex items-center gap-1.5 text-dim" title="Stop after the proposal, so you can read it before anything is built">
+          <Pause size={12} /> Wait for me after Propose
+          <Switch checked={run.waitAfterPropose} onChange={onWait} ariaLabel="Wait for me after Propose" />
         </span>
       </div>
-      <div className="flex gap-1" aria-label={`Step ${Math.min(at + 1, OPENSPEC_STEPS.length)} of ${OPENSPEC_STEPS.length}: ${OPENSPEC_STEP_LABEL[run.step]}`}>
-        {OPENSPEC_STEPS.map((s, i) => {
-          const done = i < at
-          const now = i === at
-          return (
-            <div key={s} className={clsx('flex min-w-0 flex-1 flex-col gap-1 text-micro', done ? 'text-muted' : now ? 'font-semibold text-ospec' : 'text-dim')}>
-              <span className={clsx('h-1 rounded-full', done ? 'bg-ospec' : now ? (running ? 'animate-pulse bg-ospec' : 'bg-ospec') : 'bg-line-strong')} />
-              <span className="truncate">
-                {OPENSPEC_STEP_LABEL[s]}
-                {s === 'apply' && now && run.tasks?.total ? ` · ${run.tasks.done}/${run.tasks.total}` : ''}
-              </span>
-            </div>
-          )
-        })}
+      <div className="flex gap-1" role="img" aria-label={`Step ${Math.min(at + 1, OPENSPEC_STEPS.length)} of ${OPENSPEC_STEPS.length}: ${OPENSPEC_STEP_LABEL[run.step]}`}>
+        {OPENSPEC_STEPS.map((s, i) => (
+          <div key={s} className={clsx('flex min-w-0 flex-1 flex-col gap-1 text-micro', i < at ? 'text-muted' : i === at ? 'font-semibold text-ospec' : 'text-dim')}>
+            <span className={clsx('h-1 rounded-full', i <= at ? 'bg-ospec' : 'bg-line-strong', i === at && running && 'animate-pulse')} />
+            <span className="truncate">{OPENSPEC_STEP_LABEL[s]}</span>
+          </div>
+        ))}
       </div>
-    </motion.div>
+    </div>
   )
 }
 
@@ -110,7 +97,7 @@ export function OpenSpecPanel({ sessionId, visible }: { sessionId: string; visib
     return (
       <div className="grid gap-2 p-4 text-ui text-muted">
         <p>{data.error ?? 'This folder has no openspec/ folder yet.'}</p>
-        {!data.error && <p className="text-caption text-dim">Pick OpenSpec in the message box's mode menu: its first step sets the folder up.</p>}
+        {!data.error && <p className="text-caption text-dim">Type /openspec in the message box: its first step sets the folder up.</p>}
       </div>
     )
   const changes = pick<ChangeRow>(data.changes, 'changes')

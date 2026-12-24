@@ -1,10 +1,11 @@
 import { warned } from '@shared/failures'
 import { runInNewContext } from 'node:vm'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { Cron } from 'croner'
-import type { Automation, AutomationCommands, AutomationDraft, AutomationInput, AutomationWatch, WorkflowOverview, WorkflowRunSummary, ModelRef, RagMode, Workflow, WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowRunReport } from '@shared/types'
+import type { Automation, AutomationCommands, AutomationDraft, AutomationInput, AutomationWatch, MissedRun, WorkflowOverview, WorkflowRunSummary, ModelRef, RagMode, Workflow, WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowRunReport } from '@shared/types'
+import { promptFromSteps, suggestedCommands } from '@shared/automation-steps'
 import { json } from '../core/db'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import type { ProviderService } from '../providers/providers'
@@ -21,10 +22,16 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { parseJsonLoose } from '../core/llm-json'
-import { git } from '../panel/git'
 import { executeGraph, renderArgs, renderTemplate, WorkflowPausedError, type ExecResult, type Executor } from './engine'
+import { DRAFT_AUTOMATION_SYSTEM, automationGraph, changeNote, cleanAutomation, draftName } from './automation'
+import { LATE_MS, RunClock } from './clock'
 import { flowToAutomation } from './convert'
+import { probe } from './probe'
 import { REPORT_GUIDANCE, reportTools, reportTranscript, type RunReport } from './report'
+
+export { automationGraph }
+
+const RETIRED_KEY = 'automation.retiredFileWatches'
 
 export interface RunOptions {
   workspace?: string | null
@@ -56,11 +63,14 @@ export class WorkflowService {
   private jobs = new Map<string, Cron>()
   private running = new Map<string, AbortController>()
   private inFlight = new Map<string, { run: WorkflowRun; done: Promise<WorkflowRun> }>()
+  readonly clock: RunClock
 
   constructor(
     private ctx: Ctx,
     private deps: { providers: ProviderService; rag: RagService; skills: SkillService; runtime: AgentRuntime; settings: SettingsService; web: WebService; custom: CustomToolService; agents?: AgentService; containers?: ContainerService }
-  ) {}
+  ) {
+    this.clock = new RunClock(ctx.kv)
+  }
 
   list(): Workflow[] {
     const rows = this.ctx.db.prepare('SELECT * FROM workflows ORDER BY updated_at DESC').all() as unknown as WorkflowRow[]
@@ -174,12 +184,18 @@ export class WorkflowService {
     if (cron && (cron.split(' ').length !== 5 || !validateCron(cron).ok)) cron = null
     if (!cron) cron = null
 
-    const promptText = typeof raw.prompt === 'string' && raw.prompt.trim() ? raw.prompt.trim() : desc
+    const steps = strings(raw.steps).slice(0, 8)
+    const tell = steps.length && typeof raw.tell === 'string' ? raw.tell.trim().slice(0, 300) : ''
+    const commands = suggestedCommands(raw.commands)
+    const promptText = steps.length ? promptFromSteps(steps, tell) : typeof raw.prompt === 'string' && raw.prompt.trim() ? raw.prompt.trim() : desc
     return {
       name: draftName(typeof raw.name === 'string' ? raw.name : '', desc),
       automation: { prompt: promptText, agentId: null, tools, servers: pickedServers, collectionIds, skills: skillNames, watch, commands: null },
       cron,
-      workspace
+      workspace,
+      ...(steps.length ? { steps } : {}),
+      ...(tell ? { tell } : {}),
+      ...(commands.length ? { commands } : {})
     }
   }
 
@@ -258,6 +274,7 @@ export class WorkflowService {
 
   remove(id: string): void {
     this.unschedule(id)
+    this.forget(id)
     this.ctx.db.prepare('DELETE FROM workflows WHERE id = ?').run(id)
     rmSync(join(this.ctx.dataDir, 'automations', id), { recursive: true, force: true })
   }
@@ -283,7 +300,8 @@ export class WorkflowService {
         durationMs: r.finishedAt ? r.finishedAt - r.startedAt : null,
         steps: r.nodes.filter((n) => n.status === 'ok' || n.status === 'error').length,
         error: (failed?.error ?? r.error)?.split('\n')[0].slice(0, 200) ?? null,
-        failedStep: failed ? label(r.workflowId, failed.nodeId) : null
+        failedStep: failed ? label(r.workflowId, failed.nodeId) : null,
+        ...(r.reports?.length ? { reports: r.reports } : {})
       }
     }
     const flows = this.list().map((wf) => {
@@ -298,7 +316,7 @@ export class WorkflowService {
       return { id: wf.id, runs: this.runs(wf.id, 10).map(summary), upcoming }
     })
     const recent = (this.ctx.db.prepare('SELECT data FROM workflow_runs ORDER BY started_at DESC LIMIT 12').all() as { data: string }[]).map((r) => summary(JSON.parse(r.data) as WorkflowRun))
-    return { flows, recent }
+    return { flows, recent, missed: this.missedRuns() }
   }
 
   private find(id: string): Workflow | null {
@@ -323,13 +341,87 @@ export class WorkflowService {
     return ids
   }
 
+  isRunning(id: string): boolean {
+    return this.inFlight.has(id)
+  }
+
   cancel(runId: string): void {
     this.running.get(runId)?.abort()
   }
 
   startScheduler(): void {
     this.retireFileWatches()
-    for (const wf of this.list()) this.schedule(wf.id)
+    this.closeInterrupted()
+    this.deps.settings.onChange((next, prev) => next.missedRuns !== prev.missedRuns && this.settleMissed())
+    for (const wf of this.list()) {
+      this.schedule(wf.id)
+      this.clock.check(wf.id, 0, 'closed')
+    }
+  }
+
+  private closeInterrupted(): void {
+    for (const r of this.ctx.db.prepare("SELECT data FROM workflow_runs WHERE data LIKE '%\"status\":\"running\"%'").all() as { data: string }[]) {
+      const run = json<WorkflowRun | null>(r.data, null)
+      if (run?.status !== 'running' || this.running.has(run.id)) continue
+      this.persist({ ...run, status: 'error', error: 'Cloth closed during this run.', nodes: run.nodes.map((n) => (n.status === 'running' ? { ...n, status: 'error' as const, error: 'Cloth closed during this run.' } : n)) })
+    }
+  }
+
+  missedRuns(): MissedRun[] {
+    return this.clock.missed().flatMap(({ id, count, last, why }) => {
+      const wf = this.find(id)
+      return wf ? [{ id, name: wf.name, count, last, why }] : []
+    })
+  }
+
+  runMissed(id: string): WorkflowRun {
+    if (!this.clock.missed().some((m) => m.id === id)) throw new Error('That missed run was already started or skipped')
+    return this.startRun(id, this.defaultInput(this.get(id)), 'cron')
+  }
+
+  skipMissed(id: string): void {
+    this.forget(id)
+  }
+
+  private forget(id: string): void {
+    if (this.clock.clear(id)) this.ctx.emit('workflow', { type: 'missed', missed: this.missedRuns(), notify: false })
+  }
+
+  settleMissed(): void {
+    const missed = this.missedRuns()
+    if (!missed.length) return
+    const choice = this.deps.settings.get().missedRuns
+    if (choice === 'ask') return this.ctx.emit('workflow', { type: 'missed', missed, notify: this.clock.tell() })
+    for (const m of missed) this.forget(m.id)
+    if (choice === 'once') void this.runEach(missed.map((m) => m.id))
+  }
+
+  private async runEach(ids: string[]): Promise<void> {
+    for (const id of ids) await this.runScheduled(id)
+  }
+
+  private async runScheduled(id: string): Promise<void> {
+    try {
+      await this.run(id, this.defaultInput(this.get(id)), 'cron')
+    } catch (err) {
+      this.ctx.log('workflow', `cron run of ${id} failed`, errorMessage(err))
+    }
+  }
+
+  settleDelayMs = 10_000
+  private settling: ReturnType<typeof setTimeout> | null = null
+
+  async tick(id: string): Promise<void> {
+    if (this.inFlight.has(id)) return
+    const state = this.clock.check(id, LATE_MS, 'asleep')
+    if (state === 'due') await this.runScheduled(id)
+    if (state !== 'missed') return
+    if (this.settling) clearTimeout(this.settling)
+    this.settling = setTimeout(() => this.settleMissed(), this.settleDelayMs)
+  }
+
+  wake(): void {
+    for (const id of this.jobs.keys()) void this.tick(id)
   }
 
   retireFileWatches(): string[] {
@@ -355,6 +447,7 @@ export class WorkflowService {
   }
 
   stopScheduler(): void {
+    if (this.settling) clearTimeout(this.settling)
     for (const id of [...this.jobs.keys()]) this.unschedule(id)
   }
 
@@ -363,15 +456,14 @@ export class WorkflowService {
     const wf = this.get(id)
     if (wf.cronEnabled) this.watch(wf)
     if (!wf.cron || !wf.cronEnabled) {
+      this.forget(id)
+      this.clock.disarm(id)
       this.ctx.emit('workflow', { type: 'schedule', workflowId: id, nextRunAt: null })
       return
     }
+    this.clock.arm(id, wf.cron)
     const job = new Cron(wf.cron, { protect: true, name: id }, async () => {
-      try {
-        await this.run(id, this.defaultInput(this.get(id)), 'cron')
-      } catch (err) {
-        this.ctx.log('workflow', `cron run of ${id} failed`, errorMessage(err))
-      }
+      await this.tick(id)
       this.ctx.emit('workflow', { type: 'schedule', workflowId: id, nextRunAt: job.nextRun()?.getTime() ?? null })
     })
     this.jobs.set(id, job)
@@ -424,7 +516,7 @@ export class WorkflowService {
       if (skip()) return
       let text: string
       try {
-        text = await this.probe(w)
+        text = await probe(w, this.deps.runtime.mcpClients)
       } catch (err) {
         this.ctx.kv.set(key, { ...this.ctx.kv.get(key, {}), checkedAt: Date.now(), error: errorMessage(err) })
         return
@@ -448,52 +540,6 @@ export class WorkflowService {
       if (w) await this.checkTick(wf, w, () => false)()
     }
     return this.watchState(id)
-  }
-
-  private async probe(w: AutomationWatch): Promise<string> {
-    if (w.kind === 'git') {
-      const repo = w.repo.trim()
-      if (!existsSync(repo)) return '(missing repo)'
-      if (w.event === 'commits') {
-        const res = await git(repo, ['log', '-n', '5', '--oneline'])
-        return res.stdout.trim() || '(no commits)'
-      }
-      const head = await git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])
-      const status = await git(repo, ['status', '--short'])
-      return `${w.event}:${head.stdout.trim()}\n${status.stdout.trim()}`
-    }
-    if (w.kind === 'file') {
-      const target = w.path.trim()
-      if (!existsSync(target)) return '(missing)'
-      const st = statSync(target)
-      if (!st.isDirectory()) return `${target}:${st.size}:${Math.trunc(st.mtimeMs)}`
-      const entries = readdirSync(target, { withFileTypes: true })
-        .filter((e) => !e.name.startsWith('.'))
-        .slice(0, 200)
-        .map((e) => {
-          const full = join(target, e.name)
-          const est = statSync(full)
-          return `${e.name}:${est.size}:${Math.trunc(est.mtimeMs)}`
-        })
-        .sort()
-      return entries.join('\n') || '(empty)'
-    }
-    if (w.kind === 'mcp') {
-      const mcp = this.deps.runtime.mcpClients
-      if (!mcp) throw new Error('MCP servers are not available here')
-      return mcp.call(w.serverId, w.tool, w.args)
-    }
-    const res = await fetch(w.url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'Cloth automation' } })
-    if (!res.ok) throw new Error(`${w.url} answered ${res.status}`)
-    const body = await res.text()
-    return /<html|<body|<div/i.test(body)
-      ? body
-          .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ')
-          .replace(/<[^>]+>/g, ' ')
-          .replace(/&nbsp;/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-      : body.trim()
   }
 
   watchState(id: string): { checkedAt: number | null; error: string | null } {
@@ -558,6 +604,7 @@ export class WorkflowService {
     const effectiveInput = input === undefined || input === null || input === '' ? this.defaultInput(wf) : input
     const workspace = (opts.workspace === undefined ? wf.workspace : opts.workspace) || null
     if (workspace && !existsSync(workspace)) throw new Error(`The workspace folder does not exist: ${workspace}`)
+    if (trigger === 'cron' || trigger === 'manual') this.forget(id)
     const files = new Set<string>()
     const run: WorkflowRun = {
       id: resume?.runId ?? newId('wfr_'),
@@ -626,6 +673,7 @@ export class WorkflowService {
         if (run.status !== 'waiting') run.finishedAt = Date.now()
         this.running.delete(run.id)
         this.active.set(id, Date.now())
+        if (trigger === 'cron' || trigger === 'manual') this.clock.ran(id)
         this.persist(run)
         this.prune(id)
       })
@@ -937,78 +985,3 @@ export class WorkflowService {
     }
   }
 }
-
-export function automationGraph(a: Automation): { nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
-  return {
-    nodes: [
-      { id: 'n_trigger', type: 'trigger', position: { x: 0, y: 120 }, data: { key: 'trigger', label: 'Start', defaultInput: '{}' } },
-      {
-        id: 'n_agent',
-        type: 'agent',
-        position: { x: 320, y: 100 },
-        data: { key: 'result', label: 'Do the task', automation: true, prompt: a.prompt, agentId: a.agentId, tools: a.tools, servers: a.servers, collectionIds: a.collectionIds, skills: a.skills, commands: a.commands, maxTurns: 24 }
-      },
-      { id: 'n_out', type: 'output', position: { x: 640, y: 120 }, data: { key: 'output', label: 'Output', value: '{{result}}' } }
-    ],
-    edges: [
-      { id: 'e1', source: 'n_trigger', target: 'n_agent' },
-      { id: 'e2', source: 'n_agent', target: 'n_out' }
-    ]
-  }
-}
-
-const DRAFT_AUTOMATION_SYSTEM = `You set up an automation: a prompt an AI agent runs on a schedule, when something changes, or by hand.
-From the user's description, reply with ONLY a JSON object, no prose:
-{"name": string, "prompt": string, "tools": string[], "servers": [{"id": string, "tools": string[] | null}], "collectionIds": string[], "skills": string[], "watch": null | {"kind": "url", "url": string, "everyMinutes": 60}, "cron": string | null, "workspace": string | null}
-- name: 2 to 5 words, sentence case (e.g. "Morning news brief").
-- prompt: the task rewritten as a clear, complete instruction to the agent.
-- tools, servers, collectionIds, skills: pick only from the Available list, exactly as written, and only what the task needs. Use [] when none fit.
-- watch: null unless the description clearly asks to react to a web page changing: {"kind": "url", "url": "...", "everyMinutes": 60}.
-- cron: a 5-field cron expression in local time (e.g. "30 8 * * 1-5" for 8:30 on weekdays); null when it should run only on changes or by hand.
-- workspace: a folder path only if the description names one; else null.`
-
-function draftName(raw: string, description: string): string {
-  const words = (raw.replace(/["“”]/g, '').trim() || description).split(/\s+/).filter(Boolean).slice(0, 5)
-  const name = words.join(' ').slice(0, 40).replace(/[.,;:!?]+$/, '').trim() || 'New automation'
-  return name.charAt(0).toUpperCase() + name.slice(1)
-}
-
-function cleanAutomation(a: Automation | null | undefined): Automation | null {
-  if (!a) return null
-  const list = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x.trim()))] : [])
-  return {
-    prompt: String(a.prompt ?? ''),
-    agentId: a.agentId || null,
-    tools: list(a.tools),
-    servers: (Array.isArray(a.servers) ? a.servers : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, tools: Array.isArray(s.tools) ? list(s.tools) : null })),
-    collectionIds: list(a.collectionIds),
-    skills: list(a.skills),
-    ...(a.deliver ? { deliver: a.deliver } : {}),
-    ...(a.collectionId ? { collectionId: a.collectionId } : {}),
-    watch: cleanWatch(a.watch),
-    commands: cleanCommands(a.commands)
-  }
-}
-
-function cleanWatch(w: AutomationWatch | null | undefined): AutomationWatch | null {
-  if (!w) return null
-  const every = (n: unknown) => Math.min(24 * 60, Math.max(1, Math.round(Number(n) || 15)))
-  if (w.kind === 'url') return { kind: 'url', url: String(w.url ?? '').trim(), everyMinutes: every(w.everyMinutes) }
-  if (w.kind === 'mcp') return { kind: 'mcp', serverId: String(w.serverId ?? ''), tool: String(w.tool ?? ''), args: w.args && typeof w.args === 'object' ? w.args : {}, everyMinutes: every(w.everyMinutes) }
-  return null
-}
-
-function cleanCommands(c: AutomationCommands | null | undefined): AutomationCommands | null {
-  if (!c) return null
-  if (c.mode === 'container') return { mode: 'container', image: String(c.image ?? '').trim() || 'node:22', network: c.network !== false, ...(c.empty ? { empty: true } : {}) }
-  if (c.mode === 'allowlist') return { mode: 'allowlist', allow: [...new Set((Array.isArray(c.allow) ? c.allow : []).map((x) => String(x).trim().replace(/\s+/g, ' ')).filter(Boolean))] }
-  return null
-}
-
-function changeNote(input: unknown): string {
-  const i = input as { changed?: unknown; now?: unknown } | null
-  if (!i?.changed) return ''
-  return `\n\nThis run started because ${String(i.changed)} changed. What it says now:\n\n${String(i.now ?? '').slice(0, 4000)}`
-}
-
-const RETIRED_KEY = 'automation.retiredFileWatches'

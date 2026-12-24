@@ -1,26 +1,31 @@
 # Chat
 
-Conversations with a model: new chat, a composer with slash commands, Mode / Access / model menus, streamed
+Conversations with a model: new chat, a message box with slash commands, Mode / Permissions / folder / model menus, a progress strip, streamed
 replies that cite knowledge sources, a chat list with filter, and (desktop) the side panel.
 
 ## Sub-features
 
-- `new-chat` New chat opens an empty composer with suggestions.
+- `new-chat` New chat opens an empty composer.
+- `starting-points` it asks "What would you like done?" with four starting points.
+- `project-group` (desktop) a chat in a project shows under it in the sidebar, and the project folds and opens.
 - `send` a message streams a reply; with knowledge on it searches and cites sources.
 - `persist` the chat is stored on the PC.
 - `slash` typing `/` opens commands and skills.
-- `composer-menus` Mode and Access menus open.
-- `top-bar` (desktop) the top bar has `Fullscreen` and `Open sidebar` / `Close sidebar` (no Zen Focus, no widen button);
-  the composer's `Attach` opens the system picker straight away (no Add menu).
+- `composer-menus` Mode (Chat, Plan, Build) and Permissions (Manual, Auto, Private chat) menus open.
+- `plan-ready` (desktop) a plan shows on the message box; View Plan opens it in a window; it folds into the strip; Approve and start switches to Chat.
+- `top-bar` (desktop) the header has `Open sidebar` / `Close sidebar`, and `Chat actions` holds Rename, Move to project, Show overview, Fullscreen and Archive;
+  `+` in the message box (`Add files, folders and more`) lists Files and images, Folder, Skills and commands, Agents.
 - `pin` (desktop) a chat's menu has Pin; a pinned chat shows under Pinned at the top of the list; Unpin puts it back.
 - `panel-files|terminal|git|agents|documents` side panel tabs (desktop). The sidebar terminal is the only terminal.
 - `filter` Filter chats narrows the list and clearing brings it back.
-- `done-gate` (desktop) a Spec → Ship Build that adds a rule problem is refused twice, the card shows Problems left,
+- `approval` (desktop) a command with two risks lists both; `Run only the safe part` runs just the start (not on Windows); `Deny` is one click.
+- `model-failed` (desktop) a failed model shows one plain card with the fix; the raw error is behind `Technical details`.
+- `done-gate` (desktop) a Build that adds a rule problem is refused twice, the card shows Problems left,
   and Finish anyway starts Review and writes the problems to `log.md`.
 
 ## How to get to it (user POV)
 
-- Sidebar › Chat (phones: Chat tab). `New chat` (red +). Composer `Ask anything — / for commands & skills, @ for files & agents`.
+- Sidebar › Chat (phones: Chat tab). `New chat` (red +). The message box is labelled `Ask anything`; its placeholder changes with what Cloth is doing.
 
 ## Driving it with journeys.mjs
 
@@ -29,16 +34,24 @@ Preconditions:
 - Mock LLM provider added and default ([models](./models.md)); knowledge on (default) with the bundled examples.
 
 - **New chat.** Tap `New chat`; textbox `Ask anything` appears.
-- **Send.** Fill it with a unique question; tap `Send message`; the `[role=log]` transcript gains the question and a reply ending "(mock-chat response)" with "1 source".
+- **Send.** Fill it with a unique question; tap `Send`; the `[role=log]` transcript gains the question and a reply ending "(mock-chat response)" with "1 source".
 - **Persist.** `chat.list` returns at least one chat.
 - **Slash.** Fill `/`; a menu with skills/commands appears; clear and Escape.
-- **Menus.** `Mode:` and `Access:` buttons (match by aria-label prefix) open menus with Chat/Plan/Code and Manual/Auto options.
-- **Top bar.** Buttons `Fullscreen` and `Open sidebar` (or `Close sidebar`) exist; nothing named Zen; `Attach` exists and
-  `Add` does not. Don't tap `Attach`: it opens a native dialog the harness can't close.
+- **Menus.** `Mode:` and `Permissions:` buttons (match by aria-label prefix) open menus with Chat/Plan/Build and Manual/Auto/Private chat.
+- **Plan.** In a Plan chat send anything: the mock LLM calls `present_plan`. `section[aria-label="Plan ready"]` shows on the message box; `View Plan` opens a dialog, Escape closes it;
+  `Fold the plan` leaves `section[aria-label=Progress]` with `Show the plan`; `Approve and start` leaves Plan mode.
+- **Starting points.** `main` has the heading and the four cards. Don't tap the folder and files cards: they open native dialogs.
+- **Project group.** `projects.create` and `chat.create` with its `projectId`, reload; the chat's `[data-chat-row]` shows; a click on the project's `[data-drop-group]` row hides it, another shows it.
+- **Top bar.** `Chat actions` opens a menu with those items; `Open sidebar` (or `Close sidebar`) exists; `Add files, folders and more`
+  opens the + menu. Don't tap `Files and images`: it opens a native dialog the harness can't close.
 - **Pin.** Fire `contextmenu` on the open chat's row (`[aria-current=page][data-chat-row]`), choose `Pin`; it shows in
   `section[aria-label=Pinned]` and `chat.list` has `pinnedAt`; do the same on the pinned row and choose `Unpin`.
 - **Side panel.** `Open sidebar` in the top bar, then Files, Terminal, Changes, Agents and Plan each become the selected tab in
   `[role=tablist][aria-label="Inspector views"]`; a tab that isn't open is added from `Open new tab` (desktop only).
+- **Approval.** In a Manual chat on a temp folder send `Run this command: mkdir made && npm install ./cloth-nowhere && git push`
+  (the mock LLM calls the shell with it). The card says `that does 2 things`; the safe part makes `made` only. Send another and tap `Deny`: the
+  `Denied.` row appears and nothing ran.
+- **Failed model.** Send `Fail with 401: mock key refused`; the mock answers with that status.
 - **Done gate.** Make a temp git repo with an ast-grep `no-console` warning rule, commit, add a `console.log`.
   Create a chat on it (`chat.create`), set `workflow` to Build with `base`, open it with Quick jump, send `Build it`.
   The mock LLM calls `finish_stage` until the card shows `Problems left`; tap `Finish anyway`; the workflow reaches
@@ -48,6 +61,7 @@ Preconditions:
 ## Gotchas
 
 - On phones the list is hidden while a conversation is open; Back shows it.
-- On phones the Access chip is icon-only below a 600 px composer (its name stays in aria-label); the model chip still truncates long names.
+- On phones the Mode and Permissions buttons always show their names; below 440 px they drop their icons and the context ring its number. The model name still truncates.
+- `Send` becomes `Stop` only while Cloth is working. With text typed, `Send when done` also shows, so match `Send` exactly.
 - The reply's stats line wraps between items, never inside one.
 - AI chat titles come from the mock LLM and look odd.

@@ -1,14 +1,30 @@
 export type OnboardingStep = 'welcome' | 'model' | 'folder' | 'langs' | 'deps' | 'import' | 'modes'
 
-export const ONBOARDING_STEPS: OnboardingStep[] = ['welcome', 'model', 'folder', 'langs', 'deps', 'import', 'modes']
+export type SetupExtra = 'folder' | 'langs' | 'deps' | 'import'
+
+export const ONBOARDING_STEPS = ['welcome', 'model', 'modes'] as const satisfies OnboardingStep[]
+export const SETUP_EXTRAS: SetupExtra[] = ['folder', 'langs', 'deps', 'import']
 
 export interface OnboardingState {
   completedAt: number | null
   skipped: OnboardingStep[]
   step: OnboardingStep
   cardDismissed?: boolean
+  where?: 'local' | 'account'
+  asked?: SetupExtra[]
   bestPractices?: { collectionId: string; workflowId: string } | null
 }
+
+export const isExtra = (step: OnboardingStep): step is SetupExtra => SETUP_EXTRAS.some((x) => x === step)
+
+export function setupStep(asked: OnboardingStep | null, state: OnboardingState | null): 'welcome' | 'model' | SetupExtra {
+  if (asked && isExtra(asked)) return asked
+  if (asked === 'welcome') return 'welcome'
+  const reached = asked === 'model' || (!!state && state.step !== 'welcome')
+  return reached && state?.where ? 'model' : 'welcome'
+}
+
+export const mayAsk = (state: OnboardingState | null, what: SetupExtra) => !!state?.completedAt && !!state.where && !state.asked?.includes(what)
 
 export type LanguageId = 'typescript' | 'javascript' | 'python' | 'go' | 'rust' | 'cpp' | 'java' | 'csharp' | 'php' | 'ruby'
 

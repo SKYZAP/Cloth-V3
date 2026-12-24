@@ -107,8 +107,9 @@ export function exitApp(): void {
 export async function styleSystemBars(): Promise<void> {
   if (!native) return
   try {
-    await StatusBar.setStyle({ style: Style.Dark })
-    await StatusBar.setBackgroundColor({ color: '#09090c' })
+    const root = document.documentElement
+    await StatusBar.setStyle({ style: root.dataset.theme === 'light' ? Style.Light : Style.Dark })
+    await StatusBar.setBackgroundColor({ color: getComputedStyle(root).getPropertyValue('--color-bg').trim() || '#111113' })
   } catch (err) {
     warn('styling the status bar', err)
   }

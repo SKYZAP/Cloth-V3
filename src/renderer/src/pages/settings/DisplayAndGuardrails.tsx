@@ -4,7 +4,7 @@ import type { Settings } from '@shared/types'
 import { DENSITIES, useHarness } from '@/lib/harness'
 import { useSyncEffect } from '@/lib/hooks'
 import { Input } from '@/components/ui'
-import { Group, Row } from '../Settings'
+import { Group, Row } from './parts'
 
 export function OutputDensityRow() {
   const density = useHarness((s) => s.density)
@@ -22,7 +22,7 @@ export function OutputDensityRow() {
               onClick={() => setDensity(d)}
               className={clsx(
                 'rounded-md px-2.5 py-1 text-caption font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                active ? 'bg-elev-2 text-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]' : 'text-muted hover:text-fg'
+                active ? 'bg-elev-2 text-fg' : 'text-muted hover:text-fg'
               )}
             >
               {d}
@@ -70,7 +70,7 @@ export function SpendGuardrailsGroup({ settings, onUpdate }: { settings: Setting
   }
 
   return (
-    <Group title="Spend guardrails">
+    <Group>
       <Row label="Daily spend warning" hint="Notify once per day when total API spend crosses this USD threshold. Leave blank for no limit.">
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-caption text-dim">$</span>
@@ -88,7 +88,7 @@ export function SpendGuardrailsGroup({ settings, onUpdate }: { settings: Setting
           />
         </div>
       </Row>
-      <Row label="Pause autonomous runs at" hint="Pauses Spec → Ship auto-continue and notifies you when a single chat crosses this USD limit.">
+      <Row label="Pause autonomous runs at" hint="Pauses Build mode and notifies you when a single chat crosses this USD limit.">
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-caption text-dim">$</span>
           <Input
