@@ -5,7 +5,7 @@ import { CaretDown, CaretUp, Check, Circle, CircleNotch, ShieldCheck, WarningCir
 import { isMobile } from '@/lib/platform'
 import { runningFor, stepWindow, type Strip as StripState, type StripAction, type StripStep } from '@/lib/strip'
 import { useNow } from '@/lib/visibility'
-import { Pulse, TONE_EDGE } from './Pulse'
+import { StripGlow, TONE_EDGE } from './StripGlow'
 
 const ACTION: Record<Exclude<StripAction, null>, string> = {
   request: 'See the request',
@@ -50,7 +50,6 @@ export function Strip({ strip, since, busy, onAction, details, open, onOpen }: {
   const stepsOnly = working && steps.length > 0
   return (
     <section aria-label="Progress" className={clsx('relative mx-3.5 rounded-t-xl border border-b-0 bg-panel transition-colors duration-300 mobile:mx-1.5', TONE_EDGE[tone])}>
-      <Pulse tone={tone} part="card" run={tone === 'done' ? strip.title : ''} />
       <AnimatePresence initial={false}>
         {open && details && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: 'easeOut' }} className="overflow-hidden border-b border-line">
@@ -58,7 +57,8 @@ export function Strip({ strip, since, busy, onAction, details, open, onOpen }: {
           </motion.div>
         )}
       </AnimatePresence>
-      <div className="flex h-[42px] items-center gap-2.5 px-3.5 text-caption">
+      <div className="relative isolate flex h-[42px] items-center gap-2.5 px-3.5 text-caption">
+        <StripGlow tone={tone} run={tone === 'done' ? strip.title : ''} />
         {!stepsOnly && (
           <>
             {working ? (

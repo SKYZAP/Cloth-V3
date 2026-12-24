@@ -380,7 +380,8 @@ of its newest chat; Other chats gives its number of chats. Without any project t
 
 `shownGroup()` picks the project: the one picked in the switcher, else the open chat's. Opening or starting a chat goes
 back to following the open chat. Archiving or deleting the open chat keeps the project on show. **New chat** starts in the
-project on show (`newChatHere`). Filtering searches all projects and shows the matches under each project's name.
+project on show (`newChatHere`), from the sidebar's New chat row, the + beside **Chats**, or Ctrl+N. Filtering
+searches all projects and shows the matches under each project's name.
 
 A chat's row says **Needs you**, spins while it runs, or gives how long ago it changed (`timeShort`). Within a group, `ordered()` puts unplaced chats first (newest `updatedAt` first), then placed chats
 by `sortOrder`.
@@ -534,8 +535,9 @@ The copy button and Ctrl+C on a selection both write Markdown as `text/plain` an
 ### Composer bar
 
 `ComposerBar.tsx`: **+** (files and images, folder, skills and commands, agents), **Mode** (Chat, Plan, Build),
-**Permissions** (Manual or Auto, and the Private chat switch), the context ring, and one button that says **Send**, or
-**Stop** while Cloth works. Knowledge, skills and tools are set in the Setup tab. On a narrow box the icons and the
+**Permissions** (Manual or Auto, and the Private chat switch), what the chat has cost, the context ring, and one button that says **Send**, or
+**Stop** while Cloth works. The cost is `ContextUsage.cost`, so it counts agents the chat handed work to; a model with no
+price shows $0.00, and a box under about 340 px hides it. Knowledge, skills and tools are set in the Setup tab. On a narrow box the icons and the
 context number go, never the names.
 
 The quiet line under the box (`QuietLine.tsx`) has a folder button, a branch button and, on the right, the
@@ -545,15 +547,18 @@ menu has Branches (find, switch, create) and Worktrees (start, switch, merge bac
 be switched. Changing the model applies straight away; the context ring updates
 when the provider answers.
 
-### The strip and its light
+### The strip and its glow
 
 The strip above the box (`Strip.tsx`, worked out by the pure `buildStrip` in `lib/strip.ts`) says one thing at a time,
 in this order: an approval or question, the running step or task list, a plan or stage waiting for the user, changes
 waiting in a container, how the last run ended, Ready. Its arrow opens the details (`WorkBarBody`: tasks, agents,
 stages, cost; or the OpenSpec steps).
 
-A light runs round the strip and the box (`Pulse.tsx`): blue while working, amber while waiting for the user, one green
-pass when done, none when idle. It stops while the window is hidden, and is a plain coloured border with reduced motion.
+A faint glow passes across the strip, behind its text (`StripGlow.tsx`): blue while working, amber while waiting for the
+user, one green pass when done, none when idle. The message box itself never animates; its border takes the same colour.
+The glow only changes `transform`, in `cqw` and not `%`, so the compositor runs it and it keeps moving while a reply
+streams in. It stops while the window is hidden, and with reduced motion only the coloured border is left.
+Once done, the borders go back to grey and only the tick stays green, so no green lines cross where the strip meets the box.
 
 A plan waiting for approval takes the strip's place (`PlanPopup.tsx`); see
 [permissions-and-safety](../permissions-and-safety/README.md).

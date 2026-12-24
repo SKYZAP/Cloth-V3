@@ -168,12 +168,12 @@ export function buildStrip(input: StripInput): Strip {
     const files = changedFiles(list).files.filter((f) => !f.undone).length
     const changed = files ? `${plural(files, 'file')} changed` : ''
     const action: StripAction = files && input.toReview ? 'changes' : null
-    if (workflow?.stage === 'done' && input.messages.at(-2)?.workflowStage === 'done') return base('done', 'Built and checked', changed, { action, progress: 1 })
+    if (workflow?.stage === 'done' && input.messages.at(-2)?.workflowStage === 'done') return base('done', 'Built and checked', changed, { action })
     const todos = bar?.mode === 'todos' ? `${bar.done} of ${plural(bar.total, 'step')}` : ''
     const approved = !!input.messages.at(-2)?.planApproval
-    if (approved && bar?.mode === 'todos' && bar.done === bar.total) return base('done', 'Plan finished', [todos, changed].filter(Boolean).join(', '), { action, progress: 1 })
+    if (approved && bar?.mode === 'todos' && bar.done === bar.total) return base('done', 'Plan finished', [todos, changed].filter(Boolean).join(', '), { action })
     const failed = !files && activityStats(list).failed > 0
-    return base('done', `Done in ${took(finished.ms)}`, [todos, changed].filter(Boolean).join(', ') || (failed ? 'Some steps failed' : ''), { action, progress: 1 })
+    return base('done', `Done in ${took(finished.ms)}`, [todos, changed].filter(Boolean).join(', ') || (failed ? 'Some steps failed' : ''), { action })
   }
 
   if (mode === 'spec' || mode === 'squads') return base('idle', 'Next', '', { steps: specSteps({ ...input, workflow: null }, false) })

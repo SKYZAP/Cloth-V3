@@ -49,7 +49,7 @@ export function RowAction({ label, onClick, children }: { label: string; onClick
       }}
       title={label}
       aria-label={label}
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-dim transition-colors hover:bg-tint/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9 mobile:w-9"
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-tint/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9 mobile:w-9"
     >
       {children}
     </button>
@@ -95,7 +95,7 @@ export const ChatRow = memo(function ChatRow({
   const fixed = job || !!chat.pinnedAt
   if (renaming) {
     return (
-      <div className="flex h-7 items-center px-1 mobile:h-12">
+      <div className="flex h-9 items-center px-1 mobile:h-12">
         <input
           autoFocus
           aria-label="Chat title"
@@ -163,8 +163,8 @@ export const ChatRow = memo(function ChatRow({
       }}
       onKeyDown={onKeyDown}
       className={clsx(
-        'group relative flex h-7 cursor-default select-none items-center gap-1.5 rounded-md pr-2 text-ui outline-none transition-colors duration-150 [contain-intrinsic-size:auto_28px] [content-visibility:auto] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-12 mobile:text-body mobile:[contain-intrinsic-size:auto_48px]',
-        job ? 'pl-3' : 'pl-2',
+        'group relative flex h-9 cursor-default select-none items-center gap-1.5 rounded-lg pr-2.5 text-ui outline-none transition-colors duration-150 [contain-intrinsic-size:auto_36px] [content-visibility:auto] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-12 mobile:text-body mobile:[contain-intrinsic-size:auto_48px]',
+        job ? 'pl-3.5' : 'pl-2.5',
         dragged && 'opacity-35',
         current ? 'bg-tint/[0.09] font-medium text-fg' : mark === 'waiting' ? 'text-fg hover:bg-tint/[0.05]' : 'text-muted hover:bg-tint/[0.05] hover:text-fg'
       )}

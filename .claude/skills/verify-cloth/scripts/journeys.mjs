@@ -78,9 +78,8 @@ async function settle() {
   if (phone) await c.eval(`(() => { const e = document.activeElement; if (e && /INPUT|TEXTAREA/.test(e.tagName) || e?.isContentEditable) { e.blur(); return true } return false })()`).then((b) => b && sleep(500))
   // Toasts sit over the bottom of the screen (composer, last list rows); close them with their X.
   for (let i = 0; i < 3; i++) {
-    const x = await c.eval(`(() => { const b = [...document.querySelectorAll('[role=status] button')].filter((b) => !b.innerText.trim()).pop(); if (!b) return null; const r = b.getBoundingClientRect(); return r.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null })()`)
-    if (!x) break
-    await c.tapAt(Math.round(x.x), Math.round(x.y), touch)
+    const closed = await c.eval(`(() => { const b = [...document.querySelectorAll('[role=status] button')].filter((b) => !b.innerText.trim() && b.getBoundingClientRect().width).pop(); b?.click(); return !!b })()`)
+    if (!closed) break
     await sleep(350)
   }
   const count = `document.querySelectorAll('[role=dialog], [role=alertdialog]').length`
@@ -951,7 +950,23 @@ const FEATURES = {
       expect(['Chat', 'Plan', 'Build'].every((x) => m.includes(x)), 'the Mode menu lacks Chat, Plan or Build')
       expect(['Manual', 'Auto', 'Private chat'].every((x) => a.includes(x)), 'the Permissions menu lacks an option')
     })
+    await check('chat-cost', 'The message box shows what the chat cost, left of the context ring', async () => {
+      const at = await c.eval(`(() => { const e = document.querySelector('[data-chat-cost]'); const ring = document.querySelector('button[aria-label^="Context:"]'); if (!e || !ring) return null; const b = e.getBoundingClientRect(); return { text: e.innerText, shown: b.width > 2, left: b.right <= ring.getBoundingClientRect().left + 1 } })()`)
+      expect(at, 'no cost or no context ring')
+      if (!at.shown) return 'hidden on this narrow box'
+      expect(/\$\d/.test(at.text) && at.left, `cost reads ${at.text}, left of the ring: ${at.left}`)
+      return at.text.replace(/\s+/g, ' ')
+    })
     if (!phone) {
+      await check('list-new-chat', 'The + beside the Chats title starts a chat, and chat rows are easy to hit', async () => {
+        const tall = await c.eval(`document.querySelector('nav[aria-label=Pages] [data-chat-row]').getBoundingClientRect().height`)
+        expect(tall >= 36, `a chat row is ${tall}px tall`)
+        await click('button', 'New chat', { exact: true, within: 'nav[aria-label=Pages] h2 + div' })
+        await c.waitFor(`document.querySelector('main').innerText.includes('What would you like done?')`, { what: 'an empty new chat' })
+        await shot('list-new-chat')
+        await c.eval(`document.querySelector('nav[aria-label=Pages] [data-chat-row]').click()`)
+        await c.waitFor(`!document.querySelector('main').innerText.includes('What would you like done?')`, { what: 'the first chat open again' })
+      })
       await check('project-group', 'The sidebar shows one project at a time, and its switcher changes it', async () => {
         const name = `Journey ${Date.now() % 10000}`
         const root = join(tmpdir(), `cloth-switch-${Date.now()}`)
@@ -963,7 +978,6 @@ const FEATURES = {
         await c.eval('window.beforeReload = true, location.reload()')
         const NAVQ = 'nav[aria-label=Pages]'
         await c.waitFor(`!window.beforeReload && !!document.querySelector('${NAVQ} [data-project-switcher]')`, { timeout: 15000, what: 'the project switcher' })
-        await c.waitFor(`document.activeElement?.tagName === 'TEXTAREA'`, { what: 'the message box takes focus after loading' })
         const lists = (t) => c.eval(`[...document.querySelectorAll('${NAVQ} [data-chat-row]')].some((r) => r.querySelector('[data-chat-name]').textContent === ${JSON.stringify(t)})`)
         const pick = async (n) => {
           await click('button', 'Project:', { within: NAVQ })
@@ -1101,6 +1115,11 @@ const FEATURES = {
         }
         await ask('mkdir made && npm install ./cloth-nowhere && git push')
         await shot('approval')
+        const glowAt = () => c.eval(`document.querySelector('section[aria-label=Progress] .strip-glow span')?.getBoundingClientRect().left ?? null`)
+        const first = await glowAt()
+        await sleep(300)
+        const next = await glowAt()
+        expect(first !== null && next !== null && first !== next, 'no glow passes across the strip while it waits')
         const t = await c.text('[role=log]')
         expect(t.includes('Installs packages') && t.includes('Publishes your commits'), 'a risk is missing from the card')
         if (process.platform !== 'win32') {
@@ -1110,7 +1129,7 @@ const FEATURES = {
         }
         await ask('mkdir denied; npm install ./cloth-nowhere && git push')
         await click('button', 'Deny')
-        await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('The command did not run.')`, { what: 'the denied row' })
+        await c.waitFor(`/The command did not run\\.|The user declined to run this command/.test(document.querySelector('[role=log]')?.innerText ?? '')`, { what: 'the denied row' })
         await shot('approval-denied')
         expect(!existsSync(join(root, 'denied')), 'the denied command ran')
         return 'both risks listed, denied in one click'

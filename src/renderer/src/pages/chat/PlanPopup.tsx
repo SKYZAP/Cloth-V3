@@ -7,7 +7,7 @@ import { splitStep, type OpenPlan } from '@/lib/plan'
 import { Diagram } from '@/components/Diagram'
 import { Markdown } from '@/components/Markdown'
 import { Button, Modal } from '@/components/ui'
-import { Pulse } from './Pulse'
+import { StripGlow } from './StripGlow'
 
 const MARK: Record<PlanFileChange['change'], { sign: string; cls: string; word: string }> = {
   add: { sign: '+', cls: 'text-ok', word: 'New' },
@@ -55,8 +55,8 @@ export function PlanPopup({
       aria-label="Plan ready"
       className="@container relative mx-3.5 rounded-t-xl border border-b-0 border-warn/55 bg-panel mobile:mx-1.5"
     >
-      <Pulse tone="ask" part="card" run={plan.title} />
-      <header className="flex items-start gap-3 px-3.5 pt-3">
+      <header className="relative isolate flex items-start gap-3 px-3.5 pt-3">
+        <StripGlow tone="ask" run={plan.title} />
         <div className="min-w-0 flex-1">
           <p className="text-caption font-medium text-warn">{asking ? 'What should change?' : updated ? 'Plan updated' : 'Plan ready for you'}</p>
           <h2 className="truncate text-body font-semibold text-fg" title={plan.title}>

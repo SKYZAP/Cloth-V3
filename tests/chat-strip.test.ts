@@ -48,7 +48,7 @@ describe('the strip above the message box', () => {
   })
 
   it('turns green when a run ends and says when it was stopped', () => {
-    expect(buildStrip(input({ messages: [user(), reply([{}])], finished: { ms: 65_000 } }))).toMatchObject({ tone: 'done', title: 'Done in 1 min 5 s', action: null })
+    expect(buildStrip(input({ messages: [user(), reply([{}])], finished: { ms: 65_000 } }))).toMatchObject({ tone: 'done', title: 'Done in 1 min 5 s', action: null, progress: null })
     expect(buildStrip(input({ finished: { ms: 10, error: 'Aborted' } }))).toMatchObject({ tone: 'idle', title: 'Stopped' })
   })
 

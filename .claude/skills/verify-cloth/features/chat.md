@@ -18,8 +18,11 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
   `+` in the message box (`Add files, folders and more`) lists Files and images, Folder, Skills and commands, Agents.
 - `pin` (desktop) a chat's menu has Pin; a pinned chat shows under Pinned at the top of the list; Unpin puts it back.
 - `panel-files|terminal|git|agents|documents` side panel tabs (desktop). The sidebar terminal is the only terminal.
+- `list-new-chat` (desktop) + beside the Chats title starts a chat; chat rows are 36 px tall.
+- `chat-cost` the message box shows what the chat cost, left of the context ring (hidden on boxes under about 340 px).
 - `filter` Filter chats narrows the list and clearing brings it back.
 - `approval` (desktop) a command with two risks lists both; `Run only the safe part` runs just the start (not on Windows); `Deny` is one click.
+  While it waits, an amber glow passes across the strip.
 - `model-failed` (desktop) a failed model shows one plain card with the fix; the raw error is behind `Technical details`.
 - `done-gate` (desktop) a Build that adds a rule problem is refused twice, the card shows Problems left,
   and Finish anyway starts Review and writes the problems to `log.md`.

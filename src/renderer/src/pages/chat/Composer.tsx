@@ -11,9 +11,9 @@ import type { StripTone } from '@/lib/strip'
 import { useApp } from '@/lib/store'
 import { PendingAttachments } from './Attachments'
 import { AgentMenu, SlashMenu } from './Menus'
-import { Pulse, TONE_EDGE } from './Pulse'
 import { NudgeList, QueuedList } from './SendControls'
 import { SkillText } from './slash'
+import { TONE_EDGE } from './StripGlow'
 import type { DraftState } from './useDraft'
 import type { SuggestState } from './useSuggest'
 
@@ -28,7 +28,6 @@ export function Composer({
   box,
   suggest,
   tone,
-  pulseRun,
   top,
   bar,
   line,
@@ -54,7 +53,6 @@ export function Composer({
   box: DraftState
   suggest: SuggestState
   tone: StripTone
-  pulseRun: string
   top: ReactNode
   bar: ReactNode
   line: ReactNode
@@ -85,8 +83,7 @@ export function Composer({
     <div ref={outer} className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-b from-transparent via-bg/90 via-30% to-bg pb-3 pt-10 has-[[role=dialog]]:z-40 has-[[role=listbox]]:z-40 has-[[role=menu]]:z-40 mobile:pb-1.5 mobile:pt-8">
       <div className="pointer-events-auto mx-auto w-[min(780px,var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
         {top}
-        <div className={clsx('relative rounded-xl border bg-elev transition-colors duration-300', tone === 'idle' ? 'border-line-strong focus-within:border-tint/30' : TONE_EDGE[tone])}>
-          <Pulse tone={tone} part="box" run={pulseRun} />
+        <div className={clsx('relative rounded-xl border bg-elev transition-colors duration-300', TONE_EDGE[tone], (tone === 'idle' || tone === 'done') && 'focus-within:border-tint/30')}>
           <AnimatePresence>
             {suggest.slash && <SlashMenu key="slash" items={suggest.slashItems} index={suggest.slashIndex} query={suggest.slash.query} onPick={suggest.pickSlash} onHover={suggest.setSlashIndex} />}
             {suggest.mention && <AgentMenu key="mention" items={suggest.mentionItems} totalAgents={suggest.taggable.length} hasWorkspace={hasFolder} index={suggest.mentionIndex} query={suggest.mention.query} onPick={suggest.pickMention} onHover={suggest.setMentionIndex} />}

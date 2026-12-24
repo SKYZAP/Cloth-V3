@@ -22,7 +22,7 @@ export function useDraft(session: ChatSession) {
   useSyncEffect(() => {
     const text = takeDraft(id)
     if (text) setDraft(text)
-    if (!isMobile) textarea.current?.focus()
+    if (!isMobile && !document.activeElement?.closest('[aria-haspopup][aria-expanded=true], [role=menu]')) textarea.current?.focus()
   }, [id])
   useUnsentDraftSync(id, draft, attachments.length > 0, setDraftPresent)
   useSyncEffect(() => {

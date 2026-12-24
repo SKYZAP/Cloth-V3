@@ -73,7 +73,7 @@ Chats are listed in the sidebar. The conversation is in the middle, and a side p
 
 ### Starting and finding chats
 
-- **Ctrl+N** (Cmd+N on macOS) starts a chat in the current chat's project. A new chat offers four starting points: ask about a folder, fix or build something, write from your files, or do something regularly.
+- **Ctrl+N** (Cmd+N on macOS), or **+** beside **Chats**, starts a chat in the project you see. A new chat offers four starting points: ask about a folder, fix or build something, write from your files, or do something regularly.
 - **Ctrl+K** finds chats, messages, pages and settings. **Ctrl+P** switches between chats. **Ctrl+B** folds the sidebar to icons.
 - Chats get a short AI-written title after the first answer (Settings › Advanced › Chat).
 - **Projects** group chats under a shared folder, instructions and starting settings. The sidebar shows one project at a time: click its name to switch, or pick **Other chats** for chats in no project. New chats start in the project you see, with its settings. Background jobs show under the chat that started them.
@@ -84,10 +84,11 @@ Chats are listed in the sidebar. The conversation is in the middle, and a side p
 
 - **+** adds files and images, a folder, skills and commands, or an agent. You can also drop or paste files.
 - **Mode** picks Chat, Plan or Build. **Permissions** picks Manual or Auto, and has the **Private chat** switch.
+- The amount beside the ring is what this chat has cost so far, including agents. It stays at $0.00 for models without a price.
 - The ring shows how full the model's context is; click it to summarise the chat.
 - **Send** becomes **Stop** while Cloth works. You can still type: **Enter** adds a message Cloth reads after the current step, and **Alt+Enter** queues it until the work is done.
 - The line under the box has a **folder** button, a **branch** button when the folder uses git, and the model with its reasoning level on the right. Click one to change it. The folder menu's **Run commands in** picks this computer or a container. The branch menu switches or creates branches and worktrees.
-- The strip above the box says what is happening: the current step, a question, a plan to approve, or how the last run ended. Its light is blue while Cloth works, amber when it needs you and green when it's done.
+- The strip above the box says what is happening: the current step, a question, a plan to approve, or how the last run ended. A soft glow passes across it: blue while Cloth works, amber when it needs you, and once in green when it's done.
 - Type **/** for commands and skills, and **@** for agents and files.
 
 ### Private chat

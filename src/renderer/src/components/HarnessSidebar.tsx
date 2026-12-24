@@ -175,6 +175,11 @@ export function HarnessSidebar({ mcp }: { mcp: McpStatus | null }) {
                     <FolderPlus size={16} />
                   </button>
                 </Tooltip>
+                <Tooltip content={`New chat (${modKey}N)`}>
+                  <button type="button" onClick={newChat} aria-label="New chat" className={clsx(ICON_BUTTON, 'h-8 w-8')}>
+                    <Plus size={16} />
+                  </button>
+                </Tooltip>
               </div>
             </div>
 

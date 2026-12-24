@@ -82,7 +82,7 @@ export function focusFirstRow(list: HTMLElement | null): void {
 }
 
 function Heading({ children }: { children: ReactNode }) {
-  return <div className="flex h-7 items-center px-2 pt-1 text-caption font-semibold text-muted">{children}</div>
+  return <div className="flex h-7 items-center px-2.5 pt-1 text-caption font-semibold text-muted">{children}</div>
 }
 
 function MoreRow({ job, label, onClick }: { job?: boolean; label: string; onClick(): void }) {
@@ -91,7 +91,7 @@ function MoreRow({ job, label, onClick }: { job?: boolean; label: string; onClic
       type="button"
       data-nav-row=""
       onClick={onClick}
-      className={`flex h-7 w-full items-center rounded-md pr-2 text-left text-ui text-dim outline-none transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-11 ${job ? 'pl-[30px]' : 'pl-2'}`}
+      className={`flex h-9 w-full items-center rounded-lg pr-2.5 text-left text-ui text-dim outline-none transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-11 ${job ? 'pl-8' : 'pl-2.5'}`}
     >
       {label}
     </button>
@@ -246,7 +246,7 @@ export function ChatList() {
           />
           <section aria-label={items.find((it) => it.id === shown)?.name}>
             {rows(shownChats, shown, FIRST_IN_PROJECT)}
-            {loaded && !shownChats.length && <div className="px-2 py-2 text-ui text-dim">No chats here yet.</div>}
+            {loaded && !shownChats.length && <div className="px-2.5 py-2 text-ui text-dim">No chats here yet.</div>}
           </section>
         </>
       ) : (

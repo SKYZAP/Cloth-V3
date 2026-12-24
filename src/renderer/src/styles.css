@@ -578,74 +578,40 @@
   filter: drop-shadow(0 0 8px rgb(239 61 92 / 0.45));
 }
 
-.pulse-run {
+.strip-glow {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: 11px 11px 0 0;
   pointer-events: none;
-  z-index: 5;
+  container-type: inline-size;
 }
-.pulse-run rect {
-  width: calc(100% - 1px);
-  height: calc(100% - 1px);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-dasharray: 11 89;
-  opacity: 0;
-  animation: pulse-box 3.2s linear infinite;
+.strip-glow span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  opacity: 0.22;
+  background: linear-gradient(90deg, transparent, currentColor, transparent);
+  will-change: transform;
+  animation: strip-glow 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite both;
 }
-.pulse-run rect.halo {
-  stroke-width: 6;
-  stroke-opacity: 0.22;
-}
-.pulse-run[data-part='card'] {
-  clip-path: inset(-8px -8px 1px -8px);
-}
-.pulse-run[data-part='card'] rect {
-  animation-name: pulse-card;
-}
-.pulse-run[data-once='true'] rect {
+.strip-glow[data-once='true'] span {
   animation-iteration-count: 1;
 }
-.pulse-run[data-paused='true'] rect {
+.strip-glow[data-paused='true'] span {
   animation-play-state: paused;
 }
-@keyframes pulse-card {
-  0% {
-    stroke-dashoffset: -88;
-    opacity: 0;
+@keyframes strip-glow {
+  from {
+    transform: translateX(-40cqw);
   }
-  6%,
-  44% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    stroke-dashoffset: -150;
-    opacity: 0;
-  }
-}
-@keyframes pulse-box {
-  0%,
-  40% {
-    stroke-dashoffset: -40;
-    opacity: 0;
-  }
-  46%,
-  94% {
-    opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: -140;
-    opacity: 0;
+  to {
+    transform: translateX(100cqw);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pulse-run {
+  .strip-glow {
     display: none;
   }
 }

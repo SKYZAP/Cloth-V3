@@ -244,6 +244,7 @@ const LOCATE = `function (role, name, exact, within, nth) {
     checkbox: 'input[type=checkbox], [role=checkbox]',
     switch: '[role=switch], input[type=checkbox]',
     menuitem: '[role=menuitem], [role=option], button',
+    menuitemradio: '[role=menuitemradio]',
     option: '[role=option], option',
     dialog: '[role=dialog], [role=alertdialog]',
     text: '*',

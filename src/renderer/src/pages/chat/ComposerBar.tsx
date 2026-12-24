@@ -4,6 +4,7 @@ import { ArrowUp, CaretDown, Plus, Stop } from '@phosphor-icons/react'
 import type { ChatSession, ContextUsage } from '@shared/types'
 import { ContextMeter } from '@/components/Planning'
 import { folderName } from '@/lib/folders'
+import { spent } from '@/lib/format'
 import { accessLevel, accessOf, chatModeInfo, type Access, type ChatMode } from '@/lib/permissions'
 import { isMobile } from '@/lib/platform'
 import { ACCESS_SHIELD, MODE_ICON, ModeMenu, PermissionsMenu, PlusMenu } from './BarMenus'
@@ -127,6 +128,16 @@ export function ComposerBar({
         </ComposerPopover>
 
         <div className="min-w-0 flex-1" />
+        {usage && (
+          <span
+            data-chat-cost=""
+            title={usage.cost > 0 ? 'Spent in this chat, with agents it handed work to' : 'Nothing spent in this chat, or its model has no price'}
+            className="hidden shrink-0 font-mono text-caption tabular-nums text-dim @[320px]:inline"
+          >
+            <span className="sr-only">Spent in this chat: </span>
+            {spent(usage.cost)}
+          </span>
+        )}
         <ContextMeter usage={usage} busy={compacting} onCompact={onCompact} onStrip={onStrip} />
         <button
           type="button"

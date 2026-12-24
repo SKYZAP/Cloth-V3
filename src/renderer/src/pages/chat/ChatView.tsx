@@ -557,7 +557,6 @@ export function ChatView({
               box={box}
               suggest={suggest}
               tone={strip.tone}
-              pulseRun={strip.tone === 'done' ? strip.title : ''}
               top={
                 plan && planMode !== 'folded' ? (
                   <PlanPopup
