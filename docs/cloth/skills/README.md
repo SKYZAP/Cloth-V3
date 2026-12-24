@@ -11,7 +11,7 @@ other tools, installs from the skills.sh registry, and checks them for quality a
 | `src/main/skills/skills.ts` | `SkillService`: the skills folder, `SKILL.md` parsing and serialising, CRUD, AI generation, bundled files, discovering and importing from other tools, export |
 | `src/main/skills/registry.ts` | `SkillRegistry`: skills.sh search, preview, install, update, link and unlink, security audits, repo groups |
 | `src/main/skills/insights.ts` | `SkillInsights`: usage stats, quality checks, safety scan, trigger checks |
-| `src/main/skills/builtin.ts` | Skills Cloth ships (`verify-guide`), seeded once |
+| `src/main/skills/builtin.ts` | Skills Cloth ships, with their bundled files, seeded once |
 | `src/main/agent/tools.ts` | `skill_list`, `skill_use`, `skill_create` |
 | `src/main/agent/chat-text.ts` | `/skill` invocation blocks |
 | `src/main/agent/runtime.ts` | Always skills in the system prompt |
@@ -148,12 +148,20 @@ Does the skill load for the right requests?
 run time it has `createLightBake`, a drop-in recipe that path-traces ceiling panels and their bounces on the GPU. Its analytical GI (`applyMacroRealism`) ignores walls, so it is
 the fallback for outdoor, curved or moving geometry.
 
-`3d-webgl-environments` (`src/main/skills/webgl-environments.ts`) is the whole workflow for a walkable interior in raw
-WebGL 2 with no engine or asset files: references, seeded floor plan, shapes, textures, baked light, camera look,
-movement, sound and testing. Its code blocks join, in order, into one working page.
-Two parts are off until asked for. Live ray tracing (`LIVE` presets `low`, `medium`, `high`, or `?rays=`) traces lamp
-shadows, bounces, the flashlight and mist every frame, and comes with a table from visible defect to setting. Water
-(`?water=` for the share of flooded bays, look in `WATER`) traces one mirrored and one bent ray per pixel.
+`3d-webgl-environments` (`src/main/skills/webgl-environments/`) builds walkable 3D worlds of any kind in raw WebGL 2 with
+no engine or asset files. `SKILL.md` (`guide.md`) is a short guide: which foundation fits the place, rules that hold for
+every world, and how to check the result. The agent then loads one bundled file, each a complete page whose code blocks
+join, in order, into one working script:
+
+| File | For | How the place is made |
+|---|---|---|
+| `grid.md` | Rooms, corridors, mazes, pools | A seeded floor plan of 30 cm cells, tuned in `LAYOUT`, with rooms dealt from `ROOMS` and materials from `LOOKS`. Light is traced at load. Live ray tracing (`LIVE`, `?rays=`) and water (`?water=`) are off until asked for |
+| `dungeon.md` | Dungeons and other places with a goal | A planner that replaces the one in `grid.md`: rooms, corridors, a start, a locked goal and a key that can always be reached |
+| `open-world.md` | Land under a sky, and cities | `height(x, z)` and `builds(i, j)`, drawn in tiles around the player; `WORLDS` holds meadow, desert, snow, islands and city |
+| `freeform.md` | Caves, floating islands, curved shapes | `field(x, y, z)`, above zero in air, turned into triangles with baked light; `WORLDS` holds caves and islands |
+
+`shared.md` is not shipped as a file: `index.ts` puts its parts (plumbing, sky, camera look, controls, frame loop) where a
+page says `{{name}}`, so each page is complete on its own.
 
 `seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
 deletes or edits stays that way. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).

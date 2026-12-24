@@ -3,7 +3,11 @@ import type { Kv } from '../core/db'
 import type { SkillService } from './skills'
 import { WEBGL_ENVIRONMENTS_SKILL } from './webgl-environments'
 
-export const BUILTIN_SKILLS: SkillInput[] = [
+export interface BuiltinSkill extends SkillInput {
+  files?: { path: string; content: string }[]
+}
+
+export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
     name: 'verify-guide',
     description:
@@ -604,7 +608,8 @@ export async function seedBuiltinSkills(skills: Pick<SkillService, 'list' | 'cre
   const added: string[] = []
   for (const s of builtins) {
     if (seeded.includes(s.name) || have.has(s.name)) continue
-    await skills.create(s)
+    const { files, ...input } = s
+    await skills.create(input, { files })
     added.push(s.name)
   }
   const done = builtins.map((s) => s.name).filter((n) => seeded.includes(n) || have.has(n) || added.includes(n))
