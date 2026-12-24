@@ -34,6 +34,12 @@ function plan(body) {
   const command = /^Run this command: (.+)$/m.exec(question)?.[1]
   const shell = tools.find((t) => t === 'bash' || t === 'powershell')
   if (command && shell) return toolMsg ? { text: `The command result was: ${textOf(toolMsg.content).slice(0, 200)} _(mock-chat response)_` } : { tool: { name: shell, args: { command } } }
+  const steps = /^Make a to-do list, then wait: (.+)$/m.exec(question)?.[1].split('; ')
+  if (steps && shell && tools.includes('todo_write')) {
+    if (!toolMsg) return { tool: { name: 'todo_write', args: { todos: steps.map((content, i) => ({ content, status: i === 0 ? 'completed' : i === 1 ? 'in_progress' : 'pending' })) } } }
+    if (afterUser.filter((m) => m.role === 'tool').length === 1) return { tool: { name: shell, args: { command: shell === 'powershell' ? 'Start-Sleep -Seconds 6' : 'sleep 6' } } }
+    return { text: 'The steps are listed. _(mock-chat response)_' }
+  }
   // Workflow builder agent: assemble a small graph, then finish.
   if (tools.includes('add_node')) {
     if (!toolMsg) {

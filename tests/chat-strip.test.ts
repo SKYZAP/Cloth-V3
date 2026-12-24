@@ -30,6 +30,9 @@ describe('the strip above the message box', () => {
     expect(strip.tone).toBe('work')
     expect(strip.steps.map((s) => s.status)).toEqual(['done', 'now', 'next'])
     expect(strip.progress).toBeCloseTo(1 / 3)
+    expect(strip.oneStep).toBe(true)
+    const between = [user(), reply([todos('completed', 'completed', 'pending')])]
+    expect(buildStrip(input({ running: true, messages: between, now: 'Reading app.ts' }))).toMatchObject({ title: 'Reading app.ts', detail: '2 of 3', steps: [], progress: 2 / 3 })
     expect(buildStrip(input({ running: true, messages: [user(), reply([{}])], now: 'Reading app.ts' }))).toMatchObject({ title: 'Reading app.ts', steps: [], progress: null })
   })
 
@@ -44,6 +47,7 @@ describe('the strip above the message box', () => {
     const workflow = { kind: 'spec-ship' as const, stage: 'build' as const, slug: 'login' }
     const strip = buildStrip(input({ mode: 'spec', running: true, workflow }))
     expect(strip.steps.map((s) => [s.text, s.status])).toEqual([['Spec', 'done'], ['You approve it', 'done'], ['Build', 'now'], ['Review', 'next']])
+    expect(strip.oneStep).toBeFalsy()
     expect(buildStrip(input({ mode: 'spec', running: true, workflow, container: { waiting: 0 } })).steps.at(-1)).toMatchObject({ text: 'You apply it', status: 'next', you: true })
   })
 

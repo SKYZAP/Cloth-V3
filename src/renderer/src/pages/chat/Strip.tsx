@@ -25,12 +25,12 @@ function StepIcon({ step, live }: { step: StripStep; live: boolean }) {
 
 const STATUS_WORD: Record<StripStep['status'], string> = { done: 'done', now: 'now', next: 'to do', failed: 'failed' }
 
-function Steps({ steps, live }: { steps: StripStep[]; live: boolean }) {
-  const { before, shown, after } = stepWindow(steps, isMobile ? 1 : 4)
+function Steps({ steps, live, one }: { steps: StripStep[]; live: boolean; one: boolean }) {
+  const { before, shown, after } = stepWindow(steps, isMobile || one ? 1 : 4)
   const done = steps.filter((s) => s.status === 'done').length
   return (
     <ol aria-label={`${done} of ${steps.length} steps done`} className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-      {before > 0 && !isMobile && <li className="shrink-0 text-caption tabular-nums text-ok">{before} done</li>}
+      {before > 0 && !isMobile && !one && <li className="shrink-0 text-caption tabular-nums text-ok">{before} done</li>}
       {shown.map((s) => (
         <li key={s.key} aria-current={s.status === 'now' ? 'step' : undefined} title={s.text} className={clsx('flex min-w-0 items-center gap-1.5', s.status === 'now' ? 'shrink font-medium text-fg' : s.status === 'done' ? 'shrink-[3] text-muted' : s.you ? 'shrink-[2] text-warn' : 'shrink-[3] text-dim')}>
           <StepIcon step={s} live={live} />
@@ -38,7 +38,7 @@ function Steps({ steps, live }: { steps: StripStep[]; live: boolean }) {
           <span className="sr-only">({STATUS_WORD[s.status]})</span>
         </li>
       ))}
-      {isMobile ? steps.length > 1 && <li className="shrink-0 tabular-nums text-dim">{Math.min(before + 1, steps.length)} of {steps.length}</li> : after > 0 && <li className="shrink-0 tabular-nums text-dim">{after} more</li>}
+      {isMobile ? steps.length > 1 && <li className="shrink-0 tabular-nums text-dim">{Math.min(before + 1, steps.length)} of {steps.length}</li> : after > 0 && !one && <li className="shrink-0 tabular-nums text-dim">{after} more</li>}
     </ol>
   )
 }
@@ -73,7 +73,7 @@ export function Strip({ strip, since, busy, onAction, details, open, onOpen }: {
             </span>
           </>
         )}
-        {steps.length > 0 && (tone !== 'ask' || !strip.detail) ? <Steps steps={steps} live={working} /> : strip.detail && <span className="min-w-0 flex-1 truncate text-dim" title={strip.detail}>{strip.detail}</span>}
+        {steps.length > 0 && (tone !== 'ask' || !strip.detail) ? <Steps steps={steps} live={working} one={!!strip.oneStep} /> : strip.detail && <span className="min-w-0 flex-1 truncate text-dim" title={strip.detail}>{strip.detail}</span>}
         {stepsOnly && strip.detail && <span className="max-w-[34%] shrink-0 truncate text-dim mobile:hidden">{strip.detail}</span>}
         {since !== null && <span className="shrink-0 font-mono tabular-nums text-dim" aria-label="Time so far">{runningFor(now - since)}</span>}
         {action && (

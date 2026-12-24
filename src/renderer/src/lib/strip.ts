@@ -21,6 +21,7 @@ export interface Strip {
   steps: StripStep[]
   progress: number | null
   action: StripAction
+  oneStep?: boolean
   halted?: boolean
 }
 
@@ -110,10 +111,10 @@ function todoSteps(bar: WorkBar): StripStep[] {
   }))
 }
 
-function pathSteps(input: StripInput, waiting: boolean): StripStep[] {
+function stageSteps(input: StripInput): StripStep[] {
   if (input.openspec && input.openspec.step !== 'done') return openspecSteps(input.openspec)
-  if (input.mode === 'spec' || input.mode === 'squads') return specSteps(input, waiting)
-  return input.bar?.mode === 'todos' ? todoSteps(input.bar) : []
+  if (input.mode === 'spec' || input.mode === 'squads') return specSteps(input, false)
+  return []
 }
 
 export function waitingGate(messages: UiMessage[], workflow: SpecWorkflow | null | undefined, running: boolean): 'spec' | 'build' | 'review' | null {
@@ -136,10 +137,12 @@ export function buildStrip(input: StripInput): Strip {
   if (questions.length) return base('ask', 'Has a question', questions[0].question, { action: 'request' })
 
   if (running) {
-    const steps = pathSteps(input, false)
+    const steps = stageSteps(input)
     const count = bar?.mode === 'todos' ? `${bar.done} of ${bar.total}` : bar ? plural(bar.runCount, 'agent') : ''
     if (steps.length) return base('work', input.now || 'Working', flow || openspec ? [bar?.current ?? '', count].filter(Boolean).join(' · ') : '', { steps, progress: share(steps) })
-    return base('work', input.now || 'Working', count || lookedAt(list))
+    const todos = bar?.mode === 'todos' ? todoSteps(bar) : []
+    if (todos.some((s) => s.status === 'now')) return base('work', input.now || 'Working', '', { steps: todos, progress: share(todos), oneStep: true })
+    return base('work', input.now || 'Working', count || lookedAt(list), { progress: share(todos) })
   }
 
   if (plan) return base('ask', 'Plan ready', `${plan.title}, ${plural(plan.steps, 'step')}`, { action: 'plan' })

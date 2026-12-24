@@ -13,6 +13,7 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 - `persist` the chat is stored on the PC.
 - `slash` typing `/` opens commands and skills.
 - `composer-menus` Mode (Chat, Plan, Build) and Permissions (Manual, Auto, Private chat) menus open.
+- `current-step` (desktop) while a task list runs, the strip names only the current task; `Show the steps` lists them all.
 - `plan-ready` (desktop) a plan shows on the message box; View Plan opens it in a window; it folds into the strip; Approve and start switches to Chat.
 - `top-bar` (desktop) the header has `Open sidebar` / `Close sidebar` at the far right, and `Chat actions` left of it holds Rename, Move to project, Show overview, Fullscreen and Archive;
   `+` in the message box (`Add files, folders and more`) lists Files and images, Folder, Skills and commands, Agents.
@@ -42,6 +43,8 @@ Preconditions:
 - **Persist.** `chat.list` returns at least one chat.
 - **Slash.** Fill `/`; a menu with skills/commands appears; clear and Escape.
 - **Menus.** `Mode:` and `Permissions:` buttons (match by aria-label prefix) open menus with Chat/Plan/Build and Manual/Auto/Private chat.
+- **Current step.** In an Auto chat send `Make a to-do list, then wait: A; B; C`: the mock LLM writes the list with B in progress and waits 6 s.
+  `section[aria-label=Progress]` has B and neither A nor C until `Show the steps` is tapped.
 - **Plan.** In a Plan chat send anything: the mock LLM calls `present_plan`. `section[aria-label="Plan ready"]` shows on the message box; `View Plan` opens a dialog, Escape closes it;
   `Fold the plan` leaves `section[aria-label=Progress]` with `Show the plan`; `Approve and start` leaves Plan mode.
 - **Starting points.** `main` has the heading and the four cards. Don't tap the folder and files cards: they open native dialogs.

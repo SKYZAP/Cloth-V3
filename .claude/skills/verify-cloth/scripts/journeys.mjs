@@ -1136,6 +1136,22 @@ const FEATURES = {
         expect(!existsSync(join(root, 'denied')), 'the denied command ran')
         return 'both risks listed, denied in one click'
       })
+      await check('current-step', 'While Cloth works through a task list, the strip names only the current task and its arrow lists them all', async () => {
+        await openNewChat('Steps', 'auto')
+        await fill('textbox', 'Ask anything', 'Make a to-do list, then wait: Read the orders; Add the status column; Check the page')
+        await click('button', 'Send', { exact: true })
+        const strip = 'section[aria-label="Progress"]'
+        await c.waitFor(`(document.querySelector('${strip} [aria-current=step]')?.innerText ?? '').includes('Add the status column')`, { timeout: 40000, what: 'the current task on the strip' })
+        const t = await c.text(strip)
+        await shot('current-step')
+        expect(!t.includes('Read the orders') && !t.includes('Check the page'), 'the strip names other tasks too')
+        await click('button', 'Show the steps')
+        await c.waitFor(`['Read the orders', 'Add the status column', 'Check the page'].every((x) => document.querySelector('${strip}').innerText.includes(x))`, { what: 'every task in the details' })
+        await sleep(300)
+        await shot('current-step-open')
+        await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('The steps are listed.')`, { timeout: 40000, what: 'the reply after the steps' })
+        return 'only the current task on the strip, all three behind the arrow'
+      })
       await check('plan-ready', 'A plan shows on the message box; View Plan opens it in a window and Approve and start switches to Chat', async () => {
         const { id } = await openNewChat('Plan', 'plan')
         await fill('textbox', 'Ask anything', 'Plan order tracking')
