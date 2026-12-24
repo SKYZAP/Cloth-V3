@@ -406,7 +406,7 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
     s.ctx.emit('chat', { sessionId: shown, type: 'setup' })
     await wait(1200)
     writeFileSync(join(outDir, 'chat-openspec.png'), await screenshot(win))
-    note('openspec mode: ' + (await win.webContents.executeJavaScript(`!!document.querySelector('[aria-label="OpenSpec progress"]')`)))
+    note('openspec mode: ' + (await win.webContents.executeJavaScript(`!!document.querySelector('[aria-label="Leave OpenSpec"]')`)))
     s.chat.update(shown, { openspec: null })
     s.ctx.emit('chat', { sessionId: shown, type: 'setup' })
     await wait(600)

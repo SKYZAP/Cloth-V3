@@ -11,6 +11,7 @@ import { ProgressBar, fileSize, live, message } from '../run/shared'
 import { useLocal } from './local'
 import { updateEngine } from './engineUpdates'
 import { ago } from './rows'
+import { HERE } from './words'
 
 const HINT: Record<EngineBackend, (gpu: string | null, recommended: boolean) => string> = {
   vulkan: (gpu, rec) => (rec && gpu ? `Recommended for your ${gpu}. Works without extra drivers.` : 'Works on most recent GPUs without extra drivers.'),
@@ -117,7 +118,7 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
       title={
         <span>
           llama.cpp engine
-          <span className="mt-0.5 block text-caption font-normal text-dim">The program Cloth uses to run local models on this PC.</span>
+          <span className="mt-0.5 block text-caption font-normal text-dim">The program Cloth uses to run local models on {HERE}.</span>
         </span>
       }
       footer={

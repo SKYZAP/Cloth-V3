@@ -254,7 +254,7 @@ export function BranchWorktreeMenu({
                       title={w.path}
                       className={clsx(
                         'flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-elev-2 focus-visible:bg-elev-2 focus-visible:outline-none disabled:opacity-50',
-                        w.current && 'bg-white/[0.04]'
+                        w.current && 'bg-tint/[0.04]'
                       )}
                     >
                       <FolderSimple size={14} weight={w.current ? 'fill' : 'regular'} className={clsx('mt-0.5 shrink-0', w.current ? 'text-ok' : 'text-dim')} />

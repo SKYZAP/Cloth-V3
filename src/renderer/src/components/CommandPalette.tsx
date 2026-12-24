@@ -1,474 +1,281 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
-import { Bell, Books, Brain, ChartLineUp, ChatCircleDots, Cpu, Flask, FlowArrow, GearSix, GitDiff, Kanban, Keyboard, MagnifyingGlass, Palette, Play, PlugsConnected, Plus, Pulse, Robot, SidebarSimple, Sparkle, Swatches, TerminalWindow, Wrench } from '@phosphor-icons/react'
-import type { ChatSession } from '@shared/types'
-import { cardState, CARD_STATE_LABELS, type BoardTicket } from '@shared/boards'
+import { ArrowsClockwise, Bell, Books, Brain, ChatCircle, ChatCircleDots, Cpu, FolderPlus, GearSix, GitDiff, Kanban, Keyboard, Lightning, ListBullets, MagnifyingGlass, Plus, Robot, Sidebar, Sparkle, TerminalWindow, type Icon } from '@phosphor-icons/react'
+import type { Agent, ChatSession, Skill, Workflow } from '@shared/types'
+import type { BoardTicket } from '@shared/boards'
+import { warned } from '@shared/failures'
 import { api } from '@/lib/api'
-import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
+import { useSyncEffect, useFocusOnOpen } from '@/lib/hooks'
+import { useChatRuntime } from '@/lib/chatRuntime'
 import { useHarness } from '@/lib/harness'
+import { PAGE_PLACES, placeOf } from '@/lib/nav'
+import { dayOf, jumpResults, quoted, settingsJumps, type JumpItem } from '@/lib/quickJump'
+import { openSettingsSection } from '@/lib/settings-place'
+import { SETTINGS_SECTIONS } from '@/lib/settings-sections'
+import { isMobile } from '@/lib/platform'
+import { newChatAbout, openNewAutomation } from '@/lib/starters'
 import { attempt, useApp, type Page } from '@/lib/store'
+import { useThreads } from '@/lib/threads'
 import { Modal } from './ui'
-import { useMcpSection } from './ExtensionsHeader'
 
-interface PaletteItem {
-  id: string
-  group: 'Attention' | 'Actions' | 'Past Messages (FTS5)' | 'Memories' | 'Chats' | 'Tickets' | 'Models' | 'Pages' | 'Knowledge'
-  label: string
-  sub?: string
-  icon: ReactNode
-  badge?: string
-  badgeTone?: 'warn' | 'info' | 'danger'
+interface Result extends JumpItem {
+  icon: Icon
+  tone?: 'warn' | 'info'
   run(): void
 }
 
-const PAGES: { page: Page; label: string; sub: string; icon: ReactNode; section?: 'servers' | 'activity' }[] = [
-  { page: 'chat', label: 'Threads', sub: 'Conversations & coding harness sessions', icon: <ChatCircleDots size={15} /> },
-  { page: 'boards', label: 'Boards', sub: 'Tickets & automated PR pipelines', icon: <Kanban size={15} /> },
-  { page: 'workflows', label: 'Automations', sub: 'Scheduled & on-demand runs', icon: <FlowArrow size={15} /> },
-  { page: 'agents', label: 'Library · Agents & Squads', sub: 'Saved agents and multi-role teams', icon: <Robot size={15} /> },
-  { page: 'knowledge', label: 'Library · Knowledge Collections', sub: 'Local documents, PDFs & web collections', icon: <Books size={15} /> },
-  { page: 'memories', label: 'Library · Memories', sub: 'What Cloth remembers across chats, projects, repos and agents', icon: <Brain size={15} /> },
-  { page: 'skills', label: 'Skills', sub: 'Reusable instructions & skills.sh registry', icon: <Sparkle size={15} /> },
-  { page: 'swatches', label: 'Library · Swatches', sub: 'Published pages, mockups & themes', icon: <Swatches size={15} /> },
-  { page: 'design', label: 'Library · Design systems', sub: 'Tokens, palettes & component kits', icon: <Palette size={15} /> },
-  { page: 'providers', label: 'Models · Library', sub: 'Every cloud and local model, favourites and connections', icon: <Cpu size={15} /> },
-  { page: 'run', label: 'Models · Local (Lemonade & Bonsai)', sub: 'Managed Lemonade Server & pinned PrismML Bonsai models', icon: <Play size={15} /> },
-  { page: 'arena', label: 'Models · Arena', sub: 'Compare models side by side', icon: <Flask size={15} /> },
-  { page: 'evals', label: 'Models · Evals', sub: 'Run assertion suites on models', icon: <Flask size={15} /> },
-  { page: 'mcp', label: 'Extensions · MCP servers', sub: 'External & inbound MCP connections', icon: <PlugsConnected size={15} />, section: 'servers' },
-  { page: 'tools', label: 'Extensions · Tools', sub: 'HTTP, script, command & prompt tools', icon: <Wrench size={15} /> },
-  { page: 'mcp', label: 'Extensions · Activity', sub: 'Every MCP tool call, both directions', icon: <Pulse size={15} />, section: 'activity' },
-  { page: 'dashboard', label: 'Settings · Usage & Cost', sub: 'Token usage, spend & performance analytics', icon: <ChartLineUp size={15} /> },
-  { page: 'settings', label: 'Settings · Preferences', sub: 'Models, chat, code checks, phone & data', icon: <GearSix size={15} /> }
-]
+interface Lists {
+  tickets: BoardTicket[]
+  flows: Workflow[]
+  skills: Skill[]
+  agents: Agent[]
+}
+
+interface Hits {
+  query: string
+  messages: { sessionId: string; title: string; snippet: string }[]
+  memories: { id: string; content: string }[]
+}
+
+const NO_HITS: Hits = { query: '', messages: [], memories: [] }
+const mac = window.cloth.platform === 'darwin'
+const key = (k: string) => (mac ? `⌘${k}` : `Ctrl+${k}`)
+const goTo = (page: Page) => useApp.getState().setPage(page)
+const openChat = (id: string) => useThreads.getState().setActiveId(id, { openPage: true, mobileOpen: true })
+
+function chatResults(chats: ChatSession[], projects: Map<string, string>, waiting: Set<string>, running: Set<string>): Result[] {
+  const open = chats.filter((c) => !c.archivedAt)
+  return [...open.filter((c) => waiting.has(c.id)), ...open.filter((c) => !waiting.has(c.id)).sort((a, b) => b.updatedAt - a.updatedAt)].map((c) => {
+    const project = c.projectId ? projects.get(c.projectId) : undefined
+    const state = waiting.has(c.id) ? 'Needs you' : running.has(c.id) ? 'Running' : dayOf(c.updatedAt)
+    return {
+      id: `chat:${c.id}`,
+      group: 'Chats',
+      label: c.title,
+      place: project ? `${project} · ${state}` : state,
+      words: c.preview,
+      icon: ChatCircle,
+      tone: waiting.has(c.id) ? 'warn' : running.has(c.id) ? 'info' : undefined,
+      run: () => openChat(c.id)
+    }
+  })
+}
+
+function placeResults(lists: Lists): Result[] {
+  const { collections } = useApp.getState()
+  const found = (id: string, label: string, page: Page, icon: Icon, words?: string): Result => ({ id, group: 'Go to', label, place: placeOf(page), words, icon, onlySearch: true, run: () => goTo(page) })
+  return [
+    ...PAGE_PLACES.map((p): Result => ({ id: `page:${p.page}`, group: 'Go to', label: p.label, place: p.place === p.label ? 'Page' : p.place, words: p.words, icon: p.icon, run: () => goTo(p.page) })),
+    ...settingsJumps(SETTINGS_SECTIONS.filter((s) => !(s.desktopOnly && isMobile))).map((j): Result => ({ ...j, icon: GearSix, run: () => openSettingsSection(j.section) })),
+    ...lists.flows.filter((f) => f.automation).map((f) => found(`flow:${f.id}`, f.name, 'workflows', Lightning, f.description)),
+    ...lists.skills.map((k) => found(`skill:${k.name}`, k.name, 'skills', Sparkle, k.description)),
+    ...lists.agents.map((a) => found(`agent:${a.id}`, a.name, 'agents', Robot, a.purpose)),
+    ...collections.map((c) => found(`collection:${c.id}`, c.name, 'knowledge', Books)),
+    ...lists.tickets.map((t) => found(`ticket:${t.id}`, `${t.key} ${t.title}`, 'boards', Kanban, t.stateName))
+  ]
+}
+
+function actionResults(): Result[] {
+  const app = useApp.getState()
+  const harness = useHarness.getState()
+  const threads = useThreads.getState()
+  const act = (id: string, label: string, place: string, icon: Icon, run: () => void, words?: string): Result => ({ id: `do:${id}`, group: 'Do', label, place, icon, words, run })
+  const inChat = (run: () => void) => () => {
+    goTo('chat')
+    run()
+  }
+  const chat = threads.sessions.find((c) => c.id === threads.activeId)
+  const models = app.providers
+    .filter((p) => p.enabled)
+    .flatMap((p) =>
+      p.models
+        .filter((m) => !m.embedding && !m.image)
+        .map((m): Result => ({
+          ...act(`model:${p.id}:${m.id}`, `Use ${m.name || m.id}`, chat ? 'This chat’s model' : 'Default model', Cpu, () => {
+            const model = { providerId: p.id, modelId: m.id }
+            if (chat) void attempt(async () => threads.replaceSession(await api.chat.update(chat.id, { model })), `This chat now uses ${m.name || m.id}`)
+            else void attempt(() => app.updateSettings({ defaultModel: model }), `New chats now use ${m.name || m.id}`)
+          }, `switch model ${p.name}`),
+          onlySearch: true
+        }))
+    )
+  return [
+    act('new-chat', 'New chat', key('N'), Plus, () => void threads.create(chat?.projectId ?? null)),
+    act('new-automation', 'New automation', 'Automations', Lightning, openNewAutomation, 'schedule regular'),
+    act('new-project', 'New project', 'Chats', FolderPlus, () => threads.openProjectDialog(null), 'folder'),
+    act('changes', 'Review changes', 'This chat', GitDiff, inChat(() => harness.requestToggleInspector('git')), 'diff git files'),
+    act('terminal', 'Terminal', key('J'), TerminalWindow, inChat(() => harness.requestToggleInspector('terminal')), 'shell command line'),
+    act('side-chat', 'Side chat', key(';'), ChatCircleDots, inChat(harness.toggleSideChat), 'quick question'),
+    act('density', `Tool output: ${harness.density}`, 'Ctrl+O', ListBullets, () => app.toast(`Tool output: ${harness.cycleDensity()}`, 'info'), 'density compact normal verbose'),
+    act('sidebar', app.sidebarFolded ? 'Expand sidebar' : 'Collapse sidebar', key('B'), Sidebar, () => app.setSidebarFolded(!app.sidebarFolded)),
+    act('notifications', 'Notifications', 'Sidebar', Bell, () => app.setNotificationsOpen(true), 'needs you approvals questions log inbox'),
+    act('shortcuts', 'Keyboard shortcuts', key('/'), Keyboard, () => app.setShortcutsOpen(true)),
+    act('updates', 'Check for updates', 'Settings', ArrowsClockwise, () => void attempt(() => api.updates.check()).then(() => openSettingsSection('about')), 'version release channel'),
+    ...models
+  ]
+}
 
 export function CommandPalette() {
   const open = useApp((s) => s.paletteOpen)
-  const seed = useApp((s) => s.paletteSeed)
+  return open ? <QuickJump /> : null
+}
+
+function QuickJump() {
   const setOpen = useApp((s) => s.setPaletteOpen)
-  const setPage = useApp((s) => s.setPage)
-  const openChatById = useApp((s) => s.openChatById)
-  const collections = useApp((s) => s.collections)
-  const providers = useApp((s) => s.providers)
-  const activeChatId = useApp((s) => s.activeChatId)
-  const sidebarFolded = useApp((s) => s.sidebarFolded)
-  const setSidebarFolded = useApp((s) => s.setSidebarFolded)
-  const setShortcutsOpen = useApp((s) => s.setShortcutsOpen)
-  const setNotificationsOpen = useApp((s) => s.setNotificationsOpen)
-  const notificationsCount = useApp((s) => s.notifications.length)
+  const [query, setQuery] = useState(() => useApp.getState().paletteSeed)
+  const [picked, setPicked] = useState<{ query: string; index: number } | null>(null)
+  const [lists, setLists] = useState<Lists>({ tickets: [], flows: [], skills: [], agents: [] })
+  const [hits, setHits] = useState<Hits>(NO_HITS)
+  const sessions = useThreads((s) => s.sessions)
+  const projects = useThreads((s) => s.projects)
   const runningIds = useChatRuntime((s) => s.runningIds)
   const approvals = useChatRuntime((s) => s.approvals)
   const questions = useChatRuntime((s) => s.questions)
+  const providers = useApp((s) => s.providers)
+  const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const from = useRef(document.activeElement)
+  const listId = useId()
+  const q = query.trim()
 
-  const [query, setQuery] = useState('')
-  const [chats, setChats] = useState<ChatSession[]>([])
-  const [tickets, setTickets] = useState<BoardTicket[]>([])
-  const [ftsHits, setFtsHits] = useState<{ sessionId: string; title: string; snippet: string }[]>([])
-  const [memHits, setMemHits] = useState<{ id: string; scope: string; content: string }[]>([])
-  const [active, setActive] = useState(0)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const q = query.trim()
-    if (q.length < 2) {
-      setFtsHits([])
-      setMemHits([])
-      return
+  useFocusOnOpen(true, input)
+  useSyncEffect(() => {
+    let live = true
+    const put = (patch: Partial<Lists>) => live && setLists((cur) => ({ ...cur, ...patch }))
+    void api.boards.overview().then((o) => put({ tickets: o.tickets ?? [] }), warned('listing tickets'))
+    void api.workflows.list().then((flows) => put({ flows }), warned('listing automations'))
+    void api.skills.list().then((skills) => put({ skills }), warned('listing skills'))
+    void api.agents.list().then((agents) => put({ agents }), warned('listing agents'))
+    return () => {
+      live = false
     }
+  }, [])
+  useSyncEffect(() => {
+    if (q.length < 2) return setHits(NO_HITS)
     let live = true
     const timer = setTimeout(() => {
-      void api.chat.searchSessions(q, { limit: 6 }).then((hits) => live && setFtsHits(hits), () => undefined)
-      void api.memories
-        .search({ query: q, limit: 4 })
-        .then((hits) => live && setMemHits(hits), () => undefined)
+      const put = (patch: Partial<Hits>) => live && setHits((cur) => ({ ...(cur.query === q ? cur : { ...NO_HITS, query: q }), ...patch }))
+      void api.chat.searchSessions(q, { limit: 8 }).then((messages) => put({ messages }), warned('searching messages'))
+      void api.memories.search({ query: q, limit: 3 }).then((memories) => put({ memories }), warned('searching memories'))
     }, 120)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [open, query])
+  }, [q])
 
-  useEffect(() => {
-    if (!open) return
-    setQuery(seed)
-    setActive(0)
-    let live = true
-    void api.chat.list().then((list) => live && setChats(list), () => undefined)
-    void api.boards
-      .overview()
-      .then((ov) => live && setTickets(ov.tickets ?? []), () => undefined)
-    requestAnimationFrame(() => inputRef.current?.focus())
-    return () => {
-      live = false
+  const base = useMemo(() => {
+    const waiting = new Set([...approvals, ...questions].map((x) => x.sessionId))
+    return [...chatResults(sessions, new Map(projects.map((p) => [p.id, p.name])), waiting, new Set(runningIds)), ...placeResults(lists), ...(providers ? actionResults() : [])]
+  }, [sessions, projects, approvals, questions, runningIds, lists, providers])
+
+  const { groups, best } = useMemo(() => {
+    if (!q) return jumpResults(base, '')
+    const titles = new Map(sessions.map((c) => [c.id, c]))
+    const messages = hits.messages.flatMap((h): Result[] => {
+      const text = quoted(h.snippet)
+      if (!text) return []
+      const title = h.title || 'Untitled chat'
+      return [{ id: `message:${h.sessionId}`, group: 'Messages', label: text, place: titles.get(h.sessionId)?.archivedAt ? `${title} (archived)` : title, icon: ChatCircle, found: true, run: () => useApp.getState().openChatById(h.sessionId) }]
+    })
+    const memories = hits.memories.map((m): Result => ({ id: `memory:${m.id}`, group: 'Go to', label: m.content, place: placeOf('memories'), words: q, icon: Brain, run: () => goTo('memories') }))
+    const start: Result = { id: 'do:about', group: 'Do', label: `New chat about “${q}”`, place: key('↵'), icon: Plus, found: true, run: () => void newChatAbout(q) }
+    return jumpResults([...base, ...messages, ...memories, start], q)
+  }, [base, hits, q, sessions])
+
+  const flat = groups.flatMap((g) => g.items)
+  const active = picked && picked.query === q ? Math.min(picked.index, flat.length - 1) : best
+  const pick = (index: number) => {
+    setPicked({ query: q, index })
+    list.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: 'nearest' })
+  }
+  const close = () => {
+    setOpen(false)
+    if (from.current instanceof HTMLElement) from.current.focus()
+  }
+  const run = (item: Result) => {
+    setOpen(false)
+    item.run()
+  }
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && flat.length) {
+      e.preventDefault()
+      pick((active + (e.key === 'ArrowDown' ? 1 : flat.length - 1)) % flat.length)
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      if ((e.metaKey || e.ctrlKey) && q) {
+        setOpen(false)
+        void newChatAbout(q)
+      } else if (flat[active]) run(flat[active])
     }
-  }, [open, seed])
+  }
 
-  const close = () => setOpen(false)
-
-  const items = useMemo<PaletteItem[]>(() => {
-    const runSet = new Set(runningIds)
-    const out: PaletteItem[] = []
-
-    for (const c of chats) {
-      if (c.archivedAt) continue
-      const att = attentionCountFor(approvals, questions, c.id)
-      if (!att) continue
-      out.push({
-        id: `att:${c.id}`,
-        group: 'Attention',
-        label: c.title,
-        sub: c.preview?.slice(0, 90) || 'Waiting for your input',
-        icon: <ChatCircleDots size={15} className="text-warn" />,
-        badge: `${att} waiting`,
-        badgeTone: 'warn',
-        run: () => {
-          close()
-          openChatById(c.id)
-        }
-      })
-    }
-
-    out.push(
-      {
-        id: 'act:new-chat',
-        group: 'Actions',
-        label: 'New chat',
-        sub: 'Start a fresh chat (⌘N / Ctrl+N)',
-        icon: <Plus size={15} />,
-        run: () => {
-          close()
-          void api.chat.create({}).then((c) => openChatById(c.id))
-        }
-      },
-      {
-        id: 'act:toggle-diff',
-        group: 'Actions',
-        label: 'Toggle Diff Review & Inspector Drawer',
-        sub: 'Review uncommitted changes, Preview, Plan & Files (⌘⇧D)',
-        icon: <GitDiff size={15} />,
-        run: () => {
-          close()
-          setPage('chat')
-          useHarness.getState().requestToggleInspector('git')
-        }
-      },
-      {
-        id: 'act:toggle-terminal',
-        group: 'Actions',
-        label: 'Terminal',
-        sub: 'Open the terminal in the sidebar (Ctrl+` / ⌘J)',
-        icon: <TerminalWindow size={15} />,
-        run: () => {
-          close()
-          setPage('chat')
-          useHarness.getState().requestToggleInspector('terminal')
-        }
-      },
-      {
-        id: 'act:cycle-density',
-        group: 'Actions',
-        label: 'Cycle tool output density',
-        sub: `Current: ${useHarness.getState().density} · Compact / Normal / Verbose (Ctrl+O)`,
-        icon: <Pulse size={15} />,
-        run: () => {
-          close()
-          const next = useHarness.getState().cycleDensity()
-          useApp.getState().toast(`Output density: ${next}`, 'info')
-        }
-      },
-      {
-        id: 'act:side-chat',
-        group: 'Actions',
-        label: 'Toggle Quick Side Chat',
-        sub: 'Ask a tangential question without polluting thread history (⌘;)',
-        icon: <ChatCircleDots size={15} />,
-        run: () => {
-          close()
-          setPage('chat')
-          useHarness.getState().toggleSideChat()
-        }
-      },
-      {
-        id: 'act:toggle-sidebar',
-        group: 'Actions',
-        label: sidebarFolded ? 'Expand sidebar' : 'Collapse sidebar',
-        sub: '⌘B / Ctrl+B',
-        icon: <SidebarSimple size={15} />,
-        run: () => {
-          close()
-          setSidebarFolded(!sidebarFolded)
-        }
-      },
-      {
-        id: 'act:shortcuts',
-        group: 'Actions',
-        label: 'Keyboard shortcuts',
-        sub: 'View all desktop shortcuts (Ctrl+/)',
-        icon: <Keyboard size={15} />,
-        run: () => {
-          close()
-          setShortcutsOpen(true)
-        }
-      },
-      {
-        id: 'act:notifications',
-        group: 'Actions',
-        label: 'Notifications',
-        sub: 'Approvals, questions, changes to review, automation runs and the event log',
-        icon: <Bell size={15} />,
-        badge: notificationsCount ? String(notificationsCount) : undefined,
-        badgeTone: 'info',
-        run: () => {
-          close()
-          setNotificationsOpen(true)
-        }
-      }
-    )
-
-    for (const p of PAGES) {
-      out.push({
-        id: `page:${p.page}${p.section === 'activity' ? ':activity' : ''}`,
-        group: 'Pages',
-        label: p.label,
-        sub: p.sub,
-        icon: p.icon,
-        run: () => {
-          close()
-          if (p.section) useMcpSection.getState().setSection(p.section)
-          setPage(p.page)
-        }
-      })
-    }
-
-    for (const c of chats) {
-      if (c.archivedAt) continue
-      const isRun = runSet.has(c.id)
-      out.push({
-        id: `chat:${c.id}`,
-        group: 'Chats',
-        label: c.title,
-        sub: c.preview?.slice(0, 90) || (c.workspace ? c.workspace : undefined),
-        icon: <ChatCircleDots size={15} />,
-        badge: isRun ? 'working' : undefined,
-        badgeTone: isRun ? 'info' : undefined,
-        run: () => {
-          close()
-          openChatById(c.id)
-        }
-      })
-    }
-
-    for (const col of collections) {
-      out.push({
-        id: `col:${col.id}`,
-        group: 'Knowledge',
-        label: col.name,
-        sub: `${col.docCount} docs · ${col.chunkCount} chunks`,
-        icon: <Books size={15} />,
-        run: () => {
-          close()
-          setPage('knowledge')
-        }
-      })
-    }
-
-    for (const t of tickets.slice(0, 30)) {
-      const st = cardState(t)
-      out.push({
-        id: `ticket:${t.id}`,
-        group: 'Tickets',
-        label: `${t.key} · ${t.title}`,
-        sub: t.stateName || CARD_STATE_LABELS[st],
-        icon: <Kanban size={15} />,
-        badge: CARD_STATE_LABELS[st],
-        badgeTone: st === 'failing' ? 'danger' : st === 'review' ? 'warn' : 'info',
-        run: () => {
-          close()
-          setPage('boards')
-        }
-      })
-    }
-
-    for (const p of providers) {
-      if (!p.enabled) continue
-      for (const m of p.models) {
-        if (m.embedding || m.image) continue
-        out.push({
-          id: `model:${p.id}::${m.id}`,
-          group: 'Models',
-          label: `Switch model: ${m.name || m.id}`,
-          sub: p.name,
-          icon: <Cpu size={15} />,
-          run: () => {
-            close()
-            const ref = { providerId: p.id, modelId: m.id }
-            if (activeChatId) {
-              void attempt(() => api.chat.update(activeChatId, { model: ref }), `Switched chat model to ${m.name || m.id}`)
-            } else {
-              void attempt(() => useApp.getState().updateSettings({ defaultModel: ref }), `Default model set to ${m.name || m.id}`)
-            }
-          }
-        })
-      }
-    }
-
-    return out
-  }, [chats, tickets, providers, activeChatId, runningIds, approvals, questions, collections, sidebarFolded, notificationsCount, openChatById, setPage, setSidebarFolded, setShortcutsOpen, setNotificationsOpen])
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) {
-      const att = items.filter((i) => i.group === 'Attention')
-      const acts = items.filter((i) => i.group === 'Actions')
-      const recentChats = items.filter((i) => i.group === 'Chats').slice(0, 6)
-      const pages = items.filter((i) => i.group === 'Pages')
-      return [...att, ...acts, ...recentChats, ...pages]
-    }
-    const terms = q.split(/\s+/).filter(Boolean)
-    const matched = items
-      .filter((i) => {
-        const hay = `${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase()
-        return terms.every((t) => hay.includes(t))
-      })
-      .slice(0, 32)
-    const ftsItems: PaletteItem[] = ftsHits.map((h) => ({
-      id: `fts:${h.sessionId}`,
-      group: 'Past Messages (FTS5)',
-      label: h.title || 'Untitled chat',
-      sub: h.snippet.replace(/[«»]/g, ''),
-      icon: <ChatCircleDots size={15} className="text-info" />,
-      badge: 'FTS5',
-      badgeTone: 'info',
-      run: () => {
-        close()
-        openChatById(h.sessionId)
-      }
-    }))
-    const memItems: PaletteItem[] = memHits.map((m) => ({
-      id: `mem:${m.id}`,
-      group: 'Memories',
-      label: m.content,
-      sub: 'Open in Memories',
-      icon: <Brain size={15} className="text-ospec" />,
-      badge: m.scope,
-      badgeTone: 'info',
-      run: () => {
-        close()
-        setPage('memories')
-      }
-    }))
-    return [...ftsItems, ...memItems, ...matched].slice(0, 42)
-  }, [items, query, ftsHits, memHits, openChatById, setPage])
-
-  useEffect(() => {
-    setActive(0)
-  }, [query])
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
-
-  if (!open) return null
-
-  const grouped: { group: string; rows: { item: PaletteItem; index: number }[] }[] = []
-  filtered.forEach((item, index) => {
-    const last = grouped[grouped.length - 1]
-    if (last && last.group === item.group) last.rows.push({ item, index })
-    else grouped.push({ group: item.group, rows: [{ item, index }] })
-  })
-
+  let index = -1
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/55 pt-[12vh] backdrop-blur-[2px]" onMouseDown={close}>
+    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/55 pt-[12vh]" onMouseDown={close}>
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label="Quick jump"
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-[68vh] w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-elev/95 shadow-[0_24px_60px_-18px_rgb(0_0_0/0.85)] backdrop-blur-xl"
+        onKeyDown={onKeyDown}
+        className="flex max-h-[70vh] w-[min(640px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-line-strong bg-elev shadow-2xl shadow-black/50"
       >
-        <div className="flex items-center gap-2.5 border-b border-line px-3.5 py-2.5">
-          <MagnifyingGlass size={15} className="shrink-0 text-dim" />
+        <div className="flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-[18px]">
+          <MagnifyingGlass size={17} className="shrink-0 text-muted" aria-hidden="true" />
           <input
-            ref={inputRef}
+            ref={input}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-activedescendant={flat[active] ? `${listId}-${active}` : undefined}
+            aria-label="Search chats, pages and actions"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault()
-                setActive((a) => (filtered.length ? (a + 1) % filtered.length : 0))
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault()
-                setActive((a) => (filtered.length ? (a - 1 + filtered.length) % filtered.length : 0))
-              } else if (e.key === 'Enter' && filtered[active]) {
-                e.preventDefault()
-                filtered[active].run()
-              }
+            onChange={(e) => {
+              setQuery(e.target.value)
+              if (list.current) list.current.scrollTop = 0
             }}
-            placeholder="Jump to chats, tickets, models, pages, collections, or actions…"
-            aria-label="Search commands and chats"
+            placeholder="Search chats, pages and actions"
             spellCheck={false}
-            className="h-6 min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-dim"
+            className="h-8 min-w-0 flex-1 bg-transparent text-section text-fg outline-none placeholder:text-dim"
           />
-          <kbd className="rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-micro text-dim">esc</kbd>
+          <button type="button" tabIndex={-1} onClick={close} className="shrink-0 text-caption text-muted hover:text-fg">
+            Esc to close
+          </button>
         </div>
-
-        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-1.5">
-          {grouped.map((g) => (
-            <div key={g.group} className="mb-1">
-              <div className="px-2.5 pb-1 pt-2 text-micro font-semibold uppercase tracking-[0.05em] text-dim">{g.group}</div>
-              {g.rows.map(({ item, index }) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onMouseEnter={() => setActive(index)}
-                  onClick={() => item.run()}
-                  className={clsx(
-                    'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors',
-                    index === active ? 'bg-hover text-fg' : 'text-muted hover:bg-hover/60 hover:text-fg'
-                  )}
-                >
-                  <span className="shrink-0 text-dim">{item.icon}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-ui font-medium text-fg">{item.label}</span>
-                    {item.sub && <span className="block truncate text-caption text-dim">{item.sub}</span>}
-                  </span>
-                  {item.badge && (
-                    <span
-                      className={clsx(
-                        'shrink-0 rounded-full px-2 py-0.5 text-micro font-medium',
-                        item.badgeTone === 'warn' ? 'bg-warn/15 text-warn' : item.badgeTone === 'danger' ? 'bg-danger-soft text-danger-hi' : 'bg-info/15 text-info'
-                      )}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              ))}
+        <div ref={list} id={listId} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5">
+          {groups.map((g) => (
+            <div key={g.group} role="group" aria-label={g.group}>
+              <div className="px-3 pb-1 pt-2 text-caption font-semibold text-muted">{g.group}</div>
+              {g.items.map((item) => {
+                index += 1
+                const at = index
+                return (
+                  <div
+                    key={item.id}
+                    id={`${listId}-${at}`}
+                    role="option"
+                    aria-selected={at === active}
+                    data-index={at}
+                    onMouseMove={() => at !== active && setPicked({ query: q, index: at })}
+                    onClick={() => run(item)}
+                    className={clsx('flex h-[38px] cursor-default items-center gap-3 rounded-lg px-3', at === active && 'bg-tint/[0.08]')}
+                  >
+                    <item.icon size={15} className="shrink-0 text-muted" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate text-body text-fg">{item.label}</span>
+                    <span className={clsx('max-w-[45%] shrink-0 truncate text-caption', item.tone === 'warn' ? 'text-warn' : item.tone === 'info' ? 'text-info' : 'text-muted')}>{item.place}</span>
+                  </div>
+                )
+              })}
             </div>
           ))}
-          {!filtered.length && <div className="px-4 py-8 text-center text-caption text-dim">No matching chats, pages, or commands.</div>}
-        </div>
-
-        <div className="flex items-center gap-3 border-t border-line px-3.5 py-2 text-caption text-dim">
-          <span className="flex items-center gap-1">
-            <kbd className="rounded border border-line bg-bg px-1 font-mono text-micro">↑↓</kbd> move
-          </span>
-          <span className="flex items-center gap-1">
-            <kbd className="rounded border border-line bg-bg px-1 font-mono text-micro">↵</kbd> open
-          </span>
-          <span className="ml-auto flex items-center gap-1">
-            <kbd className="rounded border border-line bg-bg px-1 font-mono text-micro">Ctrl+/</kbd> all shortcuts
-          </span>
         </div>
       </div>
     </div>
@@ -477,31 +284,31 @@ export function CommandPalette() {
 
 const SHORTCUT_GROUPS: { title: string; rows: [string, string][] }[] = [
   {
-    title: 'Global',
+    title: 'Everywhere',
     rows: [
-      ['Ctrl + K', 'Open Command Palette'],
-      ['Ctrl + B', 'Collapse / expand app sidebar'],
+      ['Ctrl + K', 'Quick jump'],
       ['Ctrl + /', 'Show keyboard shortcuts']
     ]
   },
   {
-    title: 'Chat & Navigation',
+    title: 'Chats',
     rows: [
-      ['⌘ / Ctrl + N', 'Start a new thread'],
+      ['⌘ / Ctrl + N', 'Start a new chat'],
       ['⌘ / Ctrl + B', 'Collapse / expand sidebar'],
-      ['⌘ / Ctrl + Shift + D', 'Toggle Right Inspector & Diff Review'],
-      ['Ctrl + `  or  ⌘ + J', 'Toggle bottom worktree terminal & logs'],
-      ['Ctrl + O', 'Cycle tool output density (Compact / Normal / Verbose)'],
-      ['⌘ / Ctrl + ;', 'Toggle floating Quick Side Chat'],
-      ['⌘ / Ctrl + ,', 'Open Settings & Usage'],
-      ['⌘ / Ctrl + Shift + F', 'Filter threads in sidebar'],
+      ['⌘ / Ctrl + Shift + D', 'Open or close the chat’s sidebar'],
+      ['Ctrl + `  or  ⌘ + J', 'Open the terminal'],
+      ['Ctrl + O', 'Change how much tool output shows'],
+      ['⌘ / Ctrl + ;', 'Open a side chat'],
+      ['⌘ / Ctrl + ,', 'Open Settings'],
+      ['⌘ / Ctrl + Shift + F', 'Filter chats'],
       ['Shift + Tab', 'Toggle Agent / Plan mode'],
-      ['⌘ / Ctrl + E', 'Archive active thread (outside text box)'],
-      ['Alt + ↑ / ↓', 'Reorder thread in group (outside text box)']
+      ['⌘ / Ctrl + E', 'Archive the open chat (outside a text box)'],
+      ['↑ / ↓ in the list', 'Move between chats. Enter opens, F2 renames, Shift + F10 opens the menu'],
+      ['Alt + ↑ / ↓', 'Move the open chat in its list (outside a text box)']
     ]
   },
   {
-    title: 'Composer & Safety',
+    title: 'Message box',
     rows: [
       ['Enter', 'Send message (or nudge while running)'],
       ['Alt + Enter', 'Queue message for when reply finishes'],

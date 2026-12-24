@@ -2,40 +2,30 @@ import type { ChatSession, Permissions, UiMessage } from '@shared/types'
 
 export type Access = 'auto' | 'manual'
 
-export const ACCESS_LEVELS: { id: Access; name: string; sub: string; note: { lead: string; rest: string } }[] = [
-  {
-    id: 'auto',
-    name: 'Auto',
-    sub: 'Never asks first.',
-    note: { lead: 'MCP servers set to ask still ask.', rest: 'File changes can be undone.' }
-  },
-  {
-    id: 'manual',
-    name: 'Manual',
-    sub: 'Asks before risky actions.',
-    note: {
-      lead: 'Asks before:',
-      rest: 'deleting or writing outside the folder, git push, installing packages, downloading from the network, admin rights. In a Linux container it doesn’t ask; you review the changes instead.'
-    }
-  }
+export const ACCESS_LEVELS: { id: Access; name: string; sub: string }[] = [
+  { id: 'manual', name: 'Manual', sub: 'Asks before risky commands. File edits in your folder can be undone' },
+  { id: 'auto', name: 'Auto', sub: 'Never asks. Best inside a container' }
 ]
 
-export const accessLevel = (id: Access) => ACCESS_LEVELS.find((m) => m.id === id) ?? ACCESS_LEVELS[1]
+export const accessLevel = (id: Access) => ACCESS_LEVELS.find((m) => m.id === id) ?? ACCESS_LEVELS[0]
 
-export type ChatMode = 'chat' | 'plan' | 'spec' | 'openspec'
+export type ChatMode = 'chat' | 'plan' | 'spec' | 'openspec' | 'squads'
 
 export const CHAT_MODES: { id: ChatMode; name: string; sub: string }[] = [
-  { id: 'chat', name: 'Chat', sub: 'Works straight away' },
-  { id: 'plan', name: 'Plan', sub: 'Plans first; changes after you approve' },
-  { id: 'spec', name: 'Spec → Ship', sub: 'Questions, spec, tickets, build, review' },
-  { id: 'openspec', name: 'OpenSpec', sub: 'Proposal to a committed local branch on its own, with the openspec CLI' }
+  { id: 'chat', name: 'Chat', sub: 'Answers and small fixes' },
+  { id: 'plan', name: 'Plan', sub: 'Writes a plan, changes nothing' },
+  { id: 'spec', name: 'Build', sub: 'Spec, build, then review' },
+  { id: 'openspec', name: 'OpenSpec', sub: 'Short proposal and task list, then build it on a branch' },
+  { id: 'squads', name: 'Squads', sub: 'A team of agents takes a feature from idea to review' }
 ]
+
+export const MENU_MODES = CHAT_MODES.filter((m) => m.id === 'chat' || m.id === 'plan' || m.id === 'spec')
 
 export const chatModeInfo = (id: ChatMode) => CHAT_MODES.find((m) => m.id === id) ?? CHAT_MODES[0]
 
 export function chatMode(session: Pick<ChatSession, 'permissions' | 'workflow' | 'openspec'>): ChatMode {
   if (session.openspec && session.openspec.step !== 'done') return 'openspec'
-  if (session.workflow && session.workflow.stage !== 'done') return 'spec'
+  if (session.workflow && session.workflow.stage !== 'done') return session.workflow.squadId ? 'squads' : 'spec'
   return session.permissions === 'plan' ? 'plan' : 'chat'
 }
 
@@ -46,7 +36,7 @@ export function accessOf(session: Pick<ChatSession, 'permissions' | 'access'>): 
 
 export function nextModePatch(session: Pick<ChatSession, 'permissions' | 'access' | 'workflow' | 'openspec'>): { permissions: Permissions } | null {
   const mode = chatMode(session)
-  if (mode === 'spec' || mode === 'openspec') return null
+  if (mode !== 'chat' && mode !== 'plan') return null
   return { permissions: mode === 'plan' ? accessOf(session) : 'plan' }
 }
 

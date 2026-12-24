@@ -60,7 +60,7 @@ describe('ask_user', () => {
     ])
     await env.services.chat.send(env.session.id, 'Set up a database')
     const q = await until(() => env.services.chat.pendingQuestions(env.session.id)[0])
-    expect(tools).toEqual(expect.arrayContaining(['ask_user', 'rag_index', 'skill_create', 'tool_create']))
+    expect(tools).toEqual(expect.arrayContaining(['ask_user', 'load_tools', 'skill_use']))
     expect(q).toMatchObject({ question: 'Which database?', options: ['Postgres', 'SQLite'], multiple: false, allowOther: true, toolCallId: 'ask1' })
     const event = env.events.find((e) => e.channel === 'chat' && (e.payload as ChatEvent).type === 'question')
     expect((event?.payload as { question: PendingQuestion }).question.id).toBe(q.id)

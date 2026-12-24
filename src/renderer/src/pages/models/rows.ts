@@ -1,6 +1,6 @@
 import { remember } from '@/lib/prefs'
 import type { ModelInfo, ModelRef, Provider, Runner, RunnerStatus } from '@shared/types'
-import { SORT_START, type Cap, type ModelSort, type Row } from './table'
+import { SORT_START, displayName, type Cap, type ModelSort, type Row } from './table'
 import type { SourceFilter } from './ui'
 
 export type { Row } from './table'
@@ -11,23 +11,15 @@ export const isLocalUrl = (url: string) => /\/\/(localhost|127\.0\.0\.1|0\.0\.0\
 export const isOllama = (p: Provider) => /ollama/i.test(p.name) || /:11434\b/.test(p.baseUrl)
 export const isLemonade = (p: Provider) => p.id === 'run-lemonade' || /lemonade/i.test(p.name) || /:13305\b/.test(p.baseUrl)
 
-export const CAP_LABEL: Record<Cap, string> = { reasoning: 'Reasoning', vision: 'Vision', tools: 'Tools', embedding: 'Embeddings', image: 'Images' }
+export const CAP_LABEL: Record<Cap, string> = { reasoning: 'Thinks first', vision: 'Images in', tools: 'Tools', embedding: 'Search', image: 'Makes images' }
 export const CAPS: Cap[] = ['reasoning', 'vision', 'tools', 'image', 'embedding']
 export const CAP_HINT: Record<Cap, string> = {
   reasoning: 'Thinks before it answers.',
   vision: 'Reads images you attach.',
   tools: "Gets Cloth's tools in chats.",
-  embedding: 'Indexes knowledge collections.',
+  embedding: 'Finds related text for Knowledge.',
   image: 'Makes pictures.'
 }
-export const CAP_TONE: Record<Cap, string> = {
-  reasoning: 'text-[#dac1f8] bg-[#dac1f8]/10',
-  vision: 'text-[#9fdbf4] bg-[#9fdbf4]/10',
-  tools: 'text-[#7dd3c0] bg-[#7dd3c0]/10',
-  image: 'text-warn bg-warn/10',
-  embedding: 'text-[#c9a3f5] bg-[#c9a3f5]/12'
-}
-
 export const starKeyOf = (ref: ModelRef) => `${ref.providerId}::${ref.modelId}`
 
 function capsOf(m: Pick<ModelInfo, 'reasoning' | 'vision' | 'embedding' | 'image'>): Cap[] {
@@ -51,7 +43,8 @@ export function buildRows(providers: Provider[], runners: Runner[] | null): Row[
       out.push({
         key: `p:${p.id}:${m.id}`,
         id: m.id,
-        source: local ? `${p.name}, this PC` : p.name,
+        name: displayName(m.id, p.runnerId === 'lemonade'),
+        source: p.name,
         kind: local ? 'server' : 'cloud',
         ctx: m.contextWindow || null,
         caps: capsOf(m),
@@ -70,7 +63,8 @@ export function buildRows(providers: Provider[], runners: Runner[] | null): Row[
     out.push({
       key: `r:${r.id}`,
       id: r.alias || r.name,
-      source: 'llama.cpp, this PC',
+      name: r.name,
+      source: 'llama.cpp',
       kind: 'runner',
       ctx: r.contextSize,
       caps: r.mode === 'embedding' ? ['embedding'] : capsOf({ reasoning: !!live?.reasoning || !!r.builtin, vision: !!r.mmprojPath, embedding: false, image: false }),
@@ -93,19 +87,17 @@ export function matchesSource(row: Row, source: SourceFilter, starred: Set<strin
     case 'provider':
     case 'server':
       return row.provider?.id === source.id
-    case 'llama':
-      return row.kind === 'runner'
   }
 }
 
 export type CapFilter = 'any' | 'reasoning' | 'vision' | 'tools' | 'embedding' | 'image' | 'free'
-export const CHIPS: { id: CapFilter; label: string }[] = [
-  { id: 'any', label: 'Any' },
-  { id: 'reasoning', label: 'Reasoning' },
-  { id: 'vision', label: 'Vision' },
-  { id: 'tools', label: 'Tools' },
-  { id: 'embedding', label: 'Embeddings' },
-  { id: 'image', label: 'Images' },
+export const CAN_DO: { id: CapFilter; label: string }[] = [
+  { id: 'any', label: 'Anything' },
+  { id: 'tools', label: 'Uses tools' },
+  { id: 'vision', label: 'Reads images' },
+  { id: 'image', label: 'Makes images' },
+  { id: 'reasoning', label: 'Thinks first' },
+  { id: 'embedding', label: 'Finds related text' },
   { id: 'free', label: 'Free' }
 ]
 
@@ -124,7 +116,7 @@ export function ctxLabel(n: number | null): string {
 
 const money = (n: number) => (n === 0 ? '0' : n < 1 ? n.toFixed(2).replace(/0$/, '') : n % 1 ? n.toFixed(2) : String(n))
 export function priceLabel(row: Row): string {
-  if (row.free) return 'Free, on device'
+  if (row.free) return 'Free'
   if (!row.price) return '—'
   return `$${money(row.price.input)} / $${money(row.price.output)}`
 }
@@ -135,17 +127,11 @@ export function savedSort(): ModelSort {
     const s = JSON.parse(localStorage.getItem(SORT) ?? 'null') as ModelSort | null
     if (s && s.key in SORT_START && (s.dir === 1 || s.dir === -1)) return s
   } catch {
-    return { key: 'id', dir: 1 }
+    return { key: 'status', dir: 1 }
   }
-  return { key: 'id', dir: 1 }
+  return { key: 'status', dir: 1 }
 }
 export const saveSort = (s: ModelSort) => remember(SORT, JSON.stringify(s))
-
-export function capsLabel(caps: Cap[]): string {
-  if (!caps.length) return '—'
-  const words = caps.map((c) => CAP_LABEL[c])
-  return [words[0], ...words.slice(1).map((w) => w.toLowerCase())].join(', ')
-}
 
 const FETCHED = 'cloth.models.fetchedAt'
 export function fetchedTimes(): Record<string, number> {

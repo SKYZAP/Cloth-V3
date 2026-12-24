@@ -51,21 +51,26 @@ Each written file is reported (`onWrite`) so automations list it.
 `buildTools`:
 - with `customTools` on, every **enabled** tool (or the scope's `toolNames`) becomes an agent tool
   (`toAgentTool`) with its JSON Schema from `paramsSchema(params)`;
-- **command** tools are withheld in Plan mode and in Spec → Ship's docs-only stages;
+- **command** tools are withheld in Plan mode and in Build mode's docs-only stages;
 - each call is logged as usage (`custom`).
 
 ## Tools made by agents
 
 `tool_create` (chat) and Cloth's MCP server's `tool_create`, via `createTool`:
-- Every kind is created **enabled**, code-running ones (`javascript`, `command`) included: there is no review step.
-  A tool switched off before this (or by the user) is turned on again when its maker replaces it.
+- A tool made in a chat is created **enabled**, code-running ones (`javascript`, `command`) included. A tool switched
+  off is turned on again when the chat replaces it.
+- A tool made by an **outside app** is created **off** and waits for the user (`holdForCheck`, `kv 'tools.toCheck'`,
+  `waitingFrom` on the tool). Only `approve(id, updatedAt)` turns it on: it fails if the tool changed since it was
+  opened. `setEnabled` and `update` can't, a chat can't replace it, and phones can't call `approve`. When the app
+  replaces a tool that was approved, it waits again.
 - Replacing a tool is allowed only with `replace`, and **never for a tool the user made**.
 
 ## The Tools page
 
-Extensions → Tools, under the shared Extensions header (MCP servers, Tools, Activity; see
-[mcp](../mcp/README.md)). The header holds the search and **Add tool**. Each group's tools run in up to three
-columns beside the open tool's details, which start on the first tool shown.
+Extensions → Tools, under the shared Extensions header (Connections, Tools, Activity; see
+[mcp](../mcp/README.md)). It opens on **tool packs** (`pages/tools/ToolPacks.tsx`): what a new chat starts with, and
+each pack with its cost and switch (see [agent-runtime](../agent-runtime/README.md#tool-packs)). **See all tools** opens
+the full list, with search. Each group's tools run in up to three columns beside the open tool's details.
 
 - **Built-ins:** each built-in with where it's available (chats, automations, exported apps), its description,
   and **Try it** for the read-only ones (`runtime.tryTool`; see [agent-runtime](../agent-runtime/README.md)).

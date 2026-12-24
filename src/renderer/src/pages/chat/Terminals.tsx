@@ -2,7 +2,7 @@ import { warned } from '@shared/failures'
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Lightning, Plus, Stop, TerminalWindow, X } from '@phosphor-icons/react'
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import type { TerminalInfo } from '@shared/types'
@@ -11,34 +11,26 @@ import { api, useEvent } from '@/lib/api'
 import { attempt } from '@/lib/store'
 import { Button } from '@/components/ui'
 import { isMobile } from '@/lib/platform'
+import { useThemeChange } from '@/lib/theme'
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
-const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
-function theme() {
+const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const
+
+function theme(): ITheme {
+  const pairs = ANSI.flatMap((name) => [
+    [name, css(`--color-term-${name}`)],
+    [`bright${name[0].toUpperCase()}${name.slice(1)}`, css(`--color-term-${name}-hi`)]
+  ])
   return {
-    background: css('--color-panel', '#141518'),
-    foreground: css('--color-fg', '#f1f1f4'),
-    cursor: css('--color-crimson-hi', '#e54056'),
-    cursorAccent: css('--color-panel', '#141518'),
-    selectionBackground: 'rgba(220, 38, 69, 0.35)',
-    black: '#26262b',
-    brightBlack: '#6c6c76',
-    red: '#ef5d73',
-    brightRed: '#ff7a8e',
-    green: '#5ccb89',
-    brightGreen: '#5fd497',
-    yellow: '#e0a43a',
-    brightYellow: '#f2c066',
-    blue: '#6cb2ec',
-    brightBlue: '#8fb5ff',
-    magenta: '#c9a3f5',
-    brightMagenta: '#d8a8ff',
-    cyan: '#4fc1c9',
-    brightCyan: '#7ddde3',
-    white: '#c9c9d1',
-    brightWhite: '#ffffff'
+    background: css('--color-panel'),
+    foreground: css('--color-fg'),
+    cursor: css('--color-crimson-hi'),
+    cursorAccent: css('--color-panel'),
+    selectionBackground: css('--color-selection').replace(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/, 'rgba($1, $2, $3, $4)'),
+    ...Object.fromEntries(pairs)
   }
 }
 
@@ -119,6 +111,10 @@ function TerminalView({ info, active }: { info: TerminalInfo; active: boolean })
       if (!info.background) term.current?.focus()
     })
   }, [active])
+
+  useThemeChange(() => {
+    if (term.current) term.current.options.theme = theme()
+  })
 
   useEvent('terminal', (e) => {
     if (e.type === 'data' && e.id === info.id && replayed.current) term.current?.write(e.data)

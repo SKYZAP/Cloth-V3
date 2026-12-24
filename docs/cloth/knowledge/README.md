@@ -13,9 +13,12 @@ an embedding model, vector search. The two are fused with reciprocal rank fusion
 | `src/main/rag/extract.ts` | File and URL extraction: PDF (`unpdf`), DOCX (`mammoth`), HTML (`@mozilla/readability` + `linkedom` → `turndown`), code and text; crawling; rendering pages that need JavaScript |
 | `src/main/rag/examples.ts` | Seeds the "Cloth examples" collection from bundled docs |
 | `src/main/agent/hub.ts` | `rag_index` (the agent adds files to a collection) |
-| `src/renderer/src/pages/Knowledge.tsx` | Knowledge page: a table of collections, documents, chunks, search playground, ask |
-| `src/renderer/src/pages/Memories.tsx` | Memories view: what Cloth remembers for every chat, a project, a repository or an agent; Forget asks first |
-| `src/renderer/src/components/KnowledgeHeader.tsx` | The section header both views share: title, a Collections / Memories switch with counts, the view's buttons |
+| `src/main/rag/freshness.ts` | Which files changed, went missing or were added since the last update, and `updateChanged` |
+| `src/main/rag/meaning.ts`, `src/shared/meaning-search.ts` | Turning on search by meaning, and what to offer |
+| `src/main/agent/memory-store.ts` | `MemoryStore`: the saved memories |
+| `src/renderer/src/pages/Knowledge.tsx`, `pages/knowledge/*` | Knowledge page: ask bar, answer with sources, the meaning offer, the collections table, a collection's page |
+| `src/renderer/src/pages/Memories.tsx`, `pages/memories/*` | Memories page: what Cloth remembers for every chat, a project, a folder or an agent |
+| `src/renderer/src/components/LibraryHeader.tsx` | The header all six Library pages share: tabs Agents, Skills, Knowledge, Memories, Swatches and Design, and the page's buttons |
 
 ## Storage (SQLite)
 
@@ -119,6 +122,31 @@ fallbacks ("No embeddings configured — keyword-only results").
 passages. Cite every claim as [n]…" (temperature 0.2, at most 1,500 tokens). With no model it returns the passages
 and a hint.
 
+On the Knowledge page the answer card lists where it came from: the passages it cites, or all of them when it cites
+none (`answerSources`). **Continue in a chat** opens a chat with those collections in scope and the question written.
+
+## Changed files
+
+`checkFreshness(collection)` compares each file's date, then its text, with what was indexed, and looks for new files
+in folders that were added (`rag.roots.<id>` in `kv`; folders added before this was kept only report changed and
+missing files). Nothing is indexed by the check. The table shows "Up to date" or "N files changed" with **Update**,
+which runs `updateChanged`: changed and new files are indexed, and documents whose files are gone are removed. Web
+pages are not checked; **Sync** on the collection's page fetches them again.
+
+## Turning on search by meaning
+
+With no embedding model set, the page offers one (`meaningOffer`): a local one that is already there, else the
+smallest one Lemonade can download, with its real size, else the Models page. `turnOnMeaning` tries the model first,
+then makes it the default, gives it to the collections that had none and embeds them. **Not now** hides the offer on
+that device.
+
+## Memories
+
+Chats save memories on their own (`remember`, and lasting rules noticed after a chat) and the user can add them. Each
+has a scope: every chat, a project, a folder or an agent. The page puts what Cloth saved in the last 7 days on top
+(`savedByCloth`). Every row says where it came from: added by you, the chat (click to open it), or a chat that was
+deleted. **Edit** changes the text, scope and tags in place; **Forget** asks first.
+
 ## Agents and the knowledge base
 
 - **`rag_search`** is offered when collections are in scope (the chat's `collectionIds`, or all of them). The
@@ -143,5 +171,5 @@ and a hint.
 
 ## Tests
 
-`knowledge-sync` and `features` (both `tests/<name>.test.ts`). Retrieval is also checked in the smoke run
+`library-knowledge`, `memory-scopes`, `knowledge-sync` and `features` (both `tests/<name>.test.ts`). Retrieval is also checked in the smoke run
 (`smoke.ts`).

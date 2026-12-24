@@ -54,7 +54,7 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
 
   return (
     <motion.div id={runCardId(trace.id)} initial={fresh ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 28 }} className="mb-2 rounded-lg border border-line bg-elev">
-      <button onClick={() => setOpen(!open)} aria-expanded={shown} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-white/[0.03]">
+      <button onClick={() => setOpen(!open)} aria-expanded={shown} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-tint/[0.03]">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <StateIcon state={state} />
           <div className="min-w-0 flex-1">

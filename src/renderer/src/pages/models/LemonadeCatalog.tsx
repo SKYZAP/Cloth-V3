@@ -2,12 +2,14 @@ import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, DownloadSimple } from '@phosphor-icons/react'
 import type { Hardware, HubFit, LemonadeModel } from '@shared/types'
+import { warned } from '@shared/failures'
 import { LEMONADE_ROLE_USE, lemonadeRole, type LemonadeRole } from '@shared/lemonade'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Input, Segmented } from '@/components/ui'
-import { FitPill, ProgressBar, active } from '../run/shared'
+import { Button, Input, Segmented, confirmAction } from '@/components/ui'
+import { FitPill, ProgressBar, active, fileSize } from '../run/shared'
 import { useLemonade } from './lemonade'
+import { HERE, gb } from './words'
 
 type Kind = 'all' | 'chat' | 'image' | 'embedding' | 'other'
 
@@ -69,7 +71,7 @@ export function LemonadeCatalogList({
           {shown.length} models
         </p>
         {shown.length === 0 ? (
-          <p className="px-1 py-6 text-ui text-dim">{q ? `Nothing in Lemonade’s catalog matches “${query.trim()}”.` : 'Everything in this part of Lemonade’s catalog is already on this PC.'}</p>
+          <p className="px-1 py-6 text-ui text-dim">{q ? `Nothing in Lemonade’s catalog matches “${query.trim()}”.` : `Everything in this part of Lemonade’s catalog is already on ${HERE}.`}</p>
         ) : (
           <ul className="grid gap-0.5" aria-label="Lemonade catalog">
             {shown.map((m) => {
@@ -107,7 +109,7 @@ export function LemonadeCatalogList({
           </ul>
         )}
       </div>
-      <p className="pt-2 text-caption text-dim">Lemonade lists only models it can run here: it leaves out ones for other hardware and ones bigger than 80% of this PC’s memory.</p>
+      <p className="pt-2 text-caption text-dim">Lemonade lists only models it can run here: it leaves out ones for other hardware and ones bigger than 80% of the memory.</p>
       {onCustom && (
         <Button size="sm" variant="ghost" className="mt-1 w-fit" onClick={onCustom}>
           Add a model that isn’t in the catalog
@@ -158,7 +160,7 @@ export function LemonadeCatalogDetail({ id, hardware, onBack, onStarted }: { id:
           </div>
         )}
         <p className="text-ui text-muted">{role === 'chat' ? 'Chats and agents can use it once it’s loaded.' : LEMONADE_ROLE_USE[role]}</p>
-        {fit === 'too-big' && <p className="text-caption text-warn">It’s larger than this PC’s GPU memory, so it will run slowly or not load.</p>}
+        {fit === 'too-big' && <p className="text-caption text-warn">It’s larger than the GPU memory, so it will run slowly or not load.</p>}
         {model.checkpoint && (
           <p className="grid gap-0.5 text-caption">
             <span className="text-dim">Checkpoint</span>
@@ -179,7 +181,7 @@ export function LemonadeCatalogDetail({ id, hardware, onBack, onStarted }: { id:
             onStarted(model.id)
           }}
         >
-          {dl ? 'Downloading…' : 'Download to Lemonade'}
+          {dl ? 'Downloading…' : model.sizeGB ? `Download ${gb(model.sizeGB)}` : 'Download'}
         </Button>
       </div>
     </div>
@@ -192,15 +194,25 @@ export function LemonadePullForm({ onStarted, onBack }: { onStarted(name: string
   const [recipe, setRecipe] = useState('llamacpp')
   const raw = name.trim()
   const modelName = raw && !raw.startsWith('user.') ? `user.${raw}` : raw
-  const ready = !!raw && !!checkpoint.trim()
+  const [checking, setChecking] = useState(false)
+  const ready = !!raw && !!checkpoint.trim() && !checking
+  const submit = async () => {
+    const [repo, quant] = checkpoint.trim().split(':')
+    setChecking(true)
+    const files = await api.runs.hubFiles(repo, null).catch(warned('reading the size of a model', null))
+    setChecking(false)
+    const size = files?.groups.find((g) => g.quant.toLowerCase() === quant?.toLowerCase())?.size
+    const yes = await confirmAction(size ? `The download is ${fileSize(size)}.` : 'Cloth could not find out how big the download is.', { title: `Download ${raw}?`, confirmLabel: size ? `Download ${fileSize(size)}` : 'Download' })
+    if (!yes) return
+    startPull({ modelName, checkpoint: checkpoint.trim(), recipe: recipe.trim() || 'llamacpp' }, modelName)
+    onStarted(modelName)
+  }
   return (
     <form
       className="grid min-h-0 content-start gap-3 overflow-y-auto px-4 py-3.5"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!ready) return
-        startPull({ modelName, checkpoint: checkpoint.trim(), recipe: recipe.trim() || 'llamacpp' }, modelName)
-        onStarted(modelName)
+        if (ready) void submit()
       }}
     >
       {onBack && (
@@ -235,8 +247,8 @@ export function LemonadePullForm({ onStarted, onBack }: { onStarted(name: string
           <span className="font-mono">llamacpp</span> for chat and embedding GGUFs.
         </span>
       </label>
-      <Button type="submit" variant="primary" className="w-fit" icon={<DownloadSimple size={14} aria-hidden="true" />} disabled={!ready}>
-        Download to Lemonade
+      <Button type="submit" variant="primary" className="w-fit" icon={<DownloadSimple size={14} aria-hidden="true" />} loading={checking} disabled={!ready}>
+        Download
       </Button>
     </form>
   )

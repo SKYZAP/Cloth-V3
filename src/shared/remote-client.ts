@@ -187,7 +187,7 @@ export class RemoteClient {
       }
       const timer = setTimeout(() => fail(`No answer from ${host}`), ATTEMPT_TIMEOUT)
       ws.onerror = () => fail(`Couldn't reach ${host}`)
-      ws.onclose = (e) => fail(e.code === 4401 || e.code === 4403 ? e.reason || 'This phone is not paired with this PC' : `Couldn't reach ${host}`, e.code === 4401 || e.code === 4403)
+      ws.onclose = (e) => fail(e.code === 4401 || e.code === 4403 ? e.reason || 'This phone is not paired with this computer' : `Couldn't reach ${host}`, e.code === 4401 || e.code === 4403)
       ws.onmessage = async (e) => {
         try {
           if (!channel) {

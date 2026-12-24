@@ -42,7 +42,7 @@ export function Tooltip({ content, children, side = 'top' }: { content: ReactNod
               animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.1 } }}
               transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-              className={clsx('pointer-events-none fixed z-[80] whitespace-nowrap rounded-[10px] border border-line-strong bg-[#1f1f24] px-2.5 py-1.5 text-caption shadow-xl shadow-black/50', pos.place === 'top' || pos.place === 'bottom' ? '-translate-x-1/2' : pos.place === 'left' ? '-translate-x-full -translate-y-1/2' : '-translate-y-1/2')}
+              className={clsx('pointer-events-none fixed z-[80] whitespace-nowrap rounded-[10px] border border-line-strong bg-elev px-2.5 py-1.5 text-caption shadow-xl shadow-black/50', pos.place === 'top' || pos.place === 'bottom' ? '-translate-x-1/2' : pos.place === 'left' ? '-translate-x-full -translate-y-1/2' : '-translate-y-1/2')}
               style={
                 pos.place === 'right'
                   ? { left: pos.x + 10, top: pos.y, transformOrigin: 'left center' }

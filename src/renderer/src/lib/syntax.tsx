@@ -25,13 +25,13 @@ export function highlightCode(line: string, lang?: string): ReactNode {
     if (tok.startsWith('//') || tok.startsWith('/*') || (tok.startsWith('#') && (!lang || /^(py|python|sh|bash|zsh|yaml|yml|toml|ruby|rb|dockerfile|makefile)$/i.test(lang)))) {
       out.push(<span key={k++} className="text-dim italic">{tok}</span>)
     } else if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith('`')) {
-      out.push(<span key={k++} className="text-[#9fd4a4]">{tok}</span>)
+      out.push(<span key={k++} className="text-syntax-string">{tok}</span>)
     } else if (/^\d/.test(tok) || LITERALS.has(tok)) {
-      out.push(<span key={k++} className="text-[#e0a43a]">{tok}</span>)
+      out.push(<span key={k++} className="text-syntax-number">{tok}</span>)
     } else if (KEYWORDS.has(tok)) {
-      out.push(<span key={k++} className="text-[#eb6f84]">{tok}</span>)
+      out.push(<span key={k++} className="text-syntax-keyword">{tok}</span>)
     } else if (/^[A-Z][A-Za-z0-9_]*$/.test(tok)) {
-      out.push(<span key={k++} className="text-[#8cb4f8]">{tok}</span>)
+      out.push(<span key={k++} className="text-syntax-type">{tok}</span>)
     } else {
       out.push(<Fragment key={k++}>{tok}</Fragment>)
     }

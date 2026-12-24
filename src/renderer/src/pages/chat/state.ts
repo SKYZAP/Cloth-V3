@@ -8,3 +8,5 @@ export const specWaiting = new Set<string>()
 export function armSpecShip(sessionId: string): void {
   specWaiting.add(sessionId)
 }
+
+export const squadWaiting = new Map<string, { id: string; name: string }>()

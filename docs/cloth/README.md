@@ -27,7 +27,7 @@ Start with **architecture**: every other spec builds on it.
 | [chat](chat/README.md) | Sessions, one turn end to end, streaming, queue and nudges, summarising, attachments, titles, the chat list, header and composer |
 | [agent-runtime](agent-runtime/README.md) | Tool scope, the system prompt, building the agent, every built-in tool, folder tools, shells, background commands, hub tools |
 | [agents-and-subagents](agents-and-subagents/README.md) | Saved agents, the `task` tool, access levels, tiers, verifiers, headless runs |
-| [spec-to-ship](spec-to-ship/README.md) | The Spec → Ship workflow (stages, documents, worktrees, review) and OpenSpec mode |
+| [spec-to-ship](spec-to-ship/README.md) | The Build mode workflow (stages, documents, worktrees, review) and OpenSpec mode |
 | [code-intelligence](code-intelligence/README.md) | Language servers, ast-grep and rule checks, formatters and linters, coding rules |
 | [computer-use](computer-use/README.md) | Screen, mouse and keyboard control, consent, limits, the failsafe |
 | [images](images/README.md) | `generate_image`, image storage, the `cloth-image://` protocol |

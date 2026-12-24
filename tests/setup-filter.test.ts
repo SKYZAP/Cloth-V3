@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterOnOff, firstSentence, matches, nothingMatches, onOffCounts, serverMatches } from '../src/renderer/src/pages/chat/setupFilter'
+import { filterOnOff, firstSentence, loadedLabel, loadedTokens, matches, nothingMatches, onOffCounts, serverMatches } from '../src/renderer/src/pages/chat/setupFilter'
 import { openSetupSection, takeSetupSection, useSetupNav } from '../src/renderer/src/pages/chat/setupNav'
 
 interface Item {
@@ -84,5 +84,14 @@ describe('openSetupSection', () => {
     openSetupSection('knowledge')
     takeSetupSection(old)
     expect(useSetupNav.getState().pending?.section).toBe('knowledge')
+  })
+})
+
+describe('tools that open when needed', () => {
+  const tools = [{ tokens: 100 }, { tokens: 40, later: false }, { tokens: 900, later: true }]
+  it('are left out of the tokens and named apart in the count', () => {
+    expect(loadedTokens(tools)).toBe(140)
+    expect(loadedLabel(tools)).toBe('2 loaded, 1 when needed')
+    expect(loadedLabel(tools.slice(0, 2))).toBe('2 loaded')
   })
 })

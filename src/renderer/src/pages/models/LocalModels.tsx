@@ -1,225 +1,189 @@
-import { warned } from '@shared/failures'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { CloudArrowDown, Cpu, GearSix, Play, Stop } from '@phosphor-icons/react'
-import type { LemonadeModel, Runner, RunnerStatus, SystemUsage } from '@shared/types'
-import { lemonadeRole } from '@shared/lemonade'
+import { CaretLeft, CaretRight, DownloadSimple } from '@phosphor-icons/react'
+import { warned } from '@shared/failures'
+import { memoryRoom, type LocalChoice, type LocalPlan } from '@shared/local-plan'
 import { estimateLemonadeMemory, formatGiB } from '@shared/run-memory'
-import { api } from '@/lib/api'
-import { attempt, useApp } from '@/lib/store'
+import type { SystemUsage } from '@shared/types'
+import { plural } from '@shared/text'
+import { api, useAsync } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
 import { Button, Input, Spinner } from '@/components/ui'
-import { ProgressBar, active, live, progressKey, stopped, tokens, type Progress } from '../run/shared'
+import { ProgressBar, live, stopped } from '../run/shared'
 import { ModelsHeader, useUsage } from './ModelsHeader'
 import { LocalModelInspector, type LocalInspectorTarget } from './LocalModelInspector'
+import { LocalDetails } from './LocalDetails'
 import { LogDock } from './LogDock'
 import { ensureLemonade, isUp, useLemonade } from './lemonade'
 import { ensureLocal, useLocal } from './local'
+import { downloadChoice, installLemonade, switchLemonade } from './localActions'
+import { groupRows, isLive, localRows, rowLine, rowState, type LocalRow } from './localRows'
+import { runtimeNote, useLocalPlan } from './plan'
 import { useModelsUi } from './ui'
+import { HERE, gb } from './words'
 
-type Filter = 'all' | 'loaded' | 'disk'
+const SEARCH_FROM = 9
+const SUGGESTIONS = 3
 
-type Row =
-  | { key: string; kind: 'runner'; name: string; runner: Runner; status: RunnerStatus; dl: Progress | null; loaded: boolean; pinnedDownload: boolean }
-  | { key: string; kind: 'lemonade'; name: string; model: LemonadeModel; dl: Progress | null; loaded: boolean; pinnedDownload: boolean }
-
-const SEGMENT_COLORS = ['bg-crimson', 'bg-series-2', 'bg-series-3', 'bg-series-4', 'bg-series-5', 'bg-series-7']
-
-const pillBase = 'inline-flex items-center rounded-[5px] border px-1.5 py-px text-micro whitespace-nowrap'
-
-function RowStatus({ row }: { row: Row }) {
-  if (row.dl)
-    return <span className={clsx(pillBase, 'border-crimson-line bg-crimson-soft font-mono tabular-nums text-crimson-text')}>{row.dl.total ? `${Math.floor((row.dl.received / row.dl.total) * 100)}%` : '…'}</span>
-  if (row.kind === 'runner') {
-    const st = row.status
-    if (st.state === 'running' && st.lastTokensPerSecond !== undefined) return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 font-mono tabular-nums text-ok')}>{st.lastTokensPerSecond.toFixed(1)} tok/s</span>
-    if (st.state === 'running') return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 text-ok')}>Loaded</span>
-    if (st.state === 'starting') return <span className={clsx(pillBase, 'border-warn/35 bg-warn/10 text-warn')}>Loading…</span>
-    if (st.state === 'error') return <span className={clsx(pillBase, 'border-danger-line bg-danger-soft text-danger-hi')}>Error</span>
-    if (!row.runner.modelPath) return <span className={clsx(pillBase, 'border-crimson-line bg-crimson-soft font-medium text-crimson-text')}>{row.runner.builtin ? 'Download' : 'No file'}</span>
-    return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>On disk</span>
-  }
-  if (row.model.loaded) return <span className={clsx(pillBase, 'border-ok/30 bg-ok/10 text-ok')}>Loaded</span>
-  if (row.model.downloaded) return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>On disk</span>
-  return <span className={clsx(pillBase, 'border-line bg-card text-dim')}>{row.model.sizeGB ? `${row.model.sizeGB.toFixed(1)} GB` : 'Not downloaded'}</span>
-}
-
-function rowDot(row: Row): string {
-  if (row.dl) return 'bg-info'
-  if (row.kind === 'runner') {
-    const st = row.status.state
-    if (st === 'running') return 'bg-ok'
-    if (st === 'starting') return 'bg-warn animate-pulse motion-reduce:animate-none'
-    if (st === 'error') return 'bg-danger'
-    return row.runner.modelPath ? 'bg-line-strong' : 'bg-warn'
-  }
-  return row.model.loaded ? 'bg-ok' : row.model.downloaded ? 'bg-line-strong' : 'bg-transparent border border-line-strong'
-}
-
-function rowDetail(row: Row): string {
-  if (row.kind === 'runner') {
-    const r = row.runner
-    if (row.dl) return 'Downloading…'
-    return [r.source?.quant ?? 'GGUF', tokens(r.contextSize), r.mmprojPath || r.builtin ? 'Vision' : null].filter(Boolean).join(' · ')
-  }
-  const m = row.model
-  return [m.sizeGB ? `${m.sizeGB.toFixed(1)} GB` : null, ...m.labels.slice(0, 3)].filter(Boolean).join(' · ') || (m.checkpoint ?? '')
-}
-
-function rowType(row: Row): string {
-  if (row.kind === 'runner') return 'Ternary · 1-bit'
-  const m = row.model
-  const role = lemonadeRole(m)
-  const labels = m.labels.map((l) => l.toLowerCase())
-  const isNpu = /oga-npu|flm|ryzen/i.test(m.recipe ?? '') || labels.includes('npu')
-  if (role === 'image') return 'Image · GPU'
-  if (role === 'embedding') return 'Embedding'
-  if (role === 'reranking') return 'Reranker'
-  if (role === 'other') return m.recipe ? m.recipe : 'Other'
-  if (isNpu) return 'Chat · NPU'
-  if (labels.includes('vision') || m.mmproj) return 'Vision · GPU'
-  return 'Chat · GPU'
-}
-
-function MemoryBar({ usage }: { usage: SystemUsage | null }) {
+function MemoryCard({ usage }: { usage: SystemUsage | null }) {
   const hardware = useLocal((s) => s.hardware)
-  const lemStatus = useLemonade((s) => s.status)
-  const lemModels = useLemonade((s) => s.models)
-  const lemConfig = useLemonade((s) => s.config)
-
-  const gpu = usage?.gpu ?? (hardware?.gpus[0] ? { name: hardware.gpus[0].name, totalMiB: hardware.gpus[0].totalMiB, usedMiB: 0 } : null)
-  const capMiB = gpu?.totalMiB ?? usage?.ramTotalMiB ?? 0
-  const runnerParts = (usage?.loaded ?? [])
-    .filter((l) => !gpu || l.onGpu !== false)
-    .map((l) => ({ name: l.name, mib: l.aboutMiB, measured: !!l.measured }))
-  const lemParts = (lemStatus?.loadedModels ?? [])
-    .filter((l) => !gpu || !/npu|cpu/i.test(l.device ?? ''))
-    .map((l) => {
-      const m = lemModels.find((x) => x.id === l.model_name)
-      const mib = m ? estimateLemonadeMemory(m, l.recipe_options, lemConfig?.ctxSize).totalMiB : 0
-      return { name: l.model_name, mib, measured: false }
-    })
-    .filter((p) => p.mib > 0)
-  const parts = [...runnerParts, ...lemParts]
-  const allMeasured = parts.length > 0 && parts.every((p) => p.measured)
-  const usedMiB = parts.reduce((n, p) => n + p.mib, 0)
-  const freeMiB = Math.max(0, capMiB - usedMiB)
-  const overMiB = Math.max(0, usedMiB - capMiB)
-  const scaleMiB = Math.max(capMiB, usedMiB, 1)
-  const where = gpu ? gpu.name : 'system memory'
-
+  const status = useLemonade((s) => s.status)
+  const models = useLemonade((s) => s.models)
+  const config = useLemonade((s) => s.config)
+  const installing = useLemonade((s) => s.installProgress)
+  const openDialog = useModelsUi((s) => s.open)
+  const [busy, setBusy] = useState(false)
+  const room = hardware ? memoryRoom(hardware) : null
+  const onCard = !!room && room.gpuGB > 0 && !room.shared
+  const parts = [
+    ...(usage?.loaded ?? []).filter((l) => !onCard || l.onGpu !== false).map((l) => ({ name: l.name, mib: l.aboutMiB })),
+    ...(status?.loadedModels ?? [])
+      .filter((l) => !onCard || !/npu|cpu/i.test(l.device ?? ''))
+      .flatMap((l) => {
+        const m = models.find((x) => x.id === l.model_name)
+        const mib = m ? estimateLemonadeMemory(m, l.recipe_options, config?.ctxSize).totalMiB : 0
+        return mib ? [{ name: l.model_name, mib }] : []
+      })
+  ]
+  const byModels = parts.reduce((n, p) => n + p.mib, 0)
+  const total = onCard ? (hardware?.gpus[0]?.totalMiB ?? 0) : (usage?.ramTotalMiB ?? hardware?.ramMiB ?? 0)
+  const used = onCard ? byModels : Math.max(usage?.ramUsedMiB ?? 0, 0)
+  const free = Math.max(0, total - used)
+  const ofModels = Math.min(byModels, total)
+  const rest = Math.max(0, Math.min(total, used) - ofModels)
+  const uses = parts.map((p) => `${p.name} uses about ${formatGiB(p.mib)} GB`).join('. ')
+  const pct = (mib: number) => `${total ? (mib / total) * 100 : 0}%`
+  const up = isUp(status)
+  const word = !status ? 'Checking the model server…' : up ? 'Lemonade is running' : status.state === 'starting' ? 'Lemonade is starting' : status.installed ? 'Lemonade is off' : 'Lemonade is not installed'
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true)
+    await fn()
+    setBusy(false)
+  }
   return (
-    <div className="grid gap-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-ui">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-semibold tabular-nums text-fg">
-            {!capMiB ? 'Memory' : parts.length ? `${allMeasured ? '' : 'About '}${formatGiB(usedMiB)} of ${formatGiB(capMiB)} GB` : `${formatGiB(capMiB)} GB free`}
-          </span>
-          <span className="text-muted" translate="no">
-            {parts.length ? 'used on' : 'on'} {where}
-          </span>
-        </div>
-        {overMiB > 0 && <span className="text-caption font-medium tabular-nums text-warn">Over limit by {formatGiB(overMiB)} GB</span>}
-      </div>
-      <div
-        className="flex h-6 overflow-hidden rounded-[7px] border border-line bg-card"
-        role="img"
-        aria-label={parts.length ? `${where}: ${parts.map((p) => `${p.name} ${p.measured ? '' : 'about '}${formatGiB(p.mib)} GB`).join(', ')}; ${formatGiB(freeMiB)} GB free` : `${where}: nothing loaded, ${formatGiB(freeMiB)} GB free`}
-      >
-        {parts.map((p, i) => (
-          <span
-            key={p.name}
-            title={`${p.name}: ${p.measured ? '' : 'about '}${formatGiB(p.mib)} GB`}
-            className={clsx('flex min-w-0 items-center overflow-hidden whitespace-nowrap border-r-2 border-bg px-2 text-micro text-white last:border-r-0', SEGMENT_COLORS[i % SEGMENT_COLORS.length])}
-            style={{ width: `${(p.mib / scaleMiB) * 100}%` }}
-            translate="no"
-          >
-            <span className="truncate">
-              {p.name} · {formatGiB(p.mib)} GB
-            </span>
-          </span>
-        ))}
-        {(!parts.length || freeMiB > 0) && (
-          <span className="flex min-w-0 flex-1 items-center overflow-hidden whitespace-nowrap px-2 text-micro text-dim [background:repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.03)_6px_12px)]">
-            {parts.length ? `${formatGiB(freeMiB)} GB free` : 'Nothing loaded'}
-          </span>
+    <section aria-label="Memory and model server" className="grid gap-3 rounded-[12px] border border-line bg-panel px-5 py-4 mobile:px-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="min-w-[220px] flex-1 text-ui text-muted">
+          {total > 0 ? (
+            <>
+              <strong className="font-semibold text-fg">
+                {onCard ? 'About ' : ''}
+                {formatGiB(free)} GB free
+              </strong>{' '}
+              of {gb(total / 1024)}
+              {room?.machine ? ` on ${room.machine}` : ''}.{uses ? ` ${uses}.` : ' No model is loaded.'}
+            </>
+          ) : (
+            'Reading the memory…'
+          )}
+        </p>
+        <span className="flex items-center gap-2 text-ui text-muted">
+          <span aria-hidden="true" className={clsx('h-2 w-2 rounded-full', up ? 'bg-ok' : status?.state === 'error' ? 'bg-danger' : 'bg-line-strong')} />
+          {word}
+        </span>
+        {status && !up && status.state !== 'starting' && !installing && (
+          <Button size="sm" loading={busy} onClick={() => void run(() => (status.installed ? switchLemonade(true) : installLemonade()))}>
+            {status.installed ? 'Turn on' : 'Install'}
+          </Button>
         )}
+        <Button size="sm" variant="ghost" onClick={() => openDialog('pc')}>
+          Manage
+        </Button>
       </div>
-    </div>
+      {total > 0 && (
+        <div role="img" aria-label={`${formatGiB(free)} GB free of ${gb(total / 1024)}${uses ? `. ${uses}` : ''}`} className="flex h-2 overflow-hidden rounded-full bg-elev-2">
+          <span className="bg-dim" style={{ width: pct(rest) }} />
+          <span className="bg-ok" style={{ width: pct(ofModels) }} />
+        </div>
+      )}
+      {installing && <ProgressBar p={installing} label="Installing Lemonade Server" onCancel={() => void api.lemonade.cancelInstall()} />}
+      {status?.error && (
+        <p role="alert" className="break-words text-caption text-danger-hi">
+          Lemonade: {status.error}
+        </p>
+      )}
+    </section>
   )
 }
 
-function ServerStrip() {
+function ModelRows({ rows, selected, onPick }: { rows: LocalRow[]; selected: string | null; onPick(key: string): void }) {
+  return (
+    <ul className="divide-y divide-line">
+      {rows.map((r) => {
+        const on = r.key === selected
+        return (
+          <li key={r.key}>
+            <button
+              type="button"
+              aria-current={on ? 'true' : undefined}
+              onClick={() => onPick(r.key)}
+              className={clsx('flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:min-h-14', on ? 'bg-tint/[0.08]' : 'hover:bg-tint/[0.04]')}
+            >
+              <span aria-hidden="true" className={clsx('h-2 w-2 shrink-0 rounded-full', r.loaded ? 'bg-ok' : r.starting ? 'bg-warn' : r.dl ? 'bg-info' : r.error ? 'bg-danger' : 'bg-line-strong')} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium text-fg" translate="no" title={r.name}>
+                  {r.name}
+                </span>
+                <span className="block truncate text-caption text-dim">{rowLine(r)}</span>
+              </span>
+              <span className={clsx('shrink-0 text-caption tabular-nums', r.loaded ? 'text-ok' : r.error ? 'text-danger-hi' : 'text-muted')}>{rowState(r)}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function FitsCard({ plan }: { plan: LocalPlan | null }) {
   const openDialog = useModelsUi((s) => s.open)
+  const select = useModelsUi((s) => s.select)
+  const engines = useLocal((s) => s.engines)
+  const progress = useLocal((s) => s.progress)
+  const pulls = useLemonade((s) => s.pulls)
   const status = useLemonade((s) => s.status)
   const [busy, setBusy] = useState<string | null>(null)
-  const up = isUp(status)
-
-  const lem = async (key: 'install' | 'start' | 'stop') => {
-    setBusy(key)
-    await attempt(() => (key === 'install' ? api.lemonade.install() : key === 'start' ? api.lemonade.start() : api.lemonade.stop()))
-    await useLemonade.getState().refresh()
-    await useLocal.getState().load().catch(warned('loading local models'))
-    await useApp.getState().loadProviders().catch(warned('loading the providers'))
+  const downloading = (c: LocalChoice) => (c.source === 'runner' ? progress[`model:${c.id}`]?.state === 'downloading' : pulls[c.id]?.state === 'downloading')
+  const offers = (plan?.choices ?? []).filter((c) => !c.installed && !downloading(c) && (c.source !== 'hub' || status?.installed || isUp(status))).slice(0, SUGGESTIONS)
+  if (!plan) return null
+  const start = async (c: LocalChoice) => {
+    setBusy(c.key)
+    const started = await downloadChoice(c)
     setBusy(null)
+    if (started) select(c.source === 'runner' ? `r:${c.id}` : `l:${started.ref.modelId}`)
   }
-
-  const chip = 'inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-line bg-card px-2.5 text-caption text-muted'
-  const lemState =
-    status === null
-      ? 'Checking…'
-      : status.state === 'external'
-        ? 'Running (external)'
-        : status.state === 'running'
-          ? 'Running'
-          : status.state === 'starting'
-            ? 'Starting…'
-            : status.state === 'error'
-              ? 'Error'
-              : status.installed
-                ? 'Stopped'
-                : 'Not installed'
-
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className={chip}>
-        <span
-          aria-hidden="true"
-          className={clsx(
-            'h-[7px] w-[7px] rounded-full',
-            up ? 'bg-ok' : status?.state === 'starting' ? 'bg-warn animate-pulse motion-reduce:animate-none' : status?.state === 'error' ? 'bg-danger' : 'bg-line-strong'
-          )}
-        />
-        <span className="font-medium text-fg">Lemonade Server</span>
-        {status?.version && (
-          <span className="font-mono text-dim" translate="no">
-            {status.version}
-          </span>
-        )}
-        <span className="text-dim">· {lemState}</span>
-      </span>
-      {status && !up && !status.installed && (
-        <Button size="sm" variant="primary" icon={<CloudArrowDown size={13} aria-hidden="true" />} loading={busy === 'install'} onClick={() => void lem('install')}>
-          Install Lemonade
+    <section aria-label={`Fits ${HERE}`} className="rounded-[12px] border border-line bg-panel">
+      <div className="flex items-center gap-2 px-4 py-3">
+        <h2 className="flex-1 text-ui font-semibold text-fg">Fits {HERE}</h2>
+        <Button size="sm" variant="ghost" onClick={() => openDialog('addLocal')}>
+          See all
         </Button>
+      </div>
+      {offers.length ? (
+        <ul className="divide-y divide-line border-t border-line">
+          {offers.map((c) => (
+            <li key={c.key} className="flex items-center gap-3 px-4 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium text-fg" translate="no" title={c.name}>
+                  {c.name}
+                </span>
+                <span className="block text-caption text-dim">
+                  {[`Uses about ${gb(c.needGB)} of memory`, c.vision && 'reads images', c.place === 'ram' && 'slow: runs outside the graphics card'].filter(Boolean).join(', ')}. {runtimeNote(engines, c)}
+                </span>
+              </span>
+              <Button size="sm" aria-label={`Download ${c.name}, ${gb(c.downloadGB ?? 0)}`} icon={<DownloadSimple size={13} />} loading={busy === c.key} onClick={() => void start(c)}>
+                {gb(c.downloadGB ?? 0)}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="border-t border-line px-4 py-3 text-caption text-dim">{isUp(status) ? 'Nothing new to suggest. See all models to search for more.' : 'Turn on Lemonade to see more models.'}</p>
       )}
-      {status?.installed && !up && status.state !== 'starting' && (
-        <Button size="sm" variant="outline" icon={<Play size={13} aria-hidden="true" />} loading={busy === 'start'} onClick={() => void lem('start')}>
-          Start
-        </Button>
-      )}
-      {up && (
-        <Button size="sm" variant="ghost" icon={<Stop size={13} aria-hidden="true" />} loading={busy === 'stop'} onClick={() => void lem('stop')}>
-          {status?.managed ? 'Stop' : 'Disconnect'}
-        </Button>
-      )}
-      <Button size="sm" variant="ghost" icon={<GearSix size={13} aria-hidden="true" />} onClick={() => openDialog('engine')}>
-        Settings
-      </Button>
-    </div>
+    </section>
   )
 }
-
-const wide = () => window.matchMedia('(min-width: 1100px)').matches
 
 export function LocalPage() {
   const usage = useUsage(5000)
@@ -229,267 +193,141 @@ export function LocalPage() {
   const lemStatus = useLemonade((s) => s.status)
   const lemModels = useLemonade((s) => s.models)
   const pulls = useLemonade((s) => s.pulls)
-  const installProgress = useLemonade((s) => s.installProgress)
   const selectedKey = useModelsUi((s) => s.selected)
   const select = useModelsUi((s) => s.select)
   const openDialog = useModelsUi((s) => s.open)
-  const [filter, setFilter] = useState<Filter>('all')
+  const plan = useLocalPlan()
+  const { data: featured } = useAsync(() => api.runs.featured(), [], 'models:featured')
+  const { data: moved, setData: setMoved } = useAsync(() => api.runs.migratedNotice(), [isUp(lemStatus), lemModels.length])
   const [query, setQuery] = useState('')
-  const [migrated, setMigrated] = useState<{ runnerName: string; lemonadeName: string }[]>([])
-  const inspectorRef = useRef<HTMLDivElement>(null)
-  const up = isUp(lemStatus)
+  const [unfolded, setUnfolded] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
+  const [logOpen, setLogOpen] = useState(false)
+  const details = useRef<HTMLDivElement>(null)
+  useSyncEffect(() => {
+    ensureLocal()
+    ensureLemonade()
+  }, [])
 
-  useEffect(ensureLocal, [])
-  useEffect(ensureLemonade, [])
-
-  useEffect(() => {
-    void api.runs.migratedNotice().then(setMigrated, () => undefined)
-  }, [up, lemModels.length])
-
-  const dismissMigration = () => {
-    setMigrated([])
-    void api.runs.dismissMigratedNotice()
-  }
-
-  const rows = useMemo<Row[]>(() => {
-    const out: Row[] = []
-    for (const r of runners ?? []) {
-      const status = statuses[r.id] ?? stopped(r.id)
-      const dl = active(progress[progressKey('model', r.id)])
-      out.push({
-        key: `r:${r.id}`,
-        kind: 'runner',
-        name: r.name,
-        runner: r,
-        status,
-        dl,
-        loaded: live(status),
-        pinnedDownload: !!r.builtin && !r.modelPath && !dl
-      })
-    }
-    for (const m of lemModels) {
-      const dl = active(pulls[m.id])
-      if (!m.downloaded && !m.loaded && !dl && pulls[m.id]?.state !== 'error') continue
-      out.push({ key: `l:${m.id}`, kind: 'lemonade', name: m.id, model: m, dl, loaded: m.loaded, pinnedDownload: false })
-    }
-    return out
-  }, [runners, statuses, progress, lemModels, pulls])
-
-  const q = query.trim().toLowerCase()
-  const matches = (r: Row) =>
-    !q ||
-    (r.kind === 'runner'
-      ? `${r.name} ${r.runner.source?.repo ?? ''} ${r.runner.source?.quant ?? ''} ternary prism`
-      : `${r.name} ${r.model.checkpoint ?? ''} ${r.model.recipe ?? ''} ${r.model.labels.join(' ')} ${rowType(r)}`
-    )
-      .toLowerCase()
-      .includes(q)
-
-  const loadedRows = rows.filter((r) => r.loaded && matches(r))
-  const diskRows = rows.filter((r) => !r.loaded && !r.pinnedDownload && matches(r))
-  const pinnedRows = rows.filter((r) => !r.loaded && r.pinnedDownload && matches(r))
-  const groups: { title: string; rows: Row[] }[] = [
-    ...(filter !== 'disk' ? [{ title: 'Loaded', rows: loadedRows }] : []),
-    ...(filter !== 'loaded' ? [{ title: 'On this PC', rows: diskRows }] : []),
-    ...(filter !== 'loaded' ? [{ title: 'Pinned · PrismML Ternary', rows: pinnedRows }] : [])
-  ].filter((g) => g.rows.length > 0)
-  const visible = groups.flatMap((g) => g.rows)
-
-  const selected = rows.find((r) => r.key === selectedKey) ?? visible[0] ?? rows[0] ?? null
-  const selectedRunner = selected?.kind === 'runner' ? selected.runner : null
-  const activePrismRunner = (runners ?? []).find((r) => live(statuses[r.id] ?? stopped(r.id))) ?? null
-  const logRunner = selectedRunner ?? activePrismRunner
+  const rows = useMemo(() => localRows({ runners: runners ?? [], statuses, progress, models: lemModels, pulls, usage, featured: featured ?? [] }), [runners, statuses, progress, lemModels, pulls, usage, featured])
+  const { ready, other } = useMemo(() => groupRows(rows), [rows])
+  const words = query.trim().toLowerCase()
+  const matching = (list: LocalRow[]) => (words ? list.filter((r) => `${r.name} ${rowLine(r)}`.toLowerCase().includes(words)) : list)
+  const shown = matching(ready)
+  const others = matching(other)
+  const selected = rows.find((r) => r.key === selectedKey) ?? shown[0] ?? ready[0] ?? other[0] ?? null
+  const openOther = unfolded || !!words || (!!selected && other.includes(selected))
 
   const pick = (key: string) => {
     select(key)
-    if (!wide()) requestAnimationFrame(() => inspectorRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+    setAdvanced(false)
+    if (!window.matchMedia('(min-width: 1000px)').matches) requestAnimationFrame(() => details.current?.scrollIntoView({ block: 'start' }))
   }
-
-  const counts = { all: loadedRows.length + diskRows.length + pinnedRows.length, loaded: loadedRows.length, disk: diskRows.length + pinnedRows.length }
-  const filters: { id: Filter; label: string }[] = [
-    { id: 'all', label: `All ${counts.all}` },
-    { id: 'loaded', label: `Loaded ${counts.loaded}` },
-    { id: 'disk', label: `On disk ${counts.disk}` }
-  ]
-
-  const inspectorTarget: LocalInspectorTarget | null = selected
-    ? selected.kind === 'lemonade'
-      ? { kind: 'lemonade', model: selected.model }
-      : { kind: 'prism', runner: selected.runner, status: selected.status, download: selected.dl }
-    : null
+  const target: LocalInspectorTarget | null = !selected ? null : selected.kind === 'lemonade' ? { kind: 'lemonade', model: selected.model } : { kind: 'prism', runner: selected.runner, status: selected.status, download: selected.dl }
+  const running = (runners ?? []).find((r) => live(statuses[r.id] ?? stopped(r.id))) ?? null
+  const logRunner = selected?.kind === 'runner' ? selected.runner : running
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ModelsHeader />
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 mobile:px-3 mobile:py-3">
-        <div className="mx-auto flex max-w-[1680px] flex-col gap-3 min-[1100px]:h-full min-[1100px]:min-h-[640px]">
-          <section aria-label="Memory and local server" className="grid gap-3 rounded-[12px] border border-line bg-panel px-4 py-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-[240px] flex-1">
-                <MemoryBar usage={usage} />
-              </div>
-              <ServerStrip />
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-3">
+        <div className="grid gap-4">
+          <MemoryCard usage={usage} />
+          {!!moved?.length && (
+            <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line bg-panel px-4 py-2.5 text-ui text-muted">
+              <span className="min-w-0 flex-1">{moved.length === 1 ? `${moved[0].runnerName} now runs in Lemonade.` : `${plural(moved.length, 'model')} now run in Lemonade.`} No files were copied.</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setMoved([])
+                  void api.runs.dismissMigratedNotice().catch(warned('closing the notice'))
+                }}
+              >
+                Dismiss
+              </Button>
             </div>
-            {installProgress && <ProgressBar p={installProgress} label="Installing Lemonade Server" onCancel={() => void api.lemonade.cancelInstall()} />}
-            {lemStatus?.error && (
-              <p role="alert" className="rounded-[8px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
-                Lemonade: {lemStatus.error}
-              </p>
-            )}
-            {migrated.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-line bg-card px-3 py-1.5 text-caption text-muted">
-                <span>
-                  <strong className="font-medium text-fg">Upgraded to unified Local Models:</strong>{' '}
-                  {migrated.length === 1
-                    ? `${migrated[0].runnerName} was auto-registered into Lemonade in place (no files copied).`
-                    : `${migrated.length} existing GGUF models (${migrated.map((m) => m.runnerName).join(', ')}) were auto-registered into Lemonade in place.`}
-                </span>
-                <Button size="sm" variant="ghost" onClick={dismissMigration}>
-                  Dismiss
-                </Button>
-              </div>
-            )}
-          </section>
-
-          <div className="grid gap-3 min-[1100px]:min-h-0 min-[1100px]:flex-1 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(420px,480px)]">
-            <section aria-label="Local models" className="flex min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-panel min-[1100px]:min-h-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
-                <div className="inline-flex max-w-full flex-wrap rounded-[8px] border border-line bg-card p-0.5" role="group" aria-label="Show">
-                  {filters.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      aria-pressed={filter === f.id}
-                      onClick={() => setFilter(f.id)}
-                      className={clsx(
-                        'h-7 whitespace-nowrap rounded-[6px] px-2.5 text-caption font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                        filter === f.id ? 'bg-elev-2 text-fg' : 'text-muted hover:text-fg'
-                      )}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+          )}
+          <div className="grid items-start gap-4 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
+            <div className="grid min-w-0 gap-4">
+              <section aria-label="Local models" className="overflow-hidden rounded-[12px] border border-line bg-panel">
+                <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <h2 className="flex-1 text-ui font-semibold text-fg">
+                    Ready to use <span className="ml-1 font-normal tabular-nums text-dim">{ready.length}</span>
+                  </h2>
+                  {rows.length >= SEARCH_FROM && <Input type="search" aria-label="Search models" placeholder="Search" className="h-7 w-[180px]" value={query} onChange={(e) => setQuery(e.target.value)} />}
                 </div>
-                <Input
-                  type="search"
-                  name="local-filter"
-                  aria-label="Filter models"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="h-7 w-full min-w-[180px] flex-1 basis-[180px] min-[700px]:max-w-[240px]"
-                  placeholder="Filter by name or capability…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                {runners === null ? (
-                  <div className="flex items-center justify-center gap-2 py-10 text-caption text-dim">
-                    <Spinner size={14} /> Loading local models…
-                  </div>
-                ) : visible.length === 0 ? (
-                  <div className="grid justify-items-center gap-3 px-6 py-10 text-center">
-                    <p className="max-w-[44ch] text-ui text-muted">
-                      {q
-                        ? 'No models match that filter.'
-                        : filter === 'loaded'
-                          ? 'Nothing is loaded. Select a model and click Load.'
-                          : 'No local models yet. Add a Featured model, browse Lemonade’s catalog, or search Hugging Face GGUFs.'}
+                <div className="border-t border-line">
+                  {runners === null || (lemStatus === null && !shown.length) ? (
+                    <p role="status" className="flex items-center justify-center gap-2 py-8 text-caption text-dim">
+                      <Spinner size={14} /> Finding your models…
                     </p>
-                    {!q && filter !== 'loaded' && (
+                  ) : shown.length ? (
+                    <ModelRows rows={shown} selected={selected?.key ?? null} onPick={pick} />
+                  ) : words ? (
+                    <p className="px-4 py-8 text-center text-ui text-dim">No models match.</p>
+                  ) : (
+                    <div className="grid justify-items-center gap-3 px-6 py-8 text-center">
+                      <p className="text-ui text-muted">There are no models on {HERE} yet.</p>
                       <div className="flex flex-wrap justify-center gap-2">
                         <Button size="sm" variant="primary" onClick={() => openDialog('addLocal')}>
-                          Add local model
+                          Find a model
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => openDialog('addLocal', { fromDisk: true })}>
-                          Import from disk
+                        <Button size="sm" onClick={() => openDialog('addLocal', { fromDisk: true })}>
+                          Use a file I have
                         </Button>
                       </div>
-                    )}
-                  </div>
-                ) : (
-                  <table className="w-full border-collapse text-ui">
-                    <thead className="sticky top-0 z-[1] bg-panel">
-                      <tr className="border-b border-line text-left text-caption text-dim">
-                        <th scope="col" className="px-3 py-2 font-medium">
-                          Model
-                        </th>
-                        <th scope="col" className="px-3 py-2 font-medium max-[700px]:hidden">
-                          Type
-                        </th>
-                        <th scope="col" className="w-[1%] px-3 py-2 text-right font-medium">
-                          Status
-                        </th>
-                      </tr>
-                    </thead>
-                    {groups.map((g) => (
-                      <tbody key={g.title}>
-                        <tr>
-                          <th scope="colgroup" colSpan={3} className="border-b border-line bg-card px-3 py-1.5 text-left text-caption font-medium text-dim">
-                            {g.title}
-                          </th>
-                        </tr>
-                        {g.rows.map((row) => {
-                          const isSel = selected?.key === row.key
-                          return (
-                            <tr
-                              key={row.key}
-                              onClick={() => pick(row.key)}
-                              className={clsx('cursor-default border-b border-line last:border-b-0', isSel ? 'bg-elev-2 [&>td:first-child]:shadow-[inset_2px_0_0_var(--color-crimson)]' : 'hover:bg-elev')}
-                            >
-                              <td className="min-w-0 px-3 py-2">
-                                <button
-                                  type="button"
-                                  aria-current={isSel ? 'true' : undefined}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    pick(row.key)
-                                  }}
-                                  className="grid w-full min-w-0 gap-0.5 rounded-[6px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
-                                >
-                                  <span className="flex min-w-0 items-center gap-2">
-                                    <span aria-hidden="true" className={clsx('h-[7px] w-[7px] shrink-0 rounded-full', rowDot(row))} />
-                                    <span className={clsx('min-w-0 truncate font-semibold text-fg', row.kind === 'lemonade' && 'font-mono text-caption')} translate="no">
-                                      {row.name}
-                                    </span>
-                                  </span>
-                                  <span className="truncate pl-[15px] text-caption text-dim">{rowDetail(row)}</span>
-                                </button>
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-2 text-caption text-muted max-[700px]:hidden">{rowType(row)}</td>
-                              <td className="px-3 py-2 text-right">
-                                <RowStatus row={row} />
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    ))}
-                  </table>
-                )}
-              </div>
-            </section>
-
-            <div ref={inspectorRef} className="flex min-w-0 scroll-mt-3 flex-col min-[1100px]:min-h-0">
-              {inspectorTarget ? (
-                <LocalModelInspector key={selected!.key} target={inspectorTarget} usage={usage} />
-              ) : (
-                <div className="grid flex-1 place-content-center justify-items-center gap-2 rounded-[12px] border border-line bg-panel p-8 text-center">
-                  <Cpu size={22} className="text-dim" aria-hidden="true" />
-                  <p className="max-w-[36ch] text-ui text-muted">Select a model to view and adjust its settings.</p>
+                    </div>
+                  )}
                 </div>
+                {others.length > 0 && (
+                  <div className="border-t border-line">
+                    <button
+                      type="button"
+                      aria-expanded={openOther}
+                      onClick={() => setUnfolded(!openOther)}
+                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-ui text-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:min-h-11"
+                    >
+                      <CaretRight size={12} aria-hidden="true" className={clsx('transition-transform motion-reduce:transition-none', openOther && 'rotate-90')} />
+                      {plural(others.length, 'model')} Cloth can’t chat with
+                    </button>
+                    {openOther && <ModelRows rows={others} selected={selected?.key ?? null} onPick={pick} />}
+                  </div>
+                )}
+              </section>
+              <FitsCard plan={plan} />
+            </div>
+            <div ref={details} className="min-w-0 scroll-mt-3">
+              {selected && target && advanced ? (
+                <div className="grid gap-2">
+                  <Button size="sm" variant="ghost" className="justify-self-start" icon={<CaretLeft size={13} />} onClick={() => setAdvanced(false)}>
+                    Back
+                  </Button>
+                  <LocalModelInspector key={selected.key} target={target} usage={usage} />
+                </div>
+              ) : (
+                selected && (
+                  <LocalDetails
+                    key={selected.key}
+                    row={selected}
+                    featured={selected.kind === 'runner' ? (featured?.find((f) => f.id === selected.runner.builtin) ?? null) : null}
+                    room={plan?.room ?? null}
+                    onAdvanced={() => setAdvanced(true)}
+                    logOpen={logOpen}
+                    onLog={() => setLogOpen(!logOpen)}
+                  />
+                )
               )}
             </div>
           </div>
-
-          <LogDock
-            runner={logRunner ? { id: logRunner.id, name: logRunner.name } : null}
-            prefer={selected?.kind === 'runner' ? 'runner' : 'lemonade'}
-            lemonade={!!lemStatus?.installed || up || !logRunner}
-            lemonadeExternal={lemStatus?.state === 'external'}
-          />
+          {logOpen && (
+            <LogDock
+              runner={logRunner ? { id: logRunner.id, name: logRunner.name } : null}
+              prefer={selected?.kind === 'runner' && isLive(selected) ? 'runner' : 'lemonade'}
+              lemonade={isUp(lemStatus) || !!lemStatus?.installed}
+              lemonadeExternal={lemStatus?.state === 'external'}
+            />
+          )}
         </div>
       </div>
     </div>

@@ -1,29 +1,25 @@
-import { warned } from '@shared/failures'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import clsx from 'clsx'
-import { ArrowLeft, ArrowSquareOut, Brain, CloudArrowDown, DownloadSimple, FolderOpen, Heart, Lock, MagnifyingGlass, Monitor, Play, Sparkle, UploadSimple } from '@phosphor-icons/react'
-import type { EnginesState, FeaturedLocalModel, Hardware, HubFileGroup, HubFiles, HubFit, HubModel, LocalModelFile, Runner } from '@shared/types'
+import { ArrowLeft, ArrowSquareOut, Brain, CloudArrowDown, DownloadSimple, FolderOpen, Heart, Lock, MagnifyingGlass, Monitor, Play, UploadSimple } from '@phosphor-icons/react'
+import type { EnginesState, Hardware, HubFileGroup, HubFiles, HubFit, HubModel, LocalModelFile, Runner } from '@shared/types'
 import { diffusionKit, IMAGE_MODEL_HINT } from '@shared/diffusion'
 import { isPrismTernaryRef } from '@shared/lemonade'
+import type { LocalChoice } from '@shared/local-plan'
+import { plural } from '@shared/text'
 import { api } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
 import { Button, Input, Modal, Segmented, Spinner } from '@/components/ui'
 import { FitPill, GB, MiB, active, compact, fileSize, message, paramCount, progressKey, tokens, useNarrow } from './shared'
 import { ensureLemonade, isUp, useLemonade } from '../models/lemonade'
 import { useLocal } from '../models/local'
+import { downloadChoice, installLemonade, switchLemonade } from '../models/localActions'
+import { runtimeNote, useLocalPlan } from '../models/plan'
+import { HERE, Here, gb } from '../models/words'
 import { LemonadeCatalogDetail, LemonadeCatalogList, LemonadePullForm } from '../models/LemonadeCatalog'
 
 type Source = 'featured' | 'catalog' | 'hub'
-
-function sizeFit(gb: number | undefined, hw: Hardware | null): HubFit | null {
-  if (!gb || !hw) return null
-  const need = gb * 1.15
-  const vram = (hw.gpus[0]?.totalMiB ?? 0) / 1024
-  if (vram && need <= vram) return 'gpu'
-  if (hw.gpus[0]?.vendor === 'apple') return 'too-big'
-  return need <= vram + (hw.ramMiB / 1024) * 0.6 ? 'ram' : 'too-big'
-}
 
 function FitSummary({ group, groups, hardware }: { group: HubFileGroup; groups: HubFileGroup[]; hardware: Hardware | null }) {
   const gpu = hardware?.gpus[0]
@@ -36,7 +32,7 @@ function FitSummary({ group, groups, hardware }: { group: HubFileGroup; groups: 
       ? `${group.quant} fits on ${yourGpu}, with room for a 32K context.`
       : group.fit === 'ram'
         ? `${group.quant} doesn’t fit on ${yourGpu}: part of it runs from system memory, which is slower.${alt}`
-        : `${group.quant} is too big for ${gpu ? yourGpu : 'this PC'}: it needs about ${group.needGB} GB.${alt || ' Try a smaller model.'}`
+        : `${group.quant} is too big for ${gpu ? yourGpu : HERE}: it needs about ${group.needGB} GB.${alt || ' Try a smaller model.'}`
   return (
     <p role="status" className={clsx('mb-3 rounded-[10px] border px-3 py-2 text-ui', tone[group.fit])}>
       {text}
@@ -55,25 +51,23 @@ function LemonadeSetupPrompt({ compact: isCompact = false }: { compact?: boolean
   const [busy, setBusy] = useState<'install' | 'start' | null>(null)
   const run = async (kind: 'install' | 'start') => {
     setBusy(kind)
-    await attempt(() => (kind === 'install' ? api.lemonade.install() : api.lemonade.start()))
-    await useLemonade.getState().refresh()
-    await useApp.getState().loadProviders().catch(warned('loading the providers'))
+    await (kind === 'install' ? installLemonade() : switchLemonade(true))
     setBusy(null)
   }
   const installed = !!status?.installed
   return (
     <div className={clsx('flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-card', isCompact ? 'px-3 py-2' : 'p-4')}>
       <div className="min-w-0 flex-1">
-        <div className="text-ui font-medium text-fg">{installed ? 'Lemonade Server is stopped' : 'Install Lemonade Server'}</div>
+        <div className="text-ui font-medium text-fg">{installed ? 'Lemonade Server is off' : 'Install Lemonade Server'}</div>
         <p className="mt-0.5 text-caption text-dim">
           {installed
-            ? 'Start Lemonade to browse its catalog and download Hugging Face or local GGUF models into it.'
-            : 'Cloth uses Lemonade Server to run local chat, vision, embedding, and image models on your GPU, NPU, or CPU.'}
+            ? 'Turn it on to see its catalog and download models into it.'
+            : `Cloth uses it to run models on ${HERE}. You see the size before it downloads.`}
         </p>
       </div>
       {installed ? (
         <Button size="sm" variant="primary" icon={<Play size={13} />} loading={busy === 'start'} onClick={() => void run('start')}>
-          Start Lemonade
+          Turn on
         </Button>
       ) : (
         <Button size="sm" variant="primary" icon={<CloudArrowDown size={13} />} loading={busy === 'install'} onClick={() => void run('install')}>
@@ -105,7 +99,7 @@ export function AddModelModal({
 }) {
   const narrow = useNarrow()
   const [disk, setDisk] = useState(fromDisk)
-  useEffect(() => {
+  useSyncEffect(() => {
     if (open) setDisk(fromDisk)
   }, [open, fromDisk])
   const [query, setQuery] = useState('')
@@ -120,7 +114,7 @@ export function AddModelModal({
   const lemonadeUp = useLemonade((s) => isUp(s.status))
   const seq = useRef(0)
 
-  useEffect(() => {
+  useSyncEffect(() => {
     if (!open || source !== 'hub') return
     const n = ++seq.current
     setSearching(true)
@@ -144,16 +138,16 @@ export function AddModelModal({
     return () => clearTimeout(t)
   }, [query, open, source])
 
-  useEffect(() => {
+  useSyncEffect(() => {
     if (open) return
     setPicked(null)
     setLemPicked(null)
     setLemCustom(false)
   }, [open])
-  useEffect(() => {
+  useSyncEffect(() => {
     if (open) ensureLemonade()
   }, [open])
-  useEffect(() => {
+  useSyncEffect(() => {
     if (open && lemonadeUp) void useLemonade.getState().loadModels()
   }, [open, lemonadeUp])
 
@@ -250,7 +244,7 @@ export function AddModelModal({
   )
 
   return (
-    <Modal open={open} onClose={onClose} title="Add local model" width={Math.min(1240, Math.round(window.innerWidth * 0.86))}>
+    <Modal open={open} onClose={onClose} title={`Run a model on ${HERE}`} width={Math.min(1240, Math.round(window.innerWidth * 0.86))}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Segmented
@@ -260,7 +254,7 @@ export function AddModelModal({
               setDisk(false)
             }}
             items={[
-              { value: 'featured', label: 'Featured' },
+              { value: 'featured', label: 'Suggested' },
               { value: 'catalog', label: 'Lemonade catalog' },
               { value: 'hub', label: 'Hugging Face' }
             ]}
@@ -289,7 +283,7 @@ export function AddModelModal({
           {hardware && (
             <span className="ml-auto flex min-w-0 items-center gap-1.5 text-caption text-muted">
               <Monitor size={14} className="shrink-0 text-dim" aria-hidden="true" />
-              <span className="truncate">This PC: {hardwareLine(hardware)}</span>
+              <span className="truncate">{Here}: {hardwareLine(hardware)}</span>
             </span>
           )}
         </div>
@@ -300,7 +294,7 @@ export function AddModelModal({
           </div>
         ) : isFeatured ? (
           <div className="h-[min(700px,66vh)] min-h-0 overflow-y-auto overscroll-contain pr-1">
-            <FeaturedPane hardware={hardware} runners={runners} onAdded={onAdded} onLemonadeAdded={onLemonadeAdded} />
+            <SuggestedPane runners={runners} onAdded={onAdded} onLemonadeAdded={onLemonadeAdded} />
           </div>
         ) : isCatalog && !lemonadeUp ? (
           <div className="grid h-[min(420px,54vh)] place-content-center px-4">
@@ -337,7 +331,7 @@ export function AddModelModal({
               ) : picked ? (
                 <ModelDetail key={picked.id} model={picked} hardware={hardware} onAdded={onAdded} onLemonadeAdded={onLemonadeAdded} />
               ) : (
-                <p className="m-auto max-w-[280px] text-center text-ui text-dim">Choose a Hugging Face GGUF to check how each size fits this PC and download it into Lemonade.</p>
+                <p className="m-auto max-w-[280px] text-center text-ui text-dim">Choose a Hugging Face GGUF to check how each size fits {HERE} and download it.</p>
               )}
             </div>
           </div>
@@ -347,241 +341,80 @@ export function AddModelModal({
   )
 }
 
-function FeaturedPane({
-  hardware,
-  runners,
-  onAdded,
-  onLemonadeAdded
-}: {
-  hardware: Hardware | null
-  runners: Runner[]
-  onAdded(r: Runner): void
-  onLemonadeAdded?(name: string): void
-}) {
-  const [featured, setFeatured] = useState<FeaturedLocalModel[]>([])
-  const [busyId, setBusyId] = useState<string | null>(null)
+function SuggestedPane({ runners, onAdded, onLemonadeAdded }: { runners: Runner[]; onAdded(r: Runner): void; onLemonadeAdded?(name: string): void }) {
+  const plan = useLocalPlan()
+  const setPage = useApp((s) => s.setPage)
+  const engines = useLocal((s) => s.engines)
   const progress = useLocal((s) => s.progress)
-  const lemStatus = useLemonade((s) => s.status)
-  const lemModels = useLemonade((s) => s.models)
   const pulls = useLemonade((s) => s.pulls)
-  const lemonadeUp = isUp(lemStatus)
-  const lemonadeReady = lemonadeUp || !!lemStatus?.installed
-
-  useEffect(() => {
-    void api.runs.featured().then(setFeatured, () => undefined)
-  }, [])
-
-  const prismModels = featured.filter((f) => f.backend === 'prism')
-  const lemonadeFeatured = featured.filter((f) => f.backend === 'lemonade')
-  const suggested = lemModels.filter((m) => m.suggested && !m.downloaded && !m.loaded).slice(0, 6)
-
-  const startPrismDownload = async (item: FeaturedLocalModel) => {
-    const runner = runners.find((r) => r.builtin === item.id)
-    if (!runner) {
-      useApp.getState().toast(`Couldn't find ${item.name} preset`, 'error')
-      return
-    }
-    if (runner.modelPath) {
-      onAdded(runner)
-      return
-    }
-    setBusyId(item.id)
-    void api.runs
-      .downloadModel(runner.id)
-      .then((updated) => {
-        useLocal.getState().replace(updated)
-        useApp.getState().toast(`${updated.name} downloaded and ready`, 'ok')
-      })
-      .catch((err) => {
-        if (!/cancel|abort/i.test(message(err))) useApp.getState().toast(message(err), 'error')
-      })
-    useApp.getState().toast(`Downloading ${item.name}…`, 'ok')
-    setBusyId(null)
-    onAdded(runner)
-  }
-
-  const startLemonadeFeatured = async (item: FeaturedLocalModel) => {
-    setBusyId(item.id)
-    const name = await attempt(() =>
-      api.lemonade.addHubModel({
-        repo: item.repo,
-        quant: item.quant,
-        file: item.modelFile,
-        projector: item.mmprojFile,
-        name: item.name,
-        reasoning: true,
-        recipeOptions: {
-          ctx_size: item.contextSize,
-          ...(item.llamacppArgs ? { llamacpp_args: item.llamacppArgs } : {})
-        }
-      })
+  const status = useLemonade((s) => s.status)
+  const [busy, setBusy] = useState<string | null>(null)
+  const lemonadeReady = isUp(status) || !!status?.installed
+  if (!plan)
+    return (
+      <p role="status" className="flex items-center justify-center gap-2 py-12 text-ui text-dim">
+        <Spinner size={14} /> Checking what fits {HERE}…
+      </p>
     )
-    setBusyId(null)
-    if (name) {
-      useApp.getState().toast(`Downloading ${item.name} into Lemonade`, 'ok')
-      onLemonadeAdded?.(name)
-    }
+  const offers = plan.choices.filter((c) => !c.installed)
+  const open = (c: LocalChoice, ref: string) => {
+    const runner = c.source === 'runner' ? runners.find((r) => r.id === c.id) : null
+    if (runner) onAdded(runner)
+    else onLemonadeAdded?.(ref)
   }
-
-  const startSuggested = (id: string) => {
-    void attempt(() => api.lemonade.pull({ modelName: id })).then(() => useLemonade.getState().loadModels())
-    useApp.getState().toast(`Downloading ${id}`, 'ok')
-    onLemonadeAdded?.(id)
+  const start = async (c: LocalChoice) => {
+    setBusy(c.key)
+    const started = await downloadChoice(c)
+    setBusy(null)
+    if (started) open(c, started.ref.modelId)
   }
-
   return (
-    <div className="grid gap-5 py-1">
-      <div className="grid gap-2.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-ui font-semibold text-fg">
-            <Sparkle size={14} className="text-crimson-text" aria-hidden="true" />
-            PrismML Ternary Models (1-bit)
-          </h3>
-          <span className="text-caption text-dim">Pinned in Models › Local · managed PrismML runtime auto-configured</span>
-        </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          {prismModels.map((item) => {
-            const runner = runners.find((r) => r.builtin === item.id)
-            const dl = runner ? active(progress[progressKey('model', runner.id)]) : null
-            const downloaded = !!runner?.modelPath
-            const fit = sizeFit(item.weightsGB + item.visionGB + item.kvPer32K * 0.52, hardware)
+    <div className="grid gap-3 py-1">
+      <p className="text-ui text-muted">
+        These fit the memory in {HERE}.{' '}
+        {plan.tooBig > 0 && (
+          <>
+            {plural(plan.tooBig, 'other')} would be too big.
+          </>
+        )}
+      </p>
+      {!lemonadeReady && <LemonadeSetupPrompt compact />}
+      {offers.length ? (
+        <ul aria-label="Suggested models" className="grid gap-3 md:grid-cols-2">
+          {offers.map((c) => {
+            const dl = active(c.source === 'runner' ? progress[progressKey('model', c.id)] : pulls[c.id])
+            const waits = c.source === 'hub' && !lemonadeReady
+            const note = runtimeNote(engines, c)
             return (
-              <div key={item.id} className="flex flex-col justify-between gap-3 rounded-[12px] border border-line bg-elev p-4">
+              <li key={c.key} className="flex flex-col justify-between gap-3 rounded-[12px] border border-line bg-elev p-4">
                 <div className="grid gap-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-body font-semibold text-fg" translate="no">
-                      {item.name}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {downloaded && <span className="rounded-[5px] border border-ok/30 bg-ok/10 px-1.5 py-px text-micro font-medium text-ok">On disk</span>}
-                      {fit && <FitPill fit={fit} />}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-caption text-dim" translate="no">
-                    <span>{item.quant}</span>
-                    <span>·</span>
-                    <span>
-                      {item.weightsGB.toFixed(1)} GB{item.visionGB ? ` + ${item.visionGB.toFixed(1)} GB vision` : ''}
-                    </span>
-                    <span>·</span>
-                    <span>{item.estSpeed}</span>
-                  </div>
-                  <p className="text-caption text-muted">{item.note}</p>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="truncate font-mono text-micro text-dim" translate="no">
-                    {item.repo}
+                  <span className="break-words text-body font-semibold text-fg" translate="no">
+                    {c.name}
                   </span>
-                  {downloaded ? (
-                    <Button size="sm" variant="outline" onClick={() => runner && onAdded(runner)}>
-                      Open in Local
-                    </Button>
-                  ) : dl ? (
-                    <Button size="sm" variant="outline" onClick={() => runner && onAdded(runner)}>
-                      Downloading {dl.total ? `${Math.floor((dl.received / dl.total) * 100)}%` : '…'}
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="primary" icon={<DownloadSimple size={13} />} loading={busyId === item.id} onClick={() => void startPrismDownload(item)}>
-                      Download {item.name.replace(' 27B', '')}
-                    </Button>
-                  )}
+                  <p className="text-caption text-muted">{[`Uses about ${gb(c.needGB)} of memory`, c.tools && 'uses tools', c.vision && 'reads images', c.place === 'ram' && 'slow: runs outside the graphics card'].filter(Boolean).join(', ')}.</p>
+                  {note && <p className="text-caption text-dim">{note}</p>}
                 </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="grid gap-2.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-ui font-semibold text-fg">Featured Lemonade Models</h3>
-          <span className="text-caption text-dim">Pulled &amp; managed directly by Lemonade Server</span>
-        </div>
-        {!lemonadeReady && <LemonadeSetupPrompt compact />}
-        <div className="grid gap-3 md:grid-cols-2">
-          {lemonadeFeatured.map((item) => {
-            const fit = sizeFit(item.weightsGB + item.visionGB, hardware)
-            const existing = lemModels.find((m) => m.id.toLowerCase().includes('qwen4-35b') || m.checkpoint?.includes(item.repo))
-            const dl = existing ? active(pulls[existing.id]) : null
-            return (
-              <div key={item.id} className="flex flex-col justify-between gap-3 rounded-[12px] border border-line bg-elev p-4">
-                <div className="grid gap-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-body font-semibold text-fg" translate="no">
-                      {item.name}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {existing?.downloaded && <span className="rounded-[5px] border border-ok/30 bg-ok/10 px-1.5 py-px text-micro font-medium text-ok">On disk</span>}
-                      {fit && <FitPill fit={fit} />}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-caption text-dim" translate="no">
-                    <span>{item.quant}</span>
-                    <span>·</span>
-                    <span>{item.weightsGB.toFixed(1)} GB</span>
-                    <span>·</span>
-                    <span>{item.estSpeed}</span>
-                  </div>
-                  <p className="text-caption text-muted">{item.note}</p>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="truncate font-mono text-micro text-dim" translate="no">
-                    {item.repo}
-                  </span>
-                  {existing?.downloaded ? (
-                    <Button size="sm" variant="outline" onClick={() => onLemonadeAdded?.(existing.id)}>
-                      Open in Local
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<DownloadSimple size={13} />}
-                      loading={busyId === item.id}
-                      disabled={!lemonadeReady || !!dl}
-                      title={!lemonadeReady ? 'Install Lemonade Server above first' : undefined}
-                      onClick={() => void startLemonadeFeatured(item)}
-                    >
-                      {dl ? 'Downloading…' : 'Download to Lemonade'}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-
-          {suggested.map((m) => {
-            const fit = sizeFit(m.sizeGB, hardware)
-            const dl = active(pulls[m.id])
-            return (
-              <div key={m.id} className="flex flex-col justify-between gap-3 rounded-[12px] border border-line bg-elev p-4">
-                <div className="grid gap-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="truncate font-mono text-ui font-semibold text-fg" translate="no">
-                      {m.id}
-                    </span>
-                    {fit && <FitPill fit={fit} />}
-                  </div>
-                  <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-caption text-dim">
-                    {m.sizeGB ? <span className="tabular-nums">{m.sizeGB.toFixed(1)} GB</span> : null}
-                    {m.recipe && (
-                      <span className="font-mono" translate="no">
-                        {m.recipe}
-                      </span>
-                    )}
-                    {m.labels.length > 0 && <span className="truncate">{m.labels.slice(0, 3).join(' · ')}</span>}
-                  </div>
-                </div>
-                <div className="flex items-center justify-end pt-1">
-                  <Button size="sm" variant="outline" icon={<DownloadSimple size={13} />} disabled={!!dl} onClick={() => startSuggested(m.id)}>
-                    {dl ? 'Downloading…' : 'Download'}
+                {dl ? (
+                  <Button size="sm" className="justify-self-start" onClick={() => open(c, c.id)}>
+                    Downloading{dl.total ? `, ${Math.floor((dl.received / dl.total) * 100)}%` : '…'}
                   </Button>
-                </div>
-              </div>
+                ) : (
+                  <Button size="sm" variant="primary" className="self-start" icon={<DownloadSimple size={13} />} loading={busy === c.key} disabled={waits} title={waits ? 'Install Lemonade Server first' : undefined} aria-label={`Download ${c.name}, ${gb(c.downloadGB ?? 0)}`} onClick={() => void start(c)}>
+                    Download {gb(c.downloadGB ?? 0)}
+                  </Button>
+                )}
+              </li>
             )
           })}
-        </div>
-      </div>
+        </ul>
+      ) : (
+        <p className="rounded-[12px] border border-line px-4 py-6 text-center text-ui text-dim">
+          Nothing new to suggest.{' '}
+          <button type="button" className="rounded text-muted underline outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line" onClick={() => setPage('providers')}>
+            See all models
+          </button>
+        </p>
+      )}
     </div>
   )
 }
@@ -619,7 +452,7 @@ function ModelDetail({
       (err) => setError(message(err))
     )
   }
-  useEffect(load, [model.id])
+  useSyncEffect(load, [model.id])
 
   const group = files?.groups.find((g) => g.quant === quant)
   const proj = files?.projectors.find((p) => p.path === projector)
@@ -753,7 +586,7 @@ function ModelDetail({
           {!lemonadeReady && kit && <LemonadeSetupPrompt compact />}
           <div className="flex items-center justify-end gap-2">
             <Button variant="primary" icon={<DownloadSimple size={13} />} loading={adding} disabled={!kit || !lemonadeReady} onClick={() => void add()}>
-              Download to Lemonade
+              Download {fileSize(group.size)}
             </Button>
           </div>
         </div>
@@ -765,17 +598,17 @@ function ModelDetail({
           {!isTernary && !lemonadeReady && <LemonadeSetupPrompt compact />}
           <div className="flex items-center justify-between gap-2">
             <span className="text-caption text-dim">
-              {isTernary ? 'Runs on Cloth’s managed PrismML ternary runtime.' : 'Downloads and runs through Lemonade Server.'}
+              {isTernary ? 'Cloth runs this one itself, with a small program it downloads once.' : 'Runs in Lemonade Server.'}
             </span>
             <Button
               variant="primary"
               icon={<DownloadSimple size={13} />}
               loading={adding}
               disabled={group.fit === 'too-big' || (!isTernary && !lemonadeReady)}
-              title={group.fit === 'too-big' ? 'Too big for this PC: pick a smaller size' : !isTernary && !lemonadeReady ? 'Install Lemonade Server first' : undefined}
+              title={group.fit === 'too-big' ? `Too big for ${HERE}: pick a smaller size` : !isTernary && !lemonadeReady ? 'Install Lemonade Server first' : undefined}
               onClick={() => void add()}
             >
-              {isTernary ? 'Download & add' : 'Download to Lemonade'}
+              Download {fileSize(group.size + (proj?.size ?? 0))}
             </Button>
           </div>
         </div>
@@ -835,7 +668,7 @@ function DiskPane({
   const [chosen, setChosen] = useState<{ path: string; size: number | null } | null>(null)
   const [mmproj, setMmproj] = useState('')
   const [adding, setAdding] = useState(false)
-  useEffect(() => {
+  useSyncEffect(() => {
     void api.runs.localModelFiles().then(
       (list) => {
         setFiles(list)
@@ -870,7 +703,7 @@ function DiskPane({
         <div className="min-w-0 flex-1">
           <div className="text-body font-semibold">Add from disk</div>
           <p className="mt-0.5 text-caption text-dim">
-            Use a GGUF file you already have without copying it. Standard &amp; image GGUFs register in Lemonade; PrismML ternary GGUFs use the managed PrismML runtime.
+            Use a GGUF model file you already have. Cloth does not copy it.
           </p>
         </div>
       </div>

@@ -1,14 +1,15 @@
 # Extensions
 
-MCP servers Cloth's chats can use (presets, registry, import, paste), Cloth's own MCP server for other apps
-(connect an app, access), the tool list, and activity.
+Connections (apps Cloth's chats can use, and apps that can use Cloth, each with its own key), tool packs and the full
+tool list, and activity.
 
 ## Sub-features
 
-- `mcp-servers` presets ("Often added first") and import/paste options.
-- `connect-app` Connect an app shows setup for this instance's port.
+- `connections` both directions, Import from them and Paste a config.
+- `connect-app` (desktop) Connect an app makes a key shown once, with this instance's port; Disconnect removes it.
 - `paste-config` Paste a config opens and cancels.
-- `tools` the Tools tab lists tools.
+- `tool-packs` what a new chat starts with, and each pack with its cost.
+- `tools` See all tools lists every tool.
 - `activity` the Activity tab renders.
 - `extensions-wide` (desktop) at 2560x1440 the page fills the window, lines up with its header and doesn't scroll sideways.
 - `registry-search` (SKIPPED) searching the public MCP registry.
@@ -21,13 +22,15 @@ MCP servers Cloth's chats can use (presets, registry, import, paste), Cloth's ow
 
 Preconditions:
 
-- Isolated instance (MCP on 7911).
+- Isolated instance (MCP on 7911) with no app connected.
 
-- **Connect an app.** Tap `Cursor`; the setup mentions `7911`; back to `Claude Code`.
+- **Connect an app.** `Connect an app`, `Make its key`; the dialog shows `Bearer cloth_…` and `7911`; `I’ve added it`;
+  the key is gone from the page; `Disconnect Claude Code` and confirm.
 - **Paste a config.** Tap `Paste a config`; a dialog opens; close.
-- **Tools / Activity.** Tap `Tools`, `Activity` in main; content renders; back to `MCP servers`.
+- **Tools / Activity.** Tap `Tools`, wait for the measured start, `See all`, then `Activity`, and back to `Connections`.
 
 ## Gotchas
 
 - Registry search and "Add playwright/context7" reach the internet; not in the default journeys.
-- The "Require a token" switch is labelled by a wrapping <label>; the layout check may count it as unnamed.
+- Phones don't show Connect an app, Disconnect, or Check it, and the desktop refuses those calls from a phone.
+- To see "Waiting for your OK", connect an app that may create tools and call `tool_create` over `/mcp` with its key.

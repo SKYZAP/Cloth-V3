@@ -7,7 +7,7 @@ import { mcpToolName, type BuiltinToolInfo, type CustomTool, type CustomToolInpu
 import { api, useEvent } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
-import { useSideBySide } from '@/lib/platform'
+import { isMobile, useSideBySide } from '@/lib/platform'
 import { Inspector, refocus } from '@/components/Inspector'
 import { duration, timeAgo } from '@/lib/format'
 import { Badge, Button, Field, IconButton, Input, Select, Textarea, confirmAction } from '@/components/ui'
@@ -15,6 +15,7 @@ import { ExtensionsHeader } from '@/components/ExtensionsHeader'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
 import { RowGrid } from '@/components/Page'
+import { ToolPacks } from './tools/ToolPacks'
 
 type Icon = typeof Globe
 
@@ -94,6 +95,7 @@ export function ToolsPage() {
   const [selKey, setSelKey] = useState<string | null>(null)
   const [making, setMaking] = useState<{ id: string | null } | null>(null)
   const [filter, setFilter] = useState('')
+  const [all, setAll] = useState(false)
   const [show, setShow] = useState<Show>(() => (localStorage.getItem('cloth.tools.show') as Show | null) ?? 'all')
   const settings = useApp((s) => s.settings)
   const setPage = useApp((s) => s.setPage)
@@ -150,7 +152,7 @@ export function ToolsPage() {
         items: list,
         note: offline ? (
           <button onClick={() => setPage('mcp')} className="w-full rounded-card px-3 py-2.5 text-left text-ui text-dim hover:bg-elev hover:text-muted">
-            {c.enabled ? (st?.state === 'error' ? `${c.name} couldn’t start. Check it on the MCP page.` : `Its tools are listed once ${c.name} is running.`) : `${c.name} is turned off. Turn it on on the MCP page to see its tools.`}
+            {c.enabled ? (st?.state === 'error' ? `${c.name} couldn’t start. Check it in Connections.` : `Its tools are listed once ${c.name} is running.`) : `${c.name} is turned off. Turn it on in Connections to see its tools.`}
           </button>
         ) : undefined
       }
@@ -175,7 +177,7 @@ export function ToolsPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (making || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+      if (making || !all || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
       const el = e.target as HTMLElement | null
       if (el && (el.matches('input, textarea, select') || el.isContentEditable)) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
@@ -194,6 +196,12 @@ export function ToolsPage() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  const addTool = (
+    <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setMaking({ id: null })}>
+      Add tool
+    </Button>
+  )
+
   if (making)
     return (
       <ToolMaker
@@ -203,6 +211,7 @@ export function ToolsPage() {
         onBack={() => setMaking(null)}
         onSaved={(t) => {
           setMaking(null)
+          setAll(true)
           setSelKey(`c:${t.id}`)
           void load()
         }}
@@ -212,6 +221,16 @@ export function ToolsPage() {
           void load()
         }}
       />
+    )
+
+  if (!all)
+    return (
+      <div className="flex h-full flex-col bg-bg">
+        <ExtensionsHeader view="tools" action={addTool} />
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 mobile:px-3">
+          <ToolPacks total={items.length} onAll={() => setAll(true)} />
+        </div>
+      </div>
     )
 
   const details = sel && (
@@ -234,7 +253,7 @@ export function ToolsPage() {
     { value: 'all', label: 'All' },
     { value: 'builtin', label: 'Built in' },
     { value: 'mine', label: 'Made by you' },
-    { value: 'mcp', label: 'From MCP' }
+    { value: 'mcp', label: 'From connections' }
   ]
 
   return (
@@ -247,9 +266,7 @@ export function ToolsPage() {
               <Search size={13} className="pointer-events-none absolute left-2.5 top-2 text-dim" aria-hidden="true" />
               <Input id="tools-search" className="h-7 pl-7" placeholder="Search tools…" aria-label="Search tools" spellCheck={false} autoComplete="off" value={filter} onChange={(e) => setFilter(e.target.value)} />
             </div>
-            <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setMaking({ id: null })}>
-              Add tool
-            </Button>
+            {addTool}
           </>
         }
       />
@@ -257,6 +274,9 @@ export function ToolsPage() {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-5 py-2">
+            <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} />} onClick={() => setAll(false)}>
+              Tool packs
+            </Button>
             <div role="tablist" aria-label="Show" className="inline-flex flex-wrap items-center gap-1">
               {FILTERS.map((f) => (
                 <button
@@ -266,7 +286,7 @@ export function ToolsPage() {
                   onClick={() => setShow(f.value)}
                   className={clsx(
                     'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-caption transition-colors',
-                    show === f.value ? 'bg-white/[0.1] font-medium text-fg' : 'text-dim hover:bg-white/[0.04] hover:text-fg'
+                    show === f.value ? 'bg-tint/[0.1] font-medium text-fg' : 'text-dim hover:bg-tint/[0.04] hover:text-fg'
                   )}
                 >
                   {f.label}
@@ -280,7 +300,7 @@ export function ToolsPage() {
             <div className="@container mx-auto max-w-[2400px] space-y-5">
               {sections.map((s) => (
                 <section key={s.id} aria-label={s.title} className="overflow-hidden rounded-xl border border-line bg-elev">
-                  <div className="flex items-center justify-between border-b border-line bg-white/[0.02] px-4 py-2 text-caption font-medium text-dim">
+                  <div className="flex items-center justify-between border-b border-line bg-tint/[0.02] px-4 py-2 text-caption font-medium text-dim">
                     <span>{s.title}</span>
                     <span className="font-mono tabular-nums">{s.items.length}</span>
                   </div>
@@ -334,7 +354,7 @@ function ToolRow({ item: i, usage, selected, onOpen }: { item: Item; usage?: Too
         aria-current={selected ? 'true' : undefined}
         className={clsx(
           'flex h-full w-full items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line',
-          selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
+          selected ? 'bg-tint/[0.06]' : 'hover:bg-tint/[0.03]'
         )}
       >
         <span aria-hidden="true" className={clsx('flex h-7 w-7 shrink-0 items-center justify-center rounded-md', SOURCE_TILE[i.source])}>
@@ -395,7 +415,7 @@ function ToolDetails({
   const peak = Math.max(1, ...daily)
   const everyAgent = agentNames.length > 1 && agentNames.every((n) => usedBy.includes(n))
   const users = everyAgent ? ['Every agent', ...usedBy.filter((n) => !agentNames.includes(n))] : usedBy
-  const origin = t && t.createdBy !== 'user' ? (t.createdBy === 'chat' ? 'in a chat' : 'for an app connected over MCP') : null
+  const origin = t && t.createdBy !== 'user' ? (t.createdBy === 'chat' ? 'in a chat' : `for ${t.waitingFrom ?? 'a connected app'}`) : null
   const runsCode = t && (t.kind === 'command' || t.kind === 'javascript')
   return (
     <div className="grid gap-5 px-5 py-5">
@@ -430,19 +450,21 @@ function ToolDetails({
           <div className="flex gap-2 text-ui leading-relaxed">
             <ShieldAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
             <span>
-              {origin ? `Cloth made this tool ${origin}. ` : ''}It is switched off, so agents can’t use it{runsCode ? ' (it runs code on your computer)' : ''}.
+              {origin ? `Cloth made this tool ${origin}. ` : ''}It is switched off, so agents can’t use it{runsCode ? ' (it runs code on your computer)' : ''}.{isMobile && t.waitingFrom ? ' Check it in Cloth on your computer.' : ''}
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={async () => {
-                if (await attempt(() => api.tools.setEnabled(t.id, true), 'Tool switched on')) onChanged()
-              }}
-            >
-              Switch on
-            </Button>
+            {!(isMobile && t.waitingFrom) && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={async () => {
+                  if (await attempt(() => (t.waitingFrom ? api.tools.approve(t.id, t.updatedAt) : api.tools.setEnabled(t.id, true)), 'Tool switched on')) onChanged()
+                }}
+              >
+                Switch on
+              </Button>
+            )}
             {onEdit && (
               <Button size="sm" onClick={onEdit}>
                 Review settings
@@ -640,6 +662,12 @@ function TryIt({ fields, run: runTool, folder: needsFolder, title = 'Try it' }: 
   )
 }
 
+async function saveTool(tool: CustomTool | null, input: CustomToolInput): Promise<CustomTool> {
+  if (!tool) return api.tools.create(input)
+  const saved = await api.tools.update(tool.id, input)
+  return saved.waitingFrom && !isMobile ? api.tools.approve(saved.id, saved.updatedAt) : saved
+}
+
 const blankTool = (taken: string[]): CustomToolInput => {
   let name = 'new_tool'
   for (let i = 2; taken.includes(name); i++) name = `new_tool_${i}`
@@ -660,7 +688,7 @@ function ToolMaker({ tool, taken, onBack, onSaved, onDeleted }: { tool: CustomTo
   const save = async () => {
     setSaving(true)
     const input = { ...draft, enabled: true }
-    const t = await attempt(() => (tool ? api.tools.update(tool.id, input) : api.tools.create(input)), tool ? 'Tool saved' : 'Tool made')
+    const t = await attempt(() => saveTool(tool, input), tool ? 'Tool saved' : 'Tool made')
     setSaving(false)
     if (t) onSaved(t)
   }

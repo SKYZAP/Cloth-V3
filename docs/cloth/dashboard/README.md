@@ -1,7 +1,7 @@
-# Dashboard and usage tracking
+# Usage
 
 Every model call, embedding, tool call, skill load and agent run is logged to one append-only table, attributed
-to what started it. The Dashboard turns that log into totals, timelines and leaderboards. The same log gives chat
+to what started it. Settings › Usage turns that log into totals, timelines and leaderboards. The same log gives chat
 costs and skill and tool usage elsewhere in the app.
 
 ## Code map
@@ -50,8 +50,8 @@ handed work to).
 | Section | Content |
 |---|---|
 | `totals` / `previous` | Calls, errors, tokens, cost; the same for the previous period of equal length (for change arrows) |
-| `timeline` | Per bucket: input and output tokens, calls, errors, cost, tokens by source and by model |
-| `models` | Per model: calls, errors, tokens, cost, whether priced, average latency, last used |
+| `timeline` | Per bucket: input and output tokens, calls, errors, cost, tokens by source and by model, tokens on this computer (`here`) |
+| `models` | Per model: calls, errors, tokens, cost, whether priced, where it runs (`runsOn`), average latency, last used |
 | `tools` | Per tool: calls, errors, average duration |
 | `skills` | Per skill: uses by via |
 | `sources` | Calls, tokens, cost per source |
@@ -61,6 +61,19 @@ handed work to).
 | `recent` | The latest events with a readable label |
 
 `toolUsage()` gives per-tool totals for the Tools page.
+
+## Work done on this computer
+
+The page leads with the share of tokens handled on this computer (`totals.hereTokens` of `totals.tokens`), the
+estimated cost and the spending limit. `runsOn` comes from the provider's address:
+
+- `here`: a loopback address, or one of Cloth's own runners, even when it's stopped.
+- `network`: a private address on the local network.
+- `cloud`: anything else.
+- `unknown`: the provider was deleted, so Cloth can't tell. It counts as neither here nor cloud.
+
+A gateway such as LiteLLM running on this computer counts as `here`, although it may pass requests on. A model that
+runs here and has no price set shows **Free**.
 
 ## Costs shown elsewhere
 

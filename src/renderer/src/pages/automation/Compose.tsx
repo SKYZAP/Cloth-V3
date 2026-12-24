@@ -1,30 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Loader2 } from 'lucide-react'
-import type { Automation, Workflow } from '@shared/types'
+import type { AutomationDraft } from '@shared/types'
 import { api } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import { Button } from '@/components/ui'
-import { SplitBack } from '@/components/SplitView'
-import { FOCUS } from './AutomationDetail'
+import { FOCUS } from './focus'
+import { IDEAS } from './ideas'
 
-const IDEAS: { title: string; sub: string; text: string }[] = [
-  { title: 'Keep a knowledge collection fresh', sub: 'every Monday, add what changed', text: 'Every Monday at 9:00, check the NestJS changelog and add anything new to my NestJS knowledge collection.' },
-  { title: 'Watch a web page', sub: 'notify me only when something changes', text: 'Every hour, check this store page and notify me if the price drops below RM 4,200.' },
-  { title: 'Morning repo check', sub: 'run the tests and explain failures', text: 'Every weekday at 8:30, run the tests in my project folder and explain any failures. Don’t change files.' }
-]
-
-const emptyAutomation = (prompt: string): Automation => ({ prompt, agentId: null, tools: [], servers: [], collectionIds: [], skills: [], watch: null, commands: null })
-
-export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(w: Workflow, drafted: boolean): void }) {
-  const [text, setText] = useState('')
+export function Compose({ initial = '', onCancel, onDraft, onScratch }: { initial?: string; onCancel(): void; onDraft(asked: string, draft: AutomationDraft): void; onScratch(asked: string): void }) {
+  const [text, setText] = useState(initial)
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [empty, setEmpty] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const settings = useApp((s) => s.settings)
   const setPage = useApp((s) => s.setPage)
-  useEffect(() => ref.current?.focus(), [])
+  useEffect(() => {
+    const el = ref.current
+    el?.focus()
+    el?.setSelectionRange(el.value.length, el.value.length)
+  }, [])
 
   const draft = async () => {
     const description = text.trim()
@@ -38,33 +34,19 @@ export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(
     setDrafting(true)
     setError(null)
     try {
-      const d = await api.workflows.draftAutomation(description)
-      const w = await api.workflows.createAutomation({ name: d.name, automation: d.automation, cron: d.cron, cronEnabled: false, workspace: d.workspace })
-      onCreated(w, true)
+      onDraft(description, await api.workflows.draftAutomation(description))
     } catch (err) {
       setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err))
       setDrafting(false)
     }
   }
-  const fromScratch = async () => {
-    const description = text.trim() || 'Describe what this automation should do.'
-    try {
-      const w = await api.workflows.createAutomation({ name: 'New automation', automation: emptyAutomation(description), cron: null, cronEnabled: false, workspace: null })
-      onCreated(w, false)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    }
-  }
-
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto mt-6 max-w-[640px] px-6 pb-12 mobile:mt-4 mobile:px-4">
-        <SplitBack />
-        <h2 className="mb-1 text-title font-semibold">New automation</h2>
+    <div>
+      <div className="mx-auto max-w-[744px] pb-12">
+        <label htmlFor="automation-description" className="mb-2 block text-body font-semibold">
+          What should happen, and when?
+        </label>
         <div className="rounded-[16px] border border-line-strong bg-panel p-3 focus-within:border-crimson-line">
-          <label htmlFor="automation-description" className="sr-only">
-            Describe the automation
-          </label>
           <textarea
             id="automation-description"
             ref={ref}
@@ -86,11 +68,9 @@ export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(
             className="min-h-[92px] w-full resize-none bg-transparent px-1 py-0.5 text-body leading-relaxed text-fg outline-none placeholder:text-dim disabled:opacity-70"
           />
           <div className="flex justify-end gap-2">
-            {onCancel && (
-              <Button variant="ghost" className={FOCUS} disabled={drafting} onClick={onCancel}>
-                Cancel
-              </Button>
-            )}
+            <Button variant="ghost" className={FOCUS} disabled={drafting} onClick={onCancel}>
+              Cancel
+            </Button>
             <Button variant="primary" className={FOCUS} disabled={drafting} onClick={() => void draft()} title="Draft it (Ctrl+Enter)">
               Draft it
             </Button>
@@ -105,20 +85,20 @@ export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(
         {drafting ? (
           <p role="status" className="mt-3.5 flex items-center gap-2 text-ui text-muted">
             <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
-            Drafting the schedule, tools and access…
+            Working out the steps…
           </p>
         ) : error ? (
           <div id="draft-error" role="alert" className="mt-3.5 grid gap-2 text-ui">
             <p className="text-danger-hi">Cloth couldn’t draft it: {error}</p>
-            <p className="text-muted">{settings?.defaultModel ? 'Try again, or start from scratch and fill it in yourself.' : 'Set a default model in Settings to draft automations.'}</p>
+            <p className="text-muted">{settings?.defaultModel ? 'Try again, or fill in the steps yourself.' : 'Set a default model in Settings to draft automations.'}</p>
             <div className="flex flex-wrap gap-2">
               {!settings?.defaultModel && (
                 <Button className={FOCUS} onClick={() => setPage('settings')}>
                   Open Settings
                 </Button>
               )}
-              <Button variant="ghost" className={FOCUS} onClick={() => void fromScratch()}>
-                Start from scratch
+              <Button className={FOCUS} onClick={() => onScratch(text.trim())}>
+                Fill it in myself
               </Button>
             </div>
           </div>
@@ -126,6 +106,7 @@ export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(
 
         {!drafting && (
           <div className="mt-4 grid gap-1.5">
+            <h2 className="mb-1 text-ui font-semibold">Start from an example</h2>
             {IDEAS.map((i) => (
               <button
                 key={i.title}
@@ -141,6 +122,11 @@ export function Compose({ onCancel, onCreated }: { onCancel?(): void; onCreated(
                 <span className="font-medium text-fg">{i.title}</span> · {i.sub}
               </button>
             ))}
+            {!error && (
+              <button type="button" onClick={() => onScratch(text.trim())} className={clsx('mt-1 h-8 justify-self-start rounded text-ui text-dim underline-offset-2 hover:text-fg hover:underline', FOCUS)}>
+                Or fill in the steps yourself
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -9,7 +9,8 @@ A project groups chats. It can give them a shared folder, instructions, a design
 | `src/main/agent/projects.ts` | `ProjectService`: CRUD, `chatConfig`, `instructions`, the built-in Automation project, migrations |
 | `src/shared/types/projects.ts` | `Project`, `ProjectDefaults`, `PROJECT_COLORS` |
 | `src/renderer/src/pages/chat/Projects.tsx` | Project editor (name, folder, instructions, design system, defaults) |
-| `src/renderer/src/pages/Chat.tsx` | Project groups in the chat list: headings, collapse, heading menu, drop target |
+| `src/renderer/src/components/chats/` | The chat list on the desktop and the phone: projects, rows, menus, dragging |
+| `src/shared/chat-order.ts` | `groupChats`, `shortList`, `countWaiting`: which chats go where, and which show first |
 | `src/renderer/src/pages/chat/Switcher.tsx` | Project picker in the chat header |
 
 ## Data model
@@ -67,10 +68,18 @@ deleted, and one deleted before that rule existed is recreated.
 
 ### Chat list groups
 
-There's one group per project (coloured dot, name, count), plus "Chats" for chats with no project. Groups
-collapse, and the state is remembered.
-- The heading's **+** starts a chat in the project.
-- Right-clicking a heading gives New chat, Edit project, Export chats and Sort by date.
+Pinned chats come first, then one row per project (coloured dot, name, count) with its chats under it on a line,
+then "No project" when there are projects, for the chats outside them. Projects have no folders of chats inside. They
+fold, and the state is remembered.
+- An amber number on a project counts its chats, and their background jobs, that need you.
+- A project shows its first 5 chats, then "N more". A chat that is open, running or needs you always shows.
+- A chat's row shows an amber dot when it needs you, a blue one while it runs, and otherwise a green ± with its changed
+  files. A background job sits under the chat that started it. A name that is cut shows whole in a tooltip.
+- **Filter chats** (⌘⇧F) keeps each result under its project.
+- The row's **+** starts a chat in the project; its ··· menu, or a right-click, gives New chat, Edit project, Design
+  system, Export chats and Sort by date.
+- From the keyboard: ↑↓, Home and End move between rows, ←→ fold and open a project, Enter opens a chat, F2 renames it
+  and Shift+F10 opens the menu.
 
 ### Project editor
 

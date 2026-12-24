@@ -1,11 +1,11 @@
 import { absent, warned } from '@shared/failures'
 import type { UsageService } from '../core/usage'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { randomBytes } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { serveMcp } from './http'
+import { ConnectedApps, mayUse } from './keys'
 import { z } from 'zod'
-import type { Agent, AgentInput, AgentSnapshot, AgentVersion, McpApp, McpCallLog, McpStatus } from '@shared/types'
+import type { Agent, AgentInput, AgentSnapshot, AgentVersion, AppAccess, McpApp, McpCallLog, McpKey, McpStatus } from '@shared/types'
 import { createServer as createNetServer } from 'node:net'
 import { errorMessage, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
@@ -31,7 +31,7 @@ export const TOOLS = [
   { name: 'rag_collections', description: 'List the knowledge collections available to rag_search.' },
   { name: 'web_search', description: 'Search the web through Cloth’s bundled engine (SearXNG or Obscura, set in Cloth’s settings).' },
   { name: 'rag_index', description: 'Index text, web pages or local files into a knowledge collection (created if needed).' },
-  { name: 'tool_create', description: 'Create a custom tool that shows up on Cloth’s Tools page, switched on and callable by Cloth’s chats right away.' },
+  { name: 'tool_create', description: 'Create a custom tool in Cloth. It stays off until the user checks it on Cloth’s Extensions page.' },
   { name: 'skill_create', description: 'Create a skill (SKILL.md plus optional files) in the Cloth skill hub.' },
   { name: 'code_search', description: 'Fast AST-indexed symbol and signature search in an absolute local workspace folder.' },
   { name: 'list_agents', description: 'List the agents saved in Cloth (id, name, purpose, model, access, version), or give one agent to get its full definition, instructions included.' },
@@ -73,27 +73,36 @@ export class McpHost {
   private error: string | null = null
   private suggestedPort: number | null = null
   private recent: McpCallLog[] = []
-  private appsCache: (McpApp & { ua: string })[] | null = null
-  private appsFlushTimer: ReturnType<typeof setTimeout> | null = null
+  private apps: ConnectedApps
 
   constructor(
     private ctx: Ctx,
     private settings: SettingsService,
     private deps: McpHostDeps
-  ) {}
-
-  token(): string {
-    let token = this.ctx.kv.get<string>('mcpToken', '')
-    if (!token) {
-      token = randomBytes(24).toString('base64url')
-      this.ctx.kv.set('mcpToken', token)
-    }
-    return token
+  ) {
+    this.apps = new ConnectedApps(ctx, settings.get().mcpRequireToken)
   }
 
-  rotateToken(): McpStatus {
-    this.ctx.kv.set('mcpToken', randomBytes(24).toString('base64url'))
-    return this.status()
+  connectApp(input: { name: string; can?: AppAccess; id?: string }): McpKey {
+    const made = this.apps.connect(input)
+    this.changed()
+    return { ...made, status: this.status() }
+  }
+
+  disconnectApp(id: string): McpStatus {
+    this.apps.disconnect(id)
+    return this.changed()
+  }
+
+  setAppAccess(id: string, can: AppAccess): McpStatus {
+    this.apps.setAccess(id, can)
+    return this.changed()
+  }
+
+  private changed(): McpStatus {
+    const status = this.status()
+    this.ctx.emit('mcp', status)
+    return status
   }
 
   private activeTools(): typeof TOOLS {
@@ -113,13 +122,12 @@ export class McpHost {
       running: !!this.server?.listening,
       url: `http://127.0.0.1:${s.mcpPort}/mcp`,
       port: s.mcpPort,
-      token: this.token(),
-      requireToken: s.mcpRequireToken,
       error: this.error,
       tools: shownInOrder(this.activeTools()),
       recent: this.recent,
       suggestedPort: this.error ? this.suggestedPort : null,
-      apps: this.apps().map(({ name, lastSeen, calls }) => ({ name, lastSeen, calls }))
+      apps: this.apps.all(),
+      refused: this.apps.lastRefused()
     }
   }
 
@@ -131,55 +139,11 @@ export class McpHost {
   }
 
   async stop(): Promise<void> {
-    this.flushApps()
+    this.apps.save()
     const srv = this.server
     this.server = null
     if (srv) await new Promise<void>((r) => srv.close(() => r()))
     this.ctx.emit('mcp', this.status())
-  }
-
-  private apps(): (McpApp & { ua: string })[] {
-    if (!this.appsCache) this.appsCache = this.ctx.kv.get<(McpApp & { ua: string })[]>('mcpApps', [])
-    return this.appsCache
-  }
-
-  private flushApps(): void {
-    if (this.appsFlushTimer) {
-      clearTimeout(this.appsFlushTimer)
-      this.appsFlushTimer = null
-    }
-    if (this.appsCache) this.ctx.kv.set('mcpApps', this.appsCache)
-  }
-
-  private saveApps(list: (McpApp & { ua: string })[]): void {
-    this.appsCache = list.sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 12)
-    if (!this.appsFlushTimer) {
-      this.appsFlushTimer = setTimeout(() => {
-        this.appsFlushTimer = null
-        if (this.appsCache) this.ctx.kv.set('mcpApps', this.appsCache)
-      }, 1500)
-    }
-  }
-
-  private appFor(ua: string, hello?: string): string {
-    const list = this.apps()
-    if (hello) {
-      const name = hello.slice(0, 60)
-      const known = list.find((a) => a.ua === ua)
-      if (known) known.name = name
-      else list.push({ name, ua, lastSeen: Date.now(), calls: 0 })
-      this.saveApps(list)
-      return name
-    }
-    return list.find((a) => a.ua === ua)?.name ?? (ua.split(/[\s/]/)[0] || 'An app')
-  }
-
-  private countCall(ua: string, name: string): void {
-    const list = this.apps()
-    const a = list.find((x) => x.ua === ua) ?? list[list.push({ name, ua, lastSeen: 0, calls: 0 }) - 1]
-    a.lastSeen = Date.now()
-    a.calls++
-    this.saveApps(list)
   }
 
   private async start(port: number): Promise<void> {
@@ -239,33 +203,44 @@ export class McpHost {
       res.writeHead(403).end('Forbidden origin')
       return
     }
-    if (this.settings.get().mcpRequireToken && req.headers.authorization !== `Bearer ${this.token()}`) {
-      res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Missing or invalid bearer token' }))
-      return
-    }
+    const app = this.apps.admit(req.headers.authorization, String(req.headers['user-agent'] ?? ''))
+    if (!app) return this.refuse(req, res)
     if (req.method !== 'POST') {
       res.writeHead(405, { allow: 'POST' }).end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed' }, id: null }))
       return
     }
     try {
       const body = await readJson(req)
-      const ua = String(req.headers['user-agent'] ?? '')
-      const msg = (Array.isArray(body) ? body[0] : body) as { method?: string; params?: { clientInfo?: { name?: unknown } } } | undefined
-      const hello = msg?.method === 'initialize' && typeof msg.params?.clientInfo?.name === 'string' ? msg.params.clientInfo.name : undefined
-      const app = this.appFor(ua, hello)
-      const server = this.buildServer(app, ua)
+      const server = this.buildServer(app)
       await serveMcp(server, req, res, body)
     } catch (err) {
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: errorMessage(err) }, id: null }))
     }
   }
 
-  private buildServer(app: string, ua: string): McpServer {
-    const logged = (tool: string, args: unknown, fn: () => Promise<ToolResult>) => this.logged(tool, args, fn, app, ua)
-    const server = new McpServer({ name: 'cloth', version: '0.1.0' }, {
+  private async refuse(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req).catch(warned('reading a refused request', undefined))
+    const hello = (Array.isArray(body) ? body[0] : body) as { params?: { clientInfo?: { name?: unknown } } } | undefined
+    const named = hello?.params?.clientInfo?.name
+    this.apps.refuse(typeof named === 'string' ? named : String(req.headers['user-agent'] ?? '').split(/[\s/]/)[0], !!req.headers.authorization)
+    this.changed()
+    const error = req.headers.authorization ? 'Cloth does not know this key. It may have been disconnected.' : 'Cloth needs a key for each app.'
+    res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' }).end(JSON.stringify({ error: `${error} In Cloth, open Extensions, then Connect an app.` }))
+  }
+
+  private buildServer(app: McpApp): McpServer {
+    const logged = (tool: string, args: unknown, fn: () => Promise<ToolResult>) => this.logged(tool, args, fn, app)
+    const host = new McpServer({ name: 'cloth', version: '0.1.0' }, {
         instructions:
           'Cloth is a local developer hub. Use rag_search to ground answers in indexed docs and skill_list/skill_use to load reusable skills. When the user asks, save knowledge with rag_index, make skills with skill_create, add tools to Cloth with tool_create, and manage its agents with list_agents, create_agent and edit_agent (every change is versioned: agent_history shows it, rollback_agent undoes it).'
       })
+    const server: Pick<McpServer, 'registerTool'> = {
+      registerTool: (name, config, run) => {
+        const made = host.registerTool(name, config, run)
+        if (!mayUse(app.can, name)) made.disable()
+        return made
+      }
+    }
     const { rag, skills } = this.deps
 
     server.registerTool(
@@ -391,7 +366,7 @@ export class McpHost {
       'tool_create',
       {
         title: 'Create tool',
-        description: TOOL_CREATE_DESCRIPTION,
+        description: `${TOOL_CREATE_DESCRIPTION} The tool stays off until the user checks it on Cloth’s Extensions page.`,
         inputSchema: {
           name: z.string().describe('snake_case tool name'),
           description: z.string().describe('What the tool does and when to call it'),
@@ -406,7 +381,7 @@ export class McpHost {
       },
       (args) =>
         logged('tool_create', args, async () => {
-          const { tool, text } = createTool(this.deps.custom, args, 'mcp')
+          const { tool, text } = createTool(this.deps.custom, args, 'mcp', app.name)
           return { content: [{ type: 'text', text }], structuredContent: { id: tool.id, name: tool.name, kind: tool.kind, enabled: tool.enabled } }
         })
     )
@@ -454,7 +429,7 @@ export class McpHost {
     if (this.deps.agents) {
       const agents = this.deps.agents
       const tool = (name: string) => TOOLS.find((t) => t.name === name)!.description
-      const origin = (note?: string) => ({ source: 'mcp' as const, by: app, note: note ?? null })
+      const origin = (note?: string) => ({ source: 'mcp' as const, by: app.name, note: note ?? null })
       const findAgent = (ref: string) => {
         const a = agents.find(ref.trim()) ?? agents.byName(ref)
         if (!a) throw new Error(`No agent is called or has the id "${ref}". list_agents shows the agents there are.`)
@@ -733,23 +708,23 @@ export class McpHost {
           })
       )
     }
-    return server
+    return host
   }
 
-  private async logged(tool: string, args: unknown, fn: () => Promise<ToolResult>, app: string, ua: string): Promise<ToolResult> {
-    this.countCall(ua, app)
+  private async logged(tool: string, args: unknown, fn: () => Promise<ToolResult>, app: McpApp): Promise<ToolResult> {
+    this.apps.used(app.id)
     const usage = this.deps.usage
     const call = async (): Promise<ToolResult> => {
       const started = Date.now()
       try {
         const out = await fn()
-        this.record({ at: started, tool, args, ok: true, durationMs: Date.now() - started, direction: 'in', peer: app })
+        this.record({ at: started, tool, args, ok: true, durationMs: Date.now() - started, direction: 'in', peer: app.name })
         usage?.tool(tool, 'mcp', Date.now() - started, true)
         const a = args as { name?: unknown; file?: unknown }
         if (tool === 'skill_use' && typeof a?.name === 'string' && !a.file) usage?.skill(a.name, 'mcp')
         return out
       } catch (err) {
-        this.record({ at: started, tool, args, ok: false, durationMs: Date.now() - started, error: errorMessage(err), direction: 'in', peer: app })
+        this.record({ at: started, tool, args, ok: false, durationMs: Date.now() - started, error: errorMessage(err), direction: 'in', peer: app.name })
         usage?.tool(tool, 'mcp', Date.now() - started, false)
         return { content: [{ type: 'text', text: `Error: ${errorMessage(err)}` }], isError: true }
       }

@@ -113,6 +113,11 @@ describe('remote protocol', () => {
     expect(remoteAllowed('chat.send')).toBe(true)
     expect(remoteAllowed('remote.listDir')).toBe(true)
     expect(remoteAllowed('app.pickPaths')).toBe(false)
+    expect(remoteAllowed('agents.packSave')).toBe(false)
+    const mine = ['backup.status', 'backup.backUp', 'backup.createMoveFile', 'backup.pick', 'backup.check', 'backup.cancel', 'backup.restore', 'backup.undo', 'privacy.clear', 'privacy.save']
+    expect(mine.filter(remoteAllowed)).toEqual([])
+    expect(remoteAllowed('privacy.list')).toBe(true)
+    for (const path of ['mcp.connectApp', 'mcp.disconnectApp', 'mcp.setAppAccess', 'tools.approve']) expect(remoteAllowed(path), path).toBe(false)
     expect(remoteAllowed('remote.pair')).toBe(false)
     expect(remoteAllowed('remote.revoke')).toBe(false)
   })

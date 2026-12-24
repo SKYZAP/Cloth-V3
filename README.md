@@ -19,7 +19,8 @@ Then open **Models**, add a provider (an API key, or the address of your local m
 - **Chat** — talk to any model, switch models mid-conversation, and see every step the AI takes. Chats get short
   AI-written titles so they're easy to find later.
 - **Work on your files** — point a chat at a folder and the AI can read, search and edit files and run commands.
-  You approve changes first, and can undo any step.
+  In Manual, the default, it saves edits in that folder straight away and asks before risky commands, such as
+  installing packages or pushing to GitHub. You can undo its file changes.
 - **Use your own knowledge** — add files, folders, PDFs, Word documents, web pages or notes. The AI searches them and
   cites its sources.
 - **Search the web** — built-in web search and page reading, no extra setup.

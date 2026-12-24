@@ -1,41 +1,43 @@
 import { warned } from '@shared/failures'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Play, Plus, Search } from 'lucide-react'
 import clsx from 'clsx'
 import type { Agent, Workflow, WorkflowOverview, WorkflowRun, WorkflowRunSummary } from '@shared/types'
-import { CLOTH_LOOK } from '@shared/agent-look'
 import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
+import { useSyncEffect } from '@/lib/hooks'
+import { takeNewAutomation } from '@/lib/starters'
 import { attempt, useApp } from '@/lib/store'
-import { Badge, Button, Input, PageHeader, PageTitle } from '@/components/ui'
+import { Button, IconButton, Input, PageHeader, PageTitle, Switch } from '@/components/ui'
 import { EmptyCard, PageBody, PanelCard } from '@/components/Page'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
-import { AgentFace } from '@/components/AgentFace'
 import { AutomationDetail, FOCUS, useNow } from './automation/AutomationDetail'
-import { Compose } from './automation/Compose'
-import { relativeIn, runWhen, scheduleSentence, shortWhen } from './automation/schedule'
+import { Examples, MissedCard, RunningCard } from './automation/Cards'
+import { NewAutomation } from './automation/NewAutomation'
+import { relativeIn, scheduleSentence, shortWhen } from './automation/schedule'
+import { lastRun, type LastRunTone } from './automation/words'
 
 const isActive = (w: Workflow) => w.cronEnabled && (!!w.cron || !!w.automation?.watch)
 
 type StatusFilter = 'all' | 'active' | 'paused'
+const FILTERS_FROM = 6
 
 export function WorkflowsPage() {
   const [flows, setFlows] = useCachedState<Workflow[]>('workflows:flows', [])
   const [overview, setOverview] = useCachedState<WorkflowOverview | null>('workflows:overview', null)
   const [loaded, setLoaded] = useState(() => hasCache('workflows:flows'))
   const [selected, setSelected] = useState<string | null>(null)
-  const [composing, setComposing] = useState(false)
-  const [drafted, setDrafted] = useState<Set<string>>(new Set())
+  const [composing, setComposing] = useState<string | null>(() => (takeNewAutomation() ? '' : null))
   const [retired, setRetired] = useCachedState<string[]>('workflows:retired', [])
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [live, setLive] = useState<Record<string, WorkflowRun['status']>>({})
   const now = useNow(30_000)
   const [agents, setAgents] = useCachedState<Map<string, Agent>>('workflows:agents', () => new Map())
-  useEffect(() => void api.agents.list().then((l) => setAgents(new Map(l.map((x) => [x.id, x]))), () => undefined), [])
 
   const refreshOverview = () => void api.workflows.overview().then(setOverview, () => undefined)
-  useEffect(() => {
+  useSyncEffect(() => {
+    void api.agents.list().then((l) => setAgents(new Map(l.map((x) => [x.id, x]))), () => undefined)
     void Promise.all([api.workflows.list(), api.workflows.overview().catch(warned('loading the workflow overview', null))]).then(([list, o]) => {
       setFlows(list.filter((f) => f.automation))
       setOverview(o)
@@ -45,6 +47,7 @@ export function WorkflowsPage() {
   }, [])
   useEvent('workflow', (e) => {
     if (e.type === 'schedule') setFlows((fs) => fs.map((f) => (f.id === e.workflowId ? { ...f, nextRunAt: e.nextRunAt } : f)))
+    if (e.type === 'missed') setOverview((o) => (o ? { ...o, missed: e.missed } : o))
     if (e.type === 'run') {
       setLive((l) => ({ ...l, [e.run.workflowId]: e.run.status }))
       if (e.run.status !== 'running') refreshOverview()
@@ -75,22 +78,37 @@ export function WorkflowsPage() {
   const close = () => {
     const key = selected
     setSelected(null)
-    setComposing(false)
     refocus(key && `automation-${key}`)
   }
+  const missed = (overview?.missed ?? []).filter((m) => flows.some((f) => f.id === m.id))
+
+  if (composing !== null)
+    return (
+      <NewAutomation
+        initial={composing}
+        onSaved={upsert}
+        onRemoved={(id) => setFlows((fs) => fs.filter((f) => f.id !== id))}
+        onClose={() => {
+          setComposing(null)
+          refreshOverview()
+        }}
+      />
+    )
 
   return (
     <div className="flex h-full flex-col bg-bg">
       <PageHeader
         title={<PageTitle>Automations</PageTitle>}
         actions={
-          <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
+          <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing('')}>
             New automation
           </Button>
         }
       />
 
-      <PageBody className="space-y-4">
+      <PageBody className="space-y-3.5">
+          <RunningCard />
+          <MissedCard missed={missed} now={now} />
           {retired.length > 0 && (
             <PanelCard role="status" className="flex-row flex-wrap items-center gap-3 border-warn/40">
               <p className="min-w-[240px] flex-1 text-ui text-muted">
@@ -123,7 +141,7 @@ export function WorkflowsPage() {
               className="mx-auto w-full max-w-4xl"
               title="Nothing runs by itself yet"
               action={
-                <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing(true)}>
+                <Button variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setComposing('')}>
                   Describe an automation
                 </Button>
               }
@@ -132,7 +150,7 @@ export function WorkflowsPage() {
             </EmptyCard>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {flows.length >= FILTERS_FROM && <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="relative w-64 max-w-full">
                   <Search size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
                   <Input
@@ -167,20 +185,16 @@ export function WorkflowsPage() {
                     </button>
                   ))}
                 </div>
-              </div>
+              </div>}
 
               {shown.length > 0 ? (
-                <div className="overflow-hidden rounded-xl border border-line bg-panel">
-                <div aria-hidden="true" className="hidden items-center gap-4 border-b border-line px-4 py-2 text-caption text-dim @min-[1240px]:flex">
-                  <div className={FLOW_COLS}>
-                    <span className="pl-5">Automation</span>
-                    <span>Agent</span>
-                    <span>Schedule</span>
-                    <span>Next run</span>
+                <div className="overflow-hidden rounded-[10px] border border-line bg-panel">
+                  <div aria-hidden="true" className={clsx('hidden border-b border-line px-4 py-2.5 text-caption font-medium text-muted @min-[760px]:grid', COLS)}>
+                    <span>Automation</span>
                     <span>Last run</span>
+                    <span>Next run</span>
+                    <span className="text-right">On</span>
                   </div>
-                  <span className="w-[200px]" />
-                </div>
                   <ul aria-label="Automations" className="divide-y divide-line">
                     {shown.map((f) => (
                       <AutomationRow
@@ -188,9 +202,10 @@ export function WorkflowsPage() {
                         flow={f}
                         active={isActive(f)}
                         selected={f.id === selected}
-                        status={lastStatus(f.id)}
-                        runs={info.get(f.id)?.runs ?? []}
-                        agents={agents}
+                        running={lastStatus(f.id) === 'running'}
+                        last={info.get(f.id)?.runs[0]}
+                        missedAt={missed.find((m) => m.id === f.id)?.last ?? null}
+                        agent={agents.get(f.automation?.agentId ?? '')}
                         now={now}
                         onOpen={() => setSelected(f.id)}
                         onSaved={(w) => {
@@ -206,27 +221,16 @@ export function WorkflowsPage() {
               )}
             </>
           )}
+          {loaded && <Examples onPick={setComposing} />}
       </PageBody>
 
-      <Inspector open={!!current || composing} label={composing ? 'New automation' : (current?.name ?? 'Automation')} onClose={close} width={820}>
-        <InspectorHead title={composing ? 'New automation' : 'Automation'} onClose={close} />
+      <Inspector open={!!current} label={current?.name ?? 'Automation'} onClose={close} width={820}>
+        <InspectorHead title="Automation" onClose={close} />
         <div className="min-h-0 flex-1">
-          {composing ? (
-            <Compose
-              onCancel={close}
-              onCreated={(w, wasDrafted) => {
-                upsert(w)
-                if (wasDrafted) setDrafted((d) => new Set(d).add(w.id))
-                refreshOverview()
-                setComposing(false)
-                setSelected(w.id)
-              }}
-            />
-          ) : current ? (
+          {current ? (
             <AutomationDetail
               key={current.id}
               workflow={current}
-              drafted={drafted.has(current.id)}
               onSaved={(w) => {
                 upsert(w)
                 refreshOverview()
@@ -248,15 +252,18 @@ export function WorkflowsPage() {
   )
 }
 
-const FLOW_COLS = 'min-w-0 flex-1 items-center gap-3 @min-[1240px]:grid @min-[1240px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] @min-[1240px]:gap-x-6'
+const COLS = '@min-[760px]:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)_minmax(0,1fr)_88px] @min-[760px]:gap-x-4'
+
+const DOT: Record<LastRunTone, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', dim: 'bg-line-strong' }
 
 function AutomationRow({
   flow,
   active,
   selected,
-  status,
-  runs,
-  agents,
+  running,
+  last,
+  missedAt,
+  agent,
   now,
   onOpen,
   onSaved
@@ -264,39 +271,20 @@ function AutomationRow({
   flow: Workflow
   active: boolean
   selected: boolean
-  status: WorkflowRun['status'] | undefined
-  runs: WorkflowRunSummary[]
-  agents: Map<string, Agent>
+  running: boolean
+  last: WorkflowRunSummary | undefined
+  missedAt: number | null
+  agent: Agent | undefined
   now: number
   onOpen(): void
   onSaved(w: Workflow): void
 }) {
   const [busy, setBusy] = useState(false)
-  const a = flow.automation
-  const agent = a?.agentId ? agents.get(a.agentId) : undefined
-  const running = status === 'running'
-  const failed = status === 'error'
-  const last = runs[0]
+  const watch = flow.automation?.watch ?? null
+  const runsAlone = !!flow.cron || !!watch
   const nextAt = active && flow.cron ? flow.nextRunAt : null
-  const when = flow.cron || a?.watch ? scheduleSentence(flow.cron, a?.watch ?? null) : 'On demand'
-  const timing = running
-    ? 'Running now'
-    : failed && last
-      ? `Failed ${runWhen(last.startedAt, now)}`
-      : nextAt
-        ? `Next ${shortWhen(nextAt, now)}, ${relativeIn(nextAt, now)}`
-        : last
-          ? `Last ran ${runWhen(last.startedAt, now)}`
-          : 'Not run yet'
-
-  const next = running ? 'Running now' : nextAt ? `${shortWhen(nextAt, now)}, ${relativeIn(nextAt, now)}` : flow.cron || a?.watch ? 'Paused' : 'When you run it'
-  const lastRun = !last ? 'Not run yet' : failed ? `Failed ${runWhen(last.startedAt, now)}` : runWhen(last.startedAt, now)
-  const face = (
-    <>
-      {agent ? <AgentFace agent={agent} size={13} /> : <AgentFace look={CLOTH_LOOK} size={13} />}
-      <span className="truncate">{agent?.name ?? 'Cloth'}</span>
-    </>
-  )
+  const before = running ? { text: 'Running now', when: '', tone: 'warn' as const } : lastRun(last?.status === 'running' ? undefined : last, missedAt, now)
+  const next = !runsAlone ? 'When you run it' : !active ? 'Paused' : nextAt ? shortWhen(nextAt, now) : 'When it changes'
 
   const toggle = async () => {
     setBusy(true)
@@ -310,64 +298,40 @@ function AutomationRow({
   }
 
   return (
-    <li className={clsx('flex items-center justify-between gap-4 px-4 py-3 transition-colors', selected ? 'bg-elev-2' : 'hover:bg-elev/60', !active && 'opacity-75')}>
-      <button
-        type="button"
-        data-focus-key={`automation-${flow.id}`}
-        onClick={onOpen}
-        aria-haspopup="dialog"
-        className={clsx('min-w-0 flex-1 rounded text-left', FOCUS)}
-      >
-        <span className={clsx('flex', FLOW_COLS)}>
-          <span className="flex min-w-0 flex-1 items-center gap-3">
-            <span
-              aria-hidden="true"
-              className={clsx(
-                'h-2 w-2 shrink-0 rounded-full',
-                running ? 'bg-warn animate-pulse' : failed ? 'bg-danger' : active ? 'bg-ok' : 'bg-dim/40'
-              )}
-            />
-            <span className="block min-w-0 flex-1">
-              <span className="flex items-center gap-2">
-                <span className="truncate text-ui font-medium text-fg" title={flow.name}>{flow.name}</span>
-                <span className="hidden shrink-0 items-center gap-1 rounded border border-line bg-bg px-1.5 py-px text-micro text-muted sm:inline-flex @min-[1240px]:hidden">{face}</span>
-              </span>
-              <span className={clsx('mt-0.5 block truncate text-caption @min-[1240px]:hidden', failed ? 'text-danger-hi' : running ? 'text-warn' : 'text-dim')}>
-                {when} · {timing}
-              </span>
-            </span>
+    <li className={clsx('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 transition-colors', COLS, selected ? 'bg-elev-2' : 'hover:bg-elev/60')}>
+      <button type="button" data-focus-key={`automation-${flow.id}`} onClick={onOpen} aria-haspopup="dialog" className={clsx('min-w-0 rounded text-left', FOCUS)}>
+        <span className="block truncate text-ui font-semibold text-fg" title={flow.name}>
+          {flow.name}
+        </span>
+        <span className="mt-0.5 block truncate text-caption text-muted">
+          {runsAlone ? scheduleSentence(flow.cron, watch) : 'On demand'}
+          {agent && ` · ${agent.name}`}
+        </span>
+        <span className="mt-1 flex min-w-0 items-center gap-2 text-caption text-muted @min-[760px]:hidden">
+          <span aria-hidden="true" className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', DOT[before.tone])} />
+          <span className="truncate">
+            {before.text} · {next === 'Paused' ? next : `Next: ${next}`}
           </span>
-          <span className="hidden min-w-0 items-center gap-1.5 text-caption text-muted @min-[1240px]:flex">{face}</span>
-          <span className="hidden truncate text-caption text-muted @min-[1240px]:block">{when}</span>
-          <span className={clsx('hidden truncate text-caption tabular-nums @min-[1240px]:block', running ? 'text-warn' : nextAt ? 'text-fg' : 'text-dim')}>{next}</span>
-          <span className={clsx('hidden truncate text-caption tabular-nums @min-[1240px]:block', failed ? 'text-danger-hi' : 'text-dim')}>{lastRun}</span>
         </span>
       </button>
-
-      <div className="flex shrink-0 items-center justify-end gap-2.5 @min-[1240px]:w-[200px]">
-        {runs.length > 0 && (
-          <Badge tone={failed ? 'danger' : 'dim'} className="hidden tabular-nums md:inline-flex">
-            {runs.length} {runs.length === 1 ? 'run' : 'runs'}
-          </Badge>
-        )}
-        <Button size="sm" variant="outline" icon={<Play size={11} />} disabled={running} onClick={() => void runNow()}>
-          Run now
-        </Button>
-        {flow.cron || a?.watch ? (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={flow.cronEnabled}
-            aria-label={`${flow.name} runs by itself`}
-            disabled={busy}
-            onClick={() => void toggle()}
-            className={clsx('relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-60', flow.cronEnabled ? 'bg-crimson' : 'bg-line-strong', FOCUS)}
-          >
-            <span aria-hidden className={clsx('absolute top-0.5 size-4 rounded-full transition-[left] motion-reduce:transition-none', flow.cronEnabled ? 'left-[18px] bg-white' : 'left-0.5 bg-muted')} />
-          </button>
-        ) : (
-          <span className="w-9" />
-        )}
+      <div className="hidden min-w-0 items-center gap-2 text-ui @min-[760px]:flex">
+        <span aria-hidden="true" className={clsx('h-[7px] w-[7px] shrink-0 rounded-full', DOT[before.tone], running && 'animate-pulse motion-reduce:animate-none')} />
+        <span className="min-w-0">
+          <span className={clsx('block truncate', before.tone === 'danger' && 'text-danger-hi')} title={before.text}>
+            {before.text}
+          </span>
+          {before.when && <span className="block truncate text-caption tabular-nums text-muted">{before.when}</span>}
+        </span>
+      </div>
+      <div className="hidden min-w-0 text-ui tabular-nums text-muted @min-[760px]:block">
+        <span className="block truncate">{next}</span>
+        {nextAt && <span className="block truncate text-caption">{relativeIn(nextAt, now)}</span>}
+      </div>
+      <div className="flex shrink-0 items-center justify-end gap-2">
+        <IconButton aria-label={`Run ${flow.name} now`} title="Run now" disabled={running} onClick={() => void runNow()}>
+          <Play size={13} />
+        </IconButton>
+        {runsAlone ? <Switch checked={flow.cronEnabled} disabled={busy} onChange={() => void toggle()} ariaLabel={`${flow.name} runs by itself`} /> : <span className="w-9" />}
       </div>
     </li>
   )

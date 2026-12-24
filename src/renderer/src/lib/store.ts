@@ -4,7 +4,7 @@ import { startTransition } from 'react'
 import { create } from 'zustand'
 import type { Collection, ModelRef, Provider, Settings } from '@shared/types'
 import { api, onEvent } from './api'
-import { preloadPage } from './preload'
+import { isPage, preloadPage } from './preload'
 import type { OnboardingStep } from '@shared/onboarding'
 
 export type Page = 'dashboard' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'tools' | 'workflows' | 'providers' | 'run' | 'arena' | 'evals' | 'mcp' | 'design' | 'settings' | 'swatches'
@@ -66,8 +66,10 @@ interface AppState {
 
 let toastSeq = 0
 
+const savedPage = localStorage.getItem('cloth.page')
+
 export const useApp = create<AppState>((set, get) => ({
-  page: (localStorage.getItem('cloth.page') as Page) || 'chat',
+  page: isPage(savedPage) ? savedPage : 'chat',
   setPage: (page) => {
     remember('cloth.page', page)
     preloadPage(page)

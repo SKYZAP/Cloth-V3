@@ -150,7 +150,7 @@ function Board({ boards, src, selected, onSelect, onPlay }: { boards: MockupBoar
                 <span className={clsx('truncate', selected === b.name ? 'text-fg' : 'text-muted')} style={{ maxWidth: Math.max(120, b.width * scale) }}>
                   {b.title}
                 </span>
-                {b.interactive && <span className="rounded-full bg-[#6cb2ec]/15 px-1.5 text-micro text-[#8cc4f0]">Play</span>}
+                {b.interactive && <span className="rounded-full bg-info/15 px-1.5 text-micro text-info">Play</span>}
               </div>
               <button
                 type="button"

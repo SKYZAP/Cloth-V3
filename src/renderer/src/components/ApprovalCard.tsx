@@ -1,17 +1,55 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import clsx from 'clsx'
 import { motion } from 'motion/react'
-import { Desktop, FilePlus, Lightning, NotePencil, Plugs, ShieldCheck, TerminalWindow, WarningCircle } from '@phosphor-icons/react'
-import type { ApprovalDecision, PendingApproval, Permissions } from '@shared/types'
+import { Lightning, ShieldCheck, ShieldWarning, Warning } from '@phosphor-icons/react'
+import type { ApprovalDecision, ApprovalRisk, PendingApproval, Permissions } from '@shared/types'
 import { DiffStat, DiffView } from './DiffView'
 import { isMobile } from '@/lib/platform'
+import { useWindowKey } from '@/lib/hooks'
+import { Tooltip } from './Tooltip'
 
-const KIND = {
-  write: { icon: FilePlus, verb: 'Write file' },
-  edit: { icon: NotePencil, verb: 'Edit file' },
-  command: { icon: TerminalWindow, verb: 'Run command' },
-  tool: { icon: Plugs, verb: 'Use tool' },
-  computer: { icon: Desktop, verb: 'Use this computer' }
-} as const
+const NOUN = { write: 'write a file', edit: 'change a file', command: 'run a command', tool: 'use a tool', computer: 'use this computer' } as const
+
+export function approvalTitle(a: PendingApproval): string {
+  const n = a.risks?.length ?? 0
+  if (a.kind === 'command' && n > 1) return `Cloth wants to run 1 command that does ${n} things`
+  return `Cloth wants to ${NOUN[a.kind]}`
+}
+
+function risksOf(a: PendingApproval): ApprovalRisk[] {
+  return a.risks?.length ? a.risks : a.risk ? [{ id: 'other', title: a.risk, detail: '' }] : []
+}
+
+function Key({ children, solid }: { children: string; solid?: boolean }) {
+  if (isMobile) return null
+  return <kbd className={clsx('font-mono text-micro font-normal', solid ? 'text-white' : 'text-dim')}>{children}</kbd>
+}
+
+const BUTTON = 'flex min-h-8 items-center gap-2 rounded-lg px-3.5 text-ui font-medium transition-colors disabled:opacity-50 mobile:min-h-11'
+
+function Risk({ risk, whole }: { risk: ApprovalRisk; whole: string }) {
+  const parts = (risk.commands ?? []).filter((c) => c.trim() !== whole.trim())
+  return (
+    <li className={clsx('grid items-center gap-x-5 gap-y-1.5 border-t border-line px-4 py-3 first:border-t-0 mobile:grid-cols-1', parts.length > 0 && 'grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')}>
+      {parts.length > 0 && (
+        <span className="selectable grid min-w-0 gap-1 font-mono text-caption text-fg">
+          {parts.map((c) => (
+            <span key={c} className="line-clamp-3 break-words [overflow-wrap:anywhere]">
+              {c}
+            </span>
+          ))}
+        </span>
+      )}
+      <span className="flex min-w-0 items-center gap-3">
+        <Warning size={16} className={clsx('shrink-0', risk.serious ? 'text-danger-hi' : 'text-warn')} aria-hidden="true" />
+        <span className="min-w-0">
+          <span className="block text-ui font-medium text-fg">{risk.title}</span>
+          {risk.detail && <span className="block break-words text-caption text-muted">{risk.detail}</span>}
+        </span>
+      </span>
+    </li>
+  )
+}
 
 export function ApprovalCard({
   approval,
@@ -23,50 +61,33 @@ export function ApprovalCard({
   onDecide(decision: ApprovalDecision, reason?: string): Promise<void> | void
 }) {
   const [busy, setBusy] = useState(false)
-  const [denying, setDenying] = useState(false)
-  const [reason, setReason] = useState('')
-  const reasonInput = useRef<HTMLInputElement>(null)
-  const k = KIND[approval.kind]
-  const manual = permissions === 'manual'
-  const risky = !!approval.risk
-  const switchToAuto = manual && approval.kind !== 'tool' && approval.kind !== 'computer'
+  const risks = risksOf(approval)
+  const command = approval.command ?? ''
+  const files = approval.kind === 'write' || approval.kind === 'edit'
+  const switchToAuto = permissions === 'manual' && approval.kind !== 'tool' && approval.kind !== 'computer'
   const canAlways = switchToAuto || approval.kind === 'tool'
-  const decide = async (d: ApprovalDecision, denyReason?: string) => {
+  const decide = async (d: ApprovalDecision) => {
+    if (busy) return
     setBusy(true)
     try {
-      await onDecide(d, denyReason?.trim() || undefined)
+      await onDecide(d)
     } finally {
       setBusy(false)
     }
   }
-  const openDeny = () => {
-    setDenying(true)
-    requestAnimationFrame(() => reasonInput.current?.focus())
-  }
-  const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined)
-  keyRef.current = (e: KeyboardEvent) => {
-    if (busy || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
+  useWindowKey((e) => {
+    if (isMobile || busy || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
     const t = e.target as HTMLElement | null
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || !!t.closest('.xterm') || !!t.closest('[role="dialog"]'))) return
     if (document.querySelector('[role="dialog"]')) return
-    const key = e.key.toLowerCase()
-    if (key === 'y') {
-      e.preventDefault()
-      void decide('allow')
-    } else if (key === 'n') {
-      e.preventDefault()
-      openDeny()
-    } else if (key === 'a' && canAlways) {
-      e.preventDefault()
-      void decide('always')
-    }
-  }
-  useEffect(() => {
-    if (isMobile) return
-    const onKey = (e: KeyboardEvent) => keyRef.current(e)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    const pick: Record<string, ApprovalDecision | undefined> = { y: 'allow', n: 'deny', a: canAlways ? 'always' : undefined, '1': approval.safePart ? 'safe' : undefined }
+    const d = pick[e.key.toLowerCase()]
+    if (!d) return
+    e.preventDefault()
+    void decide(d)
+  })
+  const where: ReactNode =
+    approval.kind === 'command' ? (approval.path && approval.path !== '.' ? `in ${approval.path}` : '') : approval.kind === 'tool' ? `${approval.tool?.server} · ${approval.tool?.name}` : approval.kind === 'computer' ? '' : approval.path
   return (
     <motion.div
       role="alert"
@@ -74,114 +95,62 @@ export function ApprovalCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6, transition: { duration: 0.16 } }}
       transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-      className="mb-4 overflow-hidden rounded-xl border border-warn/40 bg-elev"
+      className="mb-4 overflow-hidden rounded-xl border border-warn/70 bg-card"
     >
-      <div className="flex items-center justify-between gap-2.5 border-b border-line px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <k.icon size={14} weight="regular" className="shrink-0 text-warn" />
-          <span className="text-caption font-medium text-warn">{k.verb}</span>
-          <span className="min-w-0 truncate font-mono text-caption text-dim">
-            {approval.kind === 'command' ? (approval.path ? `in ${approval.path}` : '') : approval.kind === 'tool' ? `${approval.tool?.server} · ${approval.tool?.name}` : approval.kind === 'computer' ? '' : approval.path}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {(approval.kind === 'write' || approval.kind === 'edit') && <DiffStat added={approval.added ?? 0} removed={approval.removed ?? 0} />}
-          {!isMobile && <span className="font-mono text-micro text-dim">Y / A / N</span>}
-        </div>
+      <div className="flex items-center gap-2.5 px-4 py-3">
+        <ShieldWarning size={17} className="shrink-0 text-warn" aria-hidden="true" />
+        <span className="shrink-0 text-body font-semibold text-fg mobile:shrink">{approvalTitle(approval)}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-caption text-dim">{where}</span>
+        {files && <DiffStat added={approval.added ?? 0} removed={approval.removed ?? 0} />}
       </div>
-      {approval.risk && (
-        <div className="flex items-center gap-2 border-b border-line bg-warn/[0.08] px-3 py-2 text-ui font-medium text-warn">
-          <WarningCircle size={15} weight="fill" className="shrink-0" />
-          <span className="min-w-0">Needs your OK: {approval.risk}</span>
-        </div>
-      )}
-      <div className="p-3">
+      <div className="border-t border-line px-4 py-3">
         {approval.kind === 'computer' ? (
-          <p className="text-ui leading-relaxed text-fg">{approval.command}</p>
-        ) : approval.kind === 'tool' ? (
-          <pre className="selectable max-h-[220px] overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-bg p-2.5 font-mono text-caption text-muted">{approval.command}</pre>
-        ) : approval.kind === 'command' ? (
-          <pre className="selectable overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-bg p-2.5 font-mono text-caption text-fg">
-            <span className="select-none text-dim">$ </span>
-            {approval.command}
-          </pre>
-        ) : (
+          <p className="text-ui leading-relaxed text-fg">{command}</p>
+        ) : files ? (
           <DiffView diff={approval.diff ?? ''} maxHeight={280} />
+        ) : (
+          <pre aria-label={approval.kind === 'command' ? 'The whole command' : 'What the tool gets'} className="selectable max-h-[220px] overflow-auto whitespace-pre-wrap break-words font-mono text-caption text-fg">
+            {command}
+          </pre>
         )}
-        {denying && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              void decide('deny', reason)
-            }}
-            className="mt-3 flex items-center gap-2"
-          >
-            <input
-              ref={reasonInput}
-              value={reason}
-              disabled={busy}
-              onChange={(e) => setReason(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  setDenying(false)
-                  setReason('')
-                }
-              }}
-              placeholder="Optional: tell the agent why or what to do instead…"
-              aria-label="Reason for declining"
-              className="h-8 min-w-0 flex-1 rounded-lg border border-line-strong bg-bg px-2.5 text-ui text-fg outline-none placeholder:text-dim focus:border-crimson-line"
-            />
-            <button
-              type="submit"
-              disabled={busy}
-              className="h-8 shrink-0 rounded-lg border border-danger-line bg-danger-soft px-3 text-ui font-medium text-danger-hi transition-colors hover:bg-danger/20 disabled:opacity-50"
-            >
-              {reason.trim() ? 'Deny & tell agent' : risky ? 'Deny' : 'Decline'}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => (setDenying(false), setReason(''))}
-              className="h-8 shrink-0 rounded-lg px-2 text-caption text-dim transition-colors hover:bg-elev-2 hover:text-muted"
-            >
-              Cancel
-            </button>
-          </form>
+      </div>
+      {risks.length > 0 && (
+        <ul aria-label="What needs your OK" className="border-t border-line">
+          {risks.map((r) => (
+            <Risk key={r.id} risk={r} whole={command} />
+          ))}
+        </ul>
+      )}
+      {approval.safePart && (
+        <p className="break-words border-t border-line px-4 py-2.5 text-caption text-muted">
+          The safe part is <code className="selectable font-mono text-fg">{approval.safePart.command}</code>. It leaves out <code className="selectable font-mono text-fg">{approval.safePart.rest}</code>.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
+        <button type="button" disabled={busy} onClick={() => void decide('allow')} className={clsx(BUTTON, 'bg-crimson text-white hover:bg-crimson-hi')}>
+          {approval.kind === 'command' ? (approval.safePart ? 'Run it all' : 'Run') : files ? 'Apply' : 'Allow'}
+          <Key solid>Y</Key>
+        </button>
+        {approval.safePart && (
+          <button type="button" disabled={busy} onClick={() => void decide('safe')} className={clsx(BUTTON, 'border border-line-strong text-fg hover:bg-elev-2')}>
+            Run only the safe part
+            <Key>1</Key>
+          </button>
         )}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            disabled={busy}
-            onClick={() => void decide('allow')}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-crimson px-3.5 text-ui font-semibold text-white transition-colors hover:bg-crimson-hi disabled:bg-elev-2 disabled:text-dim"
-          >
-            <span>{risky ? 'Allow once' : approval.kind === 'command' ? 'Run' : approval.kind === 'tool' || approval.kind === 'computer' ? 'Allow' : 'Apply'}</span>
-            {!isMobile && <kbd className="rounded bg-black/25 px-1 font-mono text-[10px] font-normal text-white/80">Y</kbd>}
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => (denying ? void decide('deny', reason) : openDeny())}
-            className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong px-3.5 text-ui font-medium text-muted transition-colors hover:border-crimson-line hover:text-fg disabled:opacity-50"
-          >
-            <span>{risky ? 'Deny' : 'Decline'}</span>
-            {!isMobile && <kbd className="rounded border border-line bg-elev px-1 font-mono text-[10px] text-dim">N</kbd>}
-          </button>
-          <div className="flex-1" />
-          {canAlways && (
-            <button
-              disabled={busy}
-              onClick={() => void decide('always')}
-              title={
-                switchToAuto ? 'Allow this and stop asking: the chat takes risky actions without asking too' : `Stop asking for ${approval.tool?.server} tools in this chat`
-              }
-              className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-caption text-dim transition-colors hover:bg-elev-2 hover:text-muted disabled:opacity-50"
-            >
+        <button type="button" disabled={busy} onClick={() => void decide('deny')} className={clsx(BUTTON, 'border border-line-strong text-fg hover:bg-elev-2')}>
+          Deny
+          <Key>N</Key>
+        </button>
+        <div className="flex-1" />
+        {canAlways && (
+          <Tooltip content={switchToAuto ? 'Runs this and stops asking in this chat, even for risky actions' : `Stops asking for ${approval.tool?.server} tools in this chat`}>
+            <button type="button" aria-label={switchToAuto ? 'Switch to Auto' : `Always allow ${approval.tool?.server} here`} disabled={busy} onClick={() => void decide('always')} className={clsx(BUTTON, 'px-2.5 text-caption text-muted hover:bg-elev-2 hover:text-fg')}>
               {switchToAuto ? <Lightning size={14} /> : <ShieldCheck size={14} />}
-              <span>{switchToAuto ? 'Switch to Auto' : `Always allow ${approval.tool?.server} here`}</span>
-              {!isMobile && <kbd className="rounded border border-line bg-elev px-1 font-mono text-[10px] text-dim">A</kbd>}
+              {switchToAuto ? 'Switch to Auto' : `Always allow ${approval.tool?.server} here`}
+              <Key>A</Key>
             </button>
-          )}
-        </div>
+          </Tooltip>
+        )}
       </div>
     </motion.div>
   )

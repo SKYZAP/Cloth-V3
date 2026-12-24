@@ -110,7 +110,7 @@ export interface DiffCommentRequest {
 const DENSITY_KEY = 'cloth.harness.density'
 const LIBRARY_PAGE_KEY = 'cloth.harness.libraryPage'
 
-export type LibrarySubPage = 'agents' | 'knowledge' | 'memories' | 'swatches' | 'design'
+export type LibrarySubPage = 'agents' | 'skills' | 'knowledge' | 'memories' | 'swatches' | 'design'
 
 function readStr<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   const v = recall(key) as T | null
@@ -122,7 +122,7 @@ function writeRaw(key: string, val: string): void {
 }
 
 export const DENSITIES: readonly OutputDensity[] = ['compact', 'normal', 'verbose']
-const LIBRARY_PAGES: readonly LibrarySubPage[] = ['agents', 'knowledge', 'memories', 'swatches', 'design']
+const LIBRARY_PAGES: readonly LibrarySubPage[] = ['agents', 'skills', 'knowledge', 'memories', 'swatches', 'design']
 
 interface HarnessState {
   density: OutputDensity

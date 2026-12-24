@@ -139,14 +139,14 @@ export function BottomSheet({
             style={{ height: `${top * 100}%`, y }}
           >
             <div className="group flex cursor-grab justify-center pb-1 pt-2.5 active:cursor-grabbing" {...dragProps}>
-              <div className="h-[5px] w-10 rounded-full bg-[#3a3a42] transition-all duration-300 group-hover:w-12 group-hover:bg-[#55555f]" />
+              <div className="h-[5px] w-10 rounded-full bg-line-strong transition-all duration-300 group-hover:w-12 group-hover:bg-dim" />
             </div>
             <div className="flex cursor-grab items-center gap-3 px-[22px] pb-3.5 pt-1.5 active:cursor-grabbing" {...dragProps}>
               <div className="min-w-0 flex-1">
                 <div className="text-section font-semibold tracking-tight">{title}</div>
                 {description && <div className="text-caption text-dim">{description}</div>}
               </div>
-              <button onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-lg text-dim hover:bg-elev-2 hover:text-fg" aria-label="Close">
+              <button onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-lg text-dim hover:bg-elev-2 hover:text-fg mobile:-my-2 mobile:-mr-2 mobile:h-11 mobile:w-11" aria-label="Close">
                 <X size={15} />
               </button>
             </div>

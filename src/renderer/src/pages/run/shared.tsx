@@ -1,12 +1,13 @@
 import { warned } from '@shared/failures'
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowClockwise, Check, Copy } from '@phosphor-icons/react'
+import { ArrowClockwise } from '@phosphor-icons/react'
 import type { HubFit, RunDevice, RunEvent, Runner, RunnerStatus } from '@shared/types'
-import { api, useEvent } from '@/lib/api'
+import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
 import { isMobile } from '@/lib/platform'
-import { Button, IconButton, Input, Select, Spinner } from '@/components/ui'
+import { Button, IconButton, Select, Spinner } from '@/components/ui'
+import { HERE } from '../models/words'
 
 export type Progress = Extract<RunEvent, { type: 'progress' }>
 export type Kind = Progress['kind']
@@ -52,52 +53,11 @@ export function compact(n: number): string {
 export const FIT: Record<HubFit, { label: string; tone: string }> = {
   gpu: { label: 'Fits on the GPU', tone: 'border-ok/30 bg-ok/10 text-ok' },
   ram: { label: 'Needs system memory', tone: 'border-warn/30 bg-warn/10 text-warn' },
-  'too-big': { label: 'Too big for this PC', tone: 'border-danger-line bg-danger-soft text-danger-hi' }
+  'too-big': { label: `Too big for ${HERE}`, tone: 'border-danger-line bg-danger-soft text-danger-hi' }
 }
 
 export function FitPill({ fit, className }: { fit: HubFit; className?: string }) {
   return <span className={clsx('inline-flex items-center rounded border px-1.5 py-px text-caption font-medium leading-4 whitespace-nowrap', FIT[fit].tone, className)}>{FIT[fit].label}</span>
-}
-
-export function Section({ title, aside, children, className }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={clsx('rounded-[12px] border border-line bg-elev', className)}>
-      {title && (
-        <div className="flex min-h-[38px] items-center gap-2 border-b border-line px-3.5 py-2">
-          <h2 className="min-w-0 flex-1 text-ui font-semibold">{title}</h2>
-          {aside}
-        </div>
-      )}
-      {children}
-    </section>
-  )
-}
-
-export function Row({ label, children, top }: { label: ReactNode; children: ReactNode; top?: boolean }) {
-  return (
-    <>
-      <span className={clsx('text-caption text-muted', top && 'self-start pt-1.5')}>{label}</span>
-      <div className="min-w-0">{children}</div>
-    </>
-  )
-}
-
-export function CommitInput({ value, onCommit, ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: string; onCommit(v: string): Promise<boolean> }) {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  return (
-    <Input
-      {...rest}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        if (draft === value) return
-        void onCommit(draft).then((ok) => !ok && setDraft(value))
-      }}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      className={clsx('disabled:opacity-60', rest.className)}
-    />
-  )
 }
 
 export function PathRow({ value, locked, onChoose, onClear, extra }: { value: string | null; locked: boolean; onChoose(): void; onClear?(): void; extra?: ReactNode }) {
@@ -176,70 +136,5 @@ export function Devices({ runner, locked, onSelect }: { runner: Runner; locked: 
         {loading ? <Spinner size={13} /> : <ArrowClockwise size={14} />}
       </IconButton>
     </div>
-  )
-}
-
-const MAX_LINES = 2000
-
-export function LogCard({ id, tall }: { id: string; tall?: boolean }) {
-  const [lines, setLines] = useState<string[]>([])
-  const [copied, setCopied] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-
-  useEffect(() => {
-    let current = true
-    setLines([])
-    stick.current = true
-    api.runs.logs(id).then(
-      (l) => current && setLines(l.slice(-MAX_LINES)),
-      () => undefined
-    )
-    return () => {
-      current = false
-    }
-  }, [id])
-  useEvent('runs', (e) => {
-    if (e.type === 'log' && e.id === id) setLines((l) => l.concat(e.lines).slice(-MAX_LINES))
-  })
-  useLayoutEffect(() => {
-    if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight
-  }, [lines])
-
-  const copy = () => {
-    void navigator.clipboard.writeText(lines.join('\n'))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1200)
-  }
-
-  return (
-    <Section
-      title="Log"
-      aside={
-        <Button size="sm" variant="ghost" icon={copied ? <Check size={13} className="text-ok" /> : <Copy size={13} />} disabled={!lines.length} onClick={copy}>
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
-      }
-    >
-      <div
-        ref={box}
-        role="log"
-        aria-label="llama-server output"
-        tabIndex={0}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-        }}
-        className={clsx('selectable max-h-[280px] overflow-y-auto overscroll-contain px-3.5 py-2.5 font-mono text-caption leading-relaxed text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line', tall && lines.length > 0 && '@[1040px]:h-[calc(100vh-330px)] @[1040px]:max-h-none')}
-        translate="no"
-      >
-        {lines.map((line, i) => (
-          <div key={i} className="whitespace-pre-wrap break-all">
-            {line || ' '}
-          </div>
-        ))}
-        {!lines.length && <p className="font-sans text-caption text-dim">Nothing yet. The runner’s output shows here once it starts.</p>}
-      </div>
-    </Section>
   )
 }

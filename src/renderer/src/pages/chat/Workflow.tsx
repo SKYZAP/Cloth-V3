@@ -3,7 +3,7 @@ import { warned } from '@shared/failures'
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { motion } from 'motion/react'
-import { CheckCircle, ListChecks, ListBullets } from '@phosphor-icons/react'
+import { Check, CheckCircle, FileText, ListChecks, ListBullets } from '@phosphor-icons/react'
 import type { QuestionRound, SpecWorkflow, StageGate, UiMessage, WorkflowStage } from '@shared/types'
 import { FINDING_AXES, FLOW_STAGES, flowIndex, openFix } from '@shared/types'
 import { Markdown } from '@/components/Markdown'
@@ -11,26 +11,16 @@ import { api } from '@/lib/api'
 import { parseTicket, ticketStatus, type Ticket, type TicketStatus } from '@/lib/tickets'
 import { AXIS_NAME, fixMessage, isNothing, problemsMessage, splitSummary } from '@/lib/stageGate'
 import { Modal } from '@/components/ui'
+import { specOutline } from '@/lib/specDoc'
+import { BuildSteps } from './BuildSteps'
 
-export const STAGE_LABEL: Record<WorkflowStage, string> = { grill: 'Grill', spec: 'Spec', tickets: 'Tickets', build: 'Build', review: 'Review', done: 'Done' }
+export const STAGE_LABEL: Record<WorkflowStage, string> = { grill: 'Spec', spec: 'Spec', tickets: 'Spec', build: 'Build', review: 'Review', done: 'Done' }
 export const STAGE_YOU: Record<WorkflowStage, string> = { grill: 'Answer the questions, approve the spec', spec: 'Approve the spec', tickets: 'Approve the spec', build: '', review: 'Accept the review', done: '' }
-const APPROVE: Record<Exclude<WorkflowStage, 'done'>, string> = {
-  grill: 'Approve and build',
-  spec: 'Approve and build',
-  tickets: 'Approve and build',
-  build: 'Approve and review',
-  review: 'Accept and finish'
-}
-const GATE_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Approve the spec', spec: 'Approve the spec', tickets: 'Approve the spec', build: 'Build done', review: 'Accept the review' }
-const PAST_TITLE: Record<Exclude<WorkflowStage, 'done'>, string> = { grill: 'Spec', spec: 'Spec', tickets: 'Spec', build: 'Build done', review: 'Review done' }
-
 const BTN = 'h-8 rounded-[9px] px-3 text-ui transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson-hi'
 const PRIMARY = clsx(BTN, 'bg-crimson font-semibold text-white hover:bg-crimson-hi disabled:bg-elev-2 disabled:text-dim disabled:opacity-100')
 const SECONDARY = clsx(BTN, 'border border-line-strong text-fg hover:bg-elev-2')
 const GHOST = clsx(BTN, 'text-muted hover:bg-elev-2 hover:text-fg')
 const CARD = 'mb-2 rounded-[14px] border border-crimson-line bg-[linear-gradient(var(--color-crimson-soft),transparent_60%)] px-4 py-3.5'
-
-export const stageIndex = flowIndex
 
 export function RoundCard({ round, actionable, onAnswer }: { round: QuestionRound; actionable: boolean; onAnswer(text: string): Promise<void> }) {
   const [picked, setPicked] = useState<Record<number, 'yes' | 'other' | undefined>>({})
@@ -111,38 +101,147 @@ export function RoundCard({ round, actionable, onAnswer }: { round: QuestionRoun
   )
 }
 
-export function StageGateCard({
-  gate,
-  actionable,
-  onApprove,
-  onRevise,
-  onFix,
-  flow,
-  onAutoContinue,
-  docs
-}: {
+interface GateProps {
   gate: StageGate
   actionable: boolean
   onApprove(): Promise<void>
   onRevise(): void
   onFix?(text: string): Promise<void>
-  flow?: SpecWorkflow | null
-  onAutoContinue?(on: boolean): void
-  docs?: { sessionId: string; slug: string | null; version: number; active: ReadonlySet<string>; finished: ReadonlySet<string> }
-}) {
+  docs?: { sessionId: string; slug: string | null; version: number }
+}
+
+export function StageGateCard(props: GateProps) {
+  return props.gate.stage === 'build' || props.gate.stage === 'review' ? <ResultCard {...props} /> : <SpecCard {...props} />
+}
+
+function SpecCard({ gate, actionable, onApprove, onRevise, docs }: GateProps) {
   const [busy, setBusy] = useState(false)
-  const wants = gate.stage !== 'review'
-  const loaded = useSpecDocs(wants ? (docs?.sessionId ?? null) : null, docs?.slug ?? null, docs?.version ?? 0)
-  const showMockup = (gate.stage === 'grill' || gate.stage === 'spec') && !!loaded.mockup && !!docs
-  const showSpec = (gate.stage === 'grill' || gate.stage === 'spec') && !!loaded.spec
-  const showBoard = gate.stage !== 'review' && loaded.tickets.length > 0
+  const [open, setOpen] = useState<'spec' | 'screens' | null>(null)
+  const { spec, mockup } = useSpecDocs(docs?.sessionId ?? null, docs?.slug ?? null, docs?.version ?? 0)
+  const { bullets, assumed, unverified } = splitSummary(gate.summary)
+  const outline = spec ? specOutline(spec.text) : null
+  const title = outline?.title ?? 'The spec'
+  const approve = async () => {
+    setBusy(true)
+    try {
+      await onApprove()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section aria-label={`Spec: ${title}`} className="mb-2 rounded-xl border border-line-strong bg-card px-4 py-3.5">
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <FileText size={17} className="shrink-0 text-crimson-hi" aria-hidden="true" />
+        <h4 className="min-w-0 flex-1 break-words text-body font-semibold">{title}</h4>
+        {mockup && docs && (
+          <button type="button" onClick={() => setOpen('screens')} className={GHOST}>
+            See the screens
+          </button>
+        )}
+        {spec && (
+          <button type="button" onClick={() => setOpen('spec')} className={clsx(BTN, 'font-medium text-crimson-hi hover:bg-elev-2')}>
+            Open it all
+          </button>
+        )}
+      </div>
+      {bullets.length > 0 && (
+        <ul className="mb-2 space-y-1.5 text-ui leading-relaxed">
+          {bullets.map((b, i) => (
+            <li key={i} className="flex gap-2.5">
+              <Check size={13} className="mt-1 shrink-0 text-ok" aria-hidden="true" />
+              <span className="selectable min-w-0">{b}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!outline?.leftOut.length && <p className="selectable mb-3 text-ui text-muted">Left out for now: {outline.leftOut.join('; ')}</p>}
+      <GateNotes gate={gate} assumed={assumed} unverified={unverified} />
+      {!spec && gate.files?.length ? <p className="mb-3 break-words font-mono text-caption text-dim">{gate.files.join(' · ')}</p> : null}
+      {actionable && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={busy} onClick={() => void approve()} className={PRIMARY}>
+            Approve and build
+          </button>
+          <button type="button" disabled={busy} onClick={onRevise} className={SECONDARY}>
+            Ask for changes
+          </button>
+        </div>
+      )}
+      <Modal open={open === 'spec' && !!spec} onClose={() => setOpen(null)} width={760} title={title}>
+        {spec && (
+          <div className="text-ui">
+            <p className="mb-2 font-mono text-caption text-dim">{spec.path}</p>
+            <Markdown text={spec.text} />
+          </div>
+        )}
+      </Modal>
+      <Modal open={open === 'screens' && !!mockup} onClose={() => setOpen(null)} width={960} title="The screens">
+        {mockup && docs && <MockupPreview sessionId={docs.sessionId} doc={mockup} />}
+      </Modal>
+    </section>
+  )
+}
+
+function GateNotes({ gate, assumed, unverified }: { gate: StageGate; assumed: string | null; unverified: string | null }) {
+  const problems = gate.problems ?? []
+  return (
+    <>
+      {problems.length > 0 && (
+        <div className="mb-3 rounded-[10px] border border-danger-line bg-danger-soft px-2.5 py-2 text-ui">
+          <h5 className="mb-1 font-semibold text-danger-hi">Problems left</h5>
+          <p className="mb-1.5 text-muted">The agent couldn’t clear these after two tries. Ask it to fix them, or finish anyway and they go in the decision log.</p>
+          {problems.map((p, i) => (
+            <pre key={i} className="selectable mt-1 whitespace-pre-wrap break-words font-mono text-caption text-fg">
+              {p}
+            </pre>
+          ))}
+        </div>
+      )}
+      {gate.ignores?.length ? (
+        <p className="mb-3 text-caption text-muted">
+          New ignore comments: <span className="font-mono text-dim">{gate.ignores.join(' · ')}</span>
+        </p>
+      ) : null}
+      {gate.attention?.length ? (
+        <div className="mb-3 rounded-[10px] border border-line bg-panel px-2.5 py-2 text-ui">
+          <h5 className="mb-1 font-semibold text-muted">Second opinion</h5>
+          <ul className="list-disc space-y-0.5 pl-[18px] text-fg marker:text-dim">
+            {gate.attention.map((a, i) => (
+              <li key={i} className="selectable">
+                {a}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {(assumed !== null || unverified !== null) && (
+        <dl className="mb-3 rounded-[10px] border border-line bg-panel text-ui">
+          {assumed !== null && (
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2.5 px-2.5 py-1.5">
+              <dt className="text-dim">Assumed</dt>
+              <dd className={clsx('selectable', isNothing(assumed) ? 'text-dim' : 'text-fg')}>{assumed}</dd>
+            </div>
+          )}
+          {unverified !== null && (
+            <div className={clsx('grid grid-cols-[88px_minmax(0,1fr)] gap-2.5 px-2.5 py-1.5', assumed !== null && 'border-t border-line')}>
+              <dt className={isNothing(unverified) ? 'text-dim' : 'text-warn'}>Unverified</dt>
+              <dd className={clsx('selectable', isNothing(unverified) ? 'text-dim' : 'text-fg')}>{unverified}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </>
+  )
+}
+
+function ResultCard({ gate, actionable, onApprove, onRevise, onFix }: GateProps) {
+  const [busy, setBusy] = useState(false)
   const { bullets, assumed, unverified } = splitSummary(gate.summary)
   const findings = gate.stage === 'review' ? (gate.findings ?? []) : []
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(findings.flatMap((f, i) => (openFix(f) ? [i] : []))))
   const axes = FINDING_AXES.filter((a) => findings.some((f) => f.axis === a))
   const fixed = findings.filter((f) => f.status === 'fixed').length
-  const autoContinue = flow?.autoContinue !== false
-  const showAuto = gate.stage === 'grill' || gate.stage === 'spec'
   const problems = gate.problems ?? []
   const go = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -156,7 +255,7 @@ export function StageGateCard({
     <div className={CARD}>
       <h4 className="mb-2 flex items-center gap-2 text-body font-semibold">
         <ListChecks size={15} weight="fill" className="shrink-0 text-muted" aria-hidden="true" />
-        {(actionable ? GATE_TITLE : PAST_TITLE)[gate.stage]}
+        {gate.stage === 'build' ? 'Build done' : actionable ? 'Accept the review' : 'Review done'}
       </h4>
       {bullets.length > 0 && (
         <ul className="mb-3 list-disc space-y-0.5 pl-[18px] text-ui leading-relaxed text-muted marker:text-dim">
@@ -215,73 +314,12 @@ export function StageGateCard({
           ))}
         </div>
       )}
-      {problems.length > 0 && (
-        <div className="mb-3 rounded-[10px] border border-danger-line bg-danger-soft px-2.5 py-2 text-ui">
-          <h5 className="mb-1 font-semibold text-danger-hi">Problems left</h5>
-          <p className="mb-1.5 text-muted">The agent couldn’t clear these after two tries. Ask it to fix them, or finish anyway and they go in the decision log.</p>
-          {problems.map((p, i) => (
-            <pre key={i} className="selectable mt-1 whitespace-pre-wrap break-words font-mono text-caption text-fg">
-              {p}
-            </pre>
-          ))}
-        </div>
-      )}
-      {gate.ignores?.length ? (
-        <p className="mb-3 text-caption text-muted">
-          New ignore comments: <span className="font-mono text-dim">{gate.ignores.join(' · ')}</span>
-        </p>
-      ) : null}
-      {gate.attention?.length ? (
-        <div className="mb-3 rounded-[10px] border border-line bg-panel px-2.5 py-2 text-ui">
-          <h5 className="mb-1 font-semibold text-muted">Second opinion</h5>
-          <ul className="list-disc space-y-0.5 pl-[18px] text-fg marker:text-dim">
-            {gate.attention.map((a, i) => (
-              <li key={i} className="selectable">
-                {a}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {(assumed !== null || unverified !== null) && (
-        <dl className="mb-3 rounded-[10px] border border-line bg-panel text-ui">
-          {assumed !== null && (
-            <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2.5 px-2.5 py-1.5">
-              <dt className="text-dim">Assumed</dt>
-              <dd className={clsx('selectable', isNothing(assumed) ? 'text-dim' : 'text-fg')}>{assumed}</dd>
-            </div>
-          )}
-          {unverified !== null && (
-            <div className={clsx('grid grid-cols-[88px_minmax(0,1fr)] gap-2.5 px-2.5 py-1.5', assumed !== null && 'border-t border-line')}>
-              <dt className={isNothing(unverified) ? 'text-dim' : 'text-warn'}>Unverified</dt>
-              <dd className={clsx('selectable', isNothing(unverified) ? 'text-dim' : 'text-fg')}>{unverified}</dd>
-            </div>
-          )}
-        </dl>
-      )}
-      {showMockup && loaded.mockup && docs && <MockupPreview sessionId={docs.sessionId} doc={loaded.mockup} compact={gate.stage === 'spec'} />}
-      {showSpec && loaded.spec && <SpecPreview doc={loaded.spec} />}
-      {showBoard && (
-        <div className="mb-3">
-          <TicketBoard tickets={loaded.tickets} active={docs?.active ?? NONE} finished={docs?.finished ?? NONE} compact />
-        </div>
-      )}
-      {!showSpec && !showBoard && !showMockup && gate.files?.length ? (
+      <GateNotes gate={gate} assumed={assumed} unverified={unverified} />
+      {gate.files?.length ? (
         <p className="mb-3 truncate font-mono text-caption text-dim" title={gate.files.join('\n')}>
           {gate.files.join(' · ')}
         </p>
       ) : null}
-      {actionable && showAuto && onAutoContinue && (
-        <div className="mb-3 space-y-2">
-          <label className="flex cursor-pointer items-start gap-2 text-ui text-muted">
-            <input type="checkbox" checked={autoContinue} onChange={(e) => onAutoContinue(e.target.checked)} className="mt-0.5 size-[14px] shrink-0 accent-crimson" />
-            <span>
-              Build, check and fix it on its own, then report back
-              <span className="block text-dim">It stops only when something needs your decision or a must-fix finding is still open after two rounds of fixes. You’ll still see every result.</span>
-            </span>
-          </label>
-        </div>
-      )}
       {actionable && (
         <div className="flex flex-wrap items-center gap-2">
           {findings.length > 0 && onFix && (
@@ -300,10 +338,10 @@ export function StageGateCard({
             </button>
           )}
           <button type="button" disabled={busy} onClick={() => void go(onApprove)} className={(findings.length > 0 || problems.length > 0) && onFix ? SECONDARY : PRIMARY}>
-            {problems.length > 0 ? 'Finish anyway' : APPROVE[gate.stage]}
+            {problems.length > 0 ? 'Finish anyway' : gate.stage === 'build' ? 'Approve and review' : 'Accept and finish'}
           </button>
           <button type="button" disabled={busy} onClick={onRevise} className={findings.length > 0 && onFix ? GHOST : SECONDARY}>
-            Change something…
+            Ask for changes
           </button>
         </div>
       )}
@@ -327,27 +365,6 @@ export function MockupPreview({ sessionId, doc, compact, fill }: { sessionId: st
         </button>
       </div>
       <iframe title="Proposed UI" sandbox="" srcDoc={doc.text} className={clsx('w-full bg-white', fill ? 'min-h-0 flex-1' : compact ? 'h-[280px]' : 'h-[460px]')} />
-    </div>
-  )
-}
-
-function SpecPreview({ doc }: { doc: { path: string; text: string } }) {
-  const [all, setAll] = useState(false)
-  return (
-    <div className="mb-3 overflow-hidden rounded-[12px] border border-line bg-panel">
-      <div className="truncate border-b border-line px-3 py-1.5 font-mono text-caption text-dim">{doc.path}</div>
-      <div className={clsx('relative px-4 pt-2 text-ui', !all && 'max-h-[360px] overflow-hidden')}>
-        <Markdown text={doc.text} />
-        {!all && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent to-panel" />}
-      </div>
-      <button
-        type="button"
-        onClick={() => setAll(!all)}
-        aria-expanded={all}
-        className="w-full border-t border-line px-3 py-2 text-left text-ui text-muted hover:bg-elev-2 hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson-hi"
-      >
-        {all ? 'Show less' : 'Show the whole spec'}
-      </button>
     </div>
   )
 }
@@ -427,23 +444,29 @@ export function TicketBoard({ tickets, active, finished = NONE, compact }: { tic
   )
 }
 
-export function StageDivider({ message, fresh }: { message: UiMessage; fresh: boolean }) {
+const NO_IDEA = new Set(['', 'Started Spec → Ship', 'Started a Build'])
+
+export function StageDivider({ message, fresh, steps }: { message: UiMessage; fresh: boolean; steps?: { flow: SpecWorkflow; running: boolean; specReady: boolean } }) {
   const stage = message.workflowStage!
   const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
-  const isIdea = stage === 'grill' && text && text !== 'Started Spec → Ship'
+  const isIdea = stage === 'grill' && !NO_IDEA.has(text)
   return (
     <motion.div initial={fresh ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} className="mb-7">
-      {isIdea && <div className="selectable mb-6 ml-auto w-fit max-w-[80%] whitespace-pre-wrap rounded-2xl border border-line bg-elev px-3.5 py-2.5">{text}</div>}
-      <div className="flex items-center gap-3 text-caption text-dim" role="separator" aria-label={`Spec → Ship: ${STAGE_LABEL[stage]}`}>
-        <span className="h-px flex-1 bg-gradient-to-r from-transparent to-line-strong" />
-        <span className="flex items-center gap-1.5">
-          {stage !== 'grill' && <CheckCircle size={13} weight="fill" className="text-ok" aria-hidden="true" />}
-          {stage !== 'grill' && <span>{text} ·</span>}
-          <b className="font-semibold text-mode">{STAGE_LABEL[stage]}</b>
-          {stage !== 'done' && <span className="tabular-nums">· stage {stageIndex(stage) + 1} of {FLOW_STAGES.length}</span>}
-        </span>
-        <span className="h-px flex-1 bg-gradient-to-l from-transparent to-line-strong" />
-      </div>
+      {stage === 'grill' && steps ? (
+        <BuildSteps {...steps} />
+      ) : (
+        <div className={clsx('flex items-center gap-3 text-caption text-dim', isIdea && 'mb-6')} role="separator" aria-label={`Build: ${STAGE_LABEL[stage]}`}>
+          <span className="h-px flex-1 bg-gradient-to-r from-transparent to-line-strong" />
+          <span className="flex items-center gap-1.5">
+            {stage !== 'grill' && <CheckCircle size={13} weight="fill" className="text-ok" aria-hidden="true" />}
+            {stage !== 'grill' && <span>{text} ·</span>}
+            <b className="font-semibold text-mode">{STAGE_LABEL[stage]}</b>
+            {stage !== 'done' && <span className="tabular-nums">· step {flowIndex(stage) + 1} of {FLOW_STAGES.length}</span>}
+          </span>
+          <span className="h-px flex-1 bg-gradient-to-l from-transparent to-line-strong" />
+        </div>
+      )}
+      {isIdea && <div className="selectable ml-auto w-fit max-w-[80%] whitespace-pre-wrap rounded-2xl border border-line bg-elev px-3.5 py-2.5">{text}</div>}
     </motion.div>
   )
 }
@@ -522,10 +545,24 @@ export function SpecPanel({ sessionId, workflow, version, active, finished }: { 
     ...(docs.built ? [{ id: 'built' as const, label: 'As built', count: 1 }] : []),
     { id: 'tickets', label: 'Tickets', count: docs.tickets.length }
   ]
-  if (!workflow) return <p className="px-4 py-6 text-ui text-dim">This chat isn’t running Spec → Ship. Start it from the mode menu in the message box.</p>
+  if (!workflow) return <p className="px-4 py-6 text-ui text-dim">This chat isn’t running a Build. Pick Build in the message box to start one.</p>
   const shown: DocFile[] = tab === 'glossary' ? (docs.glossary ? [docs.glossary] : []) : tab === 'decisions' ? docs.adrs : tab === 'spec' ? (docs.spec ? [docs.spec] : []) : tab === 'built' ? (docs.built ? [docs.built] : []) : []
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {workflow.stage !== 'done' && (
+        <label className="flex cursor-pointer items-start gap-2 border-b border-line px-4 py-2.5 text-ui text-muted">
+          <input
+            type="checkbox"
+            checked={workflow.autoContinue !== false}
+            onChange={(e) => void attempt(() => api.chat.setWorkflowAutoContinue(sessionId, e.target.checked))}
+            className="mt-0.5 size-[14px] shrink-0 accent-crimson"
+          />
+          <span>
+            Build and Review run by themselves
+            <span className="block text-caption text-dim">Off: Cloth asks before each step. The spec always waits for you.</span>
+          </span>
+        </label>
+      )}
       {folders.length > (current && folders.includes(current) ? 1 : 0) && (
         <label className="flex items-center gap-2 px-4 pt-2.5 text-caption text-dim">
           Spec

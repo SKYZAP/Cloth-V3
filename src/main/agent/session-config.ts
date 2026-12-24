@@ -64,6 +64,45 @@ export const DEFAULT_CONFIG: SessionConfig = {
   contextLimit: null
 }
 
+export const configOf = (cur: ChatSession): SessionConfig => ({
+  model: cur.model,
+  systemPrompt: cur.systemPrompt,
+  collectionIds: cur.collectionIds,
+  knowledgeEnabled: cur.knowledgeEnabled,
+  skillsEnabled: cur.skillsEnabled,
+  webEnabled: cur.webEnabled,
+  customTools: cur.customTools,
+  workspace: cur.workspace,
+  extraWorkspaces: cur.extraWorkspaces ?? [],
+  permissions: cur.permissions,
+  access: cur.access,
+  subagents: cur.subagents,
+  codeIntel: cur.codeIntel,
+  imagesEnabled: cur.imagesEnabled,
+  computerUse: cur.computerUse,
+  computerConsent: cur.computerConsent,
+  thinking: cur.thinking,
+  titleSource: cur.titleSource,
+  titleTurns: cur.titleTurns,
+  projectId: cur.projectId,
+  container: cur.container,
+  worktree: cur.worktree ?? null,
+  mcpServers: cur.mcpServers,
+  disabledTools: cur.disabledTools,
+  skillsOff: cur.skillsOff,
+  skillsAlways: cur.skillsAlways,
+  agentId: cur.agentId,
+  autoTiers: cur.autoTiers,
+  contextLimit: cur.contextLimit,
+  origin: cur.origin,
+  workflow: cur.workflow ?? null,
+  archivedAt: cur.archivedAt ?? null,
+  pinnedAt: cur.pinnedAt ?? null,
+  sortOrder: cur.sortOrder ?? null,
+  openspec: cur.openspec ?? null,
+  privateChat: cur.privateChat
+})
+
 export const SETUP_KEYS: (keyof AgentSetup)[] = ['skillsEnabled', 'skillsOff', 'skillsAlways', 'webEnabled', 'customTools', 'subagents', 'codeIntel', 'imagesEnabled', 'knowledgeEnabled', 'collectionIds', 'mcpServers', 'disabledTools']
 
 export const SHARED_KEYS = ['skillsEnabled', 'skillsOff', 'skillsAlways', 'webEnabled', 'customTools', 'subagents', 'codeIntel', 'imagesEnabled', 'knowledgeEnabled', 'collectionIds', 'mcpServers', 'disabledTools', 'autoTiers', 'contextLimit'] as const satisfies readonly (keyof SessionConfig)[]

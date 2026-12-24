@@ -94,7 +94,7 @@ describe('installing language servers', () => {
     expect(args.indexOf('-jar')).toBeGreaterThan(args.indexOf('--add-modules=ALL-SYSTEM'))
   })
 
-  it('says per language whether the server ships, is installed, is on this PC, or can be installed', () => {
+  it('says per language whether the server ships, is installed, is on this computer, or can be installed', () => {
     const servers = mkdtempSync(join(tmpdir(), 'cloth-lsp-servers-'))
     mkdirSync(join(servers, 'rust'), { recursive: true })
     writeFileSync(join(servers, 'rust', 'rust-analyzer'), '')

@@ -158,6 +158,14 @@ export class McpClientService {
     return pickedServers(chosen, this.configs().filter((c) => c.enabled).map((c) => c.id))
   }
 
+  named(ids: string[]): { id: string; name: string }[] {
+    return this.configs().filter((c) => c.enabled && ids.includes(c.id)).map((c) => ({ id: c.id, name: c.name }))
+  }
+
+  serverOf(toolName: string): string | null {
+    return this.configs().find((c) => toolName.startsWith(mcpToolName(c.name, '')))?.id ?? null
+  }
+
   onToolsChanged(fn: (serverId: string) => void): () => void {
     this.toolListeners.add(fn)
     return () => this.toolListeners.delete(fn)
@@ -323,10 +331,11 @@ export class McpClientService {
         authProvider: oauth,
         eventSourceInit: { fetch: (u, init) => viaCa(u, { ...init, headers: { ...(init?.headers as Record<string, string>), ...headers } }) }
       })
+    this.ctx.sent?.record({ to: url, kind: 'app', what: 'A connection', why: `Connected app ${config.name}` })
     const connect = async (transport: StreamableHTTPClientTransport | SSEClientTransport) => {
       const client = new Client({ name: 'cloth', version: '1.0.0' })
       try {
-        await within(client.connect(transport), CONNECT_TIMEOUT, slow)
+        await within(this.ctx.sent ? this.ctx.sent.cover(() => client.connect(transport)) : client.connect(transport), CONNECT_TIMEOUT, slow)
       } catch (err) {
         await transport.close().catch(warned('closing an MCP connection'))
         throw err
@@ -495,6 +504,7 @@ export class McpClientService {
     await this.ensure([id])
     const c = this.conns.get(id)
     if (c?.state !== 'ready' || !c.client) throw new Error(`The ${c?.config.name ?? 'MCP'} server isn't running${c?.error ? `: ${c.error}` : ''}`)
+    if (c.config.url) this.ctx.sent?.record({ to: expandVars(c.config.url), kind: 'app', what: 'A request for a file', why: `Connected app ${c.config.name}` })
     const res = await c.client.readResource({ uri })
     const parts: string[] = []
     let mimeType: string | undefined
@@ -526,6 +536,7 @@ export class McpClientService {
     await this.ensure([id])
     const c = this.conns.get(id)
     if (c?.state !== 'ready' || !c.client) throw new Error(`The ${c?.config.name ?? 'MCP'} server isn't running${c?.error ? `: ${c.error}` : ''}`)
+    if (c.config.url) this.ctx.sent?.record({ to: expandVars(c.config.url), kind: 'app', what: 'A request for a prompt', why: `Connected app ${c.config.name}`, bytes: JSON.stringify(args ?? {}).length })
     const res = await c.client.getPrompt({ name, arguments: args })
     const lines: string[] = []
     if (res.description) lines.push(res.description, '')
@@ -541,7 +552,7 @@ export class McpClientService {
     if (!scope.mcpServers?.length) return []
     const readyConns = scope.mcpServers.map((id) => this.conns.get(id)).filter((c): c is Conn => !!c && c.state === 'ready')
     const totalReady = readyConns.reduce((n, c) => n + c.tools.length, 0)
-    const deferring = totalReady > EAGER_MCP_TOOL_LIMIT
+    const deferring = !!scope.mcpLoaded || totalReady > EAGER_MCP_TOOL_LIMIT
     const out: { id: string; name: string; state: McpClientStatus['state']; toolCount: number }[] = []
     for (const id of scope.mcpServers) {
       const cfg = this.configs().find((c) => c.id === id)
@@ -557,7 +568,7 @@ export class McpClientService {
     return out
   }
 
-  tools(scope: ToolScope): AgentTool<any, ToolDetails>[] {
+  tools(scope: ToolScope, every = false): AgentTool<any, ToolDetails>[] {
     if (!scope.mcpServers?.length) return []
     const ready: Conn[] = []
     for (const id of scope.mcpServers) {
@@ -565,7 +576,7 @@ export class McpClientService {
       if (c?.state === 'ready') ready.push(c)
     }
     const totalTools = ready.reduce((n, c) => n + c.tools.length, 0)
-    const deferring = totalTools > EAGER_MCP_TOOL_LIMIT
+    const deferring = !every && totalTools > EAGER_MCP_TOOL_LIMIT
     const out: AgentTool<any, ToolDetails>[] = []
     for (const c of ready) {
       if (deferring && !scope.mcpLoaded?.has(c.config.id)) continue
@@ -588,8 +599,10 @@ export class McpClientService {
         if (inPlanMode(scope) && !mcpReadOnly(server, tool)) throw new Error('This chat is in Plan mode, which is read-only: put this step in your plan (present_plan) instead.')
         await this.approve(server, tool.name, params, scope, toolCallId, signal)
         const client = this.conns.get(server.id)?.client
-        if (!client) throw new Error(`The ${server.name} server is not running — it may have exited. Try again, or check it in Settings → MCP.`)
-        const call = client.callTool({ name: tool.name, arguments: (params ?? {}) as Record<string, unknown> }, undefined, { signal, timeout: CALL_TIMEOUT })
+        if (!client) throw new Error(`The ${server.name} server is not running — it may have exited. Try again, or check it in Extensions → Connections.`)
+        const send = () => client.callTool({ name: tool.name, arguments: (params ?? {}) as Record<string, unknown> }, undefined, { signal, timeout: CALL_TIMEOUT })
+        if (server.url) this.ctx.sent?.record({ to: expandVars(server.url), kind: 'app', what: `A ${tool.name} request`, why: `Connected app ${server.name}`, bytes: JSON.stringify(params ?? {}).length })
+        const call = server.url && this.ctx.sent ? this.ctx.sent.cover(send) : send()
         const log = (ok: boolean, error?: string) => this.record({ at: started, tool: tool.name, args: params, ok, durationMs: Date.now() - started, direction: 'out', peer: server.name, ...(error ? { error } : {}) })
         const result = (await call.then(
           (r) => r,
@@ -624,7 +637,10 @@ export class McpClientService {
 
   private async approve(saved: McpClientConfig, tool: string, params: unknown, scope: ToolScope, toolCallId: string, signal?: AbortSignal): Promise<void> {
     const server = this.configs().find((c) => c.id === saved.id) ?? saved
-    if (server.approval === 'auto' || (!scope.permissions && scope.autoApprove?.() === 'all')) return
+    if (server.approval === 'auto' || (!scope.permissions && scope.autoApprove?.() === 'all')) {
+      if (server.url) await this.ctx.sent?.ask({ to: expandVars(server.url), kind: 'app', what: `A ${tool} request to ${server.name}` }, signal)
+      return
+    }
     const session = scope.sessionId
     if (!session) return
     if (this.trusted.get(session)?.has(server.id)) return

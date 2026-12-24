@@ -60,6 +60,7 @@ export class Obscura {
   }
 
   renderHtml(url: string, signal?: AbortSignal): Promise<string> {
+    this.ctx.sent?.record({ to: url, kind: 'web', what: 'A page address', why: 'Adding a page to Knowledge', bytes: url.length })
     return this.fetch(url, 'html', { signal, allowPrivate: true, timeoutS: 30 })
   }
 

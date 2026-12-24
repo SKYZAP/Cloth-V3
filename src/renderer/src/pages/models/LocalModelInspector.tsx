@@ -22,8 +22,10 @@ import { ContextSlider } from '@/components/ContextSlider'
 import { Devices, PathRow, ProgressBar, active, fileSize, live, message, type Progress } from '../run/shared'
 import { useLocal } from './local'
 import { useLemonade } from './lemonade'
+import { finished } from './localActions'
 import { useModelsUi } from './ui'
 import { Choice, Field, InspectorFrame, MemoryMeter, Pair, Sec, ToggleRow, type InspectorSection } from './inspector'
+import { HERE, gb } from './words'
 
 export const LEMONADE_PROVIDER = 'run-lemonade'
 
@@ -309,7 +311,7 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
 
   const remove = async () => {
     if (
-      !(await confirmAction(`Its ${mem.weightsGB ? `${mem.weightsGB.toFixed(1)} GB of ` : ''}files are deleted from disk. You can download it again from Add local model.`, {
+      !(await confirmAction(`Its ${mem.weightsGB ? `${mem.weightsGB.toFixed(1)} GB of ` : ''}files are deleted from disk. You can download it again from Add model.`, {
         title: `Delete ${model.id}?`,
         confirmLabel: 'Delete',
         danger: true
@@ -374,7 +376,7 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
             </Button>
           ) : (
             <Button size="sm" variant="primary" icon={<DownloadSimple size={13} />} loading={busy === 'pull'} onClick={() => void run('pull', () => api.lemonade.pull({ modelName: model.id }))}>
-              Download
+              {model.sizeGB ? `Download ${gb(model.sizeGB)}` : 'Download'}
             </Button>
           )}
         </div>
@@ -787,6 +789,7 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
   const [dlInfo, setDlInfo] = useState<ModelDownloadInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [downloadingNow, setDownloadingNow] = useState(false)
+  const downloadBytes = (dlInfo?.files ?? []).reduce((n, f) => n + Math.max(0, f.size - f.present), 0)
   const [saving, setSaving] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
 
@@ -855,15 +858,8 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
 
   const startDownload = async () => {
     setDownloadingNow(true)
-    try {
-      const updated = await api.runs.downloadModel(runner.id)
-      useLocal.getState().replace(updated)
-      useApp.getState().toast(`${updated.name} downloaded and ready`, 'ok')
-    } catch (err) {
-      if (!/cancel|abort/i.test(message(err))) useApp.getState().toast(message(err), 'error')
-    } finally {
-      setDownloadingNow(false)
-    }
+    if (await finished(api.runs.downloadModel(runner.id).then((r) => useLocal.getState().replace(r)))) useApp.getState().toast(`${runner.name} downloaded and ready`, 'ok')
+    setDownloadingNow(false)
   }
 
   const openChat = async () => {
@@ -1020,8 +1016,8 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
                 Cancel download
               </Button>
             ) : (
-              <Button size="sm" variant="primary" icon={<DownloadSimple size={13} />} loading={downloadingNow} onClick={() => void startDownload()}>
-                Download
+              <Button size="sm" variant="primary" icon={<DownloadSimple size={13} />} loading={downloadingNow} disabled={!downloadBytes} title={downloadBytes ? undefined : 'Finding out how big it is'} onClick={() => void startDownload()}>
+                {downloadBytes ? `Download ${fileSize(downloadBytes)}` : 'Download'}
               </Button>
             )
           ) : !runner.serverPath ? (
@@ -1087,7 +1083,7 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
                 ? `Setting it up downloads the ${imageKit.textEncoder.file.replace(/\.gguf$/i, '')} text encoder and VAE, then moves it into Lemonade.`
                 : 'Cloth doesn’t know which text encoder and VAE it needs yet.'}
             </p>
-            {imageKit && !lemonadeUp && <p className="mt-1 text-caption text-warn">Start Lemonade first at the top of Models › Local.</p>}
+            {imageKit && !lemonadeUp && <p className="mt-1 text-caption text-warn">Turn on Lemonade first, at the top of this page.</p>}
           </div>
           {imageKit && (
             <Button size="sm" variant="primary" className="w-fit" icon={<DownloadSimple size={13} />} loading={movingImage} disabled={!lemonadeUp || movingImage} onClick={() => void setUpImage()}>
@@ -1108,7 +1104,7 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
       {!runner.modelPath && (
         <div className="mx-4 mt-3.5 grid gap-3 rounded-[10px] border border-crimson-line bg-crimson-soft/60 p-3.5">
           <div>
-            <div className="text-ui font-semibold text-fg">{runner.builtin ? '1-click PrismML ternary setup' : 'No model file yet'}</div>
+            <div className="text-ui font-semibold text-fg">{runner.builtin ? 'Not downloaded yet' : 'No model file yet'}</div>
             <p className="mt-0.5 text-caption text-muted">
               {runner.builtin && builtinMeta ? (
                 <>
@@ -1150,7 +1146,7 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
           </span>
           {vram.capGB > 0 && (
             <span className={clsx('text-caption font-medium tabular-nums', vram.fits ? 'text-ok' : 'text-warn')}>
-              {vram.fits ? `Fits ${vram.onGpu ? `on ${gpuName}` : 'in memory'} · ${Math.max(0, vram.capGB - vram.totalGB).toFixed(1)} GB free` : vram.onGpu ? `Spills ~${vram.spillGB.toFixed(1)} GB into RAM` : 'More than this PC’s memory'}
+              {vram.fits ? `Fits ${vram.onGpu ? `on ${gpuName}` : 'in memory'} · ${Math.max(0, vram.capGB - vram.totalGB).toFixed(1)} GB free` : vram.onGpu ? `Spills ~${vram.spillGB.toFixed(1)} GB into RAM` : `More memory than ${HERE} has`}
             </span>
           )}
         </div>

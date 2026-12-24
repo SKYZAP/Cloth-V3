@@ -1,9 +1,11 @@
 import type { SkillInput } from '@shared/types'
 import type { Kv } from '../core/db'
 import type { SkillService } from './skills'
+import { EVERYDAY_SKILLS } from './everyday'
 import { WEBGL_ENVIRONMENTS_SKILL } from './webgl-environments'
 
 export const BUILTIN_SKILLS: SkillInput[] = [
+  ...EVERYDAY_SKILLS,
   {
     name: 'verify-guide',
     description:
@@ -598,9 +600,9 @@ Use this workflow to build fast, realistic or stylized **Three.js portfolio scen
 
 const SEEDED_KEY = 'builtin.skillsSeeded'
 
-export async function seedBuiltinSkills(skills: Pick<SkillService, 'list' | 'create'>, kv: Pick<Kv, 'get' | 'set'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
+export async function seedBuiltinSkills(skills: Pick<SkillService, 'list' | 'create'> & Partial<Pick<SkillService, 'listAll'>>, kv: Pick<Kv, 'get' | 'set'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
   const seeded = kv.get<string[]>(SEEDED_KEY, [])
-  const have = new Set((await skills.list()).map((s) => s.name))
+  const have = new Set((await (skills.listAll?.() ?? skills.list())).map((s) => s.name))
   const added: string[] = []
   for (const s of builtins) {
     if (seeded.includes(s.name) || have.has(s.name)) continue

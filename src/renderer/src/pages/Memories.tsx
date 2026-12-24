@@ -1,56 +1,36 @@
 import { useCallback, useEffect, useState } from 'react'
-import clsx from 'clsx'
 import { Brain, MagnifyingGlass, Plus } from '@phosphor-icons/react'
 import type { MemoryRecord, MemoryScopeKind } from '@shared/memory'
-import { api } from '@/lib/api'
+import { api, useAsync } from '@/lib/api'
 import { getCache, setCache } from '@/lib/cache'
-import { attempt, useApp } from '@/lib/store'
-import { timeAgo } from '@/lib/format'
-import { Button, Input, Segmented, Textarea, confirmAction } from '@/components/ui'
+import { attempt } from '@/lib/store'
+import { Button, Input, Segmented, confirmAction } from '@/components/ui'
 import { KnowledgeHeader } from '@/components/KnowledgeHeader'
 import { PageBody } from '@/components/Page'
+import { MemoryForm, type MemoryDraft } from './memories/MemoryForm'
+import { MemoryRow } from './memories/MemoryRow'
 
-const SCOPES: Record<MemoryScopeKind, { label: string; plural: string; tone: string }> = {
-  global: { label: 'Every chat', plural: 'Every chat', tone: 'text-info' },
-  project: { label: 'Project', plural: 'Projects', tone: 'text-warn' },
-  repo: { label: 'Repository', plural: 'Repositories', tone: 'text-ospec' },
-  agent: { label: 'Agent', plural: 'Agents', tone: 'text-agent' }
-}
-
-const DISTILLED = 'auto-distilled'
-
-const origin = (m: MemoryRecord) => (m.tags.includes(DISTILLED) ? 'Learned from a chat' : m.sourceSession ? 'Saved in a chat' : 'Added by you')
-
-const shortTarget = (id: string) => id.split(/[\\/]/).filter(Boolean).pop() ?? id
-
-const COLS = 'grid grid-cols-[180px_minmax(0,1fr)_170px_90px] items-center gap-3.5 px-4 @min-[1100px]:grid-cols-[200px_minmax(0,2.4fr)_minmax(0,1fr)_180px_90px] @min-[1100px]:gap-x-8 mobile:grid-cols-[minmax(0,1fr)_auto]'
-
-function Tags({ tags, className }: { tags: string[]; className: string }) {
-  return (
-    <span className={clsx('flex-wrap gap-1', className)}>
-      {tags.map((t) => (
-        <span key={t} className="rounded-full border border-line bg-elev px-2 py-0.5 text-micro text-muted">
-          {t}
-        </span>
-      ))}
-    </span>
-  )
-}
+const WEEK = 7 * 86_400_000
+const RECENT_SHOWN = 5
 
 export function MemoriesPage() {
-  const settings = useApp((s) => s.settings)
   const [filter, setFilter] = useState<'all' | MemoryScopeKind>('all')
   const [query, setQuery] = useState('')
   const cacheKey = `memories:${filter}:${query.trim()}`
   const [items, setItems] = useState<MemoryRecord[]>(() => getCache<MemoryRecord[]>('memories:all:') ?? [])
   const [loading, setLoading] = useState(false)
   const [changes, setChanges] = useState(0)
-
   const [adding, setAdding] = useState(false)
-  const [newScope, setNewScope] = useState<MemoryScopeKind>('global')
-  const [newScopeId, setNewScopeId] = useState('')
-  const [newContent, setNewContent] = useState('')
-  const [newTags, setNewTags] = useState('')
+  const [allRecent, setAllRecent] = useState(false)
+  const recent = useAsync(() => api.memories.recent(Date.now() - WEEK), [changes], 'memories:recent')
+  const names = useAsync(
+    async () => {
+      const [projects, agents] = await Promise.all([api.projects.list(), api.agents.list()])
+      return Object.fromEntries([...projects, ...agents].map((x) => [x.id, x.name]))
+    },
+    [],
+    'memories:names'
+  )
 
   const load = useCallback(async () => {
     const cached = getCache<MemoryRecord[]>(cacheKey)
@@ -70,31 +50,28 @@ export function MemoriesPage() {
     return () => clearTimeout(t)
   }, [load, query])
 
-  const saveMemory = async () => {
-    if (!newContent.trim()) return
-    const scopeId = newScope === 'global' ? 'global' : newScopeId.trim() || (newScope === 'repo' ? settings?.defaultWorkspace || 'default' : 'default')
-    const tags = newTags
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean)
-    const saved = await attempt(() => api.memories.save({ scope: newScope, scopeId, content: newContent.trim(), tags }), 'Memory saved')
-    if (saved) {
-      setNewContent('')
-      setNewTags('')
-      setAdding(false)
-      setChanges((n) => n + 1)
-      void load()
-    }
+  const changed = () => {
+    setChanges((n) => n + 1)
+    void load()
   }
-
+  const add = async (d: MemoryDraft) => {
+    if (!(await attempt(() => api.memories.save(d), 'Memory saved'))) return
+    setAdding(false)
+    changed()
+  }
+  const edit = async (m: MemoryRecord, d: MemoryDraft) => {
+    if (!(await attempt(() => api.memories.update(m.id, d), 'Memory updated'))) return false
+    changed()
+    return true
+  }
   const forget = async (m: MemoryRecord) => {
     const ok = await confirmAction(`“${m.content.length > 140 ? `${m.content.slice(0, 140)}…` : m.content}”`, { title: 'Forget this memory?', confirmLabel: 'Forget', danger: true })
-    if (!ok) return
-    if (await attempt(() => api.memories.delete(m.id), 'Memory forgotten')) {
-      setItems((prev) => prev.filter((x) => x.id !== m.id))
-      setChanges((n) => n + 1)
-    }
+    if (ok && (await attempt(() => api.memories.delete(m.id), 'Memory forgotten'))) changed()
   }
+
+  const week = recent.data ?? []
+  const searching = !!query.trim() || filter !== 'all'
+  const row = (m: MemoryRecord, quiet = false) => <MemoryRow key={m.id} memory={m} names={names.data ?? {}} hideScope={quiet} onSave={(d) => edit(m, d)} onForget={() => void forget(m)} />
 
   return (
     <div className="flex h-full flex-col bg-bg">
@@ -108,123 +85,61 @@ export function MemoriesPage() {
         }
       />
       <PageBody className="grid content-start gap-4">
+        <p className="text-ui text-muted">Cloth saves what’s worth remembering as you work. Kept on this computer.</p>
 
         {adding && (
-          <form
-            className="grid gap-3 rounded-[12px] border border-line bg-panel p-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void saveMemory()
-            }}
-          >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <label className="grid gap-1 text-caption text-muted">
-                Applies to
-                <select
-                  value={newScope}
-                  onChange={(e) => setNewScope(e.target.value as MemoryScopeKind)}
-                  className="rounded-[8px] border border-line bg-card px-2.5 py-1.5 text-ui text-fg outline-none focus:border-crimson-hi"
-                >
-                  <option value="global">Every chat</option>
-                  <option value="project">One project</option>
-                  <option value="repo">One repository folder</option>
-                  <option value="agent">One agent</option>
-                </select>
-              </label>
-              {newScope !== 'global' && (
-                <label className="grid gap-1 text-caption text-muted sm:col-span-2">
-                  {newScope === 'repo' ? 'Folder' : newScope === 'project' ? 'Project id' : 'Agent id'}
-                  <Input value={newScopeId} onChange={(e) => setNewScopeId(e.target.value)} placeholder={newScope === 'repo' ? settings?.defaultWorkspace || 'E:/path/to/repo' : 'default'} className="font-mono" spellCheck={false} />
-                </label>
-              )}
+          <div className="rounded-[12px] border border-line bg-panel p-4">
+            <MemoryForm submit="Save memory" onSubmit={add} onCancel={() => setAdding(false)} />
+          </div>
+        )}
+
+        {week.length > 0 && !searching && (
+          <section aria-label="Saved this week" className="overflow-hidden rounded-[12px] border border-info/40 bg-panel">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+              <h2 className="text-ui font-semibold">Saved this week</h2>
+              <span className="text-caption tabular-nums text-dim">Cloth added {week.length}</span>
             </div>
-            <label className="grid gap-1 text-caption text-muted">
-              Memory
-              <Textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} rows={2} placeholder="For example: run the tests before every commit…" />
-            </label>
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <label className="grid max-w-sm flex-1 gap-1 text-caption text-muted">
-                Tags, separated by commas
-                <Input value={newTags} onChange={(e) => setNewTags(e.target.value)} placeholder="style, testing…" />
-              </label>
-              <div className="flex items-center gap-2">
-                <Button type="button" onClick={() => setAdding(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" disabled={!newContent.trim()}>
-                  Save memory
+            <ul>{(allRecent ? week : week.slice(0, RECENT_SHOWN)).map((m) => row(m, true))}</ul>
+            {week.length > RECENT_SHOWN && (
+              <div className="border-t border-line px-3 py-1.5">
+                <Button size="sm" variant="ghost" aria-expanded={allRecent} onClick={() => setAllRecent(!allRecent)}>
+                  {allRecent ? 'Show fewer' : `Show all ${week.length}`}
                 </Button>
               </div>
-            </div>
-          </form>
+            )}
+          </section>
         )}
 
         <div className="flex flex-wrap items-center gap-3">
           <Segmented
+            label="Filter memories"
             value={filter}
             onChange={setFilter}
-            items={[{ value: 'all' as const, label: 'All' }, ...(Object.keys(SCOPES) as MemoryScopeKind[]).map((s) => ({ value: s, label: SCOPES[s].plural }))]}
+            items={[
+              { value: 'all', label: 'All' },
+              { value: 'global', label: 'Every chat' },
+              { value: 'project', label: 'Projects' },
+              { value: 'repo', label: 'Folders' },
+              { value: 'agent', label: 'Agents' }
+            ]}
           />
           <div className="relative ml-auto w-full max-w-xs mobile:max-w-none">
             <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search memories…" aria-label="Search memories" className="pl-8" />
+            <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search memories" aria-label="Search memories" className="pl-8" />
           </div>
         </div>
 
         <section aria-label="Memories" aria-busy={loading} className="overflow-hidden rounded-[12px] border border-line bg-panel">
-          {loading && items.length === 0 ? (
+          {loading && !items.length ? (
             <p className="py-8 text-center text-caption text-dim">Searching memories…</p>
-          ) : items.length === 0 ? (
+          ) : !items.length ? (
             <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
               <Brain size={24} className="text-dim" aria-hidden="true" />
-              <h2 className="text-ui font-medium text-muted">{query.trim() || filter !== 'all' ? 'No memory matches' : 'Nothing remembered yet'}</h2>
-              <p className="max-w-md text-caption text-dim">
-                {query.trim() || filter !== 'all'
-                  ? 'Try other words, or show all memories.'
-                  : 'Cloth remembers what you ask it to keep in a chat, and the lasting rules it notices there. Add one yourself with Add memory.'}
-              </p>
+              <h2 className="text-ui font-medium text-muted">{searching ? 'No memory matches' : 'Nothing remembered yet'}</h2>
+              <p className="max-w-md text-caption text-dim">{searching ? 'Try other words, or show all memories.' : 'Say “remember this” in a chat, or use Add memory.'}</p>
             </div>
           ) : (
-            <>
-              <div className={clsx(COLS, 'border-b border-line py-2 text-caption text-dim')}>
-                <span className="mobile:hidden">Applies to</span>
-                <span>Memory</span>
-                <span className="hidden @min-[1100px]:block">Tags</span>
-                <span className="mobile:hidden">Added</span>
-                <span />
-              </div>
-              {items.map((m) => {
-                const scope = SCOPES[m.scope]
-                const extra = m.tags.filter((t) => t !== DISTILLED)
-                return (
-                  <div key={m.id} className={clsx(COLS, 'border-t border-line py-3 text-ui first-of-type:border-t-0')}>
-                    <span className="grid min-w-0 gap-0.5 mobile:hidden">
-                      <span className={scope.tone}>{scope.label}</span>
-                      {m.scope !== 'global' && (
-                        <span className="truncate text-caption text-dim" title={m.scopeId} translate="no">
-                          {shortTarget(m.scopeId)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="grid min-w-0 gap-1">
-                      <span className="selectable max-w-[90ch] break-words text-fg">{m.content}</span>
-                      {extra.length > 0 && <Tags tags={extra} className="flex @min-[1100px]:hidden" />}
-                      <span className="hidden text-caption text-dim mobile:block">
-                        <span className={scope.tone}>{scope.label}</span>, {origin(m).toLowerCase()} {timeAgo(m.updatedAt)}
-                      </span>
-                    </span>
-                    <Tags tags={extra} className="hidden @min-[1100px]:flex" />
-                    <span className="grid gap-0.5 text-caption mobile:hidden">
-                      <span className={m.tags.includes(DISTILLED) ? 'text-skill' : 'text-muted'}>{origin(m)}</span>
-                      <span className="text-dim">{timeAgo(m.updatedAt)}</span>
-                    </span>
-                    <Button size="sm" onClick={() => void forget(m)} className="justify-self-end">
-                      Forget…
-                    </Button>
-                  </div>
-                )
-              })}
-            </>
+            <ul>{items.map((m) => row(m))}</ul>
           )}
         </section>
       </PageBody>

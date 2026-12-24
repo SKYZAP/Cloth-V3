@@ -188,7 +188,7 @@ export function JobBranchPanel({ chatId, fresh }: { chatId: string; fresh?: bool
       aria-label="The job’s branch"
       initial={fresh ? { opacity: 0, y: 6 } : false}
       animate={{ opacity: 1, y: 0 }}
-      className="mb-6 grid gap-3 rounded-[12px] border border-line bg-[linear-gradient(#17171c,#121216)] p-4"
+      className="mb-6 grid gap-3 rounded-[12px] border border-line bg-card p-4"
     >
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <GitBranch size={14} weight="bold" aria-hidden className="shrink-0 self-center text-ok" />

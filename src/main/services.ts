@@ -4,8 +4,12 @@ import { PLANS_DIR } from './agent/plans'
 import { SwatchService } from './swatches/swatches'
 import { join } from 'node:path'
 import { BUILTIN_SKILLS, seedBuiltinSkills } from './skills/builtin'
+import { keepUsedPacksOn, packOfSkill } from './skills/packs'
+import { AgentPackService } from './export/agent-pack'
+import { packOn, TOOL_PACKS } from '@shared/tool-packs'
 import { openDb, Kv } from './core/db'
 import { type Ctx, type EventChannel, type Secrets } from './core/context'
+import { SentLog } from './core/sent-log'
 import { MCP_FILE, SETTINGS_FILE, SettingsService } from './core/settings'
 import { ProviderService } from './providers/providers'
 import { RagService } from './rag/rag'
@@ -39,7 +43,10 @@ import { WebService } from './web/web'
 import { WorkflowService } from './workflows/workflows'
 import { McpHost } from './mcp/server'
 import { DashboardService } from './dashboard'
+import type { ModelRef } from '@shared/types'
+import { AgentCheckService } from './agent-check'
 import { EvalService } from './evals'
+import { prepareLocalModel } from './run/prepare'
 import { ImageService } from './images'
 import { RemoteHost } from './remote/server'
 import { FlowExporter, type ExportToolchain } from './export/exporter'
@@ -53,6 +60,7 @@ import { setOpenSpecHomes } from './agent/openspec'
 
 export interface Services {
   ctx: Ctx
+  sent: SentLog
   swatches: SwatchService
   settings: SettingsService
   providers: ProviderService
@@ -71,6 +79,7 @@ export interface Services {
   worktrees: ChatWorktrees
   squads: SquadService
   agents: AgentService
+  agentPacks: AgentPackService
   projects: ProjectService
   containers: ContainerService
   ports: PortService
@@ -81,6 +90,7 @@ export interface Services {
   mcp: McpHost
   dashboard: DashboardService
   evals: EvalService
+  agentCheck: AgentCheckService
   lsp: LspManager
   images: ImageService
   remote: RemoteHost
@@ -128,6 +138,8 @@ export function createServices(opts: {
   }
   setOpenSpecHomes([join(ctx.sidecarsDir, 'openspec')])
   const settings = new SettingsService(ctx)
+  const sent = new SentLog(ctx, settings)
+  ctx.sent = sent
   const providers = new ProviderService(ctx)
   providers.setOpenUrl(opts.openUrl)
   const runs = new RunService(ctx, providers, opts.run)
@@ -151,6 +163,7 @@ export function createServices(opts: {
   const registry = new SkillRegistry(ctx, skills, undefined, () => settings.get().webCaCertPath)
   const custom = new CustomToolService(ctx, providers, settings, () => BUILTIN_NAMES)
   const approvals = new ApprovalService((e) => ctx.emit('chat', e))
+  sent.approvals = approvals
   const checkpoints = new CheckpointStore(join(opts.dataDir, 'checkpoints'))
   const lsp = new LspManager(() => settings.get().languages ?? [], join(opts.dataDir, 'lsp'))
   const rulesDir = globalRulesDir(ctx.configDir)
@@ -245,6 +258,12 @@ ${files['components.css'] ?? ''}` }
 
   settings.sealAtRest()
   settings.raiseSubagentSteps()
+  const keptOn = keepUsedPacksOn(ctx, settings, agents.list().flatMap((a) => a.skillsAlways))
+  if (keptOn.length) ctx.log('skills', `Kept on because they were used before: ${keptOn.join(', ')}`)
+  skills.hidePacks((name) => {
+    const id = packOfSkill(name)
+    return id && !packOn(settings.get(), id) ? (TOOL_PACKS.find((p) => p.id === id)?.title ?? id) : null
+  })
   providers.sealAtRest()
 
   if (process.env.CLOTH_BUILTIN_SKILLS !== 'off')
@@ -266,11 +285,14 @@ ${files['components.css'] ?? ''}` }
   }
 
   const squads = new SquadService(ctx, agents)
+  const agentPacks = new AgentPackService({ agents, skills, workflows, version: opts.updates?.version ?? '' })
   const dashboard = new DashboardService(ctx, { usage: providers.usage, providers, rag, skills, custom, workflows, chat })
-  const evals = new EvalService(ctx, providers)
+  const prepare = (ref: ModelRef, signal?: AbortSignal) => prepareLocalModel({ runs, lemonade }, ref, signal)
+  const agentCheck = new AgentCheckService(ctx, { complete: (ref, input) => providers.usage.run({ source: 'other' }, () => providers.complete(ref, input)), prepare })
+  const evals = new EvalService(ctx, providers, { agentCheck, prepare })
 
   const updates = new UpdateService(ctx, { version: opts.updates?.version ?? '0.0.0', updater: opts.updates?.updater ?? null, channelFile: opts.updates?.channelFile, fetch: opts.updates?.fetch ?? ((...a) => fetch(...a)) })
   const worktrees = new ChatWorktrees(ctx, chat)
   runtime.attachWorktrees({ offered: (id) => worktrees.offered(id), start: (id) => worktrees.isolate(id) })
-  return { ctx, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, lsp, images, remote, swatches, exporter, runs, lemonade, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
+  return { ctx, sent, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, agentPacks, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, agentCheck, lsp, images, remote, swatches, exporter, runs, lemonade, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

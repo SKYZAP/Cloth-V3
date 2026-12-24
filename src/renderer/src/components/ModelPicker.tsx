@@ -7,6 +7,7 @@ import { useApp } from '@/lib/store'
 import { modelSections, type ModelListRow, type ModelOption } from '@/lib/model-list'
 import { isMobile } from '@/lib/platform'
 import { BottomSheet } from './BottomSheet'
+import { ON_HERE } from '@/pages/models/words'
 
 const SEP = '::'
 const keyOf = (r: ModelRef) => `${r.providerId}${SEP}${r.modelId}`
@@ -17,7 +18,7 @@ type FilterId = 'reasoning' | 'vision' | 'local' | 'long'
 const FILTERS: { id: FilterId; label: string; icon: ReactNode; test(o: Option): boolean }[] = [
   { id: 'reasoning', label: 'Reasoning', icon: <Brain size={12} />, test: (o) => o.model.reasoning },
   { id: 'vision', label: 'Images', icon: <Eye size={12} />, test: (o) => o.model.vision },
-  { id: 'local', label: 'On this PC', icon: <Desktop size={12} />, test: (o) => o.local },
+  { id: 'local', label: ON_HERE, icon: <Desktop size={12} />, test: (o) => o.local },
   { id: 'long', label: '200k+ context', icon: <ArrowsHorizontal size={12} />, test: (o) => o.model.contextWindow >= 200_000 }
 ]
 

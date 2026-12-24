@@ -1,8 +1,8 @@
 # Run local models
 
 Cloth downloads llama.cpp builds and GGUF models, starts `llama-server` processes ("runners"), and makes each
-running model available to chats as a free, local provider. In the UI, runners are rows in **Models › Library**
-(provider "llama.cpp"); see [models-and-providers](../models-and-providers/README.md#the-models-section).
+running model available to chats as a free, local provider. In the UI, local models are in **Models › On this Mac**
+(On this computer off macOS), with Lemonade Server's models; see [models-and-providers](../models-and-providers/README.md#the-models-section).
 
 ## Code map
 
@@ -15,11 +15,14 @@ running model available to chats as a free, local provider. In the UI, runners a
 | `src/main/run/gguf.ts` | Reads a GGUF header (metadata only): trained context, layer shape, chat template, reasoning kind |
 | `src/main/run/download.ts`, `zip.ts`, `untar.ts` | Resumable downloads, archive extraction |
 | `src/renderer/src/pages/models/local.ts` | `useLocal`: runners, their status and downloads, engines and hardware, one copy for the Models section, kept current by `runs` events |
-| `src/renderer/src/pages/models/Configure.tsx` | Configure a runner: context slider with the memory it needs, Thinking, and llama-server's options |
+| `src/shared/local-plan.ts`, `src/main/run/prepare.ts` | Which models fit this computer's memory, best first; getting one ready to answer |
+| `src/renderer/src/pages/models/LocalModels.tsx`, `localRows.ts`, `LocalDetails.tsx` | On this Mac: memory, the list, suggestions and the chosen model |
+| `src/renderer/src/pages/models/LocalModelInspector.tsx`, `LogDock.tsx` | Advanced options and the server log |
+| `src/renderer/src/pages/models/localActions.ts` | Load, unload, download, and installing Lemonade after its size is agreed |
 | `src/renderer/src/pages/models/EngineDialog.tsx` | The llama.cpp engine dialog |
 | `src/renderer/src/pages/models/engineUpdates.tsx` | The weekly update check, its notification, `updateEngine()` and the progress toast |
-| `src/renderer/src/pages/run/AddModel.tsx` | Add a model: search Hugging Face, or Add from disk |
-| `src/renderer/src/pages/run/Engine.tsx`, `RunnerView.tsx`, `shared.tsx` | Shared pieces: engine status and labels, the memory estimate (`usage`), progress bars, devices |
+| `src/renderer/src/pages/run/AddModel.tsx` | Run a model on this computer: Suggested, Lemonade catalog, Hugging Face, or a file |
+| `src/renderer/src/pages/run/Engine.tsx`, `shared.tsx` | Shared pieces: engine status and labels, progress bars, devices |
 
 ## Concepts
 
@@ -88,15 +91,16 @@ with no GPU.
 
 ## In the Models section
 
-- **A runner's box** in the Library's details: its state (running with about how much memory, starting, stopped,
-  an error, downloading, or what it still needs), Start/Stop, **Configure** and **Show logs**.
-- **Configure** (`Configure.tsx`): a context **slider** (`ContextSlider`, up to the trained context) with the memory
-  it needs and whether it fits on the GPU (`usage` in `RunnerView.tsx`); Thinking; GPU layers (blank is all),
-  CPU threads, batch size, temperature, reasoning budget, port, GPU and extra arguments. **Save and restart**
-  restarts a running model; **Change engine** opens the engine dialog. Runner fields `threads`, `batchSize` and
-  `reasoningBudget` are new (all optional).
+- **On this Mac** (On this computer off macOS): free memory and what uses it; Lemonade Server's state with Turn on or
+  Install; **Ready to use**, chat models first; models Cloth can't chat with, folded away; and **Fits this Mac**, up to
+  three models to download. `localPlan` leaves out every model that needs more memory than there is.
+- **A model's details:** one Load or Unload button, Chat with it, Make default, the agent check, the memory it needs
+  and **How much it can remember** (Short, Normal, Long). **Advanced options** has every llama-server and Lemonade
+  setting; **Server log** opens the log under the list.
+- **Downloads** start only from a button or a question that shows the size. That includes Lemonade Server itself
+  (`lemonade.installInfo`).
 - **llama.cpp engine** (`EngineDialog.tsx`): an update banner, PrismML or Official, the build (Vulkan, ROCm, CUDA,
-  CPU, or Metal on a Mac) with a hint for this PC's GPU, the **versions** of that build (the latest release with
+  CPU, or Metal on a Mac) with a hint for this computer's GPU, the **versions** of that build (the latest release with
   Install; installed ones with Use or In use, and Remove), Check now, **Check for new builds every week**, and **Use
   your own llama-server**. Use and your own server move every model that ran on one of Cloth's builds to it and
   restart the running ones; Bonsai stays on a PrismML build.
@@ -104,7 +108,7 @@ with no GPU.
   last check is a week old. A newer release of the build in use is posted once to the notification log (the bell
   shows an unread count) with **Update now**, **See versions** and **Later**. Updating shows a progress toast; when
   it's done, models that were running on the old build restart on the new one.
-- **This PC** (`runs.usage`): CPU load since the last call, physical memory in use (using `vm_stat` app + wired + compressed pages on macOS), and the GPU memory Cloth's running models take — parsed from `llama-server`'s memory logs when available, with a shared KV-quant-aware fallback estimator (`@shared/run-memory`).
+- **Memory and model servers** (Manage; `runs.usage`): CPU load since the last call, physical memory in use (using `vm_stat` app + wired + compressed pages on macOS), and the GPU memory Cloth's running models take — parsed from `llama-server`'s memory logs when available, with a shared KV-quant-aware fallback estimator (`@shared/run-memory`).
 - Older versions can't be installed: Install always fetches the newest release.
 
 ## Hardware
@@ -148,7 +152,7 @@ vocabulary) are skipped. `modelMeta(id)` exposes:
 
 ### Reasoning
 
-Configure (Models › Library › a runner) has a **Thinking** switch: off is `off`, on goes back to the runner's
+Advanced options has a **Thinking** switch: off is `off`, on goes back to the runner's
 level (or `default`). A built-in model with fixed levels can't turn it off. A **reasoning budget** caps the tokens
 spent thinking (`--reasoning-budget`, only while thinking is on). The older per-runner Reasoning section offered: Default (named when the template says, "Default is Max for this model"),
 Off when thinking can be turned off, then the template's levels (xhigh shows as Max). Bonsai 2.5 gets Default, Off,
@@ -162,5 +166,5 @@ a model that takes only some gets `efforts`, so the chat's effort menu offers ju
 
 ## Tests
 
-`run-models` and `runs` (both `tests/<name>.test.ts`), with stand-in spawn, fetch and exec (`RunDeps`).
+`run-models`, `runs`, `lemonade` and `local-plan` (all `tests/<name>.test.ts`), with stand-in spawn, fetch and exec (`RunDeps`).
 `docs/specs/run-local-models/` holds the original feature spec's tickets.

@@ -18,7 +18,7 @@ export const lemonadeListId = (name: string): string => name.replace(/^user\./, 
 
 export const LEMONADE_ROLE_USE: Record<Exclude<LemonadeRole, 'chat'>, string> = {
   embedding: 'Knowledge can use it to embed documents: pick it as a collection’s embedding model.',
-  image: 'Chats and Models › Library › Generate an image can make pictures with it.',
+  image: 'Chats can make pictures with it, and so can Generate an image in Models.',
   reranking: 'While it’s loaded, Knowledge search reranks its results with it.',
   other: 'Cloth doesn’t use this kind of model yet. Other apps can call it through Lemonade’s API.'
 }

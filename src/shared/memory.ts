@@ -12,6 +12,7 @@ export interface MemoryRecord {
   content: string
   tags: string[]
   sourceSession: string | null
+  sourceTitle?: string | null
   createdAt: number
   updatedAt: number
 }

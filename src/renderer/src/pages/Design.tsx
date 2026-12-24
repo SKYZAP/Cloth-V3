@@ -12,7 +12,8 @@ import { loadDesignFont } from '@/lib/designFonts'
 import { Button, IconButton, Segmented, confirmAction } from '@/components/ui'
 import { SwatchesHeader } from '@/components/SwatchesHeader'
 import { ProjectsSync } from './design/ProjectsSync'
-import { GuidedSetup } from './design/Guided'
+import { GuidedSetup, type Look } from './design/Guided'
+import { FinishedLooks, Starts } from './design/Start'
 import { SampleScreen } from './design/Sample'
 import { SimpleControls, UseInProject } from './design/Simple'
 import { PageBody } from '@/components/Page'
@@ -23,7 +24,7 @@ export function DesignPage() {
   const [activeId, setActiveId] = useState<string | null>(() => focus?.designId ?? localStorage.getItem('cloth.design'))
   const [open, setOpen] = useState(() => !!focus?.designId)
   const [loaded, setLoaded] = useState(() => hasCache('design:list'))
-  const [guided, setGuided] = useState<'describe' | 'presets' | null>(null)
+  const [guided, setGuided] = useState<'describe' | 'presets' | Look | null>(null)
   const [projects, setProjects] = useCachedState<Project[]>('design:projects', [])
   const settings = useApp((s) => s.settings)
   const defaultId = settings?.defaultDesignId ?? null
@@ -76,49 +77,32 @@ export function DesignPage() {
     )
   const hint = forProject && !forProject.designId && <p className="rounded-[12px] border border-line bg-elev px-4 py-3 text-ui text-muted">Pick or make a design system for {forProject.name}.</p>
   const ordered = [...designs].sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId))
-  const empty = loaded && !designs.length
-  const actions = !empty && (
-    <>
-      <Button size="sm" onClick={() => setGuided('presets')}>Start from a finished look</Button>
-      <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setGuided('describe')}>
-        New design system
-      </Button>
-    </>
-  )
   return (
     <div className="flex h-full flex-col bg-bg">
-      <SwatchesHeader page="design" count={loaded ? designs.length : null} actions={actions} />
-      <PageBody className="grid content-start gap-4">
+      <SwatchesHeader
+        page="design"
+        count={loaded ? designs.length : null}
+        actions={
+          <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setGuided('describe')}>
+            New design system
+          </Button>
+        }
+      />
+      <PageBody className="grid content-start gap-5">
         {hint}
-        {empty ? (
-          <div className="mx-auto grid w-full max-w-4xl justify-items-center gap-3 rounded-[14px] border border-dashed border-line-strong px-5 py-14 text-center">
-            <div className="mb-2 flex gap-2.5" aria-hidden="true">
-              {[
-                ['#f1f6f3', '#059669'],
-                ['#fbf5f2', '#c46a45'],
-                ['#17141a', '#b07ab0']
-              ].map(([bg, c]) => (
-                <span key={c} className="relative h-11 w-16 overflow-hidden rounded-lg border border-line-strong" style={{ background: bg }}>
-                  <span className="absolute bottom-2 left-2 h-2.5 w-7 rounded" style={{ background: c }} />
-                </span>
+        <p className="text-ui text-muted">Colours, fonts and parts that Cloth follows whenever it builds a page for a project.</p>
+        <Starts onDescribe={() => setGuided('describe')} onLooks={() => setGuided('presets')} onLook={setGuided} />
+        {designs.length > 0 && (
+          <section aria-label="Your design systems" className="grid gap-3">
+            <h2 className="text-ui font-semibold">Yours</h2>
+            <div aria-label="Design systems" className="grid grid-cols-[repeat(auto-fill,minmax(max(300px,calc((100%-64px)/5)),1fr))] gap-4">
+              {ordered.map((d) => (
+                <DesignCard key={d.id} design={d} isDefault={d.id === defaultId} projects={projects.filter((p) => p.designId === d.id).length} onOpen={() => openDesign(d.id)} />
               ))}
             </div>
-            <h2 className="text-section font-semibold tracking-tight">Make your first design system</h2>
-            <p className="max-w-[46ch] text-ui text-muted">Colours, fonts and components that your projects’ chats follow when they build.</p>
-            <div className="mt-2 flex flex-wrap justify-center gap-2">
-              <Button variant="primary" onClick={() => setGuided('describe')}>
-                Describe a look
-              </Button>
-              <Button onClick={() => setGuided('presets')}>Start from a finished look</Button>
-            </div>
-          </div>
-        ) : (
-          <div aria-label="Design systems" className="grid grid-cols-[repeat(auto-fill,minmax(max(300px,calc((100%-64px)/5)),1fr))] gap-4">
-            {ordered.map((d) => (
-              <DesignCard key={d.id} design={d} isDefault={d.id === defaultId} projects={projects.filter((p) => p.designId === d.id).length} onOpen={() => openDesign(d.id)} />
-            ))}
-          </div>
+          </section>
         )}
+        <FinishedLooks onLook={setGuided} onAll={() => setGuided('presets')} />
       </PageBody>
     </div>
   )

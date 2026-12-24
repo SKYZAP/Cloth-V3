@@ -1,5 +1,6 @@
 import {
   clampThinkingLevel,
+  lazyStream,
   retryAssistantCall,
   type Api,
   type AssistantImages,
@@ -32,11 +33,17 @@ import { contextIsGuess } from '@shared/types'
 import { json } from '../core/db'
 import { newId, type Ctx, type Secrets } from '../core/context'
 import { errorMessage, warned } from '@shared/failures'
+import { plural } from '@shared/text'
 import { mapSecrets, opener, restoreHeaders, sealer } from '../core/secret-fields'
+import { contextSize } from '../core/sent-log'
 import { UsageService, type Pricing } from '../core/usage'
+import { hostOf, isThisComputer } from '../web/hosts'
 import { isCertificateError } from '../web/trust'
 import { builtinProviderIdFor, catalogCapabilities, catalogCost, catalogModel, isLocalUrl, type Cost } from './catalog'
+import { callsTool, hasThinking, rejectsTemperature, stripThinkTags, textOf } from './message'
 import { CLOTH_IDENTITY, ClothModelRuntime } from './runtime'
+
+export { rejectsTemperature, stripThinkTags } from './message'
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', needsKey: true, hint: 'Responses API (API key or ChatGPT OAuth)', builtinProviderId: 'openai', oauth: true, category: 'cloud' },
@@ -402,22 +409,33 @@ export class ProviderService {
     } catch {} // lint-allow errors/no-swallow: a model from outside Cloth's providers has none, and streams without one
     const clampedReasoning = options.reasoning ? clampThinkingLevel(model, options.reasoning) : undefined
     const effectiveReasoning = clampedReasoning && clampedReasoning !== 'off' ? clampedReasoning : undefined
-    return this.modelRuntime.streamSimple(model, context, {
-      ...options,
-      reasoning: effectiveReasoning,
-      identity: options.identity ?? CLOTH_IDENTITY,
-      sync: provider ? (rt) => this.syncProviderToRuntime(rt, provider!, model) : undefined
-    })
+    const start = () =>
+      this.modelRuntime.streamSimple(model, context, {
+        ...options,
+        reasoning: effectiveReasoning,
+        identity: options.identity ?? CLOTH_IDENTITY,
+        sync: provider ? (rt) => this.syncProviderToRuntime(rt, provider!, model) : undefined
+      })
+    const sent = this.ctx.sent
+    const host = hostOf(model.baseUrl)
+    if (!sent || !host || isThisComputer(host)) return start()
+    return lazyStream(model, () => sent.send({ to: model.baseUrl, kind: 'model', why: `Cloud model ${model.id}`, ...contextSize(context) }, async () => start(), options.signal), undefined, options.signal)
   }
 
   async generateImages(providerId: string, model: ImageModel<ImageApi>, context: ImagesContext, signal?: AbortSignal): Promise<AssistantImages> {
     const provider = this.get(providerId)
     const apiKey = this.apiKey(provider.id)
-    return this.modelRuntime.generateImages(model, context, {
-      apiKey: apiKey || undefined,
-      signal,
-      sync: (rt) => this.syncProviderToRuntime(rt, provider)
-    })
+    const run = () =>
+      this.modelRuntime.generateImages(model, context, {
+        apiKey: apiKey || undefined,
+        signal,
+        sync: (rt) => this.syncProviderToRuntime(rt, provider)
+      })
+    return this.sending(provider.baseUrl, `Cloud model ${model.id}`, 'A picture request', JSON.stringify(context).length, run, signal)
+  }
+
+  sending<T>(to: string, why: string, what: string, bytes: number, run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.ctx.sent ? this.ctx.sent.send({ to, kind: 'model', why, what, bytes }, run, signal) : run()
   }
 
   describe(ref: ModelRef | null): string {
@@ -472,7 +490,7 @@ export class ProviderService {
     if (message.stopReason === 'error' || message.stopReason === 'aborted') {
       throw new Error(message.errorMessage || `Model call ${message.stopReason}`)
     }
-    if (!thinking && !textOf(message) && hasThinking(message) && model.api === 'openai-completions') {
+    if (!thinking && !textOf(message) && !callsTool(message) && hasThinking(message) && model.api === 'openai-completions') {
       const noThink: Model<Api> = {
         ...model,
         reasoning: true,
@@ -502,7 +520,8 @@ export class ProviderService {
     for (let i = 0; i < texts.length; i += batchSize) {
       const batch = texts.slice(i, i + batchSize)
       const t0 = Date.now()
-      const res = await fetch(`${provider.baseUrl}/embeddings`, {
+      const body = JSON.stringify({ model: ref.modelId, input: batch })
+      const run = () => fetch(`${provider.baseUrl}/embeddings`, {
         method: 'POST',
         signal,
         headers: {
@@ -510,16 +529,17 @@ export class ProviderService {
           ...(key ? { authorization: `Bearer ${key}` } : {}),
           ...provider.headers
         },
-        body: JSON.stringify({ model: ref.modelId, input: batch })
+        body
       })
+      const res = await this.sending(provider.baseUrl, `Cloud model ${ref.modelId}`, `${plural(batch.length, 'passage')} of text for search`, body.length, run, signal)
       if (!res.ok) {
         this.usage.embed(ref.providerId, ref.modelId, 0, Date.now() - t0, false)
         throw new Error(`Embeddings ${res.status}: ${(await res.text()).slice(0, 300)}`)
       }
-      const body = (await res.json()) as { data: { index: number; embedding: number[] }[]; usage?: { prompt_tokens?: number; total_tokens?: number } }
-      const tokens = body.usage?.prompt_tokens ?? body.usage?.total_tokens ?? Math.ceil(batch.reduce((n, t) => n + t.length, 0) / 4)
+      const reply = (await res.json()) as { data: { index: number; embedding: number[] }[]; usage?: { prompt_tokens?: number; total_tokens?: number } }
+      const tokens = reply.usage?.prompt_tokens ?? reply.usage?.total_tokens ?? Math.ceil(batch.reduce((n, t) => n + t.length, 0) / 4)
       this.usage.embed(ref.providerId, ref.modelId, tokens, Date.now() - t0, true)
-      const sorted = [...body.data].sort((a, b) => a.index - b.index)
+      const sorted = [...reply.data].sort((a, b) => a.index - b.index)
       for (const d of sorted) out.push(normalize(Float32Array.from(d.embedding)))
     }
     return out
@@ -764,7 +784,7 @@ export class ProviderService {
 
   private notTransient(id: string): void {
     const live = this.transient.get(id)
-    if (live) throw new Error(`${live.name} runs on this PC; change it on the Run page`)
+    if (live) throw new Error(`${live.name} runs on this computer; change it in Models`)
   }
 }
 
@@ -1057,26 +1077,6 @@ export function applyLiteLlmGroup(m: ModelInfo, g: LiteLlmGroup): void {
 
 export function isReasoningModelId(id: string): boolean {
   return /(^o\d|gpt-5|reason|think|deepseek-r1|r1-distill|qwq|qwen-?3|qwen35|qwen-?4|gpt-oss|magistral|nemotron|phi-4-(mini-)?reasoning|glm-4\.[5-9]|glm-5|glm-z1|kimi-k2|smollm3|exaone-deep|seed-oss)/.test(id.toLowerCase())
-}
-
-export function rejectsTemperature(error: string | undefined): boolean {
-  if (!error || !/temperature/i.test(error)) return false
-  return /unsupported|not supported|does not support|only the default|not allowed|invalid/i.test(error)
-}
-
-function textOf(message: AssistantMessage): string {
-  return message.content
-    .filter((b) => b.type === 'text')
-    .map((b) => (b as { text: string }).text)
-    .join('')
-}
-
-function hasThinking(message: AssistantMessage): boolean {
-  return message.content.some((b) => b.type === 'thinking' && b.thinking.trim()) || /<think>/.test(textOf(message))
-}
-
-export function stripThinkTags(text: string): string {
-  return text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
 }
 
 export function certificateHint(err: unknown, url: string): unknown {

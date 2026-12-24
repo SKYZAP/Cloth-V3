@@ -5,7 +5,7 @@ import { timeAgo } from '@/lib/format'
 import { useSyncEffect } from '@/lib/hooks'
 import { useThreads } from '@/lib/threads'
 import { Button, Input, confirmAction } from '@/components/ui'
-import { Group } from '../Settings'
+import { Group } from './parts'
 
 export function ArchivedChatsGroup() {
   const sessions = useThreads((s) => s.sessions)

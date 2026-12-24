@@ -30,3 +30,31 @@ export function buildShelves(skills: Skill[], groups: SkillGroup[], used: Usage)
 }
 
 export const movedOf = (s: Skill) => /^moved to\b/i.test(s.description.trim())
+
+export const EVERYDAY = ['code-review', 'write-tests', 'release-notes', 'summarise-documents', 'check-my-app']
+
+export const titleOf = (name: string) => {
+  const words = name.replace(/-/g, ' ')
+  return words[0].toUpperCase() + words.slice(1)
+}
+
+export const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/s.exec(text.trim())?.[0] ?? text.trim()
+
+export interface SkillSections {
+  everyday: Skill[]
+  mine: Skill[]
+  packs: { id: string; skills: Skill[] }[]
+  sets: Shelf[]
+}
+
+export function skillSections(skills: Skill[], groups: SkillGroup[], used: Usage, packs: { id: string; skills: string[] }[]): SkillSections {
+  const packOf = new Map(packs.flatMap((p) => p.skills.map((s) => [s, p.id] as const)))
+  const shelves = buildShelves(skills.filter((s) => !packOf.has(s.name)), groups, used)
+  const singles = shelves.find((s) => !s.repo)?.skills ?? []
+  return {
+    everyday: EVERYDAY.map((n) => singles.find((s) => s.name === n)).filter((s): s is Skill => !!s),
+    mine: singles.filter((s) => !EVERYDAY.includes(s.name)),
+    packs: packs.map((p) => ({ id: p.id, skills: skills.filter((s) => packOf.get(s.name) === p.id) })),
+    sets: shelves.filter((s) => s.repo)
+  }
+}

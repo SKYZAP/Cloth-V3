@@ -310,7 +310,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
     if (!next) return null
     set((st) => ({ sessions: st.sessions.map((x) => (x.id === next.id ? next : x)) }))
     get().setCollapsed(projectId ?? LOOSE_GROUP, false)
-    useApp.getState().toast(`Moved to ${p?.name ?? 'Threads'}`, 'info')
+    useApp.getState().toast(`Moved to ${p?.name ?? 'No project'}`, 'info')
     return next
   },
 

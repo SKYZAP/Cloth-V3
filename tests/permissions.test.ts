@@ -392,3 +392,50 @@ describe('automations', () => {
     services.workflows.stopScheduler()
   }, 30_000)
 })
+
+describe.skipIf(process.platform === 'win32')('a command with several risks', () => {
+  const COMMAND = 'mkdir made && npm install ./nowhere-cloth && git push'
+
+  async function ask(decide: (env: ReturnType<typeof setup>, a: PendingApproval) => void) {
+    const env = setup('manual')
+    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
+    faux.setResponses([fauxAssistantMessage([fauxToolCall(SHELL, { command: COMMAND }, { id: 'c1' })], { stopReason: 'toolUse' }), fauxAssistantMessage('Done.')])
+    await env.services.chat.send(env.session.id, 'go')
+    const asked: PendingApproval[] = []
+    const { traces } = await settle(env, (a) => {
+      asked.push(a)
+      decide(env, a)
+    })
+    return { env, asked, trace: traces[0] }
+  }
+
+  it('lists every risk and keeps the first as the single text', async () => {
+    const { env, asked, trace } = await ask((e, a) => e.services.chat.resolveApproval(a.id, 'deny'))
+    expect(asked).toHaveLength(1)
+    expect(asked[0].risk).toBe(RISK.install)
+    expect(asked[0].risks?.map((r) => r.id)).toEqual(['install', 'push'])
+    expect(trace.status).not.toBe('ok')
+    expect(existsSync(join(env.root, 'made'))).toBe(false)
+  })
+
+  it('runs only the safe part and tells the model what was left out', async () => {
+    const { env, asked, trace } = await ask((e, a) => e.services.chat.resolveApproval(a.id, 'safe'))
+    expect(asked[0].safePart).toEqual({ command: 'mkdir made', rest: 'npm install ./nowhere-cloth && git push' })
+    expect(existsSync(join(env.root, 'made'))).toBe(true)
+    expect(trace.result).toContain('This was NOT run: npm install ./nowhere-cloth && git push')
+    expect(asked).toHaveLength(1)
+  })
+
+  it('refuses the safe part when there is none', async () => {
+    const env = setup('manual')
+    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
+    faux.setResponses([fauxAssistantMessage([fauxToolCall(SHELL, { command: 'mkdir made; git push || true' }, { id: 'c1' })], { stopReason: 'toolUse' }), fauxAssistantMessage('Done.')])
+    await env.services.chat.send(env.session.id, 'go')
+    await settle(env, (a) => {
+      expect(a.safePart).toBeUndefined()
+      expect(() => env.services.chat.resolveApproval(a.id, 'safe')).toThrow(/no safe part/)
+      env.services.chat.resolveApproval(a.id, 'deny')
+    })
+    expect(existsSync(join(env.root, 'made'))).toBe(false)
+  })
+})

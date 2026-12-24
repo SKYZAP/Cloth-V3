@@ -52,6 +52,7 @@ export class UpdateService {
     this.set({ state: 'checking', error: undefined })
     try {
       updater.setFeedURL({ provider: 'github', owner: UPDATE_REPO.owner, repo: UPDATE_REPO.repo })
+      this.ctx.sent?.record({ to: 'https://github.com', kind: 'cloth', what: 'A check for a new version', why: 'Updates' })
       let res: Awaited<ReturnType<Updater['checkForUpdates']>>
       try {
         res = await updater.checkForUpdates()
@@ -97,6 +98,7 @@ export class UpdateService {
     if (!updater || this.status.state !== 'available') return this.status
     this.set({ state: 'downloading', progress: { transferred: 0, total: this.status.size ?? 0 } })
     try {
+      this.ctx.sent?.record({ to: 'https://github.com', kind: 'cloth', what: 'A download request', why: 'Updates' })
       await updater.downloadUpdate()
       return this.set({ state: 'ready', progress: undefined })
     } catch (err) {

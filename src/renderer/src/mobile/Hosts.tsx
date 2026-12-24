@@ -106,12 +106,12 @@ function FolderPicker({ req, onDone }: { req: PickRequest; onDone(paths: string[
       className="fixed inset-0 z-[70] flex flex-col bg-bg pb-[var(--safe-bottom)] pt-[var(--safe-top)]"
     >
       <div className="flex items-center gap-2 border-b border-line px-2 py-2">
-        <button onClick={() => onDone([])} className="flex h-10 w-10 items-center justify-center rounded-[10px] text-muted active:bg-elev-2" aria-label="Cancel">
+        <button onClick={() => onDone([])} className="flex h-11 w-11 items-center justify-center rounded-[10px] text-muted active:bg-elev-2" aria-label="Cancel">
           <X size={20} />
         </button>
         <div className="min-w-0 flex-1">
           <div className="text-section font-semibold">{req.title}</div>
-          <div className="truncate font-mono text-caption text-dim">{listing?.path ?? 'On your PC'}</div>
+          <div className="truncate font-mono text-caption text-dim">{listing?.path ?? 'On your computer'}</div>
         </div>
       </div>
 
@@ -208,7 +208,7 @@ function ImageViewer({ id, onClose }: { id: string; onClose(): void }) {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 z-[70] flex items-center justify-center bg-black/95 p-3">
       {src ? <motion.img initial={{ scale: 0.94 }} animate={{ scale: 1 }} src={src} alt="" className="max-h-full max-w-full rounded-lg object-contain" /> : <Spinner size={20} />}
-      <button onClick={onClose} className="absolute right-3 top-[calc(var(--safe-top)+12px)] flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white" aria-label="Close">
+      <button onClick={onClose} className="absolute right-3 top-[calc(var(--safe-top)+12px)] flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white" aria-label="Close">
         <X size={20} />
       </button>
     </motion.div>

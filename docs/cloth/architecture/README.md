@@ -225,12 +225,21 @@ Losing them never loses data.
 
 ## App shell (renderer)
 
-- **Sidebar** (`components/HarnessSidebar.tsx`): New chat, the work pages, the **Chats** list (see
-  [chat](../chat/README.md)), then Models, Library, Extensions, Settings and the Notifications bell. There is no
-  Inbox page.
+- **Sidebar** (`components/HarnessSidebar.tsx`): New chat, Boards and Automations; the **Chats** list (see
+  [projects](../projects/README.md)); then Models, Library, Extensions and Settings. Library covers agents, skills,
+  knowledge, memories, swatches and design, and opens on the one used last. The dashboard is Usage, under Settings.
+  The last line says whether Cloth keeps running after its window closes (`keepRunning`), next to the Notifications
+  bell. A red dot on Extensions means Cloth's own MCP server is on in Settings but isn't running. The pages, their
+  names and where each lives are in `lib/nav.ts`, shared with the phone and Quick jump. A saved page that no longer
+  exists opens Chat.
+- **Quick jump** (`components/CommandPalette.tsx`, ⌘K) groups results as **Chats**, **Messages**, **Go to** and
+  **Do** (`lib/quickJump.ts`), and each says where it lives, such as "Library › Skills". Before anything is typed it
+  shows the chats that need you, the newest chats, the pages and the actions. Models, skills, agents, automations,
+  knowledge and tickets show once something is typed. It starts on the best match; ⌘Enter starts a new chat with the
+  text in its message box.
 - **Notifications** (`components/Notifications.tsx`), opened from the bell or Quick jump, has two tabs:
   - **Needs you**: pending approvals (Approve once, Allow for session, Deny), questions (pick, type a reply, Skip),
-    chats with uncommitted changes (Review changes, Continue thread), board tickets that need review or failed, and
+    chats with uncommitted changes (Review changes, Continue chat), board tickets that need review or failed, and
     recent automation runs. Filters: All, Needs approval, Ready for review, Automations. Each row opens in place.
   - **Log**: this session's toasts and errors, with their actions.
   The bell's badge counts waiting approvals and questions plus unread log entries. It opens on Needs you when
@@ -248,7 +257,7 @@ Losing them never loses data.
 prints the summary.
 
 1. Pick the data folder (above). Register the `cloth-image://` privileged scheme.
-2. `requestSingleInstanceLock()`. A second launch focuses the first window and quits.
+2. `requestSingleInstanceLock()`. A second launch shows the first window and quits.
 3. `runPendingReset(userData)`: if Settings › Reset left `reset-pending.json`, wipe the folder before anything
    opens it. It can keep `models/` and `runtimes/`, and never touches Chromium's lock files.
 4. `app.whenReady()`:
@@ -280,6 +289,18 @@ prints the summary.
 11. Dev hooks:
     - `CLOTH_PAIR_FILE` writes a pairing link.
     - `CLOTH_SMOKE` runs `smoke.ts` against the live window.
+
+## Running in the background
+
+With `settings.keepRunning` on, closing the window hides it and Cloth stays in the menu bar (macOS) or tray (Windows,
+Linux), so automations, boards and chats go on.
+- The first time, a dialog says so and offers **Quit Cloth** (`app.toldKeepsRunning` in `kv`).
+- The tray menu (`tray.ts`, `tray-menu.ts`) opens Cloth, lists what is running, waiting and next, and quits.
+- With it off, closing the window quits on every system, macOS included. Smoke runs always quit.
+- **Open at login** (`settings.openAtLogin`, `login-item.ts`): login items on macOS and Windows, an autostart file on
+  Linux (`autostart.ts`). It starts with `--hidden`, without a window. Only packaged builds on the normal data folder
+  offer it (`AppInfo.canOpenAtLogin`).
+- Waking from sleep calls `workflows.wake()`; see [missed runs](../automations/README.md#missed-runs).
 
 ## Shutdown
 

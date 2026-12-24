@@ -8,7 +8,9 @@ export interface Splash {
 
 const ICON = `<svg viewBox="64 64 896 896" aria-hidden="true"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1b1f"/><stop offset="1" stop-color="#09090a"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ef3d5c"/><stop offset="1" stop-color="#9f1830"/></linearGradient></defs><rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/><rect x="64.5" y="64.5" width="895" height="895" rx="207.5" fill="none" stroke="#303036" stroke-width="3"/><path d="M700 350a230 230 0 1 0 0 324" fill="none" stroke="url(#c)" stroke-width="92" stroke-linecap="round"/><path class="dash" d="M410 512h200" fill="none" stroke="#ececef" stroke-opacity=".55" stroke-width="40" stroke-linecap="round" stroke-dasharray="40 64"/></svg>`
 
-export function splashPage(version: string): string {
+const LIGHT = `:root { color-scheme: light; } html, body { background: #e9e9ed; color: #17171b; } body { border-color: #c2c2cb; } #step, #hint, footer { color: #565662; } .bar { background: #dcdce2; }`
+
+export function splashPage(version: string, light = false): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Starting Cloth</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <style>
@@ -29,6 +31,7 @@ export function splashPage(version: string): string {
   @keyframes slide { to { stroke-dashoffset: -104; } }
   @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { body, .dash, .bar::after { animation: none; } .bar::after { width: 100%; opacity: .5; } }
+  ${light ? LIGHT : ''}
 </style></head><body>
 ${ICON}
 <h1>Starting Cloth</h1>
@@ -43,7 +46,7 @@ ${ICON}
 </body></html>`
 }
 
-export function openSplash(opts: { delayMs: number; version: string; icon?: string; onShown?: () => void }): Splash {
+export function openSplash(opts: { delayMs: number; version: string; light?: boolean; icon?: string; onShown?: () => void }): Splash {
   let win: BrowserWindow | null = null
   let closed = false
   let due = false
@@ -70,7 +73,7 @@ export function openSplash(opts: { delayMs: number; version: string; icon?: stri
       fullscreenable: false,
       center: true,
       show: false,
-      backgroundColor: '#141518',
+      backgroundColor: opts.light ? '#e9e9ed' : '#141518',
       title: 'Starting Cloth',
       icon: opts.icon,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false }
@@ -81,7 +84,7 @@ export function openSplash(opts: { delayMs: number; version: string; icon?: stri
       loaded = true
       show()
     })
-    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashPage(opts.version))}`).catch(warned('showing the splash screen'))
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashPage(opts.version, opts.light))}`).catch(warned('showing the splash screen'))
   }, Math.min(opts.delayMs, 300))
   const timer = setTimeout(() => {
     due = true

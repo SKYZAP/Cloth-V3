@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { Cloud, Cpu, Plus, Scales, X } from '@phosphor-icons/react'
 import type { ModelRef } from '@shared/types'
 import { Badge, Button, IconButton, Input, Modal, Segmented } from '@/components/ui'
+import { Here } from './words'
 
 export interface ArenaModel {
   key: string
@@ -25,7 +26,7 @@ export const SLOT_LETTERS = ['A', 'B', 'C', 'D']
 export const MAX_SLOTS = 4
 
 const ordinal = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`
-const where = (m: ArenaModel) => (m.local ? 'Local' : 'Cloud')
+const where = (m: ArenaModel) => (m.local ? Here : 'Cloud')
 
 function Spot({ model, color, ring, size = 92 }: { model: ArenaModel | null; color: string; ring: number | null; size?: number }) {
   const Icon = model?.local ? Cpu : Cloud
@@ -226,7 +227,7 @@ export function ModelPickerDialog({
             items={[
               { value: 'all', label: 'All' },
               { value: 'cloud', label: 'Cloud' },
-              { value: 'local', label: 'Local' }
+              { value: 'local', label: Here }
             ]}
           />
         </div>
@@ -268,7 +269,7 @@ export function ModelPickerDialog({
           ))}
           {groups.length === 0 && (
             <p className="m-0 px-2 py-8 text-center text-ui text-dim">
-              {models.length ? `No model matches “${query}”. Try a shorter name.` : 'No models yet. Add a provider or a local model in the Library.'}
+              {models.length ? `No model matches “${query}”. Try a shorter name.` : 'No models yet. Add one with Add model.'}
             </p>
           )}
         </div>

@@ -12,7 +12,7 @@ import { Button, Segmented, Textarea } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
 import { SampleScreen } from './Sample'
 
-interface Look {
+export interface Look {
   name: string
   why: string
   description: string
@@ -27,11 +27,12 @@ const STEPS = [
   { id: 'name', label: 'Name' }
 ] as const
 
-const presetLooks = (): Look[] => PRESETS.map((p) => ({ name: p.name, why: p.blurb, description: p.blurb, input: sanitizeDesign(p.input) }))
+export const presetLooks = (): Look[] => PRESETS.map((p) => ({ name: p.name, why: p.blurb, description: p.blurb, input: sanitizeDesign(p.input) }))
 
-export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }: { start: 'describe' | 'presets'; askDefault: boolean; onCancel(): void; onCreated(id: string): void; onBlank(): void }) {
+export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }: { start: 'describe' | 'presets' | Look; askDefault: boolean; onCancel(): void; onCreated(id: string): void; onBlank(): void }) {
   const settings = useApp((s) => s.settings)
-  const [phase, setPhase] = useState<'describe' | 'looks' | 'choose'>(start === 'presets' ? 'looks' : 'describe')
+  const given = typeof start === 'object' ? start : null
+  const [phase, setPhase] = useState<'describe' | 'looks' | 'choose'>(given ? 'choose' : start === 'presets' ? 'looks' : 'describe')
   const [prompt, setPrompt] = useState('')
   const [logo, setLogo] = useState<{ url: string; color: string | null } | null>(null)
   const [model, setModel] = useState<ModelRef | null>(settings?.defaultModel ?? null)
@@ -39,12 +40,12 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
   const [fromPresets, setFromPresets] = useState(start === 'presets')
   const [seen, setSeen] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
-  const [base, setBase] = useState<Look | null>(null)
-  const [input, setInput] = useState<DesignInput | null>(null)
+  const [base, setBase] = useState<Look | null>(given)
+  const [input, setInput] = useState<DesignInput | null>(given?.input ?? null)
   const [step, setStep] = useState(0)
-  const [name, setName] = useState('')
+  const [name, setName] = useState(given?.name ?? '')
   const [useDefault, setUseDefault] = useState(askDefault)
-  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [theme, setTheme] = useState<'light' | 'dark'>(given?.input.mode === 'dark' ? 'dark' : 'light')
   const [creating, setCreating] = useState(false)
 
   useEffect(() => setModel((m) => m ?? settings?.defaultModel ?? null), [settings?.defaultModel])
@@ -188,7 +189,7 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
   const last = step === STEPS.length - 1
   return (
     <div className="flex h-full flex-col">
-      {header(() => (step === 0 ? setPhase('looks') : setStep(step - 1)), 'New design')}
+      {header(() => (step > 0 ? setStep(step - 1) : given ? onCancel() : setPhase('looks')), 'New design')}
       <div className="flex min-h-0 flex-1 mobile:flex-col">
         <div className="flex w-[400px] shrink-0 flex-col border-r border-line mobile:max-h-[58%] mobile:w-full mobile:border-b mobile:border-r-0">
           <div className="flex gap-1 px-5 pt-4" aria-hidden="true">
@@ -220,7 +221,7 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
             )}
           </div>
         </div>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#0d0d0f]">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
           <div className="flex shrink-0 items-center gap-3 px-5 py-3">
             <span className="flex-1" />
             {input.mode === 'both' && (

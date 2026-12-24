@@ -97,7 +97,7 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
       }
       if (named) {
         scope = { ...agentScope(named, scope), depth: nextDepth, subagents: canRecurse }
-        if (named.mcpServers && rt.ws.mcp) {
+        if (named.mcpServers && rt.ws.mcp && !scope.privateChat) {
           scope.mcpServers = rt.ws.mcp.chatServers(named.mcpServers)
           await rt.ws.mcp.ensure(scope.mcpServers)
         }

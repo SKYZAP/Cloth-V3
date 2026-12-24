@@ -1,5 +1,5 @@
 import { warned } from '@shared/failures'
-import type { DashboardStats, DashboardTotals, UsageRange, UsageSource, WorkflowRun } from '@shared/types'
+import type { DashboardStats, DashboardTotals, RunsOn, UsageRange, UsageSource, WorkflowRun } from '@shared/types'
 import { json } from './core/db'
 import type { Ctx } from './core/context'
 import type { Pricing, UsageService } from './core/usage'
@@ -9,6 +9,8 @@ import type { SkillService } from './skills/skills'
 import type { CustomToolService } from './tools/custom'
 import type { WorkflowService } from './workflows/workflows'
 import type { ChatService } from './agent/chat'
+import { RunService } from './run/run'
+import { hostOf, isPrivateHost, isThisComputer } from './web/hosts'
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -54,8 +56,9 @@ export class DashboardService {
     const shift = -new Date().getTimezoneOffset() * 60_000
     const priceCache = new Map<string, Pricing | null>()
 
-    const totals = this.totals(from, now + 1, priceCache)
-    const previous = span ? this.totals(from - span, from, priceCache) : null
+    const runsOn = this.whereProvidersRun()
+    const totals = this.totals(from, now + 1, priceCache, runsOn)
+    const previous = span ? this.totals(from - span, from, priceCache, runsOn) : null
 
     const tl = this.q<ModelAgg & { b: number; source: UsageSource }>(
       `SELECT CAST((at + ?) / ? AS INTEGER) * ? - ? AS b, source, ${MODEL_COLS} FROM usage_events WHERE at >= ? AND kind IN ('llm','embed') GROUP BY b, source, provider_id, model_id, kind`,
@@ -67,7 +70,7 @@ export class DashboardService {
     )
     const startBucket = Math.floor((from + shift) / bucketSize) * bucketSize - shift
     const buckets = new Map<number, DashboardStats['timeline'][number]>()
-    for (let t = startBucket; t <= now; t += bucketSize) buckets.set(t, { t, input: 0, output: 0, calls: 0, errors: 0, cost: 0, bySource: {}, byModel: {} })
+    for (let t = startBucket; t <= now; t += bucketSize) buckets.set(t, { t, input: 0, output: 0, calls: 0, errors: 0, cost: 0, bySource: {}, byModel: {}, here: 0 })
     if (buckets.size > 400) {
       for (const k of [...buckets.keys()].slice(0, buckets.size - 400)) buckets.delete(k)
     }
@@ -77,6 +80,7 @@ export class DashboardService {
       b.input += r.input + r.cache
       b.output += r.output
       const tokens = r.input + r.cache + r.output
+      if (runsOn(r.provider_id) === 'here') b.here += tokens
       b.bySource[r.source] = (b.bySource[r.source] ?? 0) + tokens
       if (r.kind === 'llm') {
         const key = `${r.provider_id ?? ''}/${r.model_id ?? 'unknown'}`
@@ -103,6 +107,7 @@ export class DashboardService {
         output: r.output,
         cost,
         priced,
+        runsOn: runsOn(r.provider_id),
         avgLatencyMs: r.latency === null ? null : Math.round(r.latency),
         lastUsed: r.last
       }
@@ -207,14 +212,29 @@ export class DashboardService {
     return { range, since, generatedAt: now, totals, previous, bucket: bucketSize === HOUR ? 'hour' : 'day', timeline: [...buckets.values()], models, tools, skills, sources, hours, workflows, inventory, recent }
   }
 
-  private totals(from: number, to: number, priceCache: Map<string, Pricing | null>): DashboardTotals {
+  private whereProvidersRun(): (id: string | null) => RunsOn {
+    const places = new Map(
+      this.deps.providers.list().map((p): [string, RunsOn] => {
+        const host = hostOf(p.baseUrl)
+        return [p.id, isThisComputer(host) ? 'here' : host && isPrivateHost(host) ? 'network' : 'cloud']
+      })
+    )
+    const ownRunner = RunService.providerId('')
+    return (id) => (id && (places.get(id) ?? (id.startsWith(ownRunner) ? 'here' : null))) || 'unknown'
+  }
+
+  private totals(from: number, to: number, priceCache: Map<string, Pricing | null>, runsOn: (id: string | null) => RunsOn): DashboardTotals {
     const rows = this.q<ModelAgg>(`SELECT ${MODEL_COLS} FROM usage_events WHERE at >= ? AND at < ? AND kind IN ('llm','embed') GROUP BY provider_id, model_id, kind`, from, to)
-    const t: DashboardTotals = { calls: 0, errors: 0, inputTokens: 0, outputTokens: 0, cacheTokens: 0, embedTokens: 0, tokens: 0, cost: 0, unpricedTokens: 0, avgLatencyMs: null, toolCalls: 0, toolErrors: 0, skillUses: 0 }
+    const t: DashboardTotals = { calls: 0, errors: 0, inputTokens: 0, outputTokens: 0, cacheTokens: 0, embedTokens: 0, tokens: 0, cost: 0, unpricedTokens: 0, hereTokens: 0, cloudTokens: 0, avgLatencyMs: null, toolCalls: 0, toolErrors: 0, skillUses: 0 }
     let latencySum = 0
     let latencyN = 0
     for (const r of rows) {
       const { cost, priced } = this.cost(r, priceCache)
       t.cost += cost
+      const place = runsOn(r.provider_id)
+      const tokens = r.input + r.output + r.cache
+      if (place === 'here') t.hereTokens += tokens
+      if (place === 'cloud') t.cloudTokens += tokens
       if (r.kind === 'embed') {
         t.embedTokens += r.input
         continue

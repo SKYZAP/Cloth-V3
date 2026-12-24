@@ -1,9 +1,11 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowClockwise, Books, CaretLeft, CaretRight, Check, ChatCircleDots, Copy, GitFork, NotePencil, PencilSimple } from '@phosphor-icons/react'
-import type { Agent, ChatSession, Project, PlanProposal, RagHit, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
-import { useApp } from '@/lib/store'
+import { ArrowClockwise, Books, CaretLeft, CaretRight, Check, Copy, GitFork, NotePencil, PencilSimple } from '@phosphor-icons/react'
+import type { ModelRef, PlanProposal, RagHit, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
+import { isMobile } from '@/lib/platform'
+import { PhoneChangedFiles } from '@/mobile/PhoneChanges'
+import { FailureCard } from './FailureCard'
 import { copyMarkdown, joinText } from '@/lib/copy'
 import { Markdown } from '@/components/Markdown'
 import { ReferenceCard, ToolTraceCard } from '@/components/ToolTrace'
@@ -15,7 +17,6 @@ import { BackgroundJobLine, JobBriefNote } from '@/components/JobLine'
 import { groupTurn, planRun } from '@/lib/activity'
 import { RunCard } from '@/components/RunCard'
 import { Tooltip } from '@/components/Tooltip'
-import { Logo } from '@/components/Logo'
 import { formatCost, formatTokens } from '@/lib/format'
 import { agentCost } from '@/lib/agentCost'
 import { SentAttachments } from './Attachments'
@@ -26,45 +27,6 @@ import { agentSlug, invokedSkills, SkillToken } from './slash'
 import { AgentFace } from '@/components/AgentFace'
 import { CLOTH_LOOK } from '@shared/agent-look'
 import { CITATION, ENTER } from './state'
-
-export function Welcome({ onPick, session, project, agent, hasKnowledge }: { onPick(t: string): void; session: ChatSession; project: Project | null; agent: Agent | null; hasKnowledge: boolean }) {
-  const folder = session.workspace?.split(/[\\/]/).pop()
-  const writes = session.fileAccess === 'write' || !!session.container
-  const prompts = folder
-    ? [
-        `Give me a tour of ${folder}: what it does and how it is organised`,
-        writes ? `Find a bug or rough edge in ${folder} and fix it` : `Review ${folder} for bugs and risky code`,
-        project ? `What should we work on next in ${project.name}?` : hasKnowledge ? 'Search my knowledge base for what relates to this project' : `Suggest three improvements for ${folder}, smallest first`
-      ]
-    : [
-        hasKnowledge ? 'Search my knowledge base and summarise the key ideas' : 'Explain the difference between BM25 and dense retrieval',
-        project ? `Help me plan the next step for ${project.name} — ask me questions first` : 'Which skills do I have, and when should I use each?',
-        'Draft a TypeScript function that debounces async calls, with tests'
-      ]
-  return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={ENTER} className="flex flex-col items-center pt-16 text-center">
-      <Logo size={40} />
-      <div className="mt-5 text-title font-semibold tracking-tight [text-wrap:balance]">{agent ? agent.name : project ? project.name : folder ? `Working in ${folder}` : 'What are we building?'}</div>
-      {agent?.purpose && <div className="mt-1 max-w-md text-ui text-muted [text-wrap:balance]">{agent.purpose}</div>}
-      <div className="mt-8 grid w-full max-w-xl gap-2">
-        {prompts.map((p, i) => (
-          <motion.button
-            key={p}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...ENTER, delay: 0.08 + i * 0.06 }}
-            whileHover={{ x: 3 }}
-            onClick={() => onPick(p)}
-            className="flex items-center gap-2.5 rounded-[14px] border border-line bg-panel px-4 py-3 text-left text-ui text-muted transition-colors hover:border-crimson-line hover:text-fg"
-          >
-            <ChatCircleDots size={16} className="shrink-0 text-dim" />
-            {p}
-          </motion.button>
-        ))}
-      </div>
-    </motion.div>
-  )
-}
 
 const enterProps = (fresh: boolean) =>
   fresh ? { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: ENTER } : { initial: false as const }
@@ -162,7 +124,8 @@ export const AssistantTurn = memo(
     a.tagged === b.tagged &&
     a.awaiting === b.awaiting &&
     !!a.onUndo === !!b.onUndo &&
-    a.plan?.actionable === b.plan?.actionable &&
+    a.model?.providerId === b.model?.providerId &&
+    a.model?.modelId === b.model?.modelId &&
     a.workflow?.actionable === b.workflow?.actionable &&
     a.workflow?.flow === b.workflow?.flow &&
     a.workflow?.docs === b.workflow?.docs &&
@@ -180,7 +143,7 @@ function AssistantTurnView({
   awaiting,
   onUndo,
   version,
-  plan,
+  model,
   workflow
 }: {
   message: UiMessage
@@ -192,8 +155,8 @@ function AssistantTurnView({
   awaiting: Set<string>
   onUndo?(toolCallId: string): Promise<void>
   version?: { index: number; total: number; onSelect(i: number): void }
-  plan?: { actionable: boolean; onApprove(mode: 'auto' | 'manual'): Promise<void>; onRevise(): void }
-  workflow?: { actionable: boolean; onAnswer(text: string): Promise<void>; onApprove(): Promise<void>; onRevise(): void; onFix?(text: string): Promise<void>; flow?: SpecWorkflow | null; onAutoContinue?(on: boolean): void; docs?: { sessionId: string; slug: string | null; version: number; active: ReadonlySet<string>; finished: ReadonlySet<string> } }
+  model?: ModelRef | null
+  workflow?: { actionable: boolean; onAnswer(text: string): Promise<void>; onApprove(): Promise<void>; onRevise(): void; onFix?(text: string): Promise<void>; flow?: SpecWorkflow | null; docs?: { sessionId: string; slug: string | null; version: number; active: ReadonlySet<string>; finished: ReadonlySet<string> } }
 }) {
   const [showSources, setShowSources] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -227,7 +190,6 @@ function AssistantTurnView({
   const text = joinText(message.blocks)
   const lastTextIdx = all.map((b) => b.type).lastIndexOf('text')
   const lastTodoIdx = all.map((b) => (b.type === 'tool' && b.trace.name === 'todo_write' ? 't' : '')).lastIndexOf('t')
-  const lastPlanIdx = all.map((b) => (b.type === 'tool' && b.trace.plan ? 'p' : '')).lastIndexOf('p')
   const lastFlowIdx = all.map((b) => (b.type === 'tool' && (b.trace.questions || b.trace.stageGate) ? 'f' : '')).lastIndexOf('f')
   const run = useMemo(() => planRun(all, lastTodoIdx), [all, lastTodoIdx])
   const items = useMemo(() => groupTurn(all, lastTodoIdx, run), [all, lastTodoIdx, run])
@@ -252,49 +214,20 @@ function AssistantTurnView({
           if (block.type === 'thinking') return null
           if (block.type === 'tool' && block.trace.plan) {
             const p: PlanProposal = block.trace.plan
-            return <PlanCard key={block.trace.id} plan={p} actionable={!!plan?.actionable && i === lastPlanIdx} onApprove={(mode) => plan?.onApprove(mode) ?? Promise.resolve()} onRevise={() => plan?.onRevise()} />
+            return <PlanCard key={block.trace.id} plan={p} />
           }
           if (block.type === 'tool' && block.trace.questions)
             return <RoundCard key={block.trace.id} round={block.trace.questions} actionable={!!workflow?.actionable && i === lastFlowIdx} onAnswer={(t) => workflow?.onAnswer(t) ?? Promise.resolve()} />
           if (block.type === 'tool' && block.trace.stageGate)
-            return <StageGateCard key={block.trace.id} gate={block.trace.stageGate} actionable={!!workflow?.actionable && i === lastFlowIdx} onApprove={() => workflow?.onApprove() ?? Promise.resolve()} onRevise={() => workflow?.onRevise()} onFix={workflow?.onFix} flow={workflow?.flow} onAutoContinue={workflow?.onAutoContinue} docs={workflow?.docs} />
+            return <StageGateCard key={block.trace.id} gate={block.trace.stageGate} actionable={!!workflow?.actionable && i === lastFlowIdx} onApprove={() => workflow?.onApprove() ?? Promise.resolve()} onRevise={() => workflow?.onRevise()} onFix={workflow?.onFix} docs={workflow?.docs} />
           if (block.type === 'tool' && block.trace.openspecStep) return <OpenSpecStepCard key={block.trace.id} trace={block.trace} fresh={fresh} />
           if (block.type === 'tool' && block.trace.swatch && block.trace.status !== 'error') return olderSwatches.has(block.trace.id) ? null : <SwatchBlock key={block.trace.id} swatch={block.trace.swatch} />
           if (block.type === 'tool' && block.trace.subagent) return block.trace.subagent.chatId ? <BackgroundJobLine key={block.trace.id} trace={block.trace} fresh={fresh} /> : <AgentRunLine key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting} onUndo={onUndo} />
           if (block.type === 'tool') return <ToolTraceCard key={block.trace.id} trace={block.trace} fresh={fresh} awaiting={awaiting.has(block.trace.id)} onUndo={onUndo} superseded={block.trace.name === 'todo_write' && i !== lastTodoIdx} />
           return <Markdown key={i} text={block.text} references={refs} streaming={streaming && i === lastTextIdx && i === all.length - 1} className="mb-1" />
         })}
-        {!streaming && <ChangedFiles traces={traces} onUndo={onUndo} />}
-        {message.error && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
-            <span className="min-w-0 flex-1 break-words">{message.error}</span>
-            {!streaming && (
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onRegenerate}
-                  className="flex items-center gap-1 rounded-md border border-danger-line bg-bg/40 px-2 py-0.5 text-caption font-medium text-danger-hi transition-colors hover:bg-bg/70"
-                >
-                  <ArrowClockwise size={12} /> Retry
-                </button>
-                <button
-                  type="button"
-                  onClick={() => useApp.getState().setPaletteOpen(true, 'Switch model: ')}
-                  className="rounded-md border border-line bg-bg/40 px-2 py-0.5 text-caption font-medium text-fg transition-colors hover:bg-bg/70"
-                >
-                  Switch model
-                </button>
-                <button
-                  type="button"
-                  onClick={() => useApp.getState().setPage('providers')}
-                  className="rounded-md px-2 py-0.5 text-caption text-muted transition-colors hover:bg-bg/40 hover:text-fg"
-                >
-                  Models
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        {!streaming && (isMobile ? <PhoneChangedFiles traces={traces} onUndo={onUndo} /> : <ChangedFiles traces={traces} onUndo={onUndo} />)}
+        {message.error && !streaming && <FailureCard error={message.error} failedModel={message.model} model={model} onRetry={model ? onRegenerate : undefined} />}
         {!streaming && (
           <motion.div initial={fresh ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-dim [&>*]:whitespace-nowrap">
             {version && version.total > 1 && (

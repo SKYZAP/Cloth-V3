@@ -145,7 +145,7 @@ function FullArt({ t, art, working, pri, state }: { t: BoardTicket; art: Agent |
         )}
       </span>
       <span className="foil-art relative z-[1] grid place-items-center" aria-hidden>
-        {art ? <AgentFace agent={art} size={88} mood={working ? 'working' : 'idle'} className="shadow-[0_10px_24px_-8px_#000]" /> : <span className="h-[76px] w-[76px] rounded-[30%] bg-white/10" />}
+        {art ? <AgentFace agent={art} size={88} mood={working ? 'working' : 'idle'} className="shadow-[0_10px_24px_-8px_#000]" /> : <span className="h-[76px] w-[76px] rounded-[30%] bg-tint/10" />}
       </span>
       <span className="foil-glass grid gap-1.5 px-2.5 py-2">
         <span className="holo-state">
@@ -157,7 +157,7 @@ function FullArt({ t, art, working, pri, state }: { t: BoardTicket; art: Agent |
           <Status t={t} noScore />
         </span>
         {pri && (
-          <span className="flex items-center gap-1 border-t border-white/10 pt-1.5 text-micro text-muted" title={pri.label}>
+          <span className="flex items-center gap-1 border-t border-tint/10 pt-1.5 text-micro text-muted" title={pri.label}>
             {pri.icon}{pri.label}<span className="sr-only"> priority</span>
           </span>
         )}

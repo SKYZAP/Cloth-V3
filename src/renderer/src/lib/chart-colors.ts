@@ -16,11 +16,11 @@ export const OUTPUT = 'var(--color-series-output)'
 
 export const SOURCE: Record<UsageSource, { label: string; color: string }> = {
   chat: { label: 'Chat', color: SERIES[0] },
-  workflow: { label: 'Flows', color: SERIES[1] },
+  workflow: { label: 'Automations', color: SERIES[1] },
   skills: { label: 'Skill tests', color: SERIES[2] },
   knowledge: { label: 'Knowledge', color: SERIES[3] },
   mcp: { label: 'MCP clients', color: SERIES[4] },
-  builder: { label: 'Flow builder', color: SERIES[5] },
+  builder: { label: 'Automation builder', color: SERIES[5] },
   tools: { label: 'Tools page', color: SERIES[6] },
   other: { label: 'Other', color: OTHER }
 }
@@ -38,7 +38,7 @@ export const TOOL_KIND: Record<string, { label: string; color: string }> = {
   custom: { label: 'custom', color: SERIES[5] }
 }
 
-const HEAT = ['#3a1d25', '#5a1f2c', '#7a2436', '#a82d45', '#d93a52', '#ec6d80']
+const HEAT = [1, 2, 3, 4, 5, 6].map((n) => `var(--color-heat-${n})`)
 export const heat = (share: number): string => HEAT[Math.min(HEAT.length - 1, Math.max(0, Math.ceil(share * HEAT.length) - 1))]!
 
 export function assignModelSlots(known: Record<string, number>, models: string[]): Record<string, number> {

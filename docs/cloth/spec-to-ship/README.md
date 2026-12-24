@@ -1,10 +1,10 @@
-# Spec → Ship and OpenSpec
+# Build mode and OpenSpec
 
 Two chat modes that take a feature from an idea to committed code with documents, tests and proven checks.
-- **Spec → Ship** is Cloth's own staged workflow.
+- **Build mode** is Cloth's own staged workflow.
 - **OpenSpec** mode drives the bundled OpenSpec CLI.
 
-Both are picked from the mode switch in the composer bar (Chat / Spec → Ship / OpenSpec).
+Build is picked from the Mode button in the message box; OpenSpec with `/openspec`, and a squad with `/squads`.
 
 ## Code map
 
@@ -18,10 +18,10 @@ Both are picked from the mode switch in the composer bar (Chat / Spec → Ship /
 | `src/main/agent/worktrees.ts` | Worker worktrees: create, finish (commit and merge), park, copy working changes for verifiers, clean-up, final commits |
 | `src/main/agent/checks.ts` | Verifier report format; see [agents-and-subagents](../agents-and-subagents/README.md) |
 | `src/main/agent/openspec.ts` | Bundled CLI discovery (`sidecars/openspec`), `runOpenSpec`, `openspecSection`, `pausesBeforeApply` |
-| `src/renderer/src/pages/chat/Workflow.tsx`, `SpecTab.tsx`, `OpenSpec.tsx` | Stage bar and cards, the side panel's Documents tab (Spec → Ship view), the OpenSpec reader |
+| `src/renderer/src/pages/chat/Workflow.tsx`, `SpecTab.tsx`, `OpenSpec.tsx` | Stage bar and cards, the side panel's Documents tab (Build mode view), the OpenSpec reader |
 | `src/renderer/src/lib/stageGate.ts`, `stages.ts`, `tickets.ts` | Gate card logic, stage records, ticket progress (shared with Boards) |
 
-## Spec → Ship
+## Build mode
 
 One route for every change: **Grill** (settle the decisions and write the spec) → **Build** → **Review** → **Done**.
 The main agent does the work itself; agents run only where they pay for themselves (parallel tickets, and two
@@ -144,8 +144,8 @@ stateDiagram-v2
 
 #### `finish_stage`
 
-Records a `StageGate` on the tool trace. The UI shows a gate card: summary, the spec (and tickets as a board) after
-Grill, files, findings, rounds, attention, and the Done gate's problems and new ignore comments.
+Records a `StageGate` on the tool trace. The UI shows a card: the spec after Grill (the glossary, decisions and
+tickets stay in Documents), then summary, files, findings, rounds, attention, and the Done gate's problems and new ignore comments.
 
 #### The Done gate (`gate.ts`)
 
@@ -220,17 +220,24 @@ and the tool result says so.
 
 ### In the UI
 
-- **Stage bar** (`WorkBar.tsx`): Grill, Build, Review. A toggle for auto-continue, and Stop (`stopWorkflow`).
-- **Cards:** question rounds (answer, accept recommendations), stage gates (Approve / Revise / Fix), review
+People see this mode as **Build**, in three steps: Spec (internally `grill`), Build and Review.
+
+- **Steps card** (`BuildSteps.tsx`, `lib/buildSteps.ts`) where the Build starts in the transcript: the step it is on, whose turn it
+  is, and **Documents**, which opens the side panel.
+- **Strip** (`lib/strip.ts`) above the message box: Spec, You approve it, Build, Review, and You apply it when the chat runs in a
+  container. Its arrow opens the stages and the toggle for auto-continue (`WorkBarBody`). Picking another mode stops the
+  Build (`stopWorkflow`).
+- **Cards:** question rounds (answer, accept recommendations), the spec card (title, summary, what is left
+  out, **Open it all**, **See the screens**, **Approve and build**, **Ask for changes**), result cards, review
   findings with their proof, and the Done gate's problems left (Fix the problems / Finish anyway).
-- **Documents tab** in the side panel (`SpecTab.tsx`), Spec → Ship view: the feature's documents (spec, as built, tickets, mockup, log), read live
+- **Documents tab** in the side panel (`SpecTab.tsx`), Build view: whether Build and Review run by themselves, and the feature's documents (spec, as built, tickets, mockup, log), read live
   from the folder.
-- **Boards:** a Spec → Ship chat's tickets show as cards with progress (`lib/tickets.ts › ticketProgress`); see
+- **Boards:** a Build mode chat's tickets show as cards with progress (`lib/tickets.ts › ticketProgress`); see
   [boards](../boards/README.md).
 
 ### Squads (experimental)
 
-A chat can run Spec → Ship with a **squad** (`SpecWorkflow.squadId`; Agents page › Squads › **Talk to squad**).
+A chat can run Build mode with a **squad** (`SpecWorkflow.squadId`; Agents page › Squads › **Talk to squad**).
 Each stage keeps its own instructions; the squad adds who is speaking and who leads (`squadSection` in
 `shared/squads.ts`, sent with the workflow section, so it changes with the stage):
 

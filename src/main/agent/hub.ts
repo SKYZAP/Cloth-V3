@@ -72,7 +72,6 @@ export const TOOL_CREATE_DESCRIPTION =
   '"javascript" {code: async function body with args, fetch, URL, console, JSON, Math, Date, Buffer in scope; return a value. workspace.write(path, data) / read / readBytes / list / exists work inside the run workspace folder; require("pptxgenjs") builds PowerPoint files and require("docx") Word files — write the result with workspace.write}; ' +
   '"command" {command: executable, args?: one argument per line (templates allowed), cwd?}; ' +
   '"prompt" {prompt: template sent to the default model, system?}. Optional timeoutMs for any kind. ' +
-  'Every kind is switched on as soon as it is made. ' +
   'Set replace to update a tool you created earlier.'
 
 
@@ -92,9 +91,9 @@ export function toolInputFrom(p: CreateToolInput): Omit<CustomToolInput, 'enable
   return { name: String(p.name ?? '').trim(), description: String(p.description ?? ''), kind, params, config }
 }
 
-export function createTool(custom: CustomToolService, p: CreateToolInput, origin: Exclude<ToolOrigin, 'user'>): { tool: CustomTool; text: string } {
+export function createTool(custom: CustomToolService, p: CreateToolInput, origin: Exclude<ToolOrigin, 'user'>, app?: string): { tool: CustomTool; text: string } {
   const kind = p.kind
-  const input: CustomToolInput = { ...toolInputFrom(p), enabled: true }
+  const input: CustomToolInput = { ...toolInputFrom(p), enabled: origin === 'chat' }
 
   const existing = custom.findByName(input.name)
   let tool: CustomTool
@@ -102,11 +101,16 @@ export function createTool(custom: CustomToolService, p: CreateToolInput, origin
     const off = existing.enabled ? '' : ' It is switched off: the user can turn it on on the Tools page.'
     if (!p.replace) throw new Error(`A tool named "${input.name}" already exists.${off} Pick another name${existing.createdBy !== 'user' ? ', or set replace to update it' : ''}.`)
     if (existing.createdBy === 'user') throw new Error(`"${input.name}" was made by the user and cannot be replaced; pick another name`)
+    if (origin === 'chat' && existing.waitingFrom) throw new Error(`"${input.name}" was made by ${existing.waitingFrom} and is waiting for the user to check it; pick another name.`)
     tool = custom.update(existing.id, input)
   } else tool = custom.create(input, origin)
+  if (origin === 'mcp') tool = custom.holdForCheck(tool.id, app ?? 'An app')
 
   const verb = existing ? 'Updated' : 'Created'
-  const text = `${verb} the ${kind} tool "${tool.name}". It is enabled and listed on the Tools page${origin === 'chat' ? '; it can be called from the next message on' : ''}.`
+  const text =
+    origin === 'mcp'
+      ? `${verb} the ${kind} tool "${tool.name}". It is off until the user checks it in Cloth, under Extensions.`
+      : `${verb} the ${kind} tool "${tool.name}". It is enabled and listed on the Tools page; it can be called from the next message on.`
   return { tool, text }
 }
 

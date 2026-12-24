@@ -8,14 +8,21 @@ import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, compact, timeAgo } from '@/lib/format'
-import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Spinner, Tabs, Textarea, confirmAction, PageTitle } from '@/components/ui'
+import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Segmented, Spinner, Tabs, Textarea, confirmAction } from '@/components/ui'
 import { Inspector, refocus } from '@/components/Inspector'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
 import { Markdown } from '@/components/Markdown'
 import { DiffView } from '@/components/DiffView'
 import { SkillOverview } from './skills/Overview'
-import { SkillShelf, buildShelves, type Shelf, type Usage } from './skills/Library'
+import { PackRow, SetRow, SkillCard, SkillRows } from './skills/Library'
+import { skillSections, type Shelf, type Usage } from './skills/shelves'
+import { ImportPackDialog, pickAgentPack } from './agents/PackDialogs'
+import { LibraryHeader } from '@/components/LibraryHeader'
+import { PageBody } from '@/components/Page'
+import { isMobile } from '@/lib/platform'
+import { TOOL_PACKS, packOn } from '@shared/tool-packs'
+import type { AgentPackPreview } from '@shared/agent-pack'
 
 type Tab = 'overview' | 'instructions' | 'files'
 
@@ -33,9 +40,14 @@ export function SkillsPage() {
   const [creating, setCreating] = useState<NewMode | null>(null)
   const [adding, setAdding] = useState<{ open: boolean; tab: AddTab }>({ open: false, tab: 'registry' })
 
+  const settings = useApp((s) => s.settings)
+  const [packs, setPacks] = useCachedState<{ id: string; skills: string[] }[]>('skills:packs', [])
+  const [incoming, setIncoming] = useState<AgentPackPreview | null>(null)
+
   const load = async (open?: string) => {
-    const [list, g, u, m] = await Promise.all([api.skills.list(), api.skills.groups().catch(warned('loading skill groups', [])), api.skills.usageAll().catch(warned('loading skill usage', {})), api.chat.sharedSkills().catch(warned('loading shared skills', null))])
+    const [list, inPacks, g, u, m] = await Promise.all([api.skills.list(), api.skills.packs().catch(warned('loading skill packs', [])), api.skills.groups().catch(warned('loading skill groups', [])), api.skills.usageAll().catch(warned('loading skill usage', {})), api.chat.sharedSkills().catch(warned('loading shared skills', null))])
     setSkills(list)
+    setPacks(inPacks)
     setGroups(g)
     setUsed(u)
     setModes(m)
@@ -51,10 +63,8 @@ export function SkillsPage() {
   })
 
   const q = query.trim().toLowerCase()
-  const usedCount = skills.filter((s) => used[s.name]?.total).length
   const shown = skills.filter((s) => (!q || `${s.name} ${s.description}`.toLowerCase().includes(q)) && (filter === 'all' || (filter === 'used') === !!used[s.name]?.total))
-  const shelves = buildShelves(shown, groups, used)
-  const most = Math.max(0, ...Object.values(used).map((u) => u.total))
+  const sections = skillSections(shown, groups, used, packs)
   const open = skills.find((s) => s.name === openName) ?? null
   const close = () => {
     const name = openName
@@ -62,6 +72,10 @@ export function SkillsPage() {
     refocus(name ? `skill:${name}` : null)
   }
 
+  const togglePack = async (id: string, on: boolean) => {
+    await attempt(() => useApp.getState().updateSettings({ toolPacks: { ...useApp.getState().settings?.toolPacks, [id]: on } }))
+    void load()
+  }
   const setMode = async (names: string[], on: boolean) => {
     const next = await attempt(() => api.chat.setSharedSkills(names, on ? 'auto' : 'off'))
     if (next) setModes(next)
@@ -82,52 +96,97 @@ export function SkillsPage() {
     void load()
   }
 
+  const importPack = async () => {
+    const preview = await pickAgentPack()
+    if (preview) setIncoming(preview)
+  }
+  const rows = { used, modes, onOpen: setOpenName, onMode: (names: string[], on: boolean) => void setMode(names, on) }
+  const filtering = !!q || filter !== 'all'
+
   return (
-    <div className="relative h-full">
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto grid w-[calc(100%-48px)] max-w-[2200px] gap-4 py-6 mobile:w-[calc(100%-24px)] mobile:py-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <PageTitle className="min-w-[120px] flex-1">Skills</PageTitle>
-            <div className="relative w-[300px] mobile:w-full">
-              <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-              <Input className="pl-7" type="search" aria-label="Search skills" placeholder={`Search ${skills.length} skills…`} value={query} onChange={(e) => setQuery(e.target.value)} />
-            </div>
-            <Button icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
+    <div className="relative flex h-full flex-col bg-bg">
+      <LibraryHeader
+        page="skills"
+        count={loaded ? skills.length : null}
+        actions={
+          <>
+            <Button size="sm" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
               Write one
             </Button>
-            <Button variant="primary" icon={<Plus size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
+            <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
               Add skills
             </Button>
+          </>
+        }
+      />
+      <PageBody>
+        <div className="grid gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-ui text-muted">
+              Skills teach Cloth how to do a job your way. It picks the right one, or type <span className="font-mono text-fg">/</span>.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 mobile:w-full">
+              {skills.length > 0 && (
+                <Segmented
+                  label="Filter skills"
+                  value={filter}
+                  onChange={setFilter}
+                  items={[
+                    { value: 'all', label: 'All' },
+                    { value: 'used', label: 'Used' },
+                    { value: 'never', label: 'Never used' }
+                  ]}
+                />
+              )}
+              <div className="relative w-[260px] mobile:w-full">
+                <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+                <Input className="w-full pl-7" type="search" aria-label="Search skills" placeholder="Search skills…" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </div>
+            </div>
           </div>
 
-          {skills.length > 0 && (
-            <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ['all', 'All', skills.length],
-                  ['used', 'Used', usedCount],
-                  ['never', 'Never used', skills.length - usedCount]
-                ] as const
-              ).map(([value, label, n]) => (
-                <button
-                  key={value}
-                  aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
-                  className={clsx(
-                    'flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                    filter === value ? 'border-line-strong bg-elev text-fg' : 'border-line text-muted hover:text-fg'
-                  )}
-                >
-                  {label} <span className="tabular-nums text-dim">{n}</span>
-                </button>
-              ))}
-            </div>
+          {sections.everyday.length > 0 && (
+            <SkillCard title="Everyday work">
+              <SkillRows skills={sections.everyday} {...rows} />
+            </SkillCard>
           )}
-
-          {shelves.map((shelf) => (
-            <SkillShelf key={shelf.key} shelf={shelf} used={used} most={most} modes={modes} onOpen={setOpenName} onMode={(names, on) => void setMode(names, on)} onUpdate={updateSet} onRemove={(s) => void removeSet(s)} />
-          ))}
-          {loaded && skills.length > 0 && !shelves.length && <p className="py-10 text-center text-ui text-dim">No skills match{q ? ` “${query.trim()}”` : ''}.</p>}
+          {sections.mine.length > 0 && (
+            <SkillCard title="More skills">
+              <SkillRows skills={sections.mine} {...rows} />
+            </SkillCard>
+          )}
+          {(!filtering || sections.sets.length > 0 || sections.packs.some((p) => p.skills.length > 0)) && (
+            <SkillCard title="Packs">
+              {sections.packs
+                .filter((p) => !filtering || p.skills.length > 0)
+                .map((p) => (
+                  <PackRow
+                    key={p.id}
+                    title={TOOL_PACKS.find((t) => t.id === p.id)?.title ?? p.id}
+                    count={packs.find((x) => x.id === p.id)?.skills.length ?? 0}
+                    on={packOn(settings, p.id)}
+                    skills={p.skills}
+                    onToggle={(on) => void togglePack(p.id, on)}
+                    {...rows}
+                  />
+                ))}
+              {sections.sets.map((shelf) => (
+                <SetRow key={shelf.key} shelf={shelf} onUpdate={updateSet} onRemove={(s) => void removeSet(s)} {...rows} />
+              ))}
+              {!isMobile && !filtering && (
+                <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <div className="min-w-[200px] flex-1">
+                    <h3 className="text-ui font-medium">Your team’s packs</h3>
+                    <p className="text-caption text-dim">One file can hold an agent, its skills and its automation. Make one from an agent’s menu.</p>
+                  </div>
+                  <Button size="sm" icon={<Download size={13} />} onClick={() => void importPack()}>
+                    Import file
+                  </Button>
+                </div>
+              )}
+            </SkillCard>
+          )}
+          {loaded && skills.length > 0 && !shown.length && <p className="py-10 text-center text-ui text-dim">No skills match{q ? ` “${query.trim()}”` : ''}.</p>}
           {loaded && !skills.length && (
             <div className="rounded-[14px] border border-dashed border-line-strong">
               <Empty
@@ -152,7 +211,7 @@ export function SkillsPage() {
             </div>
           )}
         </div>
-      </div>
+      </PageBody>
 
       <Inspector open={!!open} label={open ? open.name : ''} onClose={close} width={1100}>
         {open && <SkillView key={open.name} skill={open} onClose={close} onChanged={(name) => void load(name)} />}
@@ -165,6 +224,16 @@ export function SkillsPage() {
         onClose={() => setAdding((a) => ({ ...a, open: false }))}
         onImported={() => void load()}
       />
+      {incoming && (
+        <ImportPackDialog
+          preview={incoming}
+          onClose={() => setIncoming(null)}
+          onAdded={() => {
+            setIncoming(null)
+            void load()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -530,16 +599,18 @@ function LocalImport({ open, onImported }: { open: boolean; onImported(): void }
     <div className="h-[min(520px,60vh)] overflow-y-auto">
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="text-caption text-dim">Skills found in ~/.claude/skills, ~/.agents/skills, ~/.codex/skills, ~/.cursor/skills and ~/.omp/skills.</div>
-        <Button
-          size="sm"
-          icon={<FolderOpen size={13} />}
-          onClick={async () => {
-            const [dir] = await api.app.pickPaths({ directory: true, title: 'Folder containing skills' })
-            if (dir) setExtra((e) => [...new Set([...e, dir])])
-          }}
-        >
-          Scan another folder…
-        </Button>
+        {!isMobile && (
+          <Button
+            size="sm"
+            icon={<FolderOpen size={13} />}
+            onClick={async () => {
+              const [dir] = await api.app.pickPaths({ directory: true, title: 'Folder containing skills' })
+              if (dir) setExtra((e) => [...new Set([...e, dir])])
+            }}
+          >
+            Scan another folder…
+          </Button>
+        )}
       </div>
       {!found ? (
         <Spinner />

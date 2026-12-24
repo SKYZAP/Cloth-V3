@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
+import { useMemo, useState, type ComponentProps, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { Brain, CaretRight, NotePencil } from '@phosphor-icons/react'
@@ -6,31 +6,30 @@ import type { Agent, ApprovalDecision, ChatSession, ContextUsage, PendingApprova
 import { CLOTH_LOOK } from '@shared/agent-look'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
-import { planStatus } from '@/lib/permissions'
 import { olderSwatchTraces } from '@/lib/activity'
 import { LiveUsage } from '@/components/Activity'
 import { AgentFace } from '@/components/AgentFace'
 import { ApprovalCard } from '@/components/ApprovalCard'
+import { DeniedNote } from '@/components/DeniedNote'
 import { JobBranchPanel, JobReportsLine } from '@/components/JobLine'
 import { QuestionCard } from '@/components/QuestionCard'
 import { StageDivider } from './Workflow'
+import { StuckCard } from './StuckCard'
 import { SquadRoom } from './SquadRoom'
 import { PlanApprovalLine } from './PlanCard'
-import { AssistantTurn, liveUsage, OlderSwatches, SummaryDivider, UserBubble, Welcome, WritingLine } from './Transcript'
+import { AssistantTurn, liveUsage, OlderSwatches, SummaryDivider, UserBubble, WritingLine } from './Transcript'
 import { ENTER } from './state'
+import { NewChat, type NewChatActions } from './NewChat'
 
 export interface TranscriptActions {
   regenerate(id: string): void
   editAndResend(m: UiMessage): void
   forkFrom(id: string): void
   undo(toolCallId: string): Promise<void>
-  approvePlan(mode: 'auto' | 'manual'): Promise<void>
-  revisePlan(): void
   answerRound(text: string): Promise<void>
   approveStage(): Promise<void>
   reviseStage(): void
   fixFindings(text: string): Promise<void>
-  setAutoContinue(on: boolean): void
 }
 
 export interface TranscriptLogProps {
@@ -59,13 +58,12 @@ export interface TranscriptLogProps {
   turnActions: TranscriptActions
   decide(a: PendingApproval, decision: ApprovalDecision, reason?: string): Promise<void>
   send(text: string): Promise<void>
+  newChat: NewChatActions
 }
 
 export function TranscriptLog({
   session,
-  project,
   agent,
-  hasKnowledge,
   running,
   messages,
   archived,
@@ -86,8 +84,17 @@ export function TranscriptLog({
   specDocs,
   turnActions,
   decide,
-  send
+  newChat
 }: TranscriptLogProps) {
+  const [denied, setDenied] = useState<{ kind: PendingApproval['kind']; after: string } | null>(null)
+  const lastUser = live.findLast((m) => m.role === 'user')?.id ?? ''
+  const startedAt = live.findLastIndex((m) => m.workflowStage === 'grill')
+  const flow = session.workflow
+  const specReady = !!live.at(-1)?.blocks.some((b) => b.type === 'tool' && !!b.trace.stageGate)
+  const settle = async (a: PendingApproval, d: ApprovalDecision, reason?: string) => {
+    await decide(a, d, reason)
+    setDenied(d === 'deny' ? { kind: a.kind, after: lastUser } : null)
+  }
   const olderSwatches = useMemo(() => olderSwatchTraces([...archived, ...live]), [archived, live])
   return (
     <OlderSwatches.Provider value={olderSwatches}>
@@ -102,7 +109,7 @@ export function TranscriptLog({
       )}
     >
       {squadRoom && session.workflow && <SquadRoom room={squadRoom} flow={session.workflow} />}
-      {!messages.length && <Welcome onPick={(t) => void send(t)} session={session} project={project} agent={agent} hasKnowledge={hasKnowledge} />}
+      {!messages.length && !running && !session.preview && <NewChat session={session} agent={agent} actions={newChat} />}
       {archived.length > 0 && (
         <div className="mb-6">
           <button
@@ -134,7 +141,7 @@ export function TranscriptLog({
             <div key={m.id} style={offscreenOpt}>
               {m.summary !== undefined && !m.workflowStage && <SummaryDivider summary={m.summary} />}
               {m.workflowStage ? (
-                <StageDivider message={m} fresh={fresh} />
+                <StageDivider message={m} fresh={fresh} steps={flow && i === startedAt ? { flow, running, specReady } : undefined} />
               ) : m.jobReports ? (
                 <JobReportsLine message={m} fresh={fresh} />
               ) : m.planApproval ? (
@@ -170,9 +177,9 @@ export function TranscriptLog({
                     streaming={running && isTail}
                     onRegenerate={() => turnActions.regenerate(m.id)}
                     awaiting={awaiting}
+                    model={!running && isTail ? session.model : undefined}
                     onUndo={running || m.archived ? undefined : turnActions.undo}
                     version={version}
-                    plan={{ actionable: planStatus(live, i, running) === 'open', onApprove: turnActions.approvePlan, onRevise: turnActions.revisePlan }}
                     workflow={{
                       actionable: !running && isTail && !!session.workflow && session.workflow.stage !== 'done',
                       onAnswer: turnActions.answerRound,
@@ -180,7 +187,6 @@ export function TranscriptLog({
                       onRevise: turnActions.reviseStage,
                       onFix: turnActions.fixFindings,
                       flow: session.workflow,
-                      onAutoContinue: turnActions.setAutoContinue,
                       docs: specDocs
                     }}
                   />
@@ -192,8 +198,9 @@ export function TranscriptLog({
         {session.origin?.kind === 'job' && session.worktree && <JobBranchPanel chatId={session.id} />}
         <AnimatePresence>
           {approvals.map((a) => (
-            <ApprovalCard key={a.id} approval={a} permissions={session.permissions} onDecide={(d, reason) => decide(a, d, reason)} />
+            <ApprovalCard key={a.id} approval={a} permissions={session.permissions} onDecide={(d, reason) => settle(a, d, reason)} />
           ))}
+          {denied && denied.after === lastUser && !approvals.length && <DeniedNote key="denied" sessionId={session.id} kind={denied.kind} onClose={() => setDenied(null)} />}
           {questions.map((q) => (
             <QuestionCard key={q.id} question={q} onAnswer={(answer) => attempt(() => api.chat.answerQuestion(q.id, answer)).then(() => undefined)} />
           ))}
@@ -218,6 +225,7 @@ export function TranscriptLog({
           )}
         </AnimatePresence>
         {running && <WritingLine tail={live.at(-1)} />}
+        <StuckCard sessionId={session.id} running={running} />
       </LiveUsage.Provider>
     </div>
     </OlderSwatches.Provider>

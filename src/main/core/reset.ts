@@ -1,6 +1,7 @@
 import { absentSync } from '@shared/failures'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { finishPendingRestore } from './restore-swap'
 
 const MARKER = 'reset-pending.json'
 export const MODEL_DIRS = ['models', 'runtimes']
@@ -11,6 +12,7 @@ export function scheduleReset(dataDir: string, opts: { keepModels: boolean }): v
 }
 
 export function runPendingReset(dataDir: string, opts: { also?: string[] } = {}): { removed: string[]; failed: string[] } | null {
+  finishPendingRestore(dataDir)
   const marker = join(dataDir, MARKER)
   if (!existsSync(marker)) return null
   const saved = absentSync(() => JSON.parse(readFileSync(marker, 'utf8')) as { keep?: unknown }, null, 'reading the reset marker')

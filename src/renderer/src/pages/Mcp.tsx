@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, Plus } from '@phosphor-icons/react'
 import type { McpCallLog, McpStatus } from '@shared/types'
@@ -8,12 +8,14 @@ import { attempt, useApp } from '@/lib/store'
 import { duration, preview } from '@/lib/format'
 import { Button, Segmented } from '@/components/ui'
 import { ExtensionsHeader, useMcpSection } from '@/components/ExtensionsHeader'
-import { refocus } from '@/components/Inspector'
+import { Inspector, refocus } from '@/components/Inspector'
+import { appName } from '@shared/mcp-setup'
 import { useExternalServers } from './mcp/ExternalServers'
-import { ShareCard, appName } from './mcp/ShareCard'
+import { ShareCard } from './mcp/ShareCard'
 import { ServerBoard } from './mcp/ServerBoard'
 import { AddServers, type AddSeed, type AddTab } from './mcp/AddServers'
-import { ServersEmpty } from './mcp/ServersEmpty'
+import { ServerDrawer } from './mcp/ServerDrawer'
+import { WaitingTools } from './mcp/WaitingTools'
 import { PageBody } from '@/components/Page'
 
 type Filter = 'all' | 'out' | 'in'
@@ -40,7 +42,6 @@ export function McpPage() {
   useEvent('mcpCalls', (c) => setOutCalls((list) => [c, ...list].slice(0, 50)))
 
   const calls = useMemo(() => [...(status?.recent ?? []).map((c) => ({ ...c, direction: 'in' as const })), ...outCalls].sort((a, b) => b.at - a.at).slice(0, 60), [status?.recent, outCalls])
-  const select = useCallback((id: string | null) => setSelected(id), [])
 
   const openAdd = (tab: AddTab = 'registry', s?: AddSeed) => {
     setAddTab(tab)
@@ -56,7 +57,11 @@ export function McpPage() {
     setSection('servers')
     setSelected(id)
   }
-  const empty = servers.configs.length === 0
+  const managed = servers.configs.find((c) => c.id === selected)
+  const closeManaged = () => {
+    setSelected(null)
+    refocus(selected)
+  }
 
   return (
     <div className="relative flex h-full flex-col bg-bg">
@@ -65,7 +70,7 @@ export function McpPage() {
         action={
           section === 'servers' && (
             <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => openAdd()} data-focus-key="add">
-              Add server
+              Add connection
             </Button>
           )
         }
@@ -74,13 +79,28 @@ export function McpPage() {
           {section === 'activity' ? (
             <Activity calls={calls} />
           ) : status && settings ? (
-            empty ? (
-              <ServersEmpty servers={servers} onOpen={openAdd} onAdded={added} side={<ShareCard status={status} setStatus={setStatus} foldByDefault={false} />} />
-            ) : (
-              <ServerBoard servers={servers} selected={selected} onSelect={select} top={<ShareCard status={status} setStatus={setStatus} foldByDefault />} />
-            )
+            <div className="grid grid-cols-[minmax(0,1.16fr)_minmax(0,1fr)] items-start gap-4 max-[960px]:grid-cols-[minmax(0,1fr)]">
+              <div className="grid gap-4">
+                <ServerBoard servers={servers} onManage={setSelected} onOpen={openAdd} onAdded={added} />
+                <WaitingTools />
+              </div>
+              <ShareCard status={status} setStatus={setStatus} />
+            </div>
           ) : null}
       </PageBody>
+
+      <Inspector open={!!managed && section === 'servers'} label={managed?.name ?? 'Connection'} onClose={closeManaged} width={480}>
+        {managed && (
+          <>
+            <div className="flex justify-end px-3 pt-2">
+              <Button size="sm" variant="ghost" onClick={closeManaged}>
+                Close
+              </Button>
+            </div>
+            <ServerDrawer key={managed.id} config={managed} servers={servers} />
+          </>
+        )}
+      </Inspector>
 
       <AddServers open={adding} tab={addTab} onTab={setAddTab} onClose={closeAdd} servers={servers} onAdded={added} seed={seed} />
 

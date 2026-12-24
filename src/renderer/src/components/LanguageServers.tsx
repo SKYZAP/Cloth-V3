@@ -5,6 +5,7 @@ import { LANGUAGES, type LanguageId, type LanguageServerInfo } from '@shared/onb
 import { api, useEvent } from '@/lib/api'
 import { attempt } from '@/lib/store'
 import { Button, Spinner } from './ui'
+import { HERE } from '@/pages/models/words'
 
 type Progress = { text: string; fraction: number | null }
 
@@ -78,7 +79,7 @@ export function LanguageServerStatus({ info, progress, onInstall, onRemove, comp
   if (info.status === 'found')
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {ok(`${info.program} found on this PC`)}
+        {ok(`${info.program} found on ${HERE}`)}
         {needs}
       </span>
     )

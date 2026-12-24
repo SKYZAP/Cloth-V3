@@ -29,6 +29,11 @@ function plan(body) {
   const afterUser = msgs.slice(msgs.lastIndexOf(lastUser) + 1)
   const toolMsg = [...afterUser].reverse().find((m) => m.role === 'tool')
   const tools = (body.tools ?? []).map((t) => t.function?.name)
+  const refusal = /^Fail with (\d{3}): (.+)$/m.exec(question)
+  if (refusal) return { refuse: { status: Number(refusal[1]), message: refusal[2] } }
+  const command = /^Run this command: (.+)$/m.exec(question)?.[1]
+  const shell = tools.find((t) => t === 'bash' || t === 'powershell')
+  if (command && shell) return toolMsg ? { text: `The command result was: ${textOf(toolMsg.content).slice(0, 200)} _(mock-chat response)_` } : { tool: { name: shell, args: { command } } }
   // Workflow builder agent: assemble a small graph, then finish.
   if (tools.includes('add_node')) {
     if (!toolMsg) {
@@ -126,6 +131,10 @@ createServer(async (req, res) => {
   }
   if (req.method === 'POST' && url === '/chat/completions') {
     const p = plan(body)
+    if (p.refuse) {
+      res.writeHead(p.refuse.status, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { message: p.refuse.message } }))
+    }
     const calls = p.tools ?? (p.tool ? [p.tool] : [])
     const id = `chatcmpl-${Date.now()}`
     const base = { id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model }

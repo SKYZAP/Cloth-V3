@@ -201,7 +201,7 @@ function ImageViewer({ src, onClose }: { src: string | null; onClose(): void }) 
             exit={{ scale: 0.96 }}
             transition={{ duration: 0.18 }}
           />
-          <button onClick={onClose} className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20 hover:text-white" aria-label="Close">
+          <button onClick={onClose} className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-tint/10 text-white/80 hover:bg-tint/20 hover:text-white" aria-label="Close">
             <X size={16} />
           </button>
         </motion.div>

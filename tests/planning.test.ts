@@ -69,8 +69,8 @@ describe('conversation summarising', () => {
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     let summaryPrompt = ''
     faux.setResponses([
-      fauxAssistantMessage(long(1200, 'alpha')),
-      fauxAssistantMessage(long(1200, 'beta')),
+      fauxAssistantMessage(long(2200, 'alpha')),
+      fauxAssistantMessage(long(2200, 'beta')),
       (ctx: TranscriptContext) => {
         summaryPrompt = JSON.stringify(ctx.messages)
         return fauxAssistantMessage('## Goal\n- Discuss alpha and beta\n\n## Next Steps\n1. Continue with gamma')

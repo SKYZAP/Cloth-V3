@@ -102,12 +102,14 @@ export function stageGates(ui: UiMessage[]): StageGate[] {
   return [...latest.values()]
 }
 
+const NO_IDEA = new Set(['Started Spec → Ship', 'Started a Build'])
+
 export function workflowSaid(ui: UiMessage[]): string[] {
   const start = Math.max(0, ui.findLastIndex((m) => m.workflowStage === 'grill'))
   const text = (m: UiMessage) => m.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n').trim()
   return ui
     .slice(start)
-    .filter((m) => m.role === 'user' && !m.planApproval && (!m.workflowStage || (m.workflowStage === 'grill' && text(m) !== stageText('grill'))))
+    .filter((m) => m.role === 'user' && !m.planApproval && (!m.workflowStage || (m.workflowStage === 'grill' && !NO_IDEA.has(text(m)))))
     .map(text)
     .filter(Boolean)
 }
@@ -135,9 +137,9 @@ export function stageNote(stage: WorkflowStage, slug: string | null): string {
 
 export function stageText(stage: WorkflowStage): string {
   const text: Record<WorkflowStage, string> = {
-    grill: 'Started Spec → Ship',
-    spec: 'Approved the grilling',
-    tickets: 'Approved the grilling',
+    grill: 'Started a Build',
+    spec: 'Answered the questions',
+    tickets: 'Answered the questions',
     build: 'Approved the spec',
     review: 'Approved the build',
     done: 'Accepted the review'

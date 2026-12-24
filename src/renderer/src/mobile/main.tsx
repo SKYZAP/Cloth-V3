@@ -20,9 +20,12 @@ function Root() {
       t = setTimeout(() => void styleSystemBars(), 250)
     }
     window.addEventListener('resize', restyle)
+    const themed = new MutationObserver(restyle)
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
       clearTimeout(t)
       window.removeEventListener('resize', restyle)
+      themed.disconnect()
     }
   }, [])
   if (state === 'loading')

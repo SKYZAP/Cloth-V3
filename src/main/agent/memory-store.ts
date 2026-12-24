@@ -1,6 +1,6 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { newId, type Ctx } from '../core/context'
-import { json } from '../core/db'
+import { json, tx } from '../core/db'
 import type { MemoryRecord, MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
 import { warn } from '@shared/failures'
 
@@ -116,6 +116,50 @@ export class MemoryStore {
       .prepare('INSERT INTO memories_fts (id, scope, scope_id, content, tags) VALUES (?, ?, ?, ?, ?)')
       .run(id, input.scope, scopeId, content, tags.join(' '))
     return { id, scope: input.scope, scopeId, content, tags, sourceSession: input.sourceSession ?? null, createdAt: now, updatedAt: now }
+  }
+
+  get(id: string): MemoryRecord | null {
+    const row = this.ctx.db.prepare('SELECT id, scope, scope_id, content, tags, source_session, created_at, updated_at FROM memories WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    return row ? toMemoryRecord(row) : null
+  }
+
+  update(id: string, patch: { content?: string; scope?: MemoryScopeKind; scopeId?: string; tags?: string[] }): MemoryRecord {
+    const cur = this.get(id)
+    if (!cur) throw new Error('This memory is no longer there')
+    const content = patch.content === undefined ? cur.content : trimMemoryContent(patch.content)
+    if (!content) throw new Error('Memory content cannot be empty')
+    const scope = patch.scope ?? cur.scope
+    const scopeId = normalizeScopeId(scope, patch.scopeId ?? cur.scopeId)
+    if (!scopeId) throw new Error('Pick what the memory applies to')
+    const twin = this.ctx.db.prepare('SELECT id FROM memories WHERE scope = ? AND scope_id = ? AND lower(content) = lower(?) AND id != ? LIMIT 1').get(scope, scopeId, content, id)
+    if (twin) throw new Error('Cloth already remembers that')
+    const tags = patch.tags === undefined ? cur.tags : [...new Set(patch.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 10)
+    tx(this.ctx.db, () => {
+      this.ctx.db.prepare('UPDATE memories SET scope = ?, scope_id = ?, content = ?, tags = ?, updated_at = ? WHERE id = ?').run(scope, scopeId, content, JSON.stringify(tags), Date.now(), id)
+      this.ctx.db.prepare('DELETE FROM memories_fts WHERE id = ?').run(id)
+      this.ctx.db.prepare('INSERT INTO memories_fts (id, scope, scope_id, content, tags) VALUES (?, ?, ?, ?, ?)').run(id, scope, scopeId, content, tags.join(' '))
+    })
+    return this.get(id)!
+  }
+
+  savedByCloth(since: number, limit = 50): MemoryRecord[] {
+    const rows = this.ctx.db
+      .prepare('SELECT id, scope, scope_id, content, tags, source_session, created_at, updated_at FROM memories WHERE source_session IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT ?')
+      .all(since, limit) as Record<string, unknown>[]
+    return rows.map(toMemoryRecord)
+  }
+
+  count(): number {
+    return (this.ctx.db.prepare('SELECT COUNT(*) AS n FROM memories').get() as { n: number }).n
+  }
+
+  withOrigin(items: MemoryRecord[]): MemoryRecord[] {
+    const title = this.ctx.db.prepare('SELECT title FROM sessions WHERE id = ?')
+    return items.map((m) => {
+      if (!m.sourceSession) return m
+      const row = title.get(m.sourceSession) as { title: string } | undefined
+      return { ...m, sourceTitle: row ? row.title || 'Untitled chat' : null }
+    })
   }
 
   delete(id: string): boolean {

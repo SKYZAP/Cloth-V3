@@ -1,7 +1,7 @@
 import { remember } from '@/lib/prefs'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Bell, BookOpen, Bot, Box, CircleAlert, CircleCheck, CircleMinus, Eye, FolderOpen, Loader2, Play, RefreshCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
+import { Bell, BookOpen, Bot, Box, CircleAlert, CircleCheck, CircleMinus, FolderOpen, Loader2, Play, RefreshCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
 import type { Agent, Automation, AutomationCommands, AutomationWatch, ContainerStatus, Workflow, WorkflowRun } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { effortLabel } from '@shared/effort'
@@ -11,10 +11,13 @@ import { Button, Input, Select, Switch, confirmAction } from '@/components/ui'
 import { SplitBack } from '@/components/SplitView'
 import { AccessPicker, isOnIn, none, toggleIn, useAccessItems, type AccessItem, type Picked } from './Access'
 import { ExportModal } from './ExportModal'
-import { CommandsPicker, PromptBox, WatchPicker, newWatch } from './Pickers'
-import { CADENCES, DAYS, OUTCOME_WORD, cronOf, formatDuration, nextRuns, readSchedule, relativeIn, runChat, runOutcome, runSummary, runWhen, runsInLast30Days, shortWhen, watchWhen, type Cadence, type RunOutcome, type Schedule } from './schedule'
+import { CommandsPicker, PromptBox } from './Pickers'
+import { FOCUS } from './focus'
+import { WhenEditor } from './When'
+import { automationProblem } from './words'
+import { OUTCOME_WORD, cronOf, formatDuration, nextRuns, readSchedule, relativeIn, runChat, runOutcome, runSummary, runWhen, runsInLast30Days, shortWhen, watchWhen, type RunOutcome, type Schedule } from './schedule'
 
-export const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line'
+export { FOCUS }
 
 export function useNow(ms: number, active = true): number {
   const [now, setNow] = useState(() => Date.now())
@@ -51,13 +54,11 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export function AutomationDetail({
   workflow,
-  drafted,
   onSaved,
   onDeleted,
   onDuplicated
 }: {
   workflow: Workflow
-  drafted: boolean
   onSaved(w: Workflow): void
   onDeleted(): void
   onDuplicated(w: Workflow): void
@@ -114,19 +115,7 @@ export function AutomationDetail({
   const savedSnapshot = useRef<string | null>(null)
   if (savedSnapshot.current === null) savedSnapshot.current = snapshot
   const dirty = snapshot !== savedSnapshot.current
-  const problem = !prompt.trim()
-    ? 'Say what it should do first.'
-    : !upcoming.ok
-      ? 'The custom schedule isn’t a valid cron expression.'
-      : watch?.kind === 'url' && !/^https?:\/\/\S+$/i.test(watch.url)
-          ? 'Give the address of the page to watch, starting with https://.'
-          : watch?.kind === 'mcp' && (!watch.serverId || !watch.tool)
-            ? 'Pick the server and tool to check.'
-            : commands && !workspace && !emptyBox
-              ? 'Choose a folder for its commands to run in.'
-              : commands?.mode === 'allowlist' && !commands.allow.length
-                ? 'List the commands it may run.'
-                : null
+  const problem = automationProblem({ prompt, scheduleOk: upcoming.ok, watch, commands, folder: !!workspace || emptyBox })
 
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   const latest = useRef({ snapshot, problem, input: { name: name.trim() || workflow.name, automation, cron, cronEnabled: on, workspace } })
@@ -204,7 +193,7 @@ export function AutomationDetail({
   const active = on && canTurnOn
   const scheduledOn = active && !!cron && upcoming.ok
   const nextAt = scheduledOn ? (workflow.nextRunAt && workflow.nextRunAt > now ? workflow.nextRunAt : (upcoming.runs[0]?.getTime() ?? null)) : null
-  const first = drafted && !on ? 'Check it, then turn it on.' : nextAt ? `Next run ${shortWhen(nextAt, now)} (${relativeIn(nextAt, now)}).` : cron && !upcoming.ok ? 'It won’t run on its schedule until the schedule is fixed.' : canTurnOn && !on ? 'Paused: it won’t run until you turn it on.' : watch ? `Runs when ${watchWhen(watch.kind)}.` : 'Runs only when you run it.'
+  const first = nextAt ? `Next run ${shortWhen(nextAt, now)} (${relativeIn(nextAt, now)}).` : cron && !upcoming.ok ? 'It won’t run on its schedule until the schedule is fixed.' : canTurnOn && !on ? 'Paused: it won’t run until you turn it on.' : watch ? `Runs when ${watchWhen(watch.kind)}.` : 'Runs only when you run it.'
 
   const agent = agents.find((x) => x.id === agentId)
   const model = agent?.model ?? settings?.defaultModel ?? null
@@ -302,33 +291,9 @@ export function AutomationDetail({
         </Section>
 
         <Section title="When it runs">
-          <ScheduleSentence schedule={schedule} onChange={setSchedule} ok={upcoming.ok} />
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-ui text-dim">
-            <span className="mr-0.5">Also when</span>
-            {(
-              [
-                ['url', Eye, 'a web page changes'],
-                ['mcp', Wrench, 'an MCP check changes']
-              ] as const
-            ).map(([kind, Icon, label]) => {
-              const pressed = watch?.kind === kind
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  aria-pressed={pressed}
-                  onClick={() => setWatch(pressed ? null : newWatch(kind, configs, watch ? watch.everyMinutes : 15))}
-                  className={clsx('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-ui transition-colors motion-reduce:transition-none', FOCUS, pressed ? 'border-crimson-line bg-elev-2 text-fg' : 'border-line-strong text-muted hover:text-fg')}
-                >
-                  <Icon size={13} aria-hidden="true" />
-                  {label}
-                </button>
-              )
-            })}
-          </div>
+          <WhenEditor schedule={schedule} onSchedule={setSchedule} ok={upcoming.ok} watch={watch} onWatch={setWatch} folder={workspace} configs={configs} status={status} />
           {watch && (
             <div className="mt-2 grid gap-2">
-              <WatchPicker key={watch.kind} value={watch} onChange={setWatch} folder={workspace} configs={configs} status={status} />
               {savedWatch && savedWatch.kind === watch.kind && (
                 <div className="flex flex-wrap items-center gap-2 text-caption">
                   <span className={checked?.error ? 'text-danger-hi' : 'text-dim'}>{checked?.error ? `Last check failed: ${checked.error}` : checked?.checkedAt ? `Last checked ${timeAgo(checked.checkedAt)}.` : 'Not checked yet.'}</span>
@@ -379,7 +344,7 @@ export function AutomationDetail({
                   {(
                     [
                       { v: 'none', label: 'No folder', sub: 'It works only through its tools, servers and knowledge.', icon: CircleMinus },
-                      { v: 'folder', label: workspace && !emptyBox ? `Folder: ${folderName(workspace)}` : 'A folder on this PC', sub: workspace && !emptyBox ? 'Click to choose another.' : 'Pick one. It reads and edits the files there.', icon: FolderOpen },
+                      { v: 'folder', label: workspace && !emptyBox ? `Folder: ${folderName(workspace)}` : 'A folder on this computer', sub: workspace && !emptyBox ? 'Click to choose another.' : 'Pick one. It reads and edits the files there.', icon: FolderOpen },
                       { v: 'empty', label: 'An empty folder in a container', sub: 'Starts with nothing; files you keep from a run are there next time. Needs Docker.', icon: Box }
                     ] as const
                   ).map((o) => (
@@ -622,66 +587,6 @@ function UseRow({ id, icon, label, value, open, setOpen, children }: { id: Row; 
         <div id={panel} className="border-t border-line bg-panel/60 p-3.5">
           {children}
         </div>
-      )}
-    </div>
-  )
-}
-
-const pickClass = clsx('inline-flex h-8 rounded-lg border border-line-strong bg-elev-2 px-2.5 align-middle text-ui hover:border-crimson-line', FOCUS)
-
-function ScheduleSentence({ schedule, onChange, ok }: { schedule: Schedule; onChange(s: Schedule): void; ok: boolean }) {
-  const timed = schedule.cadence === 'daily' || schedule.cadence === 'weekdays' || schedule.cadence === 'weekly'
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-[12px] border border-line bg-panel px-3.5 py-3 text-body">
-        <Select aria-label="How often" value={schedule.cadence} onChange={(e) => onChange({ ...schedule, cadence: e.target.value as Cadence })} className={clsx(pickClass, 'w-auto pr-8')}>
-          {CADENCES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
-        {schedule.cadence === 'weekly' && (
-          <>
-            <span>on</span>
-            <Select aria-label="Day" value={String(schedule.day)} onChange={(e) => onChange({ ...schedule, day: Number(e.target.value) })} className={clsx(pickClass, 'w-auto pr-8')}>
-              {DAYS.map((d, i) => (
-                <option key={d} value={i}>
-                  {d}
-                </option>
-              ))}
-            </Select>
-          </>
-        )}
-        {timed && (
-          <>
-            <span>at</span>
-            <Input type="time" aria-label="Time" value={schedule.time} onChange={(e) => onChange({ ...schedule, time: e.target.value || '09:00' })} className={clsx(pickClass, 'w-[112px] tabular-nums')} />
-          </>
-        )}
-        {schedule.cadence === 'custom' && (
-          <Input
-            aria-label="Cron schedule"
-            aria-invalid={!ok}
-            aria-describedby={ok ? 'cron-hint' : 'cron-error'}
-            value={schedule.custom}
-            onChange={(e) => onChange({ ...schedule, custom: e.target.value })}
-            placeholder="0 9 * * 1-5"
-            spellCheck={false}
-            autoComplete="off"
-            className={clsx(pickClass, 'w-48 font-mono', !ok && 'border-danger-line')}
-          />
-        )}
-      </div>
-      {schedule.cadence === 'custom' && ok && (
-        <p id="cron-hint" className="mt-1.5 text-caption text-dim">
-          Five fields: minute hour day month weekday
-        </p>
-      )}
-      {!ok && (
-        <p id="cron-error" className="mt-1.5 text-caption text-danger-hi">
-          That isn’t a valid cron schedule. Five fields: minute, hour, day of month, month, day of week (like 0 9 * * 1-5).
-        </p>
       )}
     </div>
   )

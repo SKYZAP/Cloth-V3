@@ -1,6 +1,6 @@
 import { warned } from '@shared/failures'
 import { mark, summary as startupSummary } from './core/startup-trace'
-import { app, BrowserWindow, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, shell } from 'electron'
 import { createReadStream, existsSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { join } from 'node:path'
@@ -16,6 +16,11 @@ import { configLocations } from './core/config-files'
 import { runPendingReset } from './core/reset'
 import type { ComputerController } from './computer/tool'
 import { openSplash, type Splash } from './splash'
+import { startLook } from './appearance'
+import { WINDOW_COLORS } from '@shared/theme'
+import { HIDDEN } from './autostart'
+import { setOpenAtLogin, startedHidden, syncOpenAtLogin } from './login-item'
+import { ClothTray } from './tray'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 mark('main loaded')
@@ -32,6 +37,48 @@ let services: Services | null = null
 let computer: ComputerController | null = null
 let splash: Splash | null = null
 let splashShown = false
+let quitting = false
+let tray: ClothTray | null = null
+const TOLD_KEY = 'app.toldKeepsRunning'
+const TRAY_CHANNELS = new Set(['workflow', 'boards', 'chat', 'agents'])
+
+const keepsRunning = () => !process.env.CLOTH_SMOKE && !!services?.settings.get().keepRunning
+
+function showWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return createWindow()
+  if (process.platform === 'darwin') void app.dock?.show()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  updateTray()
+}
+
+function hideWindow(win: BrowserWindow): void {
+  if (!win.isFullScreen()) return win.hide()
+  win.once('leave-full-screen', () => win.hide())
+  win.setFullScreen(false)
+}
+
+function updateTray(): void {
+  const hidden = !!mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible() && !mainWindow.isMinimized()
+  tray?.show(keepsRunning() || (hidden && !quitting && !process.env.CLOTH_SMOKE))
+}
+
+async function closeToTray(win: BrowserWindow, s: Services): Promise<void> {
+  if (s.ctx.kv.get(TOLD_KEY, false)) return hideWindow(win)
+  s.ctx.kv.set(TOLD_KEY, true)
+  const where = process.platform === 'darwin' ? 'the menu bar' : 'the system tray'
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'info',
+    message: 'Cloth keeps running',
+    detail: `Automations and your phone keep working after you close the window. Find Cloth in ${where}, or open it again, to come back or to quit.\n\nYou can change this in Settings, General.`,
+    buttons: ['Keep running', 'Quit Cloth'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  if (response === 1) return app.quit()
+  if (!win.isDestroyed()) hideWindow(win)
+}
 
 const secrets: Secrets = {
   encrypt: (plain) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(plain) : Buffer.from(`plain:${plain}`)),
@@ -42,28 +89,40 @@ const secrets: Secrets = {
   }
 }
 
-function createWindow(): void {
-  mainWindow = new BrowserWindow({
+const savedLook = () => startLook(configLocations({ dataDir: app.getPath('userData'), packaged: app.isPackaged }).configDir)
+
+function createWindow(hidden = false): void {
+  const { zoomFactor, ...colors } = savedLook()
+  const win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
     minHeight: 640,
     show: false,
-    backgroundColor: '#141518',
+    ...colors,
     title: 'Cloth',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-    titleBarOverlay: process.platform === 'darwin' ? undefined : { color: '#141518', symbolColor: '#bdbdc5', height: 36 },
     icon: join(__dirname, '../../resources/icon.png'),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      zoomFactor
     }
+  })
+  mainWindow = win
+  win.on('close', (e) => {
+    if (quitting || !services || !keepsRunning()) return
+    e.preventDefault()
+    void closeToTray(win, services)
+  })
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
   })
   mainWindow.once('ready-to-show', () => {
     mark('shown')
-    mainWindow?.show()
+    if (!hidden) mainWindow?.show()
     if (splashShown) mark('splash closed')
     splash?.close()
   })
@@ -126,17 +185,16 @@ if (!gotLock) app.quit()
 else {
   const reset = runPendingReset(app.getPath('userData'), { also: [configLocations({ dataDir: app.getPath('userData'), packaged: app.isPackaged }).configDir] })
   if (reset) console.log(`[cloth] reset: removed ${reset.removed.length} items${reset.failed.length ? `; couldn't remove ${reset.failed.join(', ')}` : ''}`)
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+  app.on('second-instance', (_e, argv) => {
+    if (mainWindow && !argv.includes(HIDDEN)) showWindow()
   })
 
   void app.whenReady().then(async () => {
     mark('ready')
-    const splashDelay = process.env.CLOTH_SPLASH_DELAY ?? (process.env.CLOTH_SMOKE || process.env.CLOTH_PROBE ? null : '1500')
-    if (splashDelay !== null) splash = openSplash({ delayMs: Number(splashDelay) || 0, version: app.getVersion(), icon: join(__dirname, '../../resources/icon.png'), onShown: () => ((splashShown = true), mark('splash shown')) })
+    const hidden = startedHidden()
+    if (hidden && process.platform === 'darwin') app.dock?.hide()
+    const splashDelay = hidden ? null : process.env.CLOTH_SPLASH_DELAY ?? (process.env.CLOTH_SMOKE || process.env.CLOTH_PROBE ? null : '1500')
+    if (splashDelay !== null) splash = openSplash({ delayMs: Number(splashDelay) || 0, version: app.getVersion(), light: savedLook().backgroundColor === WINDOW_COLORS.light.background, icon: join(__dirname, '../../resources/icon.png'), onShown: () => ((splashShown = true), mark('splash shown')) })
     app.setAppUserModelId(app.isPackaged ? 'dev.cloth.app' : 'dev.cloth.app.source')
     registerIpc(async (path, args) => (await dispatchReady)(path, args))
     protocol.handle('cloth-image', async (req) => {
@@ -147,7 +205,7 @@ else {
         headers: { 'content-type': found.mime, 'cache-control': 'max-age=31536000, immutable' }
       })
     })
-    createWindow()
+    createWindow(hidden)
     mark('window')
     splash?.step('Loading the agent and its tools…')
     await new Promise<void>((resolve) => {
@@ -181,6 +239,7 @@ else {
         services?.remote.broadcast(channel, payload)
         if (channel === 'workflow') notifyAutomation(payload as WorkflowEvent)
         if (channel === 'chat') notifyChatReport(payload as ChatEvent)
+        if (TRAY_CHANNELS.has(channel)) tray?.refresh()
       }
     })
     mark('services')
@@ -200,6 +259,15 @@ else {
     splash?.step('Starting the MCP server and the remote link…')
     services.remote.attach({ dispatch, keepAwake, version: app.getVersion() })
     services.workflows.startScheduler()
+    tray = new ClothTray({ resources: join(__dirname, '../../resources'), services, open: showWindow, quit: () => app.quit() })
+    updateTray()
+    const loginWanted = services.settings.get().openAtLogin
+    if (syncOpenAtLogin(loginWanted) !== loginWanted) services.settings.update({ openAtLogin: false })
+    services.settings.onChange((next, prev) => {
+      if (next.keepRunning !== prev.keepRunning) updateTray()
+      if (next.openAtLogin !== prev.openAtLogin) setOpenAtLogin(next.openAtLogin)
+    })
+    powerMonitor.on('resume', () => services?.workflows.wake())
     void services.worktrees.sweep()
     services.boards.start()
     void services.updates.checkIfDue()
@@ -221,8 +289,10 @@ else {
     if (!process.env.CLOTH_SMOKE) {
       void services.examples.seedIfNeeded()
       void services.lemonade.refreshStatus().then((st) => {
-        if (st.state === 'stopped' && st.installed && services?.lemonade.config().autoStart) void services.lemonade.start().catch(warned('starting Lemonade'))
-      }).catch(warned('checking Lemonade'))
+        if (st.state === 'stopped' && st.installed && services?.lemonade.config().autoStart) return services.lemonade.start().then(() => undefined, warned('starting Lemonade'))
+      }).catch(warned('checking Lemonade')).finally(() => {
+        if (!quitting) services?.workflows.settleMissed()
+      })
     }
     console.log(`[cloth] data dir ${app.getPath('userData')}; MCP ${services.mcp.status().url} running=${services.mcp.status().running}`)
     if (process.env.CLOTH_SMOKE && mainWindow) {
@@ -233,19 +303,22 @@ else {
     }
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      if (!mainWindow?.isVisible()) showWindow()
     })
   })
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
+    if (!keepsRunning()) app.quit()
   })
 
-  let quitting = false
   app.on('before-quit', (e) => {
-    if (quitting || !services) return
+    if (quitting || !services) {
+      quitting = true
+      return
+    }
     e.preventDefault()
     quitting = true
+    tray?.show(false)
     void computer?.release()
     services.workflows.stopScheduler()
     services.boards.stop()
@@ -275,23 +348,22 @@ function notifyChatReport(e: ChatEvent): void {
   }
   const n = new Notification({ title, body })
   n.on('click', () => {
-    const w = BrowserWindow.getAllWindows()[0]
-    if (!w) return
-    if (w.isMinimized()) w.restore()
-    w.focus()
-    if (e.sessionId) w.webContents.send('cloth:event', 'chat', { sessionId: e.sessionId, type: 'focus' } satisfies ChatEvent)
+    showWindow()
+    if (e.sessionId) mainWindow?.webContents.send('cloth:event', 'chat', { sessionId: e.sessionId, type: 'focus' } satisfies ChatEvent)
   })
   n.show()
 }
 
 function notifyAutomation(e: WorkflowEvent): void {
+  if (e.type === 'missed' && e.notify && Notification.isSupported()) {
+    const count = e.missed.reduce((n, m) => n + m.count, 0)
+    const n = new Notification({ title: `${count} automation ${count === 1 ? 'run was' : 'runs were'} missed`, body: `${e.missed.map((m) => m.name).join(', ')}. Open Automations to run ${e.missed.length === 1 ? 'it' : 'them'} now or skip.` })
+    n.on('click', showWindow)
+    n.show()
+    return
+  }
   if (e.type !== 'automation' || !e.notify || !Notification.isSupported()) return
-  const n = new Notification({ title: e.ok ? e.title || e.name : `${e.name} failed`, body: e.summary || (e.ok ? 'Finished.' : 'The run failed. Open Flows to see why.'), silent: e.ok })
-  n.on('click', () => {
-    const w = BrowserWindow.getAllWindows()[0]
-    if (!w) return
-    if (w.isMinimized()) w.restore()
-    w.focus()
-  })
+  const n = new Notification({ title: e.ok ? e.title || e.name : `${e.name} failed`, body: e.summary || (e.ok ? 'Finished.' : 'The run failed. Open Automations to see why.'), silent: e.ok })
+  n.on('click', showWindow)
   n.show()
 }

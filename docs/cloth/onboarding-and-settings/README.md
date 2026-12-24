@@ -12,26 +12,44 @@ First-run setup, the Settings page and where its settings live, the Dependencies
 | `src/main/core/settings.ts`, `src/shared/settings-defaults.ts` | `SettingsService` and every default |
 | `src/main/core/reset.ts` | Reset: mark now, wipe on the next start |
 | `src/main/splash.ts` | The startup window for slow starts |
-| `src/renderer/src/pages/Settings.tsx` (+ `DependencySettings`, `PhoneSettings`, `WebSearchSettings`) | Settings page |
-| `src/renderer/src/components/Onboarding*` / Dashboard card | The setup wizard and the "Finish setup" card |
+| `src/renderer/src/pages/Settings.tsx`, `pages/settings/` (+ `DependencySettings`, `PhoneSettings`, `WebSearchSettings`) | Settings page |
+| `src/renderer/src/lib/settings-sections.ts`, `settings-changes.ts`, `settings-place.ts` | The list of sections and search words, which settings differ from the defaults, and opening a section from anywhere |
+| `src/main/appearance.ts`, `src/shared/theme.ts`, `src/shared/text-size.ts` | Theme and text size on the window itself |
+| `src/main/core/backup.ts`, `backup-file.ts`, `backup-secrets.ts`, `restore-swap.ts` | Backup, restore and moving to a new computer |
+| `src/main/core/sent-log.ts` | What Cloth sent out, and asking first |
+| `src/renderer/src/components/Onboarding.tsx`, `SetupPage.tsx`, `SetupModel.tsx` | First setup: where Cloth runs, then the model |
+| `src/renderer/src/components/SetupLater.tsx`, `SetupExtras.tsx`, `setupAsk.ts` | What setup leaves for later, asked for when it's needed |
 
 ## First-run setup
 
 ### Steps
 
-`ONBOARDING_STEPS`: **welcome → model → folder → langs → deps → import → modes**. Progress is saved as
-`OnboardingState {completedAt, skipped[], step, cardDismissed, bestPractices}`:
-- Skipped steps and "Set up later" show on the Dashboard until done.
-- The wizard reopens where it stopped.
+Three steps, on every computer: **Where Cloth runs → Your model → First chat** (`ONBOARDING_STEPS`: welcome, model,
+modes). Progress is saved as `OnboardingState {completedAt, skipped[], step, where, asked[], cardDismissed,
+bestPractices}`. Someone who finished setup, in this or an older version, never sees it open by itself again.
+`setupStep` decides which step opens; a setup left half way by an older version starts at the first step.
 
 | Step | What happens |
 |---|---|
-| **Model** | Add a provider (presets) and pick the default chat model. See [models-and-providers](../models-and-providers/README.md) |
-| **Folder** | Pick the main working folder (`defaultWorkspace`). `scanFolder(path)` looks through it: languages by file extension, and frameworks named in project files (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, …). It pre-selects the next step |
-| **Languages** | Pick languages and frameworks. `languageServers(ids)` reports which servers are bundled, on PATH, installable (and their prerequisites, such as Java 21 for jdtls), or missing. See [code-intelligence](../code-intelligence/README.md) |
-| **Tools check** | The dependencies report (below) |
-| **Import** | Copy from other tools on this computer (`sources()`) |
-| **Ways to work** | Default permission mode and how chats work (Chat, Spec → Ship, OpenSpec) |
+| **Where Cloth runs** | This computer (first) or an account, with plain trade-offs. Says whether a model fits this computer, and shows a Lemonade Server found here |
+| **Your model**, this computer | The best model that fits the memory (`localPlan`); one that is too big is never offered. The button shows the download size, and nothing downloads without it. After the download the **agent check** runs: real file tasks with tools in a throwaway folder. A model that fails can still be used, and the page says what failed. If nothing fits, setup says so and offers an account |
+| **Your model**, an account | A provider preset and its API key, then the model. The agent check is optional |
+| **First chat** | Saves the default model, marks setup finished and opens a new chat |
+
+"Set up later" and the X ask first, then save the place. Setup carries on there from a new chat or Settings.
+
+### Asked for later
+
+`SETUP_EXTRAS` are single dialogs, opened with `openOnboarding(<id>)`:
+
+| Id | What it does | When Cloth asks by itself |
+|---|---|---|
+| `folder` | Pick the main working folder (`defaultWorkspace`) | Never; a chat asks for its own folder |
+| `langs` | Pick languages and frameworks. `scanFolder(path)` finds them by file extension and project files. See [code-intelligence](../code-intelligence/README.md) | Once, when a chat works in a folder with code and no language is on |
+| `deps` | The dependencies report (below) | Never |
+| `import` | Copy from other tools on this computer (`sources()`) | Once, on a page for skills, agents or connected apps, when there is something to copy |
+
+`mayAsk` allows a question only for people who finished the new setup, and `asked` makes it once each.
 
 ### Importing from other tools
 
@@ -86,11 +104,50 @@ Hand edits apply at once. See the config folder in [architecture](../architectur
 | Design | `defaultDesignId` | [design-systems](../design-systems/README.md) |
 | Updates | update check settings | [updates-and-releases](../updates-and-releases/README.md) |
 
+The tabs are General, Models, Privacy, Phone, Usage and Advanced. Each section belongs to one tab. Find a setting
+(Cmd/Ctrl F) searches the names, descriptions and search words of all of them, and quick jump lists the same sections.
+The line at the bottom counts the settings that differ from the defaults; Review them lists each with a Reset. Models,
+instructions, reasoning levels and connections aren't counted.
+
 On desktop (`SettingsDocument`) the page is one 780px column. From 1200px of page width each section's title and
 description move to a column on the left that stays in view, and from 1500px a section's groups flow in two columns.
 Phones list the sections and open one at a time (`SettingsSplit`).
 
 `settings.update(patch)` saves and notifies listeners. `services.ts` restarts what depends on a changed key.
+
+### Theme and text size
+
+`theme` is `system`, `light` or `dark`. The renderer sets `data-theme` on the document, and every colour is a token in
+`styles.css` with a value for each theme. The last theme is remembered in `localStorage` and applied by
+`public/theme-boot.js` before the page draws, so the wrong theme doesn't flash. `appearance.ts` gives the window
+its background and title bar colours. `textSize` is the window's zoom (90%, 100%, 115%, 130%), also changed with
+Cmd/Ctrl +, − and 0. It applies to the desktop only.
+
+### Privacy
+
+`sent_log` keeps where something went (the host only), what it was, why, how big and which chat, never the address
+or the content. It covers cloud models, web search and pages, connected apps over HTTP, updates, and model and
+add-on downloads. This computer is never listed; the local network is, marked as such. Repeats within 10 minutes
+are joined, and it holds about 2,000 rows for up to 90 days. Connections made by commands and outside programs that
+Cloth runs aren't seen, and the page says so.
+
+`askBeforeSending`: `never` (the default), `chat` (once per chat and place) or `each`. Only chats ask: automations,
+boards and buttons outside a chat have nobody to ask. The local network is never asked about.
+
+## Backup and restore (Settings › General)
+
+- **Back up now** writes a `.clothbackup` file to `Documents/Cloth backups`. The database is copied with SQLite's
+  own online backup, so it's safe while Cloth runs.
+- **Move to a new computer** writes the same file, encrypted with AES-256-GCM and a key made from the password with
+  scrypt. The password can't be recovered.
+- **Left out:** API keys and tokens, downloaded models and engines, checkpoints and project folders. Text pasted
+  into a chat stays in it.
+- **Restore** reads and checks the whole file in a separate folder first. Then Cloth restarts and swaps the data in
+  before anything opens it. A journal records the swap: if it fails, or the computer stops halfway, the next start
+  finishes it or puts everything back. This computer's own keys stay for providers with the same id and address.
+- The data from before the restore is kept, and **Go back** returns to it.
+
+None of this can be called from a paired phone.
 
 ## Dependencies (Settings › Dependencies)
 
@@ -126,4 +183,4 @@ startup sequence.
 
 ## Tests
 
-`onboarding`, `deps`, `reset`, `shell-env`, `setup-filter`, `secret-fields` and `config-folder` (settings.json, mcp.json, agent files, moving old data) (all `tests/<name>.test.ts`).
+`settings-sections`, `theme`, `theme-contrast`, `backup`, `sent-log`, `onboarding`, `deps`, `reset`, `shell-env`, `setup-filter`, `secret-fields` and `config-folder` (settings.json, mcp.json, agent files, moving old data) (all `tests/<name>.test.ts`).

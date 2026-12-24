@@ -142,6 +142,18 @@ describe('Lemonade Server integration', () => {
     expect((await lem.models())[0]?.recipeOptions).toEqual({ steps: 8 })
   })
 
+  it('says how big Lemonade Server is before anything downloads', async () => {
+    const { services } = makeServices()
+    const asked: string[] = []
+    const mockFetch: typeof fetch = async (input) => {
+      asked.push(String(input))
+      return new Response(JSON.stringify([{ tag_name: 'v2026.51.0', draft: false, prerelease: false, assets: [{ name: 'lemonade-embeddable-2026.51.0-macos-arm64.tar.gz', size: 61_000_000, browser_download_url: 'https://example.test/lemonade.tar.gz' }] }]), { status: 200 })
+    }
+    const lem = new LemonadeService(services.ctx, services.providers, { fetch: mockFetch, findOnPath: () => null, platform: 'darwin', arch: 'arm64', releasesUrl: 'https://example.test/releases' })
+    expect(await lem.installInfo()).toEqual({ version: '2026.51.0', bytes: 61_000_000 })
+    expect(asked).toEqual(['https://example.test/releases'])
+  })
+
   it('reports a user. download under the id Lemonade lists it by, and cancels it by that id', async () => {
     const { services, events } = makeServices()
     const bodies: Record<string, unknown>[] = []

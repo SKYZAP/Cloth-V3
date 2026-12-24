@@ -45,7 +45,7 @@ tool with the conditions it's offered under.
 | `mcpServers` | External MCP servers whose tools are added as `mcp__<server>__<tool>` |
 | `disabledTools`, `onlyTools` | Name filters. `onlyTools` is an automation's exact list |
 | `commandAllow` | An automation's command allowlist: these may run without asking, anything else is refused |
-| `workflow()`, `openspec` | Spec → Ship stage and OpenSpec state, which unlock their tools and restrict others (docs-only stages) |
+| `workflow()`, `openspec` | Build mode stage and OpenSpec state, which unlock their tools and restrict others (docs-only stages) |
 
 ## The system prompt
 
@@ -58,16 +58,17 @@ tool with the conditions it's offered under.
    tells the agent to cite `[n]`.
 4. **Skills:** the list of skills (name and description) for `skill_use`, minus Off skills. Always-on skills
    follow as `## Skill: <name> (always on)` with their full instructions.
-5. **Web:** when enabled.
-6. **Subagents:** top level only.
+5. **Web:** when its pack is open.
+6. **Subagents:** top level only, when the plans pack is open. Until then only the saved agents are listed.
    - When to use `task` and when not to; the access levels (reader, writer, operator); `kind: "check"` for
      verifiers.
    - The saved agents that can take work.
    - With auto tiers: plan with `todo_write`, pick the cheapest tier that gets each step right, write briefs that
      stand alone, treat reports as claims to check, send work back at most twice.
-7. **External tools:** the MCP servers, with an extra note for Playwright.
-8. **Images:** when an image model is configured.
-9. **Planning:** `todo_write` for work of three or more steps, and `ask_user` instead of guessing.
+7. **External tools:** the MCP servers whose tools are loaded, with an extra note for Playwright.
+8. **Images:** when an image model is configured and the pages pack is open.
+9. **More tools** (`load_tools`), and **Questions**: `ask_user` instead of guessing. `todo_write` guidance comes with the
+   plans pack.
 10. **Workspace.** The wording depends on the case:
     - **Folder or container:** for a container, "isolated copy mounted at `/workspace`, changes stay in the copy";
       otherwise "the root is X, use relative paths".
@@ -90,7 +91,7 @@ tool with the conditions it's offered under.
       ast-grep rules. See [code-intelligence](../code-intelligence/README.md).
 11. **Instructions:** the project's, the agent's and the chat's own (`extra`).
 
-The permission mode, the Spec → Ship stage and the OpenSpec step are **not** in this prompt. They're appended as
+The permission mode, the Build mode stage and the OpenSpec step are **not** in this prompt. They're appended as
 separate system messages when they change (see [chat](../chat/README.md), step 7).
 
 ## Building the agent
@@ -109,6 +110,27 @@ separate system messages when they change (see [chat](../chat/README.md), step 7
 `task` + `generate_image` + swatch, mockup and theme tools + `computer` + MCP tools. Then `disabledTools` and
 `onlyTools` are applied, and `extraTools` added (used by workflows).
 
+## Tool packs
+
+`src/shared/tool-packs.ts` puts every built-in tool in a pack: core, code, web, knowledge, plans, pages, setup, 3d and
+audio. A chat starts with **core** only; `ToolPacks` (`packs.ts`) opens the others when needed.
+
+- **What the model sees and what can run are separate.** The agent holds every allowed tool. Before each request
+  `declared()` leaves out the tools of packs that aren't open. A tool called by name before its pack is open still
+  runs, and opens the pack.
+- **A pack opens when** the model calls `load_tools`, the user's message asks for it (`asks` in the pack, or a tool's
+  name), a loaded skill or a system section names one of its tools, or one of its tools is called. It stays open for
+  that chat. Opening a pack also adds its part of the system prompt (`pack-guides.ts`).
+- **Always open:** `plans` in Plan, Build and `/openspec` (even if switched off), `knowledge` when the chat has chosen
+  collections, `web` for a saved agent with web on, and any pack whose tools a saved agent's instructions name.
+- **MCP tools** stay hidden until the server is loaded with `mcp_discover`, named in a message, called, or listed by
+  the chat's saved agent.
+- **Runs outside chats** (automations, exports) and runs given a list of tools get all of theirs from the start.
+- **Switches:** `settings.toolPacks`. `3d` and `audio` are off until turned on; the rest are on until turned off. A
+  tool an agent, automation or squad names is given to it either way.
+- **Cost:** `toolPackReport()` counts the real definitions and system prompt at 4 characters a token, the same as the
+  context meter. `tests/tool-packs.test.ts` keeps a new chat with a folder open under 5,000 tokens.
+
 ## Built-in tools
 
 "Chat" means `sessionId` is set; "top" means `depth = 0`.
@@ -118,7 +140,7 @@ separate system messages when they change (see [chat](../chat/README.md), step 7
 | `todo_write` | chat, top | Replace the todo list. The UI shows it in the work bar; subagents can be bound to a `step` |
 | `present_plan` | chat, top, Plan mode | Propose a plan; the user approves Auto or Manual (`chat.approvePlan`) |
 | `ask_user` | chat, top, approvals available | Ask one question with optional options or multiple choice; the run waits (`PendingQuestion`) |
-| `ask_questions`, `finish_stage` | Spec → Ship stages | Grilling rounds and stage gates; see [spec-to-ship](../spec-to-ship/README.md) |
+| `ask_questions`, `finish_stage` | Build mode stages | Grilling rounds and stage gates; see [spec-to-ship](../spec-to-ship/README.md) |
 | `openspec`, `openspec_step` | OpenSpec mode | Run the bundled OpenSpec CLI, report a step |
 | `rag_search` | collections in scope | Hybrid search over the knowledge base; returns numbered hits to cite |
 | `rag_index` | chat, top, knowledge on | Add files or folders to a collection |
@@ -151,7 +173,7 @@ separate system messages when they change (see [chat](../chat/README.md), step 7
 
 `confine(root, p, {read})` resolves the path against the workspace and follows links with `realpath`. Anything
 that ends up outside is refused. Read-only tools may follow a linked `node_modules` (`DEPENDENCY_DIRS`), because
-Spec → Ship worker trees link the chat's.
+Build mode worker trees link the chat's.
 
 ### The change pipeline
 
@@ -239,7 +261,7 @@ there to approve anything.
 ## Setup cost
 
 `AgentRuntime.setup(scope, servers)` returns every tool the chat *could* have (its definition's token estimate,
-characters/4, and whether it's on), every skill (tokens when listed vs when always on), and the knowledge
+characters/4, whether it's on, and `later` when its pack isn't open yet), every skill (tokens when listed vs when always on), and the knowledge
 section's tokens. The Setup tab and the context meter use it.
 
 ## Usage

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Settings } from '@shared/types'
 import { useSyncEffect } from '@/lib/hooks'
 import { Input } from '@/components/ui'
-import { Group, Row } from '../Settings'
+import { Group, Row } from './parts'
 
 export function Toolkit3dGroup({ settings, onUpdate }: { settings: Settings; onUpdate(patch: Partial<Settings>): Promise<void> }) {
   const t = settings.toolkit3d ?? { local3dUrl: '', localAudioUrl: '' }

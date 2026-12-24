@@ -13,9 +13,10 @@ describe('MCP servers over HTTP', () => {
   it('connects to a server by its address, lists its tools and calls one', async () => {
     services.settings.update({ mcpPort: PORT, mcpEnabled: true })
     await services.mcp.restart()
+    const { key } = services.mcp.connectApp({ name: 'cloth' })
     await services.skills.create({ name: 'remote-skill', description: 'Found over HTTP', body: 'x' })
     services.settings.update({
-      mcpClients: [{ id: 'mcs_remote', name: 'remote', transport: 'http', url: `http://127.0.0.1:${PORT}/mcp`, headers: { 'x-test': '1' }, command: '', args: [], env: {}, enabled: true, defaultOn: true, approval: 'auto' }]
+      mcpClients: [{ id: 'mcs_remote', name: 'remote', transport: 'http', url: `http://127.0.0.1:${PORT}/mcp`, headers: { Authorization: `Bearer ${key}` }, command: '', args: [], env: {}, enabled: true, defaultOn: true, approval: 'auto' }]
     })
     const status = await services.mcpClients.start('mcs_remote')
     expect(status.error).toBeNull()

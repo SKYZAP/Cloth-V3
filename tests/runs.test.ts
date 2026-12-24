@@ -380,7 +380,7 @@ describe('running llama-server', () => {
     expect(m.baseUrl).toBe(`http://127.0.0.1:${health.port}/v1`)
     expect(m.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
     expect(s.providers.pricing(pid, 'qwen-local')).toBeNull()
-    expect(() => s.providers.update(pid, { name: 'x' })).toThrow(/Run page/)
+    expect(() => s.providers.update(pid, { name: 'x' })).toThrow(/in Models/)
 
     runs.update(r.id, { name: 'Qwen on GPU' })
     expect(s.providers.get(pid).name).toBe('Qwen on GPU')
@@ -390,7 +390,7 @@ describe('running llama-server', () => {
     await runs.stop(r.id)
     expect(runs.statusOf(r.id).state).toBe('stopped')
     expect(s.providers.list().some((p) => p.id === pid)).toBe(false)
-    expect(() => s.providers.resolve({ providerId: pid, modelId: 'qwen-local' })).toThrow('Start Qwen on GPU on the Run page first.')
+    expect(() => s.providers.resolve({ providerId: pid, modelId: 'qwen-local' })).toThrow('Start Qwen on GPU in Models first.')
   })
 
   it('does not expose a runner that is not used in chats', async () => {

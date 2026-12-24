@@ -18,6 +18,7 @@ export interface CustomTool {
   config: Record<string, any>
   enabled: boolean
   createdBy: ToolOrigin
+  waitingFrom?: string
   createdAt: number
   updatedAt: number
 }
@@ -41,6 +42,19 @@ export interface ToolWhere {
   subagents: boolean
   flows: boolean
   apps: boolean
+}
+
+export interface ToolPackCost {
+  id: string
+  tokens: number
+  tools: { name: string; description: string; tokens: number }[]
+}
+
+export interface ToolPackReport {
+  packs: ToolPackCost[]
+  custom: number
+  start: { tools: number; instructions: number; folder: string | null }
+  model: { name: string; window: number } | null
 }
 
 export interface ToolUsage {

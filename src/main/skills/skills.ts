@@ -82,6 +82,12 @@ export class SkillService {
     private providers: ProviderService
   ) {}
 
+  private offPack: (name: string) => string | null = () => null
+
+  hidePacks(offPack: (name: string) => string | null): void {
+    this.offPack = offPack
+  }
+
   folder(name: string): string {
     return this.dir(name)
   }
@@ -108,6 +114,10 @@ export class SkillService {
   }
 
   async list(): Promise<Skill[]> {
+    return (await this.listAll()).filter((s) => !this.offPack(s.name))
+  }
+
+  async listAll(): Promise<Skill[]> {
     await mkdir(this.ctx.skillsDir, { recursive: true })
     const entries = await readdir(this.ctx.skillsDir, { withFileTypes: true })
     const dirs = entries.filter((e) => e.isDirectory() && existsSync(join(this.ctx.skillsDir, e.name, 'SKILL.md')))
@@ -116,7 +126,7 @@ export class SkillService {
     const results = await Promise.all(
       dirs.map(async (e) => {
         try {
-          return await this.get(e.name)
+          return await this.read(e.name)
         } catch (err) {
           this.ctx.log('skills', `failed to read ${e.name}`, err)
           return null
@@ -127,6 +137,12 @@ export class SkillService {
   }
 
   async get(name: string): Promise<Skill> {
+    const pack = this.offPack(name)
+    if (pack) throw new Error(`The ${name} skill is part of ${pack}, which is off. Turn it on in Library, Skills.`)
+    return this.read(name)
+  }
+
+  private async read(name: string): Promise<Skill> {
     const dir = this.dir(name)
     const file = join(dir, 'SKILL.md')
     const [s, ds, src] = await Promise.all([stat(file), stat(dir), stat(join(dir, '.cloth-source.json')).catch(absent(null))])
@@ -168,7 +184,7 @@ export class SkillService {
     }
     this.skillCache.delete(name)
     this.ctx.emit('skills', { type: 'changed', name })
-    return this.get(name)
+    return this.read(name)
   }
 
   async generate(input: { request: string; model: ModelRef; name?: string }): Promise<Skill> {
@@ -239,7 +255,7 @@ export class SkillService {
   }
 
   async discover(extra: string[] = []): Promise<ExternalSkill[]> {
-    const local = new Set((await this.list()).map((s) => s.name))
+    const local = new Set((await this.listAll()).map((s) => s.name))
     const out: ExternalSkill[] = []
     for (const src of [...this.knownSources(), ...extra]) {
       if (!existsSync(src)) continue

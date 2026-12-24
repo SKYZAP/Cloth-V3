@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import type { ModelRef } from '@shared/types'
 
-export type HeaderDialog = 'pc' | 'addLocal' | 'addProvider' | 'engine' | null
+export type HeaderDialog = 'pc' | 'add' | 'addLocal' | 'addProvider' | 'engine' | null
 
-export type SourceFilter = { kind: 'all' } | { kind: 'favourites' } | { kind: 'provider'; id: string } | { kind: 'llama' } | { kind: 'server'; id: string }
+export type SourceFilter = { kind: 'all' } | { kind: 'favourites' } | { kind: 'provider'; id: string } | { kind: 'server'; id: string }
 
 interface ModelsUi {
   dialog: HeaderDialog
@@ -15,8 +15,6 @@ interface ModelsUi {
   setSource(s: SourceFilter): void
   selected: string | null
   select(key: string | null): void
-  logsFor: string | null
-  setLogsFor(id: string | null): void
   arenaSeed: ModelRef[] | null
   setArenaSeed(models: ModelRef[] | null): void
 }
@@ -31,8 +29,6 @@ export const useModelsUi = create<ModelsUi>((set) => ({
   setSource: (source) => set({ source }),
   selected: null,
   select: (selected) => set({ selected }),
-  logsFor: null,
-  setLogsFor: (logsFor) => set({ logsFor }),
   arenaSeed: null,
   setArenaSeed: (arenaSeed) => set({ arenaSeed })
 }))

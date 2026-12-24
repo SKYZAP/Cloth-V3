@@ -94,7 +94,7 @@ errors". The system prompt tells the agent not to run `lsp diagnostics` on a fil
    built-in rules' tests compile every copy in its language.
 5. A match on or right under a line with `ast-grep-ignore` (all rules) or `ast-grep-ignore: <rule>, …` is skipped.
    `@ast-grep/napi` doesn't do this itself, so `matchRules` filters them.
-6. Spec → Ship runs the same rules over a whole change in its Done gate (`changeProblems`); see
+6. Build mode runs the same rules over a whole change in its Done gate (`changeProblems`); see
    [spec-to-ship](../spec-to-ship/README.md).
 
 The system prompt says so when rules exist.

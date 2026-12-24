@@ -3,13 +3,14 @@ import clsx from 'clsx'
 import { X } from '@phosphor-icons/react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useApp, type Page } from './lib/store'
+import { useTheme } from './lib/theme'
 import { useHarness } from './lib/harness'
 import { useThreads } from './lib/threads'
-import { prefetchChat } from './lib/chatCache'
 import { setCache } from './lib/cache'
 import { PAGE_LOADERS, useResolvedPage } from './lib/preload'
 import { useEvent, api } from './lib/api'
 import { useChatRuntimeBridge } from './lib/chatRuntime'
+import { useStarters } from './lib/starters'
 import type { McpStatus } from '@shared/types'
 import { ConfirmHost } from './components/ConfirmDialog'
 import { CommandPalette, ShortcutsModal } from './components/CommandPalette'
@@ -32,6 +33,7 @@ function ThrowError({ error }: { error: Error }): never {
 }
 
 export function App() {
+  useTheme(useApp((s) => s.settings?.theme ?? 'dark'))
   return isMobile ? (
     <Suspense fallback={null}>
       <MobileShell />
@@ -45,6 +47,7 @@ export function PageContent({ page }: { page: Page }) {
   const resolved = useResolvedPage(page)
   const shownPage = resolved.page
   const ActivePage = resolved.Component
+  const automationSeq = useStarters((s) => s.automationSeq)
   const [chatMounted, setChatMounted] = useState(page === 'chat' || shownPage === 'chat')
   useEffect(() => {
     if ((page === 'chat' || shownPage === 'chat') && !chatMounted) setChatMounted(true)
@@ -68,7 +71,7 @@ export function PageContent({ page }: { page: Page }) {
               {resolved.error ? (
                 <ThrowError error={resolved.error} />
               ) : (
-                ActivePage && <ActivePage view={shownPage === 'arena' ? 'arena' : shownPage === 'evals' ? 'suite' : undefined} />
+                ActivePage && <ActivePage key={shownPage === 'workflows' ? `workflows:${automationSeq}` : undefined} view={shownPage === 'arena' ? 'arena' : shownPage === 'evals' ? 'suite' : undefined} />
               )}
             </div>
           </ErrorBoundary>
@@ -181,7 +184,7 @@ function DesktopApp() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative flex h-full gap-2 bg-shell p-2">
-        <HarnessSidebar mcp={mcp} onPrefetchChat={prefetchChat} />
+        <HarnessSidebar mcp={mcp} />
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-shell">
           {!isMac && <div aria-hidden="true" className="drag mb-2 h-8 shrink-0 rounded-[12px] border border-line bg-panel" />}

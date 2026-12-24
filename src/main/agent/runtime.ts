@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 import { isContextOverflow, isRecoverableLength, isRetryableAssistantError, retryDelayMs, type AssistantMessage } from '@earendil-works/pi-ai'
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core'
 import { CLOTH_IDENTITY } from '../providers/runtime'
-import type { GeneratedImage, ImageSize } from '@shared/types'
+import type { GeneratedImage, ImageSize, ToolPackCost } from '@shared/types'
 import { VERIFIER_INSTRUCTIONS } from './checks'
 import { maskStaleObservations } from './strip'
 import { buildRepoMap } from './repomap'
@@ -45,7 +45,12 @@ import { type AgentAccess } from '@shared/access'
 import { UNSLOP } from './unslop'
 import { toUiMessages } from './chat-messages'
 import { OUT_OF_STEPS } from './chat-text'
+import { needLocalModel, sealPrivate } from './private-chat'
 import { taskTool } from './task-tool'
+import { ToolPacks } from './packs'
+import { agentsToLoad, KNOWLEDGE_GUIDE, packGuide, type GuideFacts } from './pack-guides'
+import { countTokens, packCosts, toolJson } from './pack-costs'
+import type { ToolPackId } from '@shared/tool-packs'
 import { warned } from '@shared/failures'
 
 export interface JobStart {
@@ -175,6 +180,12 @@ const PERSONAL_NOTES_LIMIT = 12_000
 
 export class AgentRuntime {
   readonly blackboard = new SwarmBlackboard()
+  readonly packs = new ToolPacks({
+    settings: () => this.ws.settings?.get() ?? null,
+    agent: (id) => this.ws.agents?.find(id) ?? null,
+    servers: (ids) => this.ws.mcp?.named(ids) ?? [],
+    serverOf: (tool) => this.ws.mcp?.serverOf(tool) ?? null
+  })
 
   constructor(
     readonly providers: ProviderService,
@@ -283,7 +294,31 @@ export class AgentRuntime {
     }
   }
 
+  private guide(id: ToolPackId, scope: ToolScope): string[] {
+    const lines = packGuide(id, scope, this.facts(scope))
+    return lines.length ? ['', ...lines] : []
+  }
+
+  private facts(scope: ToolScope): GuideFacts {
+    return { collections: this.collections(scope).length, agents: this.delegates(scope.agentId), tiers: this.tiers(), images: this.imagesAvailable(scope) }
+  }
+
+  private collections(scope: ToolScope) {
+    return scope.knowledgeEnabled === false ? [] : this.rag.listCollections().filter((c) => !scope.collectionIds.length || scope.collectionIds.includes(c.id))
+  }
+
+  seal(scope: ToolScope): void {
+    if (scope.privateChat) sealPrivate(scope, this.rag.listCollections(), this.providers.list())
+  }
+
+  sentSize(scope: ToolScope, messages: AgentMessage[], notBefore = 0): number {
+    return estimateHistory(this.packs.declared(scope, messages), notBefore)
+  }
+
   async systemPrompt(scope: ToolScope, extra: string): Promise<string> {
+    this.seal(scope)
+    this.packs.keepNamed(scope, extra)
+    const code = this.packs.open(scope, 'code')
     const lines = [
       'You are Cloth, a local developer assistant running inside an offline developer hub.',
       'Be precise and concise. Use Markdown. Prefer showing code over describing it.',
@@ -292,14 +327,10 @@ export class AgentRuntime {
       UNSLOP
     ]
     const volatile: string[] = [`Today is ${new Date().toISOString().slice(0, 10)}.`]
-    const collections = scope.knowledgeEnabled === false ? [] : this.rag.listCollections().filter((c) => !scope.collectionIds.length || scope.collectionIds.includes(c.id))
+    const collections = this.collections(scope)
     if (collections.length) {
-      lines.push(
-        '',
-        '## Knowledge base',
-        'Use `rag_search` whenever the question may be answered by the local knowledge base. Search iteratively: refine queries if results are weak. Ground claims in results and cite them inline as [n] using the numbers from the most recent search. If the knowledge base has nothing relevant, say so.'
-      )
-      volatile.push('Available knowledge collections:', ...collections.map((c) => `- ${c.name}${c.description ? ` — ${c.description}` : ''} (${c.docCount} docs)`))
+      if (this.packs.open(scope, 'knowledge')) lines.push(...this.guide('knowledge', scope))
+      if (this.packs.on(scope, 'knowledge')) volatile.push(this.packs.open(scope, 'knowledge') ? 'Available knowledge collections:' : 'Knowledge collections (load the knowledge tools when the question may be answered by one):', ...collections.map((c) => `- ${c.name}${c.description ? ` — ${c.description}` : ''} (${c.docCount} docs)`))
     }
     const installed = scope.skillsEnabled || scope.skillsAlways?.length ? await this.skills.list().catch(warned('listing skills', [])) : []
     if (scope.skillsEnabled) {
@@ -308,7 +339,7 @@ export class AgentRuntime {
         lines.push(
           '',
           '## Skills',
-          'Load only the 1–2 skills directly matching the task with `skill_use` (use exact names listed below — never guess uninstalled skill names or load unrelated meta/workflow skills; use `threejs-environments`, not `3d-modeling`, for Three.js scenes, and `3d-webgl-environments` for raw WebGL without an engine).',
+          'Load only the 1–2 skills directly matching the task with `skill_use` (use exact names listed below — never guess uninstalled skill names or load unrelated meta/workflow skills' + (skills.some((s) => s.name === 'threejs-environments') ? '; use `threejs-environments`, not `3d-modeling`, for Three.js scenes, and `3d-webgl-environments` for raw WebGL without an engine).' : ').'),
           ...skills.map((s) => `- ${s.name}: ${s.description}`)
         )
       }
@@ -321,36 +352,18 @@ export class AgentRuntime {
       const notes = memoryForPrompt(this.ws.agents!.readMemory(self.id))
       volatile.push('', '### Your memory', notes ? `Notes you kept from earlier jobs (save new ones with \`remember\`, remove wrong ones with its forget):\n${notes}` : 'You have no notes yet. Save what will matter in later jobs with `remember`.')
     }
-    if (scope.webEnabled) {
-      lines.push('', '## Web', 'You can search the public web with `web_search` and read pages with `web_fetch`. Prefer the local knowledge base for project-specific questions; use the web for current or external information, and cite web results as [n].')
-    }
-    if (scope.subagents && !scope.depth) {
-      lines.push(
-        '',
-        '## Subagents',
-        'Use `task` to hand a self-contained job to a subagent with its own fresh context — e.g. exploring a large codebase, researching a question across many files or pages, or independent investigations you can run in parallel (call `task` several times in one turn). Don’t send an agent to explore code you will then need to read yourself to make the change: for a change touching a handful of files, read them yourself, since a scout’s report doesn’t save you that reading. access "reader" only reads and searches; "writer" can also edit files; "operator" can also run commands. kind "check" makes it a check that runs finished work (tests, probe scripts, the real app), changes no project files and reports only findings it proved with a command and its output; anything that makes or fixes something is kind "build" (the default). Give the subagent everything it needs in the prompt: it cannot see this conversation. It returns a concise report; relay what matters. Do simple lookups yourself.'
-      )
-      const named = this.delegates(scope.agentId)
-      if (named.length) lines.push('These saved agents can take a job (pass its name as `agent`) when the job matches their purpose:', ...named.map((a) => `- ${a.name}: ${a.purpose || 'no purpose given'}`))
-      if (scope.autoTiers && this.tiers().length) {
-        lines.push(
-          'For multi-step work, plan with `todo_write` first and delegate the steps to agents with `task` (pass `step`). Give each job the cheapest `tier` that gets that step right the first time; when unsure between two tiers, pick the higher.',
-          "Write each brief so it stands alone: the agent can't see this chat. Name the files, the constraints, what done looks like and how to check it.",
-          "Treat each report as a claim: check the changed files (and rerun the check when it's cheap) before telling the user it's done. If something is wrong, send the job back with the specific defects, at most twice, then rethink the plan or ask the user.",
-          'Keep visual and UX design decisions yourself; put the decided design into the brief.'
-        )
-      }
-    }
-    const external = this.ws.mcp?.tools(scope) ?? []
+    if (this.packs.open(scope, 'web')) lines.push(...this.guide('web', scope))
+    if (this.packs.open(scope, 'plans')) lines.push(...this.guide('plans', scope))
+    const external = (this.ws.mcp?.tools(scope) ?? []).filter((t) => this.packs.shows(scope, t.name))
     if (external.length) {
       const servers = [...new Set(external.map((t) => t.name.split('__')[1]))]
       lines.push('', '## External tools', `Tools from these MCP servers are available (named mcp__<server>__<tool>): ${servers.join(', ')}.${servers.includes('playwright') ? ' With Playwright you can open pages in a real browser, interact with them and take screenshots — use it to check UI you build (open the page, look at the screenshot or snapshot, fix what is off).' : ''}`)
     }
-    if (this.imagesAvailable(scope)) lines.push('', '## Images', 'You can create images with `generate_image` when the user asks for a picture, illustration, logo, mockup or similar. The image appears inline for the user.')
+    if (this.packs.open(scope, 'pages')) lines.push(...this.guide('pages', scope))
+    if (this.packs.onDemand(scope)) lines.push('', '## More tools', 'You start with the tools most tasks need. When a step needs more (the web, documents, subagents, pages, code structure), call `load_tools` first instead of working around it.', ...(this.packs.open(scope, 'plans') ? [] : agentsToLoad(scope, this.facts(scope))))
     const planning = inPlanMode(scope) && !!scope.sessionId && !scope.depth
     if (scope.sessionId && !scope.depth) {
-      lines.push('', '## Planning', 'For tasks with three or more steps, keep a todo list with `todo_write`: write the plan first, then update it when a step finishes (several items at once is fine) rather than before and after each step. Skip it for simple questions and short changes.')
-      if (this.ws.approvals) lines.push('When you need a decision, a preference or information only the user has before you can continue, ask with the `ask_user` tool (offer options when you can) instead of guessing or ending your reply with questions — the user answers in the chat and you carry on with the answer. Ask one question per call; call it again for the next one. Do not ask about things you can find out yourself.')
+      if (this.ws.approvals) lines.push('', '## Questions', 'When you need a decision, a preference or information only the user has before you can continue, ask with the `ask_user` tool (offer options when you can) instead of guessing or ending your reply with questions — the user answers in the chat and you carry on with the answer. Ask one question per call; call it again for the next one. Do not ask about things you can find out yourself.')
     }
     if (scope.workspace) {
       const unattended = !scope.sessionId
@@ -364,13 +377,14 @@ export class AgentRuntime {
         scope.container
           ? `You work in an isolated copy of ${scope.container.folder ? `the user's folder ${scope.container.folder}` : 'an empty workspace'}, inside a Linux container (image ${scope.container.image}) where it is mounted at /workspace. Tool paths are relative to the workspace root: write "src/app.ts", never an absolute path. Your file changes stay in the copy until the user reviews them and applies them to their folder, so work freely — but say what you changed when you finish. Dependencies (node_modules, .venv) are not copied: install them in the container when you need them.`
           : `The workspace root is ${scope.workspace}. Tool paths are relative to that root: write "src/app.ts", never "${basename(scope.workspace)}/src/app.ts" or an absolute path. Nothing outside the workspace is accessible.`,
-        'Explore with ls, find (glob) and grep, and read files with read before changing or quoting them. Work in few steps: when you already know which files you need, read them together (read with `paths`), and make independent calls (reads, searches, separate edits) in the same turn rather than one per turn; read output is line-numbered, so cite lines from it instead of searching again. Don’t re-read a file you just wrote or edited unless a tool said it changed. For code structure (calls, definitions, usages) prefer ast_grep: patterns are code with $NAME / $$$ARGS placeholders, e.g. `fetch($URL, $$$REST)`. To see what changed in a git repository (uncommitted work, or against a branch or commit), use git_diff.',
+        'Explore with ls, find (glob) and grep, and read files with read before changing or quoting them. Work in few steps: when you already know which files you need, read them together (read with `paths`), and make independent calls (reads, searches, separate edits) in the same turn rather than one per turn; read output is line-numbered, so cite lines from it instead of searching again. Don’t re-read a file you just wrote or edited unless a tool said it changed.'
+          + (code ? ' For code structure (calls, definitions, usages) prefer ast_grep: patterns are code with $NAME / $$$ARGS placeholders, e.g. `fetch($URL, $$$REST)`. To see what changed in a git repository (uncommitted work, or against a branch or commit), use git_diff.' : ''),
         writable
           ? unattended
-            ? 'You can change files: use ast_edit for mechanical refactors across many places, edit for targeted changes to existing files (exact text replacement) and write for new files or full rewrites. Nobody is watching this run, so changes are made without asking: keep them minimal and focused on the task, and say what you changed when you finish.'
+            ? `You can change files: use ${code ? 'ast_edit for mechanical refactors across many places, ' : ''}edit for targeted changes to existing files (exact text replacement) and write for new files or full rewrites. Nobody is watching this run, so changes are made without asking: keep them minimal and focused on the task, and say what you changed when you finish.`
             : autoAll
-              ? 'You can change files: use ast_edit for mechanical refactors across many places (renames, API migrations), edit for targeted changes to existing files (exact text replacement) and write for new files or full rewrites. Changes are applied without asking (the user can undo each one), so keep them minimal and focused on the request, and say what you changed when you finish.'
-              : 'You can change files: use ast_edit for mechanical refactors across many places (renames, API migrations), edit for targeted changes to existing files (exact text replacement) and write for new files or full rewrites. The user reviews each change as a diff and may decline it — if a change is declined, do not retry it; ask what they would like instead. Keep changes minimal and focused on the request.'
+              ? `You can change files: use ${code ? 'ast_edit for mechanical refactors across many places (renames, API migrations), ' : ''}edit for targeted changes to existing files (exact text replacement) and write for new files or full rewrites. Changes are applied without asking (the user can undo each one), so keep them minimal and focused on the request, and say what you changed when you finish.`
+              : `You can change files: use ${code ? 'ast_edit for mechanical refactors across many places (renames, API migrations), ' : ''}edit for targeted changes to existing files (exact text replacement) and write for new files or full rewrites. The user reviews each change as a diff and may decline it — if a change is declined, do not retry it; ask what they would like instead. Keep changes minimal and focused on the request.`
           : planning
             ? 'Access is read-only in Plan mode: you cannot create or modify files or run commands. Put the changes in your plan instead.'
             : 'Access is read-only: you cannot create or modify files. If the user asks for changes, show them as code instead.',
@@ -380,7 +394,7 @@ export class AgentRuntime {
               ...this.formattingLines(scope.workspace, !!shell)
             ]
           : []),
-        ...(scope.codeIntel !== false ? ['Use `lsp` for code intelligence (TypeScript/JavaScript, Python, and Go, Rust or C/C++ when their server is installed): go to definition, find references, hover types, outline symbols, and check diagnostics. After you change such files, type errors are reported in the edit or write result — fix them before finishing; don’t run `lsp` diagnostics on a file you just changed, the result already checked it.'] : []),
+        ...(scope.codeIntel !== false && code ? ['Use `lsp` for code intelligence (TypeScript/JavaScript, Python, and Go, Rust or C/C++ when their server is installed): go to definition, find references, hover types, outline symbols, and check diagnostics. After you change such files, type errors are reported in the edit or write result — fix them before finishing; don’t run `lsp` diagnostics on a file you just changed, the result already checked it.'] : []),
         ...(shell
           ? [
               scope.container
@@ -467,7 +481,7 @@ export class AgentRuntime {
 
   async tryTool(name: string, args: Record<string, unknown>, folder: string | null): Promise<string> {
     if (!TRYABLE.includes(name)) throw new Error(`${name} changes things or needs a chat, so it can't be tried here`)
-    const scope: ToolScope = { collectionIds: [], knowledgeEnabled: true, skillsEnabled: false, webEnabled: true, customTools: false, workspace: folder, fileAccess: 'read', shell: false, codeIntel: false, subagents: false }
+    const scope: ToolScope = { collectionIds: [], knowledgeEnabled: true, skillsEnabled: false, webEnabled: true, customTools: false, workspace: folder, fileAccess: 'read', shell: false, codeIntel: false, subagents: false, onlyTools: [name] }
     const tool = this.toolset({ model: { providerId: '', modelId: '' }, scope }).find((t) => t.name === name)
     if (!tool) throw new Error(folder || !FOLDER_TOOLS.includes(name) ? `${name} isn't available` : 'Pick a folder for this tool to look in')
     const out = await tool.execute(`try_${Date.now()}`, args)
@@ -484,10 +498,12 @@ export class AgentRuntime {
   }
 
   toolset(parent: Omit<AgentRunOptions, 'prompt'>, usage = false): AgentTool<any, ToolDetails>[] {
+    this.seal(parent.scope)
+    this.packs.loaded(parent.scope)
     const scope: ToolScope = { ...parent.scope, vision: parent.scope.vision ?? this.modelHasVision(parent.model) }
     const off = new Set(scope.disabledTools ?? [])
     const only = scope.onlyTools ? new Set(scope.onlyTools) : null
-    return [
+    const all = [
       ...buildTools({ rag: this.rag, skills: this.skills, web: this.web, custom: this.custom, blackboard: this.blackboard, ...(usage ? { usage: this.providers.usage } : {}), ...this.ws }, scope),
       ...(scope.subagents && (scope.depth ?? 0) < 2 ? [taskTool(this, parent)] : []),
       ...(this.imagesAvailable(scope) ? [this.imageTool()] : []),
@@ -498,27 +514,32 @@ export class AgentRuntime {
       ...(this.themesAvailable(scope) ? [this.themeTool()] : []),
       ...(this.worktreeAvailable(scope) ? [this.worktreeTool(scope)] : []),
       ...(this.computerAvailable(parent) ? [this.computerTool(scope)] : []),
-      ...(this.ws.mcp?.tools(scope) ?? [])
-    ]
-      .filter((t) => !off.has(t.name) && (!only || only.has(t.name)))
-      .concat(parent.extraTools ?? [])
+      ...(this.ws.mcp?.tools(scope, this.packs.onDemand(scope) && !!scope.mcpLoaded) ?? [])
+    ].filter((t) => !off.has(t.name) && (!only || only.has(t.name)) && this.packs.allows(scope, t.name))
+    return [...all, ...this.packs.loadTool(scope, all, (id) => this.guide(id, scope).join('\n').trim()), ...(parent.extraTools ?? [])]
   }
 
   toolDefinitions(scope: ToolScope): string {
-    const tools = this.toolset({ model: { providerId: '', modelId: '' }, scope })
+    const tools = this.toolset({ model: { providerId: '', modelId: '' }, scope }).filter((t) => this.packs.shows(scope, t.name))
     return JSON.stringify(tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })))
   }
 
+  packCosts(fresh: ToolScope): ToolPackCost[] {
+    return packCosts(fresh, (scope) => this.toolset({ model: { providerId: '', modelId: '' }, scope }))
+  }
+
   async setup(scope: ToolScope, servers: string[]): Promise<ChatSetup> {
-    const est = (s: string) => Math.ceil(s.length / 4)
+    this.seal(scope)
+    const est = countTokens
     const model = { providerId: '', modelId: '' }
     const live = new Set(this.toolset({ model, scope }).map((t) => t.name))
     const full: ToolScope = { ...scope, webEnabled: true, customTools: true, subagents: true, images: true, skillsEnabled: true, knowledgeEnabled: true, codeIntel: true, disabledTools: [], skillsOff: [], mcpServers: servers, mcpLoaded: new Set(servers) }
     const tools = this.toolset({ model, scope: full }).map((t) => ({
       name: t.name,
       description: t.description,
-      tokens: est(JSON.stringify({ name: t.name, description: t.description, parameters: t.parameters })),
-      on: live.has(t.name)
+      tokens: est(toolJson(t)),
+      on: live.has(t.name),
+      ...(this.packs.shows(scope, t.name) ? {} : { later: true })
     }))
     const skills = (await this.skills.list().catch(warned('listing skills', [])))
       .filter((s) => !scope.skillNames || scope.skillNames.includes(s.name))
@@ -530,12 +551,14 @@ export class AgentRuntime {
         fullTokens: est(this.skills.instructions(s))
       }))
     const collections = scope.knowledgeEnabled === false ? [] : this.rag.listCollections().filter((c) => !scope.collectionIds.length || scope.collectionIds.includes(c.id))
-    const knowledgeTokens = collections.length ? est('## Knowledge base\nUse `rag_search` whenever the question may be answered by the local knowledge base. Search iteratively: refine queries if results are weak. Ground claims in results and cite them inline as [n] using the numbers from the most recent search. If the knowledge base has nothing relevant, say so.') + collections.reduce((n, c) => n + est(`- ${c.name}${c.description ? ` — ${c.description}` : ''} (${c.docCount} docs)\n`), 0) : 0
+    const knowledgeTokens = collections.length ? est(this.packs.open(scope, 'knowledge') ? `## Knowledge base\n${KNOWLEDGE_GUIDE}` : '') + collections.reduce((n, c) => n + est(`- ${c.name}${c.description ? ` — ${c.description}` : ''} (${c.docCount} docs)\n`), 0) : 0
     return { tools, skills, knowledgeTokens }
   }
 
   createAgent(opts: Omit<AgentRunOptions, 'prompt'> & { systemPrompt: string }): Agent {
+    if (opts.scope.privateChat) needLocalModel(this.providers.list(), opts.model)
     const { model } = this.providers.resolve(opts.model)
+    const { scope } = opts
     const agent = new Agent({
       initialState: {
         systemPrompt: opts.systemPrompt,
@@ -545,7 +568,7 @@ export class AgentRuntime {
         messages: opts.history ?? []
       },
       sessionId: opts.scope.sessionId ?? undefined,
-      streamFn: (m, ctx, streamOpts) => this.providers.streamSimple(m, ctx, { ...streamOpts, cacheRetention: 'long' }),
+      streamFn: (m, ctx, streamOpts) => this.providers.streamSimple(m, { ...ctx, messages: this.packs.declared(scope, ctx.messages) }, { ...streamOpts, cacheRetention: 'long' }),
       getApiKey: async (providerId) => this.providers.apiKey(providerId) || 'cloth-local',
       identity: CLOTH_IDENTITY,
       maxRetryDelayMs: 60_000,
@@ -844,6 +867,8 @@ export class AgentRuntime {
   }
 
   async runAgent(opts: AgentRunOptions): Promise<{ text: string; turn: UiMessage; messages: AgentMessage[] }> {
+    if (opts.scope.depth) opts = { ...opts, scope: this.packs.forSubagent(opts.scope) }
+    if (!opts.scope.sessionId) this.packs.keepNamed(opts.scope, opts.prompt)
     const systemPrompt = await this.systemPrompt(opts.scope, opts.systemPrompt ?? '')
     const agent = this.createAgent({ ...opts, systemPrompt })
     const { model: resolvedModel } = this.providers.resolve(opts.model)
@@ -854,7 +879,7 @@ export class AgentRuntime {
     agent.prepareRequest = async ({ context }, signal) => {
       let ms = context.messages
       let changed = false
-      const total0 = estimateHistory(ms, headlessCompactedAt)
+      const total0 = this.sentSize(opts.scope, ms, headlessCompactedAt)
       if (total0 > headlessThreshold) {
         const masked = maskStaleObservations(ms, { keepRecentTools: 6, minChars: 1200, maskStale: true })
         if (masked.masked || masked.deduped) {
@@ -863,7 +888,7 @@ export class AgentRuntime {
           changed = true
         }
       }
-      const total1 = estimateHistory(ms, headlessCompactedAt)
+      const total1 = this.sentSize(opts.scope, ms, headlessCompactedAt)
       if (total1 > Math.max(headlessThreshold, headlessRetryAbove) && ms.findLast((m) => m.role !== 'system')?.role === 'toolResult') {
         try {
           const plan = planCompaction(ms, headlessKeep, { steps: true })
@@ -874,14 +899,14 @@ export class AgentRuntime {
             ms = datedSummaries(kept, headlessCompactedAt)
             agent.state.messages = ms.slice()
             changed = true
-            const after = estimateHistory(ms, headlessCompactedAt)
+            const after = this.sentSize(opts.scope, ms, headlessCompactedAt)
             headlessRetryAbove = after > headlessThreshold ? after + Math.round(windowSize / 10) : 0
           }
         } catch {
           headlessRetryAbove = total1 + Math.round(windowSize / 10)
         }
       }
-      const total2 = estimateHistory(ms, headlessCompactedAt)
+      const total2 = this.sentSize(opts.scope, ms, headlessCompactedAt)
       const latest = latestResults(ms).reduce((n, m) => n + estimateTokens(m), 0)
       const fitted = total2 > headlessThreshold && latest ? fitToolResults(ms, Math.max(Math.round(windowSize / 10), headlessThreshold - (total2 - latest))) : ms
       return changed || fitted !== ms ? { context: { ...context, messages: fitted === ms ? ms.slice() : fitted } } : undefined

@@ -16,6 +16,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+const TO_CHECK = 'tools.toCheck'
 export const TOOL_NAME_RE = /^[a-z][a-z0-9_]{1,63}$/
 const MAX_OUTPUT = 20_000
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -42,13 +43,13 @@ export class CustomToolService {
   ) {}
 
   list(): CustomTool[] {
-    return (this.ctx.db.prepare('SELECT * FROM tools ORDER BY name').all() as unknown as ToolRow[]).map(toTool)
+    return (this.ctx.db.prepare('SELECT * FROM tools ORDER BY name').all() as unknown as ToolRow[]).map((r) => this.read(r))
   }
 
   get(id: string): CustomTool {
     const row = this.ctx.db.prepare('SELECT * FROM tools WHERE id = ?').get(id) as ToolRow | undefined
     if (!row) throw new Error(`Unknown tool ${id}`)
-    return toTool(row)
+    return this.read(row)
   }
 
   create(input: CustomToolInput, createdBy: ToolOrigin = 'user'): CustomTool {
@@ -64,7 +65,27 @@ export class CustomToolService {
 
   findByName(name: string): CustomTool | undefined {
     const row = this.ctx.db.prepare('SELECT * FROM tools WHERE name = ?').get(name) as ToolRow | undefined
-    return row ? toTool(row) : undefined
+    return row ? this.read(row) : undefined
+  }
+
+  private toCheck(): Record<string, string> {
+    return this.ctx.kv.get<Record<string, string>>(TO_CHECK, {})
+  }
+
+  private read(row: ToolRow): CustomTool {
+    const tool = toTool(row)
+    const by = this.toCheck()[tool.id]
+    return by && !tool.enabled ? { ...tool, waitingFrom: by } : tool
+  }
+
+  holdForCheck(id: string, app: string): CustomTool {
+    this.ctx.kv.set(TO_CHECK, { ...this.toCheck(), [id]: app })
+    return this.setEnabled(id, false)
+  }
+
+  private checked(id: string): void {
+    const { [id]: held, ...rest } = this.toCheck()
+    if (held !== undefined) this.ctx.kv.set(TO_CHECK, rest)
   }
 
   private changed(id: string): void {
@@ -73,7 +94,8 @@ export class CustomToolService {
 
   update(id: string, input: CustomToolInput): CustomTool {
     this.get(id)
-    const clean = this.validate(input, id)
+    const checked = this.validate(input, id)
+    const clean = this.toCheck()[id] ? { ...checked, enabled: false } : checked
     this.ctx.db
       .prepare('UPDATE tools SET name = ?, description = ?, kind = ?, params = ?, config = ?, enabled = ?, updated_at = ? WHERE id = ?')
       .run(clean.name, clean.description, clean.kind, JSON.stringify(clean.params), JSON.stringify(clean.config), clean.enabled === false ? 0 : 1, Date.now(), id)
@@ -81,13 +103,21 @@ export class CustomToolService {
     return this.get(id)
   }
 
+  approve(id: string, seen: number): CustomTool {
+    if (this.get(id).updatedAt !== seen) throw new Error('This tool changed since you opened it. Look at it again first.')
+    this.checked(id)
+    return this.setEnabled(id, true)
+  }
+
   setEnabled(id: string, enabled: boolean): CustomTool {
+    if (enabled && this.toCheck()[id]) throw new Error('Another app made this tool. Check it in Cloth on your computer, under Extensions, before turning it on.')
     this.ctx.db.prepare('UPDATE tools SET enabled = ?, updated_at = ? WHERE id = ?').run(enabled ? 1 : 0, Date.now(), id)
     this.changed(id)
     return this.get(id)
   }
 
   remove(id: string): void {
+    this.checked(id)
     this.ctx.db.prepare('DELETE FROM tools WHERE id = ?').run(id)
     this.changed(id)
   }
