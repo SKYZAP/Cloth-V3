@@ -5,8 +5,8 @@ instructions, and writing a new one.
 
 ## Sub-features
 
-- `list` the five everyday skills are listed; the 3D skills are not, because their pack is off.
-- `pack` the 3D and games switch shows its skills when on, and hides them when off.
+- `list` the five everyday skills are listed; the 3D and games pack is on.
+- `pack` the 3D and games switch shows its skills when on, hides them when off, and is turned back on.
 - `search` the search box filters.
 - `usage-filter` All / Used / Never used.
 - `toggle` "Use <skill> in chats" turns off, stays off after navigating away, and turns back on.

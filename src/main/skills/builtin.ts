@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { SkillInput } from '@shared/types'
 import type { Kv } from '../core/db'
 import type { SkillService } from './skills'
@@ -78,7 +79,7 @@ fix the guide, prove that part again, and say so.
   {
     name: '3d-modeling',
     description:
-      'Expert 3D CAD, product design, and watertight polyhedral modeling using Cloth’s built-in Sculta tools (sculta_eval, sculta_inspect, sculta_tx, sculta_export). Use whenever designing, modifying, inspecting, rendering, or exporting 3D models, mechanical parts, enclosures, brackets, gears, threads, props, architectural forms, .glb, analytic B-rep .step, .3mf, .stl, .obj, 4-view .png studio previews, or dimensioned .svg blueprints.',
+      'Make, change, check and export 3D models and parts with Cloth’s Sculta tools: props, enclosures, gears, threads (.glb, .step, .stl, .3mf, .obj, blueprints). Use when asked for a 3D object or CAD file.',
     body: `# Expert 3D Modeling & CAD Design (Sculta)
 
 Cloth ships with a native pure-Rust WebAssembly 3D modeling engine (**Sculta**) exposed as four stateful per-chat tools:
@@ -252,7 +253,7 @@ mug = _body | add(_handle)
   {
     name: 'threejs-environments',
     description:
-      'Photorealistic real-time 3D environments, architectural interiors, liminal spaces, and interactive worlds in Three.js (WebGL2 / WebGPU) with multi-view visual self-critique via look_at_swatch. Use whenever building walkable 3D scenes, rooms, corridors, lighting studies, procedural PBR materials, or replicating the look of a reference photograph in Three.js.',
+      'Realistic 3D rooms, buildings and outdoor scenes in Three.js, checked from several views. Use when building or improving a walkable Three.js scene, its light or materials, or matching a reference photo.',
     body: `# Photorealistic 3D Environments in Three.js
 
 Use this skill for real-time 3D worlds, architectural interiors, or matching a reference photograph in Three.js (workspace HTML app or \`publish_swatch\`). Combine it with Cloth's built-in 3D toolkit: \`sculta_eval\` for watertight hero props/architecture exported as \`.glb\`, \`terrain_generate\` for eroded heightmaps + Rapier colliders, \`polyhaven_search\`/\`polyhaven_download\` for CC0 HDRIs and PBR sets, \`pbr_bake\` for seamless ORM textures, \`gltf_optimize\` for fast web loads, \`audio_synth\` for offline SFX/ambience, and \`publish_swatch({ format: "3d", file })\` to preview any \`.glb\`.
@@ -561,7 +562,7 @@ function applyMacroRealism(material, giUniforms, { mode = 'wall', wallHeight = 2
   {
     name: '3d-game-toolkit',
     description:
-      'Build Three.js portfolios and playable 3D demo games using Cloth’s built-in offline-first 3D toolkit: Sculta (.glb props), terrain_generate (eroded heightmaps + Rapier heightfield colliders), polyhaven_search/download (CC0 HDRIs & PBR), pbr_bake (seamless ORM maps), texture_generate, level_layout, decal_place, light_bake, reflection_capture, walk_test, gltf_inspect/optimize, audio_synth (WAV SFX & loops), optional gen3d_from_image/gen_audio_ai, and multi-view look_at_swatch. Use when building 3D web games, terrains, or interactive 3D portfolio showcases.',
+      'Playable 3D browser games and 3D portfolio sites in Three.js, with terrain, levels, physics, textures and sound. Use when making a 3D game, terrain or an interactive 3D showcase.',
     body: `# Cloth 3D Game & Portfolio Toolkit
 
 Use this workflow to build fast, realistic or stylized **Three.js portfolio scenes and playable demo games** without requiring Blender, Python, or paid APIs.
@@ -603,6 +604,19 @@ Use this workflow to build fast, realistic or stylized **Three.js portfolio scen
 ]
 
 const SEEDED_KEY = 'builtin.skillsSeeded'
+
+const REPLACED_DESCRIPTIONS = new Set(['f775d1346cbaf6ca', 'c4f3388793fbd62d', 'dd91da79eae1930f', 'bc28adc077d64a9f', '3adc041c73a9a435', '68eac4e2b99e31d7', 'dbb954d5efb45192', 'a434fa75bafc8275'])
+
+export async function refreshDescriptions(skills: Pick<SkillService, 'list' | 'update'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
+  const changed: string[] = []
+  for (const s of await skills.list()) {
+    const now = builtins.find((b) => b.name === s.name)?.description
+    if (!now || !REPLACED_DESCRIPTIONS.has(createHash('sha256').update(s.description).digest('hex').slice(0, 16))) continue
+    await skills.update(s.name, { name: s.name, description: now, body: s.body, frontmatter: s.frontmatter })
+    changed.push(s.name)
+  }
+  return changed
+}
 
 export async function seedBuiltinSkills(skills: Pick<SkillService, 'list' | 'create'> & Partial<Pick<SkillService, 'listAll'>>, kv: Pick<Kv, 'get' | 'set'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
   const seeded = kv.get<string[]>(SEEDED_KEY, [])

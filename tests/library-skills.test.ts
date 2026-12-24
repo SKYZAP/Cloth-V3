@@ -3,12 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AGENT_PACK_KIND, readAgentPack } from '@shared/agent-pack'
-import { seedBuiltinSkills } from '../src/main/skills/builtin'
+import { BUILTIN_SKILLS, refreshDescriptions, seedBuiltinSkills } from '../src/main/skills/builtin'
 import { EVERYDAY_SKILLS } from '../src/main/skills/everyday'
-import { keepUsedPacksOn, PACK_SKILLS } from '../src/main/skills/packs'
+import { PACK_SKILLS } from '../src/main/skills/packs'
 import { makeServices } from './helpers'
 
 const THREE_D = PACK_SKILLS['3d']
+const OLD_THREEJS =
+  'Photorealistic real-time 3D environments, architectural interiors, liminal spaces, and interactive worlds in Three.js (WebGL2 / WebGPU) with multi-view visual self-critique via look_at_swatch. Use whenever building walkable 3D scenes, rooms, corridors, lighting studies, procedural PBR materials, or replicating the look of a reference photograph in Three.js.'
 
 async function ready() {
   const made = makeServices()
@@ -49,32 +51,28 @@ describe('everyday skills', () => {
 })
 
 describe('the 3D pack', () => {
-  it('stays hidden and unusable until it is turned on', async () => {
+  it('is on to begin with, and turning it off hides its skills', async () => {
     const { services } = await ready()
+    expect(await names(services.skills.list())).toEqual(expect.arrayContaining([...THREE_D]))
+    services.settings.update({ toolPacks: { '3d': false } })
     expect(await names(services.skills.list())).not.toContain('3d-modeling')
     await expect(services.skills.get('3d-modeling')).rejects.toThrow(/3D and games/)
-    services.settings.update({ toolPacks: { '3d': true } })
-    expect(await names(services.skills.list())).toEqual(expect.arrayContaining([...THREE_D]))
-    expect((await services.skills.get('3d-modeling')).name).toBe('3d-modeling')
   })
 
-  it('is kept on for someone who used a 3D skill before', async () => {
+  it('gets its shorter descriptions on an older install, and leaves one the user wrote', async () => {
     const { services } = await ready()
-    expect(services.settings.get().toolPacks['3d']).toBeUndefined()
-    services.providers.usage.skill('threejs-environments', 'tool')
-    services.ctx.kv.delete('migrated.optionalPacks')
-    expect(keepUsedPacksOn(services.ctx, services.settings)).toEqual(['3d'])
-    expect(services.settings.get().toolPacks['3d']).toBe(true)
-  })
-
-  it('respects a choice already made, and decides only once', async () => {
-    const { services } = await ready()
-    services.providers.usage.skill('3d-modeling', 'slash')
-    expect(keepUsedPacksOn(services.ctx, services.settings)).toEqual([])
-    services.ctx.kv.delete('migrated.optionalPacks')
-    services.settings.update({ toolPacks: { '3d': false } })
-    expect(keepUsedPacksOn(services.ctx, services.settings)).toEqual([])
-    expect(services.settings.get().toolPacks['3d']).toBe(false)
+    const set = async (name: string, description: string) => {
+      const s = await services.skills.get(name)
+      await services.skills.update(name, { name, description, body: `${s.body}\nMy own line.`, frontmatter: s.frontmatter })
+    }
+    await set('threejs-environments', OLD_THREEJS)
+    await set('3d-game-toolkit', 'My games. Use when I say so.')
+    expect(await refreshDescriptions(services.skills)).toEqual(['threejs-environments'])
+    const env = await services.skills.get('threejs-environments')
+    expect(env.description).toBe(BUILTIN_SKILLS.find((s) => s.name === 'threejs-environments')!.description)
+    expect(env.body).toContain('My own line.')
+    expect((await services.skills.get('3d-game-toolkit')).description).toBe('My games. Use when I say so.')
+    expect(await refreshDescriptions(services.skills)).toEqual([])
   })
 })
 

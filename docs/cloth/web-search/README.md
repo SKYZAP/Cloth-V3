@@ -16,6 +16,12 @@ How agents search and read the web with the `web_search` and `web_fetch` tools, 
 | `scripts/stage-obscura.mjs`, `stage-searxng.mjs` | Build-time staging of the sidecars into `sidecars/` |
 | `src/renderer/src/pages/WebSearchSettings.tsx` | Settings › Web search and Network |
 
+## When a chat can use it
+
+`webEnabled` is on for new chats, so the model can load the web tools when a task needs them. It is off in private
+chats, in chats made before with it off, and when the user turned it off in the chat's setup or turned the **Web** pack
+off in Extensions › Tools.
+
 ## Settings
 
 | Setting | Default | Meaning |

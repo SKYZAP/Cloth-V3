@@ -121,12 +121,16 @@ audio. A chat starts with **core** only; `ToolPacks` (`packs.ts`) opens the othe
 - **A pack opens when** the model calls `load_tools`, the user's message asks for it (`asks` in the pack, or a tool's
   name), a loaded skill or a system section names one of its tools, or one of its tools is called. It stays open for
   that chat. Opening a pack also adds its part of the system prompt (`pack-guides.ts`).
+- **Loaded tools join where they were loaded.** `declared()` replays the chat and puts a pack's tools in a system
+  message at the point that opened it, so what was sent before stays the same and stays in the provider's cache. Models
+  that can't take tools mid-chat get the full list at the start, as pi-ai does for them.
 - **Always open:** `plans` in Plan, Build and `/openspec` (even if switched off), `knowledge` when the chat has chosen
   collections, `web` for a saved agent with web on, and any pack whose tools a saved agent's instructions name.
 - **MCP tools** stay hidden until the server is loaded with `mcp_discover`, named in a message, called, or listed by
   the chat's saved agent.
-- **Runs outside chats** (automations, exports) and runs given a list of tools get all of theirs from the start.
-- **Switches:** `settings.toolPacks`. `3d` and `audio` are off until turned on; the rest are on until turned off. A
+- **Runs outside chats** (automations, exports) and runs given a list of tools get all of theirs from the start,
+  except `3d` and `audio` (`chatsOnly`), which they get only when their tools are named or the user turned the pack on.
+- **Switches:** `settings.toolPacks`. Every pack is on until turned off. A
   tool an agent, automation or squad names is given to it either way.
 - **Cost:** `toolPackReport()` counts the real definitions and system prompt at 4 characters a token, the same as the
   context meter. `tests/tool-packs.test.ts` keeps a new chat with a folder open under 5,000 tokens.

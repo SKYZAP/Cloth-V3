@@ -74,12 +74,12 @@ describe('Chat backend hooks: forks, approvals, @ mentions, handoff, word diff',
     const { services } = makeServices()
     const a = services.chat.create({})
     const b = services.chat.create({})
-    services.chat.update(a.id, { title: 'Desktop chat', webEnabled: true }, { share: false })
-    expect(services.chat.get(a.id).webEnabled).toBe(true)
-    expect(services.chat.get(b.id).webEnabled).toBe(false)
+    services.chat.update(a.id, { title: 'Desktop chat', webEnabled: false }, { share: false })
+    expect(services.chat.get(a.id).webEnabled).toBe(false)
+    expect(services.chat.get(b.id).webEnabled).toBe(true)
 
     services.chat.saveAsDefault(a.id)
-    expect(services.chat.get(b.id).webEnabled).toBe(true)
+    expect(services.chat.get(b.id).webEnabled).toBe(false)
 
     services.chat.setActiveDesktop(a.id)
     expect(services.chat.activeDesktop()).toEqual({ id: a.id, title: 'Desktop chat' })

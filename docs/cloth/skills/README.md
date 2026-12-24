@@ -166,12 +166,11 @@ page says `{{name}}`, so each page is complete on its own.
 
 The everyday ones (`everyday.ts`): `code-review`, `write-tests`, `release-notes`, `summarise-documents`, `check-my-app`.
 
-The 3D skills are the **3D and games** pack (`PACK_SKILLS`). While `settings.toolPacks['3d']` is not true they are
-hidden from chats and the Skills page, and stay on disk. `keepUsedPacksOn` runs once and leaves a pack on for someone
-who has used it.
+The 3D skills are the **3D and games** pack (`PACK_SKILLS`). They are on. While `settings.toolPacks['3d']` is
+false they are hidden from chats and the Skills page, and stay on disk.
 
 `seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
-deletes or edits stays that way. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).
+deletes or edits stays that way. `refreshDescriptions` replaces only a description Cloth shipped before. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).
 
 ## Over MCP
 

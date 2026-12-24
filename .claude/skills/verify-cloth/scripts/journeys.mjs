@@ -1258,23 +1258,23 @@ const FEATURES = {
 
   async skills() {
     await go('Skills')
-    await check('list', 'Everyday work lists the five built-in skills, and 3D is a pack that is off', async () => {
+    await check('list', 'Everyday work lists the five built-in skills, and the 3D pack is on', async () => {
       const t = await until(async () => { const x = await main(); return x.includes('Everyday work') ? x : null }) ?? await main()
       const missing = ['Code review', 'Write tests', 'Release notes', 'Summarise documents', 'Check my app'].filter((s) => !t.includes(s))
       expect(!missing.length, `missing ${missing.join(', ')}`)
-      expect(!t.includes('Threejs environments'), '3D skills are listed while their pack is off')
-      expect((await c.eval(`document.querySelector('[role=switch][aria-label^="Turn on the 3D"]')?.getAttribute('aria-checked')`)) === 'false', 'the 3D pack is missing or on')
+      expect((await c.eval(`document.querySelector('[role=switch][aria-label^="Turn on the 3D"]')?.getAttribute('aria-checked')`)) === 'true', 'the 3D pack is missing or off')
     })
-    await check('pack', 'Turning the 3D pack on shows its skills, then off again', async () => {
+    await check('pack', 'The 3D pack shows its skills, hides them when turned off, and comes back on', async () => {
       const sw = `document.querySelector('[role=switch][aria-label^="Turn on the 3D"]')`
-      await c.eval(`(${sw}.scrollIntoView({ block: 'center' }), ${sw}.click())`)
-      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'true'`, { what: 'the pack on' })
+      await c.eval(`${sw}.scrollIntoView({ block: 'center' })`)
       await until(() => has('button', 'Show skills'), 4000)
       await click('button', 'Show skills')
       await c.waitFor(`document.querySelector('main').innerText.includes('Threejs environments')`, { what: '3D skills' })
       await shot('pack')
       await c.eval(`${sw}.click()`)
-      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'false'`, { what: 'the pack off' })
+      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'false' && !document.querySelector('main').innerText.includes('Threejs environments')`, { what: 'the pack off and its skills gone' })
+      await c.eval(`${sw}.click()`)
+      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'true'`, { what: 'the pack back on' })
     })
     await check('search', 'Search filters skills', async () => {
       await fill('textbox', 'Search', 'release', { within: 'main' })

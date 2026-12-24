@@ -12,6 +12,12 @@ interface Turn {
   sections?: Record<string, string | null>
   toolsAdded?: Named[]
   toolsRemoved?: Named[]
+  timestamp?: number
+}
+
+interface Opened {
+  packs: string[]
+  servers: string[]
 }
 
 export interface PackAgent {
@@ -30,6 +36,8 @@ export const LOAD_TOOLS = 'load_tools'
 
 const textOf = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => (c && typeof c === 'object' && 'text' in c && typeof c.text === 'string' ? c.text : '')).join('\n') : ''
+
+const packIds = (packs: unknown): string[] => (Array.isArray(packs) ? packs.map((x) => String(x).trim()).map((x) => (packOf(x) ?? x).toLowerCase()) : [])
 
 export class ToolPacks {
   private bySession = new Map<string, Set<string>>()
@@ -62,7 +70,10 @@ export class ToolPacks {
   }
 
   on(scope: ToolScope, id: string): boolean {
-    return !!scope.everyPack || packOn(this.from.settings(), id) || this.needed(scope, id)
+    if (scope.everyPack || this.needed(scope, id)) return true
+    const settings = this.from.settings()
+    const chatsOnly = TOOL_PACKS.some((p) => p.id === id && p.chatsOnly)
+    return packOn(settings, id) && (!chatsOnly || this.onDemand(scope) || settings?.toolPacks[id] === true)
   }
 
   allows(scope: ToolScope, tool: string): boolean {
@@ -93,29 +104,39 @@ export class ToolPacks {
     if (named.size) scope.packsKept = new Set([...(scope.packsKept ?? []), ...named])
   }
 
-  private follow(scope: ToolScope, turns: Turn[]): void {
+  private servers(scope: ToolScope): { id: string; name: string }[] {
+    return scope.mcpLoaded && scope.mcpServers?.length ? this.from.servers(scope.mcpServers) : []
+  }
+
+  private heard(turn: Turn, servers: { id: string; name: string }[]): Opened {
+    const none: string[] = []
+    if (turn.role === 'user') {
+      const text = textOf(turn.content)
+      return { packs: [...packsAskedFor(text)], servers: servers.filter((s) => new RegExp(`(^|[^\\w])${s.name.replace(/[^\w]/g, '\\$&')}($|[^\\w])`, 'i').test(text)).map((s) => s.id) }
+    }
+    if (turn.role === 'system') return { packs: Object.values(turn.sections ?? {}).flatMap((text) => [...packsNamedIn(text ?? '')]), servers: none }
+    if (turn.role === 'toolResult' && turn.toolName === 'skill_use') return { packs: [...packsNamedIn(textOf(turn.content))], servers: none }
+    if (turn.role === 'toolResult' && turn.toolName === 'mcp_discover') {
+      const loaded = textOf(turn.content).split('\n').filter((l) => l.startsWith('### ') && l.endsWith(', tools loaded)'))
+      return { packs: none, servers: servers.filter((s) => loaded.some((l) => l.startsWith(`### ${s.name} (`))).map((s) => s.id) }
+    }
+    if (turn.role !== 'assistant' || !Array.isArray(turn.content)) return { packs: none, servers: none }
+    const calls = (turn.content as { type?: string; name?: string; arguments?: { packs?: unknown } }[]).filter((c) => c.type === 'toolCall' && c.name)
+    return {
+      packs: calls.flatMap((c) => (c.name === LOAD_TOOLS ? packIds(c.arguments?.packs).filter((id) => TOOL_PACKS.some((p) => p.id === id)) : (packOf(c.name!) ?? []))),
+      servers: calls.flatMap((c) => (c.name!.startsWith('mcp__') ? (this.from.serverOf(c.name!) ?? []) : []))
+    }
+  }
+
+  private follow(scope: ToolScope, turns: Turn[]): Opened[] {
+    const servers = this.servers(scope)
     const loaded = this.loaded(scope)
-    const servers = scope.mcpLoaded && scope.mcpServers?.length ? this.from.servers(scope.mcpServers) : []
-    const add = (ids: Iterable<string>) => {
-      for (const id of ids) loaded.add(id)
-    }
-    for (const turn of turns) {
-      if (turn.role === 'user') {
-        const text = textOf(turn.content)
-        add(packsAskedFor(text))
-        for (const s of servers) if (new RegExp(`(^|[^\\w])${s.name.replace(/[^\w]/g, '\\$&')}($|[^\\w])`, 'i').test(text)) scope.mcpLoaded!.add(s.id)
-      } else if (turn.role === 'system') for (const text of Object.values(turn.sections ?? {})) add(packsNamedIn(text ?? ''))
-      else if (turn.role === 'toolResult' && turn.toolName === 'skill_use') add(packsNamedIn(textOf(turn.content)))
-      else if (turn.role === 'assistant' && Array.isArray(turn.content)) {
-        for (const c of turn.content as { type?: string; name?: string }[]) {
-          if (c.type !== 'toolCall' || !c.name) continue
-          const pack = packOf(c.name)
-          if (pack) loaded.add(pack)
-          const server = c.name.startsWith('mcp__') ? this.from.serverOf(c.name) : null
-          if (server) scope.mcpLoaded?.add(server)
-        }
-      }
-    }
+    return turns.map((turn) => {
+      const heard = this.heard(turn, servers)
+      for (const id of heard.packs) loaded.add(id)
+      for (const id of heard.servers) scope.mcpLoaded?.add(id)
+      return heard
+    })
   }
 
   hear(scope: ToolScope, messages: { role: string }[]): void {
@@ -124,18 +145,51 @@ export class ToolPacks {
 
   declared<M extends { role: string }>(scope: ToolScope, messages: M[]): M[] {
     if (!this.onDemand(scope)) return messages
-    this.follow(scope, messages as Turn[])
-    const keep = (list: Named[] | undefined) => list?.filter((t) => this.shows(scope, t.name))
-    return messages.map((m) => {
+    const heard = this.follow(scope, messages as Turn[])
+    const later = { packs: new Set(heard.flatMap((h) => h.packs)), servers: new Set(heard.flatMap((h) => h.servers)) }
+    const packs = new Set<string>(TOOL_PACKS.filter((p) => p.always || this.needed(scope, p.id) || !later.packs.has(p.id)).map((p) => p.id))
+    const servers = new Set([...(scope.mcpLoaded ?? [])].filter((id) => !later.servers.has(id)))
+    const reached = (name: string) => {
+      if (!this.shows(scope, name)) return false
+      const server = name.startsWith('mcp__') ? this.from.serverOf(name) : null
+      if (server) return !later.servers.has(server) || servers.has(server)
+      if (name === 'mcp_resource' || name === 'mcp_prompt') return servers.size > 0 || packs.has('setup')
+      return packs.has(packOf(name) ?? 'core')
+    }
+    const held = new Map<string, Named>()
+    const sent = new Set<string>()
+    const out: M[] = []
+    const open = (opened: Opened) => {
+      for (const id of opened.packs) packs.add(id)
+      for (const id of opened.servers) servers.add(id)
+    }
+    const catchUp = () => {
+      const toolsAdded = [...held.values()].filter((t) => !sent.has(t.name) && reached(t.name))
+      if (!toolsAdded.length) return
+      for (const t of toolsAdded) sent.add(t.name)
+      out.push({ role: 'system', content: '', toolsAdded, timestamp: (out.at(-1) as Turn | undefined)?.timestamp ?? 0 } as M & Turn)
+    }
+    messages.forEach((m, i) => {
       const turn = m as M & Turn
-      if (turn.role !== 'system' || (!turn.toolsAdded && !turn.toolsRemoved)) return m
-      const added = keep(turn.toolsAdded)
-      const removed = keep(turn.toolsRemoved)
-      const next = { ...turn }
-      delete next.toolsAdded
-      delete next.toolsRemoved
-      return Object.assign(next, added?.length ? { toolsAdded: added } : {}, removed?.length ? { toolsRemoved: removed } : {})
+      const asks = turn.role === 'user' || turn.role === 'system'
+      if (asks) open(heard[i])
+      if (turn.role !== 'toolResult') catchUp()
+      if (turn.role === 'system' && (turn.toolsAdded || turn.toolsRemoved)) {
+        const { toolsAdded: added = [], toolsRemoved: removed = [], ...rest } = turn
+        const toolsRemoved = removed.filter((t) => sent.has(t.name))
+        for (const t of removed) {
+          held.delete(t.name)
+          sent.delete(t.name)
+        }
+        for (const t of added) held.set(t.name, t)
+        const toolsAdded = added.filter((t) => reached(t.name))
+        for (const t of toolsAdded) sent.add(t.name)
+        out.push({ ...rest, ...(toolsAdded.length ? { toolsAdded } : {}), ...(toolsRemoved.length ? { toolsRemoved } : {}) } as M & Turn)
+      } else out.push(m)
+      if (!asks) open(heard[i])
     })
+    catchUp()
+    return out
   }
 
   loadTool(scope: ToolScope, tools: Named[], guide: (id: ToolPackId) => string): AgentTool<any, ToolDetails>[] {
@@ -154,7 +208,7 @@ export class ToolPacks {
         ].join('\n'),
         parameters: Type.Object({ packs: Type.Array(Type.String(), { description: 'Pack names from the list' }) }),
         execute: async (_id, params) => {
-          const asked = [...new Set((params as { packs: string[] }).packs.map((x) => (packOf(x.trim()) ?? x.trim()).toLowerCase()))]
+          const asked = [...new Set(packIds((params as { packs: string[] }).packs))]
           const lines = asked.map((id) => {
             const pack = packs.find((p) => p.id === id)
             if (pack) {

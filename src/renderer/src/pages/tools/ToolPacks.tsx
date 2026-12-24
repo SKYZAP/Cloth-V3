@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { BookOpen, Code, Cube, FileText, Globe, Kanban, PaintBrush, PuzzlePiece, SlidersHorizontal, SpeakerHigh, type Icon } from '@phosphor-icons/react'
 import clsx from 'clsx'
 import { warned } from '@shared/failures'
-import { TOOL_PACKS, packOn, type ToolPack, type ToolPackId } from '@shared/tool-packs'
+import { TOOL_PACKS, packOn, type ToolPackId } from '@shared/tool-packs'
 import type { ToolPackReport } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
@@ -41,7 +41,7 @@ export function ToolPacks({ total, onAll }: { total: number; onAll(): void }) {
         </div>
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-elev">
           {TOOL_PACKS.map((p) => (
-            <PackRow key={p.id} icon={ICONS[p.id]} title={p.title} about={aboutPack(p, packOn(settings, p.id))} tokens={costs.get(p.id)} peak={peak}>
+            <PackRow key={p.id} icon={ICONS[p.id]} title={p.title} about={packOn(settings, p.id) ? p.description : 'Off'} tokens={costs.get(p.id)} peak={peak}>
               {p.always ? <span className="text-caption text-muted">Always</span> : <Switch checked={packOn(settings, p.id)} ariaLabel={`Let chats load ${p.title}`} onChange={(v) => turn(p.id, v)} />}
             </PackRow>
           ))}
@@ -61,11 +61,6 @@ export function ToolPacks({ total, onAll }: { total: number; onAll(): void }) {
       </p>
     </div>
   )
-}
-
-function aboutPack(p: ToolPack, on: boolean): string {
-  if (on) return p.optional ? p.description.replace(/ Turn on for work that needs it$/, ' Loaded when a task needs it') : p.description
-  return p.optional ? p.description.replace(/ Turn on/, ' Off. Turn on') : 'Off'
 }
 
 function PackRow({ icon: Glyph, title, about, tokens, peak, children }: { icon: Icon; title: string; about: string; tokens?: number; peak: number; children: ReactNode }) {

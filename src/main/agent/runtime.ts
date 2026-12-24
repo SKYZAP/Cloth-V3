@@ -51,6 +51,7 @@ import { ToolPacks } from './packs'
 import { agentsToLoad, KNOWLEDGE_GUIDE, packGuide, type GuideFacts } from './pack-guides'
 import { countTokens, packCosts, toolJson } from './pack-costs'
 import type { ToolPackId } from '@shared/tool-packs'
+import { packOfSkill } from '../skills/packs'
 import { warned } from '@shared/failures'
 
 export interface JobStart {
@@ -334,7 +335,7 @@ export class AgentRuntime {
     }
     const installed = scope.skillsEnabled || scope.skillsAlways?.length ? await this.skills.list().catch(warned('listing skills', [])) : []
     if (scope.skillsEnabled) {
-      const skills = installed.filter((s) => allowedSkill(scope, s.name) && !scope.skillsAlways?.includes(s.name))
+      const skills = installed.filter((s) => allowedSkill(scope, s.name) && !scope.skillsAlways?.includes(s.name) && (!!scope.skillNames || this.packs.on(scope, packOfSkill(s.name) ?? 'core')))
       if (skills.length) {
         lines.push(
           '',

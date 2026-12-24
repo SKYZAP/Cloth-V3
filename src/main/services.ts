@@ -3,8 +3,8 @@ import { SquadService } from './agent/squads'
 import { PLANS_DIR } from './agent/plans'
 import { SwatchService } from './swatches/swatches'
 import { join } from 'node:path'
-import { BUILTIN_SKILLS, seedBuiltinSkills } from './skills/builtin'
-import { keepUsedPacksOn, packOfSkill } from './skills/packs'
+import { BUILTIN_SKILLS, refreshDescriptions, seedBuiltinSkills } from './skills/builtin'
+import { packOfSkill } from './skills/packs'
 import { AgentPackService } from './export/agent-pack'
 import { packOn, TOOL_PACKS } from '@shared/tool-packs'
 import { openDb, Kv } from './core/db'
@@ -258,8 +258,6 @@ ${files['components.css'] ?? ''}` }
 
   settings.sealAtRest()
   settings.raiseSubagentSteps()
-  const keptOn = keepUsedPacksOn(ctx, settings, agents.list().flatMap((a) => a.skillsAlways))
-  if (keptOn.length) ctx.log('skills', `Kept on because they were used before: ${keptOn.join(', ')}`)
   skills.hidePacks((name) => {
     const id = packOfSkill(name)
     return id && !packOn(settings.get(), id) ? (TOOL_PACKS.find((p) => p.id === id)?.title ?? id) : null
@@ -269,6 +267,8 @@ ${files['components.css'] ?? ''}` }
   if (process.env.CLOTH_BUILTIN_SKILLS !== 'off')
     void seedBuiltinSkills(skills, ctx.kv, BUILTIN_SKILLS)
     .then((added) => added.length && ctx.log('skills', `Added built-in skill${added.length === 1 ? '' : 's'}: ${added.join(', ')}`))
+    .then(() => refreshDescriptions(skills))
+    .then((changed) => changed.length && ctx.log('skills', `Shortened the description of ${changed.join(', ')}`))
     .catch((err) => ctx.log('skills', 'could not add built-in skills', err))
 
   if (process.env.CLOTH_BUILTIN_RULES !== 'off')

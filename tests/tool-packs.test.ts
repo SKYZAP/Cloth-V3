@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fauxAssistantMessage, fauxToolCall, getCurrentTools, type TranscriptContext } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
+import { ToolPacks } from '../src/main/agent/packs'
 import { toolPackReport, newChatScope } from '../src/main/agent/pack-report'
 import { BUILTIN_NAMES, type ToolScope } from '../src/main/agent/tools'
 import { BUILTIN_SKILLS, seedBuiltinSkills } from '../src/main/skills/builtin'
@@ -32,9 +33,9 @@ describe('tool packs', () => {
     expect(BUILTIN_NAMES.filter((n) => !packOf(n))).toEqual([])
   })
 
-  it('keeps 3D and audio off until settings turn them on, and the rest on until settings turn them off', () => {
-    expect(TOOL_PACKS.filter((p) => !packOn({ toolPacks: {} }, p.id)).map((p) => p.id)).toEqual(['3d', 'audio'])
-    expect(packOn({ toolPacks: { '3d': true } }, '3d')).toBe(true)
+  it('keeps every pack on until settings turn it off', () => {
+    expect(TOOL_PACKS.filter((p) => !packOn({ toolPacks: {} }, p.id))).toEqual([])
+    expect(packOn({ toolPacks: { '3d': false } }, '3d')).toBe(false)
     expect(packOn({ toolPacks: { web: false, core: false } }, 'web')).toBe(false)
     expect(packOn({ toolPacks: { core: false } }, 'core')).toBe(true)
   })
@@ -45,6 +46,28 @@ describe('tool packs', () => {
     expect([...packsAskedFor('Open http://localhost:3000')]).toEqual([])
     expect([...packsAskedFor('Call publish_swatch')]).toEqual(['pages'])
   })
+
+  it.each([
+    ['Who won the match last night?', 'web'],
+    ['Is there a newer version? Check the latest release of Vite', 'web'],
+    ['Find all usages of formatDate', 'code'],
+    ['Where in this repo is parseConfig called?', 'code'],
+    ['Show me my uncommitted changes', 'code'],
+    ['What did we decide about the database in our last conversation?', 'knowledge'],
+    ['Every weekday at 8, tell me what is on my board', 'setup'],
+    ['Remind me to renew the certificate', 'setup'],
+    ['Build an agent that checks my grammar', 'setup'],
+    ['Hand these three fixes to helpers', 'plans'],
+    ['Make me a to-do list and work through it', 'plans'],
+    ['Create a low poly rock', '3d'],
+    ['Generate some hilly terrain', '3d'],
+    ['Write a cheerful melody', 'audio']
+  ])('loads what "%s" needs', (text, pack) => expect([...packsAskedFor(text)]).toContain(pack))
+
+  it.each(['Fix the bug where the loop runs every day twice', 'Make the closing bracket line up', 'Add a retry to the login request', 'Rename the agent field in this type', 'Update the README', 'Make the button sound less rude', 'The service mesh config is wrong', 'Explain this function'])(
+    'loads nothing extra for "%s"',
+    (text) => expect([...packsAskedFor(text)]).toEqual([])
+  )
 
   it('counts only the tools a chat is sent, not every tool it could load', () => {
     const { services: s } = makeServices()
@@ -60,16 +83,17 @@ describe('tool packs', () => {
     expect(offered(s, scope)).toEqual(expect.arrayContaining(['read', 'edit', 'grep', 'ask_user', 'skill_use', 'load_tools']))
     expect(offered(s, scope).filter((n) => packOf(n) !== 'core')).toEqual([])
     expect(usable(s, scope)).toContain('web_search')
-    expect(usable(s, scope)).not.toContain('sculta_eval')
-    s.settings.update({ toolPacks: { '3d': true, web: false } })
     expect(usable(s, scope)).toContain('sculta_eval')
-    expect(usable(s, scope)).not.toContain('web_search')
     expect(offered(s, scope)).not.toContain('sculta_eval')
+    s.settings.update({ toolPacks: { '3d': false, web: false } })
+    expect(usable(s, scope)).not.toContain('sculta_eval')
+    expect(usable(s, scope)).not.toContain('web_search')
   })
 
   it('loads a pack on request, explains it, and says when one is switched off', async () => {
     const { services: s } = makeServices()
     const scope = chatScope(s, { webEnabled: true })
+    s.settings.update({ toolPacks: { '3d': false } })
     const load = s.runtime.toolset({ model: NO_MODEL, scope }).find((t) => t.name === 'load_tools')!
     const out = JSON.stringify((await load.execute('1', { packs: ['web', '3d', 'nope'] })).content)
     expect(out).toContain('web_search')
@@ -96,10 +120,39 @@ describe('tool packs', () => {
     expect(offered(s, headless)).toEqual(expect.arrayContaining(['code_search', 'run_script']))
     expect(offered(s, headless)).not.toContain('load_tools')
     expect(offered(s, headless)).not.toContain('polyhaven_search')
+    s.settings.update({ toolPacks: { '3d': true } })
+    expect(offered(s, headless)).toContain('polyhaven_search')
+    s.settings.update({ toolPacks: {} })
     expect(offered(s, { ...headless, onlyTools: ['polyhaven_search', 'read'] }).sort()).toEqual(['polyhaven_search', 'read'])
     const agent = chatScope(s)
     await s.runtime.systemPrompt(agent, 'Make the models with sculta_eval and look things up with session_search.')
     expect(offered(s, agent)).toEqual(expect.arrayContaining(['sculta_eval', 'session_search']))
+  })
+})
+
+describe('what is sent when tools load mid-chat', () => {
+  const packs = () =>
+    new ToolPacks({ settings: () => ({ toolPacks: {} }), agent: () => null, servers: () => [{ id: 'srv', name: 'Tracker' }], serverOf: (tool) => (tool.startsWith('mcp__tracker__') ? 'srv' : null) })
+  const start = { role: 'system', content: 'You are Cloth.', toolsAdded: ['read', 'web_search', 'mcp__tracker__list'].map((name) => ({ name })), timestamp: 1 }
+  const user = { role: 'user', content: 'Hello', timestamp: 2 }
+  const call = (name: string, args = {}) => ({ role: 'assistant', content: [{ type: 'toolCall', id: 'x', name, arguments: args }], timestamp: 3 })
+  const result = (toolName: string, text: string) => ({ role: 'toolResult', toolName, content: [{ type: 'text', text }], timestamp: 4 })
+  const scope = (): ToolScope => ({ collectionIds: [], sessionId: 'ses_a', mcpServers: ['srv'], mcpLoaded: new Set() }) as unknown as ToolScope
+  const tools = (messages: { role: string }[]) => messages.map((m) => ((m as { toolsAdded?: { name: string }[] }).toolsAdded ?? []).map((t) => t.name))
+
+  it('adds the tools of an MCP server after the call that loaded it', () => {
+    const turns = [start, user, call('mcp_discover', { server: 'Tracker' }), result('mcp_discover', '### Tracker (ready, tools loaded)\n- mcp__tracker__list'), { role: 'assistant', content: [], timestamp: 5 }]
+    expect(tools(packs().declared(scope(), turns))).toEqual([['read'], [], [], [], ['mcp__tracker__list'], []])
+  })
+
+  it('keeps a loaded pack after Cloth restarts, in the same place', () => {
+    const turns = [start, user, call('load_tools', { packs: ['web'] }), result('load_tools', 'Loaded web.'), { role: 'assistant', content: [], timestamp: 5 }]
+    expect(tools(packs().declared(scope(), turns))).toEqual([['read'], [], [], [], ['web_search'], []])
+  })
+
+  it('puts a loaded pack at the start once the call that loaded it was summarised away', () => {
+    const s = { ...scope(), packs: new Set(['web']) }
+    expect(tools(packs().declared(s, [start, user]))).toEqual([['read', 'web_search'], []])
   })
 })
 
@@ -133,6 +186,33 @@ describe('packs in a running chat', () => {
     expect(seen[3]).toEqual(expect.arrayContaining(['todo_write', 'publish_swatch']))
     const call = s.chat.messages(chat.id).flatMap((m) => m.blocks).find((b) => b.type === 'tool' && b.trace.id === 't')
     expect(call?.type === 'tool' && call.trace.status).toBe('ok')
+  })
+
+  it('adds loaded tools where they were loaded, so nothing sent before changes', async () => {
+    const { services: s } = makeServices()
+    const p = s.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:9/v1' })
+    const chat = s.chat.create({ model: { providerId: p.id, modelId: 'm' } })
+    const seen: string[][] = []
+    const step = (reply: ReturnType<typeof fauxAssistantMessage>) => (ctx: TranscriptContext) => (seen.push(ctx.messages.map((m) => JSON.stringify(m))), reply)
+    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
+    faux.setResponses([
+      step(fauxAssistantMessage([fauxToolCall('load_tools', { packs: ['pages'] }, { id: 'a' })], { stopReason: 'toolUse' })),
+      step(fauxAssistantMessage([fauxToolCall('todo_write', { todos: [{ content: 'One', status: 'pending' }] }, { id: 'b' })], { stopReason: 'toolUse' })),
+      step(fauxAssistantMessage('Done.')),
+      step(fauxAssistantMessage('Music it is.'))
+    ])
+    await s.chat.send(chat.id, 'Hello')
+    await until(() => !s.chat.isRunning(chat.id))
+    await s.chat.send(chat.id, 'Now make some music')
+    await until(() => !s.chat.isRunning(chat.id))
+    expect(seen).toHaveLength(4)
+    for (let i = 1; i < seen.length; i++) expect(seen[i].slice(0, seen[i - 1].length)).toEqual(seen[i - 1])
+    const added = (request: string[]) => request.slice(1).flatMap((m) => ((JSON.parse(m) as { toolsAdded?: { name: string }[] }).toolsAdded ?? []).map((t) => t.name))
+    expect(added(seen[0])).toEqual([])
+    expect(added(seen[1])).toContain('publish_swatch')
+    expect(added(seen[2])).toContain('todo_write')
+    expect(added(seen[3])).toContain('audio_synth')
+    expect(new Set(added(seen[3])).size).toBe(added(seen[3]).length)
   })
 })
 

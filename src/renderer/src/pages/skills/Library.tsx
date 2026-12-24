@@ -85,7 +85,7 @@ export function PackRow({ title, count, on, skills, onToggle, ...row }: { title:
   return (
     <Fold
       title={title}
-      detail={`${plural(count, 'skill')} and the 3D, terrain and level tools. ${on ? 'On in your chats.' : 'Off until you turn it on.'}`}
+      detail={`${plural(count, 'skill')} and the 3D, terrain and level tools. ${on ? 'Chats load them when a task needs them.' : 'Off.'}`}
       actions={<Switch checked={on} onChange={onToggle} ariaLabel={`Turn on the ${title} pack`} />}
     >
       {on && skills.length > 0 ? <SkillRows skills={skills} {...row} /> : undefined}

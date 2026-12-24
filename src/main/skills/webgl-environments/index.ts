@@ -28,7 +28,7 @@ const page = (text: string) =>
 export const WEBGL_ENVIRONMENTS_SKILL: BuiltinSkill = {
   name: '3d-webgl-environments',
   description:
-    'Build a realistic first-person 3D world of any kind in raw WebGL 2 as one HTML file, with no engine or asset files. Covers closed places (offices, corridors, mazes, stations, pools), procedural dungeons with a start, goal, lock and key, open worlds without an end (hills, deserts, snow, islands, cities, day and night), and freeform shapes (caves, floating islands, organic spaces), each as a complete starting page with light, water or weather, movement, sound and a walking test. Use when the user asks for a walkable, explorable or procedurally generated 3D environment without Three.js, or for WebGL directly. For imported .glb models or an existing Three.js project use threejs-environments.',
+    'Walkable 3D worlds in raw WebGL 2 as one HTML file with no engine: rooms, mazes, dungeons, open land, caves. Use when asked for an explorable or generated 3D place without Three.js. For .glb models or a Three.js project use threejs-environments.',
   body: lines(guide),
   files: [
     { path: 'grid.md', content: page(grid) },

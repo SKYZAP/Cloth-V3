@@ -44,7 +44,7 @@ export const DEFAULT_CONFIG: SessionConfig = {
   collectionIds: [],
   knowledgeEnabled: true,
   skillsEnabled: true,
-  webEnabled: false,
+  webEnabled: true,
   customTools: true,
   workspace: null,
   permissions: 'manual',

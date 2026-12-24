@@ -232,7 +232,7 @@ A skill is a folder with a `SKILL.md` file: YAML front matter (`name`, `descript
 
 ## Tools
 
-**Extensions › Tools** shows how many tokens a new chat starts with, the tool packs, and your custom tools. A pack loads when a task needs it, so chats start small. **3D and games** and **Audio** are off until you turn them on.
+**Extensions › Tools** shows how many tokens a new chat starts with, the tool packs, and your custom tools. A pack loads when a task needs it, so chats start small. Every pack is on; turn one off and chats can't load it.
 
 - **HTTP** tools call an API; URL, headers and body are templates such as `https://api.example.com/items/{{id}}`.
 - **JavaScript** tools run an async function body with `args`, `fetch` and `console`.
@@ -241,6 +241,8 @@ A skill is a folder with a `SKILL.md` file: YAML front matter (`name`, `descript
 - Every tool has a **Test** panel. A tool a chat makes with `tool_create` is reviewed by you before it can run code, then works everywhere.
 
 ## Web search
+
+New chats can search the web when a task needs it. To stop that, turn off **Web** in **Extensions › Tools**, or start a private chat.
 
 Pick an engine in **Settings › Advanced › Web search**.
 
