@@ -9,6 +9,16 @@ export function timeAgo(ts: number | null | undefined): string {
   return new Date(ts).toLocaleDateString()
 }
 
+export function timeShort(ts: number, now = Date.now()): string {
+  const s = Math.max(0, (now - ts) / 1000)
+  if (s < 45) return 'now'
+  if (s < 3570) return `${Math.max(1, Math.round(s / 60))}m`
+  if (s < 84600) return `${Math.round(s / 3600)}h`
+  const days = Math.round(s / 86400)
+  if (days < 30) return `${days}d`
+  return days < 365 ? `${Math.floor(days / 30)}mo` : `${Math.floor(days / 365)}y`
+}
+
 function inFuture(s: number): string {
   if (s < 60) return `in ${s}s`
   if (s < 3600) return `in ${Math.round(s / 60)}m`

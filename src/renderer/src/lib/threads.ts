@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { warn, warned } from '@shared/failures'
 import type { ChatSession, Project } from '@shared/types'
+import { LOOSE_GROUP, shownGroup } from '@shared/chat-order'
 import { api, onEvent } from './api'
 import { useChatRuntime } from './chatRuntime'
 import { attempt, useApp } from './store'
@@ -9,23 +10,7 @@ import { forgetUnsent, loadUnsent, loadUnsentFiles } from './drafts'
 import { isMobile } from './platform'
 import { recall, remember } from './prefs'
 
-const COLLAPSED_KEY = 'cloth.projects.collapsed'
-
-export const LOOSE_GROUP = 'chats'
-
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = recall(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch (err) {
-    warn(`parsing ${key}`, err)
-    return fallback
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  remember(key, JSON.stringify(value))
-}
+export { LOOSE_GROUP }
 
 export function isEmptyEphemeralChat(
   session: ChatSession | undefined,
@@ -44,7 +29,7 @@ interface ThreadsState {
   activeId: string | null
   mobileOpen: boolean
   filter: string
-  collapsed: string[]
+  picked: string | null
   ephemeralIds: string[]
   draftPresentIds: string[]
   projectDialog: { open: boolean; project: Project | null }
@@ -52,10 +37,10 @@ interface ThreadsState {
   load(): Promise<void>
   loadProjects(): Promise<void>
   setSessions(fn: ChatSession[] | ((cur: ChatSession[]) => ChatSession[])): void
-  setActiveId(id: string | null, opts?: { openPage?: boolean; mobileOpen?: boolean }): void
+  setActiveId(id: string | null, opts?: { openPage?: boolean; mobileOpen?: boolean; keepGroup?: boolean }): void
   setMobileOpen(open: boolean): void
   setFilter(q: string): void
-  setCollapsed(id: string, value?: boolean): void
+  showGroup(group: string): void
   setDraftPresent(id: string, present: boolean): void
   markKept(id: string): void
   cleanupEphemeral(leavingId?: string | null): Promise<void>
@@ -73,6 +58,18 @@ interface ThreadsState {
   exportChats(ids: string[], name: string): Promise<void>
   replaceSession(s: ChatSession): void
   prependSession(s: ChatSession): void
+}
+
+type Shown = Pick<ThreadsState, 'sessions' | 'projects' | 'activeId' | 'picked'>
+
+export function groupShown(st: Shown): string {
+  return shownGroup(st.picked, st.sessions.find((s) => s.id === st.activeId), new Set(st.projects.map((p) => p.id)))
+}
+
+export function newChatHere(): Promise<ChatSession | undefined> {
+  const st = useThreads.getState()
+  const group = groupShown(st)
+  return st.create(group === LOOSE_GROUP ? null : group)
 }
 
 let bridgeWired = false
@@ -107,7 +104,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
   activeId: recall('cloth.chat') || null,
   mobileOpen: false,
   filter: '',
-  collapsed: readJson<string[]>(COLLAPSED_KEY, []),
+  picked: null,
   ephemeralIds: [],
   draftPresentIds: [],
   projectDialog: { open: false, project: null },
@@ -135,7 +132,8 @@ export const useThreads = create<ThreadsState>((set, get) => ({
     const prevId = get().activeId
     set((st) => ({
       activeId: id,
-      mobileOpen: opts?.mobileOpen ?? st.mobileOpen
+      mobileOpen: opts?.mobileOpen ?? st.mobileOpen,
+      picked: opts?.keepGroup ? groupShown(st) : null
     }))
     syncActive(id)
     if (opts?.openPage) useApp.getState().setPage('chat')
@@ -150,15 +148,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
 
   setFilter: (filter) => set({ filter }),
 
-  setCollapsed: (id, value) => {
-    const setIds = new Set(get().collapsed)
-    const nextVal = value !== undefined ? value : !setIds.has(id)
-    if (nextVal) setIds.add(id)
-    else setIds.delete(id)
-    const arr = [...setIds]
-    writeJson(COLLAPSED_KEY, arr)
-    set({ collapsed: arr })
-  },
+  showGroup: (picked) => set({ picked }),
 
   setDraftPresent: (id, present) =>
     set((st) => {
@@ -203,6 +193,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
     set({
       sessions: rest,
       activeId: nextActive,
+      picked: after.activeId === id ? groupShown(after) : after.picked,
       draftPresentIds: after.draftPresentIds.filter((x) => x !== id)
     })
     if (after.activeId === id) syncActive(nextActive)
@@ -222,8 +213,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
       running: !!cur && useChatRuntime.getState().runningIds.includes(cur.id)
     })
     if (cur && curEmpty && (cur.projectId ?? null) === (projectId ?? null)) {
-      get().setCollapsed(projectId ?? LOOSE_GROUP, false)
-      set({ mobileOpen: true })
+      set({ mobileOpen: true, picked: null })
       useApp.getState().setPage('chat')
       return cur
     }
@@ -234,10 +224,10 @@ export const useThreads = create<ThreadsState>((set, get) => ({
       sessions: [s, ...st.sessions.filter((x) => x.id !== s.id)],
       ephemeralIds: [...st.ephemeralIds.filter((x) => x !== s.id), s.id],
       activeId: s.id,
-      mobileOpen: true
+      mobileOpen: true,
+      picked: null
     }))
     syncActive(s.id)
-    get().setCollapsed(projectId ?? LOOSE_GROUP, false)
     useApp.getState().setPage('chat')
     if (prevEmptyId) void get().cleanupEphemeral(prevEmptyId)
     return s
@@ -260,7 +250,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
     if (on) {
       if (prev.activeId === id && !isMobile) {
         const fallback = prev.sessions.find((x) => x.id !== id && !x.archivedAt)?.id ?? null
-        get().setActiveId(fallback)
+        get().setActiveId(fallback, { keepGroup: true })
       }
       useApp.getState().toast(`“${s.title}” archived`, 'info', {
         label: 'Undo',
@@ -294,6 +284,7 @@ export const useThreads = create<ThreadsState>((set, get) => ({
     set((st) => ({
       sessions: rest,
       activeId: nextActive,
+      picked: st.activeId === id ? groupShown(st) : st.picked,
       ephemeralIds: st.ephemeralIds.filter((x) => x !== id),
       draftPresentIds: st.draftPresentIds.filter((x) => x !== id)
     }))
@@ -309,8 +300,8 @@ export const useThreads = create<ThreadsState>((set, get) => ({
     )
     if (!next) return null
     set((st) => ({ sessions: st.sessions.map((x) => (x.id === next.id ? next : x)) }))
-    get().setCollapsed(projectId ?? LOOSE_GROUP, false)
-    useApp.getState().toast(`Moved to ${p?.name ?? 'No project'}`, 'info')
+    if (get().activeId === c.id) set({ picked: null })
+    useApp.getState().toast(`Moved to ${p?.name ?? 'Other chats'}`, 'info')
     return next
   },
 
@@ -335,7 +326,8 @@ export const useThreads = create<ThreadsState>((set, get) => ({
       sessions: [s, ...st.sessions.filter((x) => x.id !== s.id)],
       ephemeralIds: st.ephemeralIds.filter((x) => x !== s.id),
       activeId: s.id,
-      mobileOpen: true
+      mobileOpen: true,
+      picked: null
     }))
     syncActive(s.id)
   }

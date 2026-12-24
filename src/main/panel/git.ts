@@ -40,6 +40,11 @@ export async function repoRoot(folder: string): Promise<string | null> {
   return r.code === 0 ? r.stdout.trim() : null
 }
 
+export async function currentBranch(folder: string): Promise<string | null> {
+  const r = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+  return r.code === 0 ? r.stdout.trim() || null : null
+}
+
 const NO_GIT = "Git isn't installed or isn't on PATH."
 
 export async function gitVersion(cwd: string): Promise<[number, number] | null> {

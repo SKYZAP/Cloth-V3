@@ -1,3 +1,4 @@
+import { currentBranch } from './panel/git'
 import { warned } from '@shared/failures'
 import { listPlans, PLANS_DIR, readPlan } from './agent/plans'
 import { SQUAD_RITUALS } from '@shared/squads'
@@ -557,6 +558,10 @@ export function createApi(s: Services): ClothApi {
       list: async () => s.projects.list(),
       create: async (input) => s.projects.create(input),
       update: async (id, patch) => s.projects.update(id, patch),
+      branch: async (id) => {
+        const folder = s.projects.list().find((p) => p.id === id)?.folder
+        return folder ? currentBranch(folder) : null
+      },
       remove: async (id, opts) => s.projects.remove(id, opts ?? {})
     },
     squads: {

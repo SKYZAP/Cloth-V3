@@ -15,7 +15,7 @@ import { SETTINGS_SECTIONS } from '@/lib/settings-sections'
 import { isMobile } from '@/lib/platform'
 import { newChatAbout, openNewAutomation } from '@/lib/starters'
 import { attempt, useApp, type Page } from '@/lib/store'
-import { useThreads } from '@/lib/threads'
+import { newChatHere, useThreads } from '@/lib/threads'
 import { Modal } from './ui'
 
 interface Result extends JumpItem {
@@ -100,7 +100,7 @@ function actionResults(): Result[] {
         }))
     )
   return [
-    act('new-chat', 'New chat', key('N'), Plus, () => void threads.create(chat?.projectId ?? null)),
+    act('new-chat', 'New chat', key('N'), Plus, () => void newChatHere()),
     act('new-automation', 'New automation', 'Automations', Lightning, openNewAutomation, 'schedule regular'),
     act('new-project', 'New project', 'Chats', FolderPlus, () => threads.openProjectDialog(null), 'folder'),
     act('changes', 'Review changes', 'This chat', GitDiff, inChat(() => harness.requestToggleInspector('git')), 'diff git files'),

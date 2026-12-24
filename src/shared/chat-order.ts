@@ -26,6 +26,13 @@ export function projectOf(chat: Pick<ChatSession, 'projectId'>, projectIds: Read
   return chat.projectId && projectIds.has(chat.projectId) ? chat.projectId : null
 }
 
+export const LOOSE_GROUP = 'chats'
+
+export function shownGroup(picked: string | null, open: Pick<ChatSession, 'projectId'> | undefined, projectIds: ReadonlySet<string>): string {
+  if (picked === LOOSE_GROUP || (picked && projectIds.has(picked))) return picked
+  return (open && projectOf(open, projectIds)) ?? LOOSE_GROUP
+}
+
 export function groupChats<T extends Listed>(chats: readonly T[], projectIds: ReadonlySet<string>, query = '', skip: string | null = null): ChatGroups<T> {
   const q = query.trim().toLowerCase()
   const listed = chats.filter((c) => !c.archivedAt && c.id !== skip && (!q || c.title.toLowerCase().includes(q) || !!c.preview?.toLowerCase().includes(q)))

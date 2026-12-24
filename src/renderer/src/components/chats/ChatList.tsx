@@ -1,24 +1,22 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import clsx from 'clsx'
-import { AnimatePresence, motion } from 'motion/react'
-import { Archive, CaretDown, CaretRight, ChatCircleDots, ClockCountdown, DotsThree, Export, FolderSimple, Palette, PencilSimple, Plus, PushPin, PushPinSlash, Trash, X } from '@phosphor-icons/react'
-import type { ChatSession, Project } from '@shared/types'
+import { Archive, ChatCircleDots, ClockCountdown, Export, FolderSimple, Palette, PencilSimple, Plus, PushPin, PushPinSlash, Trash, X } from '@phosphor-icons/react'
+import type { ChatSession } from '@shared/types'
 import { countWaiting, groupChats, shortList } from '@shared/chat-order'
 import { useApp } from '@/lib/store'
-import { useHarness } from '@/lib/harness'
+import { timeShort } from '@/lib/format'
 import { useChatRuntime } from '@/lib/chatRuntime'
 import { prefetchChat } from '@/lib/chatCache'
-import { LOOSE_GROUP, useThreads } from '@/lib/threads'
+import { groupShown, LOOSE_GROUP, useThreads } from '@/lib/threads'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { ContextMenu, type MenuEntry } from '@/components/ContextMenu'
 import { groupOf, useChatDrag } from './drag'
-import { ChatRow, Mark, RowAction, RowTip, hideTip, type RowActions, type RowMark } from './ChatRow'
+import { ChatRow, RowTip, hideTip, type RowActions, type RowMark } from './ChatRow'
+import { ProjectSwitcher, type SwitchItem } from './ProjectSwitcher'
 
 const FIRST_IN_PROJECT = 5
 const FIRST_ALONE = 25
 const FIRST_FILTERED = 30
 const FIRST_JOBS = 3
-const FOLD = { type: 'spring' as const, stiffness: 420, damping: 38 }
 
 const wholeGroup = (group: string): ChatSession[] => {
   const { sessions, projects } = useThreads.getState()
@@ -39,7 +37,7 @@ function chatMenu(chat: ChatSession, startRename: (id: string) => void): MenuEnt
       entries: [...t.projects, null].map((p): MenuEntry => ({
         kind: 'item',
         label: p?.name ?? 'No project',
-        icon: p ? <FolderSimple size={15} weight="fill" style={{ color: p.color }} /> : <X size={13} />,
+        icon: p ? <FolderSimple size={15} /> : <X size={13} />,
         checked: (p?.id ?? LOOSE_GROUP) === here,
         run: () => void ((p?.id ?? LOOSE_GROUP) !== here && t.moveTo(chat, p?.id ?? null))
       }))
@@ -87,110 +85,13 @@ function Heading({ children }: { children: ReactNode }) {
   return <div className="flex h-7 items-center px-2 pt-1 text-caption font-semibold text-muted">{children}</div>
 }
 
-function GroupRow({
-  group,
-  name,
-  color,
-  title,
-  count,
-  waiting,
-  running,
-  open,
-  target,
-  onToggle,
-  onMenu
-}: {
-  group: string
-  name: string
-  color?: string
-  title?: string
-  count: number
-  waiting: number
-  running: boolean
-  open: boolean
-  target: boolean
-  onToggle?(): void
-  onMenu(at: { x: number; y: number }): void
-}) {
-  const project = group !== LOOSE_GROUP
-  const label = project ? 'New chat in this project' : 'New chat'
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-expanded={onToggle ? open : undefined}
-      aria-haspopup="menu"
-      title={title}
-      data-nav-row=""
-      data-drop-group={group}
-      onClick={onToggle}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        onMenu({ x: e.clientX, y: e.clientY })
-      }}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return
-        if (e.key === 'Enter' || e.key === ' ' || (e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
-          e.preventDefault()
-          onToggle?.()
-        } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
-          e.preventDefault()
-          const b = e.currentTarget.getBoundingClientRect()
-          onMenu({ x: b.left + 24, y: b.bottom + 2 })
-        }
-      }}
-      className={clsx(
-        'group flex h-7 cursor-default select-none items-center gap-[7px] rounded-md px-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-11',
-        target ? 'bg-crimson/10 shadow-[inset_0_0_0_1.5px_var(--color-crimson)]' : 'hover:bg-tint/[0.05]'
-      )}
-    >
-      {project && (
-        <span aria-hidden="true" className={clsx('flex w-3 shrink-0 justify-center text-dim', !onToggle && !open && 'invisible')}>
-          {open ? <CaretDown size={11} /> : <CaretRight size={11} />}
-        </span>
-      )}
-      {project && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />}
-      <span className={clsx('min-w-0 flex-1 truncate', project ? 'text-ui font-semibold text-fg mobile:text-body' : 'text-caption font-semibold text-muted')}>{name}</span>
-      {!open && running && !waiting && <Mark mark="running" />}
-      {waiting > 0 && (
-        <span role="img" aria-label={`${waiting} need${waiting === 1 ? 's' : ''} you`} title={`${waiting} chat${waiting === 1 ? '' : 's'} need${waiting === 1 ? 's' : ''} you`} className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-warn px-1 text-caption font-semibold leading-none tabular-nums text-bg">
-          {waiting}
-        </span>
-      )}
-      {(project || !open) && <span className={clsx('shrink-0 text-caption tabular-nums text-dim', !isMobile && 'group-focus-within:hidden group-hover:hidden')}>{count}</span>}
-      <span className={clsx('-my-1 -mr-1 items-center', isMobile ? 'flex' : 'hidden group-focus-within:flex group-hover:flex')}>
-        <button
-          type="button"
-          aria-label={`Actions for ${name}`}
-          title="More"
-          aria-haspopup="menu"
-          onClick={(e) => {
-            e.stopPropagation()
-            const b = e.currentTarget.getBoundingClientRect()
-            onMenu({ x: b.left, y: b.bottom + 4 })
-          }}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-dim transition-colors hover:bg-tint/[0.08] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9 mobile:w-9"
-        >
-          <DotsThree size={15} weight="bold" />
-        </button>
-        <RowAction label={label} onClick={() => void useThreads.getState().create(project ? group : null)}>
-          <Plus size={13} />
-        </RowAction>
-      </span>
-    </div>
-  )
-}
-
-function MoreRow({ lined, job, label, onClick }: { lined: boolean; job?: boolean; label: string; onClick(): void }) {
+function MoreRow({ job, label, onClick }: { job?: boolean; label: string; onClick(): void }) {
   return (
     <button
       type="button"
       data-nav-row=""
       onClick={onClick}
-      className={clsx(
-        'flex h-7 w-full items-center rounded-md pr-2 text-left text-ui text-dim outline-none transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-11',
-        lined ? (job ? 'pl-[63px]' : 'pl-[41px]') : job ? 'pl-[30px]' : 'pl-2'
-      )}
+      className={`flex h-7 w-full items-center rounded-md pr-2 text-left text-ui text-dim outline-none transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-11 ${job ? 'pl-[30px]' : 'pl-2'}`}
     >
       {label}
     </button>
@@ -204,26 +105,24 @@ export function ChatList() {
   const loaded = useThreads((s) => s.loaded)
   const activeId = useThreads((s) => s.activeId)
   const filter = useThreads((s) => s.filter)
-  const collapsedIds = useThreads((s) => s.collapsed)
+  const shown = useThreads(groupShown)
   const freshIds = useThreads((s) => s.ephemeralIds)
-  const setCollapsed = useThreads((s) => s.setCollapsed)
+  const showGroup = useThreads((s) => s.showGroup)
   const approvals = useChatRuntime((s) => s.approvals)
   const questions = useChatRuntime((s) => s.questions)
   const runningIds = useChatRuntime((s) => s.runningIds)
-  const gitChanges = useHarness((s) => s.gitChanges)
   const side = useSideBySide()
 
   const [renaming, setRenaming] = useState<string | null>(null)
   const [wide, setWide] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; entries: MenuEntry[]; label: string } | null>(null)
-  const { drag, justDragged, start } = useChatDrag()
+  const { drag, overSwitcher, justDragged, start } = useChatDrag()
 
   const q = filter.trim()
   const onChat = page === 'chat' && side
   const fresh = onChat && activeId && freshIds.includes(activeId) ? activeId : null
   const waiting = useMemo(() => new Set([...approvals, ...questions].map((x) => x.sessionId)), [approvals, questions])
   const running = useMemo(() => new Set(runningIds), [runningIds])
-  const collapsed = useMemo(() => new Set(collapsedIds), [collapsedIds])
   const { pinned, byProject, loose, jobsOf, total } = useMemo(() => groupChats(sessions, new Set(projects.map((p) => p.id)), q, fresh), [sessions, projects, q, fresh])
 
   const markOf = (id: string): RowMark => (waiting.has(id) ? 'waiting' : running.has(id) ? 'running' : null)
@@ -257,20 +156,19 @@ export function ChatList() {
       return next
     })
 
-  const more = (key: string, count: number, hidden: number, limit: number, lined: boolean, job = false) => {
-    if (hidden) return <MoreRow lined={lined} job={job} label={`${hidden} more`} onClick={() => widen(key, true)} />
-    return wide.has(key) && count > limit + 1 ? <MoreRow lined={lined} job={job} label="Show fewer" onClick={() => widen(key, false)} /> : null
+  const more = (key: string, count: number, hidden: number, limit: number, job = false) => {
+    if (hidden) return <MoreRow job={job} label={`${hidden} more`} onClick={() => widen(key, true)} />
+    return wide.has(key) && count > limit + 1 ? <MoreRow job={job} label="Show fewer" onClick={() => widen(key, false)} /> : null
   }
 
-  const row = (c: ChatSession, group: string, lined: boolean, job: boolean, first: boolean) => (
+  const row = (c: ChatSession, group: string, job: boolean, first: boolean) => (
     <ChatRow
       key={c.id}
       chat={c}
       group={group}
-      lined={lined}
       job={job}
       mark={markOf(c.id)}
-      changes={gitChanges[c.id] ?? 0}
+      when={timeShort(c.updatedAt)}
       current={onChat && c.id === activeId}
       tabStop={first || c.id === activeId || renaming === c.id}
       renaming={renaming === c.id}
@@ -280,104 +178,79 @@ export function ChatList() {
     />
   )
 
-  const rows = (chats: ChatSession[], group: string, lined: boolean, limit: number) => {
-    const cut = q ? FIRST_FILTERED : limit
-    const list = wide.has(group) ? { shown: chats, more: 0 } : shortList(chats, cut, matters)
+  const rows = (chats: ChatSession[], group: string, limit: number) => {
+    const list = wide.has(group) ? { shown: chats, more: 0 } : shortList(chats, limit, matters)
     return (
       <>
         {list.shown.map((c, i) => {
           const jobs = jobsOf.get(c.id)
-          if (!jobs) return row(c, group, lined, false, !lined && i === 0)
+          if (!jobs) return row(c, group, false, i === 0)
           const key = `jobs:${c.id}`
           const some = wide.has(key) ? { shown: jobs, more: 0 } : shortList(jobs, FIRST_JOBS, jobMatters)
           return (
             <div key={c.id}>
-              {row(c, group, lined, false, !lined && i === 0)}
-              {some.shown.map((j) => row(j, group, lined, true, false))}
-              {more(key, jobs.length, some.more, FIRST_JOBS, lined, true)}
+              {row(c, group, false, i === 0)}
+              {some.shown.map((j) => row(j, group, true, false))}
+              {more(key, jobs.length, some.more, FIRST_JOBS, true)}
             </div>
           )
         })}
-        {more(group, chats.length, list.more, cut, lined)}
+        {more(group, chats.length, list.more, limit)}
       </>
     )
   }
 
-  const targeted = (group: string) => !!drag?.target && drag.target.group === group && !drag.target.before && !drag.target.after
-  const openGroupMenu = (group: string, label: string) => (at: { x: number; y: number }) => setMenu({ at, entries: groupMenu(group), label })
-  const shownProjects = q ? projects.filter((p) => byProject.has(p.id)) : projects
-  const looseOpen = !!q || !collapsed.has(LOOSE_GROUP)
-  const dropProject = drag?.target ? projects.find((p) => p.id === drag.target?.group) : undefined
+  const chatsOf = (group: string) => (group === LOOSE_GROUP ? loose : (byProject.get(group) ?? []))
+  const groupMark = (chats: ChatSession[]): RowMark => {
+    if (countWaiting(chats, jobsOf, waiting)) return 'waiting'
+    return countWaiting(chats, jobsOf, running) ? 'running' : null
+  }
+  const items: SwitchItem[] = [...projects, null].map((p) => {
+    const id = p?.id ?? LOOSE_GROUP
+    const chats = chatsOf(id)
+    const newest = Math.max(0, ...chats.map((c) => c.updatedAt))
+    return { id, name: p?.name ?? 'Other chats', mark: groupMark(chats), end: !p ? String(chats.length) : newest ? timeShort(newest) : '' }
+  })
+  const dropTo = drag?.target && drag.target.group !== groupOf(drag.chat) ? drag.target.group : null
+  const dropProject = projects.find((p) => p.id === dropTo)
+  const shownChats = chatsOf(shown)
 
   return (
     <div onKeyDown={moveFocus} onWheel={hideTip} className="pb-2">
       {pinned.length > 0 && (
-        <section aria-label="Pinned">
+        <section aria-label="Pinned" className="pb-1">
           <Heading>Pinned</Heading>
-          {rows(pinned, 'pinned', false, pinned.length)}
+          {rows(pinned, 'pinned', pinned.length)}
         </section>
       )}
 
-      {shownProjects.length > 0 && (
-        <section aria-label="Projects">
-          {!q && <Heading>Projects</Heading>}
-          {shownProjects.map((p: Project) => {
-            const chats = byProject.get(p.id) ?? []
-            const open = chats.length > 0 && (!!q || !collapsed.has(p.id))
-            return (
-              <div key={p.id}>
-                <GroupRow
-                  group={p.id}
-                  name={p.name}
-                  color={p.color}
-                  title={p.folder ?? undefined}
-                  count={chats.length}
-                  waiting={countWaiting(chats, jobsOf, waiting)}
-                  running={chats.some((c) => running.has(c.id) || (jobsOf.get(c.id) ?? []).some((j) => running.has(j.id)))}
-                  open={open}
-                  target={targeted(p.id)}
-                  onToggle={chats.length && !q ? () => setCollapsed(p.id) : undefined}
-                  onMenu={openGroupMenu(p.id, p.name)}
-                />
-                <AnimatePresence initial={false}>
-                  {open && (
-                    <motion.div
-                      key="chats"
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={FOLD}
-                      className="relative overflow-hidden before:pointer-events-none before:absolute before:inset-y-0 before:left-[21px] before:z-10 before:w-px before:bg-line-strong"
-                    >
-                      {rows(chats, p.id, true, FIRST_IN_PROJECT)}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            )
-          })}
-        </section>
-      )}
-
-      {projects.length > 0 ? (
-        (loose.length > 0 || (drag && !q)) && (
-          <section aria-label="No project" className="pt-1">
-            <GroupRow
-              group={LOOSE_GROUP}
-              name="No project"
-              count={loose.length}
-              waiting={looseOpen ? 0 : countWaiting(loose, jobsOf, waiting)}
-              running={loose.some((c) => running.has(c.id))}
-              open={looseOpen}
-              target={targeted(LOOSE_GROUP)}
-              onToggle={q ? undefined : () => setCollapsed(LOOSE_GROUP)}
-              onMenu={openGroupMenu(LOOSE_GROUP, 'No project')}
-            />
-            {looseOpen && rows(loose, LOOSE_GROUP, false, FIRST_IN_PROJECT)}
+      {q ? (
+        items
+          .filter((it) => chatsOf(it.id).length)
+          .map((it) => (
+            <section key={it.id} aria-label={it.name}>
+              {projects.length > 0 && <Heading>{it.name}</Heading>}
+              {rows(chatsOf(it.id), it.id, FIRST_FILTERED)}
+            </section>
+          ))
+      ) : projects.length > 0 ? (
+        <>
+          <ProjectSwitcher
+            shown={shown}
+            project={projects.find((p) => p.id === shown)}
+            items={items}
+            dragging={!!drag && overSwitcher}
+            target={dropTo}
+            onPick={showGroup}
+            onMenu={(group, label, at) => setMenu({ at, entries: groupMenu(group), label })}
+          />
+          <section aria-label={items.find((it) => it.id === shown)?.name}>
+            {rows(shownChats, shown, FIRST_IN_PROJECT)}
+            {loaded && !shownChats.length && <div className="px-2 py-2 text-ui text-dim">No chats here yet.</div>}
           </section>
-        )
+        </>
       ) : (
-        <div className="pt-1">{rows(loose, LOOSE_GROUP, false, FIRST_ALONE)}</div>
+        <div className="pt-1">{rows(loose, LOOSE_GROUP, FIRST_ALONE)}</div>
       )}
 
       {loaded && !total && !projects.length && !q && <div className="px-3 py-6 text-center text-caption text-dim">Your chats will show here.</div>}
@@ -391,9 +264,9 @@ export function ChatList() {
             <ChatCircleDots size={13} className="shrink-0 text-dim" />
             <span className="truncate">{drag.chat.title}</span>
           </div>
-          {drag.target && drag.target.group !== groupOf(drag.chat) && (
+          {dropTo && (
             <div className="mt-0.5 text-caption text-muted">
-              Move to {dropProject?.name ?? 'No project'}
+              Move to {dropProject?.name ?? 'Other chats'}
               {dropProject?.folder && !drag.chat.workspace && '. It will use that project’s folder.'}
             </div>
           )}

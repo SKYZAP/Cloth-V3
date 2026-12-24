@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { makeServices } from './helpers'
 import type { ChatOrigin, ChatSession } from '../src/shared/types'
-import { countWaiting, groupChats, ordered, shortList, splitPinned } from '../src/shared/chat-order'
+import { countWaiting, groupChats, ordered, shortList, shownGroup, splitPinned } from '../src/shared/chat-order'
 
 const base = makeServices().services.chat.create({})
+
+describe('the project the sidebar shows', () => {
+  const ids = new Set(['a', 'b'])
+  it('follows the open chat until another project is picked', () => {
+    expect(shownGroup(null, { projectId: 'a' }, ids)).toBe('a')
+    expect(shownGroup('b', { projectId: 'a' }, ids)).toBe('b')
+    expect(shownGroup('chats', { projectId: 'a' }, ids)).toBe('chats')
+  })
+  it('falls back when the picked project was deleted, and to Other chats without a project', () => {
+    expect(shownGroup('gone', { projectId: 'a' }, ids)).toBe('a')
+    expect(shownGroup('gone', { projectId: 'gone' }, ids)).toBe('chats')
+    expect(shownGroup(null, undefined, ids)).toBe('chats')
+  })
+})
 
 describe('ordering chats by hand', () => {
   it('saves a sort key without counting as activity, keeps it through other changes, and clears it', () => {

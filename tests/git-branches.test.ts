@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gitBranches, gitCreateBranch, gitStatus, gitSwitch, gitWorktrees, parseBranches, parseWorktrees } from '../src/main/panel/git'
+import { currentBranch, gitBranches, gitCreateBranch, gitStatus, gitSwitch, gitWorktrees, parseBranches, parseWorktrees } from '../src/main/panel/git'
 
 const hasGit = (() => {
   try {
@@ -34,6 +34,22 @@ function repos(): { origin: string; clone: string; run(cwd: string, ...args: str
   setup(clone)
   return { origin, clone, run }
 }
+
+describe.skipIf(!hasGit)('the branch a project folder is on', () => {
+  it('names the branch, also before the first commit, and nothing when detached or without git', async () => {
+    const { clone, run } = repos()
+    expect(await currentBranch(clone)).toBe('main')
+    run(clone, 'checkout', '-q', '-b', 'feature/new-sidebar')
+    expect(await currentBranch(clone)).toBe('feature/new-sidebar')
+    run(clone, 'checkout', '-q', '--detach')
+    expect(await currentBranch(clone)).toBeNull()
+    const fresh = mkdtempSync(join(tmpdir(), 'cloth-fresh-'))
+    expect(await currentBranch(fresh)).toBeNull()
+    expect(await currentBranch(join(fresh, 'gone'))).toBeNull()
+    run(fresh, 'init', '-q', '-b', 'main')
+    expect(await currentBranch(fresh)).toBe('main')
+  })
+})
 
 describe('git branches in the panel', () => {
   it('lists local branches, then remote ones with no local branch, without HEAD', () => {

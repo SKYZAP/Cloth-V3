@@ -5,7 +5,7 @@ import { warned } from '@shared/failures'
 import { ordered } from '@shared/chat-order'
 import { api } from '@/lib/api'
 import { useSyncEffect, useWindowKey } from '@/lib/hooks'
-import { ensureThreadsBridge, useThreads } from '@/lib/threads'
+import { ensureThreadsBridge, newChatHere, useThreads } from '@/lib/threads'
 import { useApp } from '@/lib/store'
 import { useChatRuntime } from '@/lib/chatRuntime'
 import { isMobile } from '@/lib/platform'
@@ -117,7 +117,7 @@ export function ChatPage() {
               <motion.button
                 whileTap={{ scale: 0.9 }}
                 transition={SPRING_PRESS}
-                onClick={() => void create()}
+                onClick={() => void newChatHere()}
                 aria-label="New chat"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-crimson text-white hover:bg-crimson-hi"
               >

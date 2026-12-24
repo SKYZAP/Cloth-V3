@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import clsx from 'clsx'
-import { ArrowSquareOut, CaretLeft, CaretRight, Check, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, GitBranch, X } from '@phosphor-icons/react'
+import { ArrowSquareOut, Check, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, X } from '@phosphor-icons/react'
 import { DEFAULT_CONTAINER, type ChatSession, type ContainerStatus, type Project } from '@shared/types'
 import { warned } from '@shared/failures'
 import { plural } from '@shared/text'
@@ -12,7 +12,6 @@ import { useSyncEffect } from '@/lib/hooks'
 import { isMobile } from '@/lib/platform'
 import { attempt, useApp } from '@/lib/store'
 import { Button, confirmAction, Spinner, Switch } from '@/components/ui'
-import { BranchWorktreeMenu } from './BranchWorktreeMenu'
 import { Segmented } from './StatusLine'
 
 export interface GitInfo {
@@ -22,13 +21,12 @@ export interface GitInfo {
   refresh(): void
 }
 
-type Place = 'local' | 'worktree' | 'container'
+type Place = 'local' | 'container'
 
 const ROW = 'flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-ui text-fg outline-none transition-colors hover:bg-tint/[0.06] focus-visible:bg-tint/[0.06] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line disabled:opacity-50'
 
 const HINT: Record<Place, string> = {
   local: 'Edits your folder directly. You can undo.',
-  worktree: 'Works on its own branch in a separate copy. Merge it when you are ready.',
   container: 'Nothing reaches your folder until you review and apply it.'
 }
 
@@ -37,29 +35,17 @@ const RUNTIMES = [
   { name: 'Rancher Desktop', url: 'https://rancherdesktop.io/' }
 ]
 
-export function FolderMenu({ session, git, running, onUpdate, onSession, onClose }: { session: ChatSession; git: GitInfo; running: boolean; onUpdate(p: Partial<ChatSession>): Promise<void>; onSession(s: ChatSession): void; onClose(): void }) {
-  const [view, setView] = useState<'main' | 'branches'>('main')
+export function FolderMenu({ session, git, running, onUpdate, onSession }: { session: ChatSession; git: GitInfo; running: boolean; onUpdate(p: Partial<ChatSession>): Promise<void>; onSession(s: ChatSession): void }) {
   const [recent, setRecent] = useState<RecentFolder[]>([])
   const [busy, setBusy] = useState<Place | null>(null)
   const [docker, setDocker] = useState<ContainerStatus | null>(null)
   const unapplied = useContainerChanges(session, running)?.changes.length ?? 0
   const home = session.worktree?.origin ?? session.workspace
-  const place: Place = session.container ? 'container' : session.worktree ? 'worktree' : 'local'
-  const branch = git.branch ?? session.worktree?.branch ?? null
+  const place: Place = session.container ? 'container' : 'local'
 
   useSyncEffect(() => {
     void Promise.all([api.chat.list(), api.projects.list()]).then(([chats, projects]: [ChatSession[], Project[]]) => setRecent(recentFolders(chats, projects, home)), warned('listing recent folders'))
   }, [home])
-
-  if (view === 'branches')
-    return (
-      <>
-        <button type="button" onClick={() => setView('main')} className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line px-3 text-caption font-medium text-muted hover:text-fg">
-          <CaretLeft size={12} /> Folder
-        </button>
-        <BranchWorktreeMenu session={session} currentBranch={branch} running={running} onSessionChange={onSession} onGitChanged={git.refresh} onClose={onClose} />
-      </>
-    )
 
   const setFolder = async (path: string | null) => {
     if (session.worktree) return void useApp.getState().toast('Leave the worktree first, then change the folder', 'info')
@@ -104,13 +90,11 @@ export function FolderMenu({ session, git, running, onUpdate, onSession, onClose
       if (next !== 'container') setDocker(null)
       if (!(await leave())) return
       if (next === 'container') await attempt(() => api.chat.update(session.id, { container: DEFAULT_CONTAINER }, { local: true }))
-      if (next === 'worktree') await attempt(() => api.worktrees.start(session.id), 'Worktree branch created')
       await reload()
     } finally {
       setBusy(null)
     }
   }
-  const noTree = running || !session.workspace || !(git.repo || session.worktree)
 
   return (
     <div className="flex min-h-0 flex-col overflow-y-auto p-1.5">
@@ -118,7 +102,7 @@ export function FolderMenu({ session, git, running, onUpdate, onSession, onClose
         {home ? <FolderSimple size={16} className="shrink-0 text-muted" /> : <FolderDashed size={16} className="shrink-0 text-dim" />}
         <span className="grid min-w-0 flex-1" title={home ?? undefined}>
           <span className="truncate text-ui font-medium text-fg">{folderName(home) ?? 'No folder'}</span>
-          <span className="truncate text-caption text-dim">{!home ? "Cloth can't read or change files" : branch ? `Branch ${branch}${git.changes ? `, ${plural(git.changes, 'file')} changed` : ''}` : home}</span>
+          <span className="truncate text-caption text-dim">{home ?? "Cloth can't read or change files"}</span>
         </span>
         {home && !session.worktree && (
           <button type="button" onClick={() => void setFolder(null)} aria-label="Work without a folder" title="Work without a folder" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim hover:bg-tint/[0.06] hover:text-fg">
@@ -141,29 +125,22 @@ export function FolderMenu({ session, git, running, onUpdate, onSession, onClose
           <span className="min-w-0 flex-1 truncate">{home ? 'Choose another folder' : 'Choose a folder'}</span>
         </button>
       )}
-      {(git.repo || session.worktree) && !session.container && (
-        <button type="button" onClick={() => setView('branches')} className={ROW}>
-          <GitBranch size={16} className="shrink-0 text-muted" />
-          <span className="min-w-0 flex-1 truncate">Branches and worktrees</span>
-          <CaretRight size={12} className="shrink-0 text-dim" />
-        </button>
-      )}
+      {session.worktree && <p className="px-2.5 py-1.5 text-caption text-dim">To change folder, leave the worktree first.</p>}
       <div className="mx-1 mt-1.5 grid gap-2 border-t border-line px-1.5 pb-1.5 pt-3">
         <div className="flex items-center gap-2 text-caption font-medium text-fg">
-          Run in {busy && <Spinner size={12} />}
+          Run commands in {busy && <Spinner size={12} />}
         </div>
         <Segmented<Place>
           value={place}
           onChange={(v) => void moveTo(v)}
-          label="Run in"
-          disabled={[...(noTree && place !== 'worktree' ? ['worktree'] : []), ...(running ? (['local', 'worktree', 'container'] as const).filter((p) => p !== place) : [])]}
+          label="Run commands in"
+          disabled={running ? (['local', 'container'] as const).filter((p) => p !== place) : []}
           options={[
             { value: 'local', label: isMobile ? 'Computer' : window.cloth.platform === 'darwin' ? 'This Mac' : 'This computer', icon: Desktop },
-            { value: 'worktree', label: 'Worktree', icon: GitBranch, title: git.repo || session.worktree ? undefined : 'Needs a folder with a git repository' },
             { value: 'container', label: 'Container', icon: Cube }
           ]}
         />
-        <p className="text-caption text-dim">{running ? 'Wait for this reply to finish to change it.' : HINT[place]}</p>
+        <p className="text-caption text-dim">{running ? 'Wait for this reply to finish to change it.' : session.worktree ? 'Edits the worktree, not your folder.' : HINT[place]}</p>
         {docker && <ContainerSetup status={docker} onRetry={() => void moveTo('container')} />}
         {session.container && <ContainerOptions key={session.container.image} session={session} onUpdate={onUpdate} />}
       </div>

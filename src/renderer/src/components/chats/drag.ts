@@ -41,8 +41,9 @@ function targetAt(x: number, y: number, chat: ChatSession): DropTarget | null {
   return y < b.top + b.height / 2 ? { group: row.dataset.group, before: row.dataset.chatRow } : { group: row.dataset.group, after: row.dataset.chatRow }
 }
 
-export function useChatDrag(): { drag: ChatDrag | null; justDragged(): boolean; start(e: PointerEvent, chat: ChatSession): void } {
+export function useChatDrag(): { drag: ChatDrag | null; overSwitcher: boolean; justDragged(): boolean; start(e: PointerEvent, chat: ChatSession): void } {
   const [drag, setDrag] = useState<ChatDrag | null>(null)
+  const [overSwitcher, setOverSwitcher] = useState(false)
   const dragged = useRef(false)
 
   const start = (e: PointerEvent, chat: ChatSession) => {
@@ -53,6 +54,7 @@ export function useChatDrag(): { drag: ChatDrag | null; justDragged(): boolean; 
     let frame = 0
     const flush = () => {
       frame = 0
+      if (document.elementFromPoint(last.x, last.y)?.closest('[data-project-switcher]')) setOverSwitcher(true)
       setDrag({ chat, ...last, target: targetAt(last.x, last.y, chat) })
     }
     const move = (ev: globalThis.PointerEvent) => {
@@ -68,6 +70,7 @@ export function useChatDrag(): { drag: ChatDrag | null; justDragged(): boolean; 
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', key, true)
       setDrag(null)
+      setOverSwitcher(false)
       if (!on) return
       dragged.current = true
       setTimeout(() => (dragged.current = false), 0)
@@ -88,5 +91,5 @@ export function useChatDrag(): { drag: ChatDrag | null; justDragged(): boolean; 
     window.addEventListener('keydown', key, true)
   }
 
-  return { drag, justDragged: () => dragged.current, start }
+  return { drag, overSwitcher, justDragged: () => dragged.current, start }
 }

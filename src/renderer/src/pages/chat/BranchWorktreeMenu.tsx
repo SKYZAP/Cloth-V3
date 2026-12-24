@@ -25,7 +25,7 @@ export function BranchWorktreeMenu({
   onGitChanged(): void
   onClose(): void
 }) {
-  const [tab, setTab] = useState<'branches' | 'worktrees'>('branches')
+  const [tab, setTab] = useState<'branches' | 'worktrees'>(session.worktree ? 'worktrees' : 'branches')
   const [branches, setBranches] = useState<Branch[] | null>(null)
   const [worktrees, setWorktrees] = useState<GitWorktree[] | null>(null)
   const [query, setQuery] = useState('')
@@ -56,7 +56,7 @@ export function BranchWorktreeMenu({
   const remote = shown.filter((b) => b.remote)
   const exact = (branches ?? []).find((b) => !b.remote && b.name === q)
   const canCreate = !!q && !exact && !/\s/.test(q)
-  const busy = running || !!working
+  const busy = running || !!working || !!session.container
 
   const runBranch = async (label: string, fn: () => Promise<unknown>, verb: string, name: string) => {
     setWorking(label)
@@ -212,7 +212,7 @@ export function BranchWorktreeMenu({
             )}
           </div>
           <p className="border-t border-line px-2.5 py-1.5 text-micro text-dim">
-            {running ? 'Wait for the agent to finish before switching.' : 'Uncommitted changes come along when they don’t clash.'}
+            {session.container ? 'Leave the container to switch branch.' : running ? 'Wait for the agent to finish before switching.' : 'Uncommitted changes come along when they don’t clash.'}
           </p>
         </>
       ) : (
@@ -231,9 +231,11 @@ export function BranchWorktreeMenu({
               className="flex h-8 w-full items-center gap-2 rounded-lg border border-dashed border-line-strong px-2.5 text-left text-ui text-muted transition-colors hover:border-line-strong hover:bg-elev-2 hover:text-fg disabled:opacity-50"
             >
               <Plus size={14} className="shrink-0 text-ok" />
-              <span className="min-w-0 flex-1 truncate">{working === 'start-wt' ? 'Creating isolated worktree…' : 'Create isolated worktree'}</span>
+              <span className="min-w-0 flex-1 truncate">{working === 'start-wt' ? 'Creating a worktree…' : 'New worktree'}</span>
             </button>
           )}
+
+          {!session.worktree && !session.container && <p className="px-1.5 text-caption text-dim">Works on its own branch in a separate copy. Merge it when you are ready.</p>}
 
           <div>
             <div className="px-1.5 pb-1 text-micro font-medium text-dim">Repository worktrees</div>

@@ -248,7 +248,7 @@ function ProjectDialog({
 export function ProjectDialogHost() {
   const dialog = useThreads((s) => s.projectDialog)
   const from = useThreads((s) => s.sessions.find((c) => c.id === s.activeId) ?? null)
-  const { closeProjectDialog, loadProjects, load, setCollapsed } = useThreads.getState()
+  const { closeProjectDialog, loadProjects, load, showGroup } = useThreads.getState()
   const done = () => {
     closeProjectDialog()
     void loadProjects()
@@ -262,7 +262,7 @@ export function ProjectDialogHost() {
       onClose={closeProjectDialog}
       onSaved={(p) => {
         done()
-        setCollapsed(p.id, false)
+        showGroup(p.id)
       }}
       onDeleted={done}
     />

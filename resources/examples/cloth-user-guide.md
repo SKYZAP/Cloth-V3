@@ -76,8 +76,8 @@ Chats are listed in the sidebar. The conversation is in the middle, and a side p
 - **Ctrl+N** (Cmd+N on macOS) starts a chat in the current chat's project. A new chat offers four starting points: ask about a folder, fix or build something, write from your files, or do something regularly.
 - **Ctrl+K** finds chats, messages, pages and settings. **Ctrl+P** switches between chats. **Ctrl+B** folds the sidebar to icons.
 - Chats get a short AI-written title after the first answer (Settings › Advanced › Chat).
-- **Projects** group chats under a shared folder, instructions and starting settings. New chats in a project start with its settings. Background jobs show under the chat that started them.
-- A coloured dot by a chat shows that it is working or needs you.
+- **Projects** group chats under a shared folder, instructions and starting settings. The sidebar shows one project at a time: click its name to switch, or pick **Other chats** for chats in no project. New chats start in the project you see, with its settings. Background jobs show under the chat that started them.
+- **Needs you** by a chat means it waits for your answer. A small spinner means it is working.
 - Chats are **archived** rather than deleted: **Ctrl+E** archives the open chat, with Undo. The chat's **···** menu has Rename, Move to project, Archive and Delete.
 
 ### The message box
@@ -86,7 +86,7 @@ Chats are listed in the sidebar. The conversation is in the middle, and a side p
 - **Mode** picks Chat, Plan or Build. **Permissions** picks Manual or Auto, and has the **Private chat** switch.
 - The ring shows how full the model's context is; click it to summarise the chat.
 - **Send** becomes **Stop** while Cloth works. You can still type: **Enter** adds a message Cloth reads after the current step, and **Alt+Enter** queues it until the work is done.
-- The line under the box shows the folder with its branch or worktree on the left, and the model with its reasoning level on the right. Click either to change it. The folder menu's **Run in** picks this computer, a worktree or a container.
+- The line under the box has a **folder** button, a **branch** button when the folder uses git, and the model with its reasoning level on the right. Click one to change it. The folder menu's **Run commands in** picks this computer or a container. The branch menu switches or creates branches and worktrees.
 - The strip above the box says what is happening: the current step, a question, a plan to approve, or how the last run ended. Its light is blue while Cloth works, amber when it needs you and green when it's done.
 - Type **/** for commands and skills, and **@** for agents and files.
 
@@ -155,7 +155,7 @@ Type **/openspec** to start it. It takes a change from proposal to a committed l
 
 ### Containers
 
-Under the message box, open the folder menu and set **Run in** to a container to run a chat's commands there instead of on your computer. Cloth copies the folder in (skipping what `.gitignore` excludes), forwards ports the container opens, and offers the changes back to your real folder for review. If there's no container app, Cloth offers to set one up.
+Under the message box, open the folder menu and set **Run commands in** to **Container** to run a chat's commands there instead of on your computer. Cloth copies the folder in (skipping what `.gitignore` excludes), forwards ports the container opens, and offers the changes back to your real folder for review. If there's no container app, Cloth offers to set one up.
 
 ### Computer use
 

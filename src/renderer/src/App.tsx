@@ -5,7 +5,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useApp, type Page } from './lib/store'
 import { useTheme } from './lib/theme'
 import { useHarness } from './lib/harness'
-import { useThreads } from './lib/threads'
+import { newChatHere } from './lib/threads'
 import { setCache } from './lib/cache'
 import { PAGE_LOADERS, useResolvedPage } from './lib/preload'
 import { useEvent, api } from './lib/api'
@@ -129,9 +129,7 @@ function DesktopApp() {
         setPage('settings')
       } else if (!e.shiftKey && k === 'n' && !inXterm) {
         e.preventDefault()
-        const st = useThreads.getState()
-        const cur = st.sessions.find((s) => s.id === st.activeId)
-        void st.create(cur?.projectId ?? null)
+        void newChatHere()
       } else if (!e.shiftKey && k === 'j' && !inXterm) {
         e.preventDefault()
         setPage('chat')

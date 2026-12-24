@@ -952,18 +952,37 @@ const FEATURES = {
       expect(['Manual', 'Auto', 'Private chat'].every((x) => a.includes(x)), 'the Permissions menu lacks an option')
     })
     if (!phone) {
-      await check('project-group', 'A chat in a project shows under it and the project folds', async () => {
+      await check('project-group', 'The sidebar shows one project at a time, and its switcher changes it', async () => {
         const name = `Journey ${Date.now() % 10000}`
-        await c.eval(`(async () => { const p = await window.cloth.invoke('projects.create', [{ name: ${JSON.stringify(name)} }]); await window.cloth.invoke('chat.create', [{ title: ${JSON.stringify(`${name} chat`)}, projectId: p.value.id }]) })()`)
-        await c.eval('location.reload()')
-        const row = `[...document.querySelectorAll('nav[aria-label=Pages] [data-chat-row]')].some((r) => r.innerText.includes(${JSON.stringify(`${name} chat`)}))`
-        await c.waitFor(row, { timeout: 15000, what: 'the chat under its project' })
+        const root = join(tmpdir(), `cloth-switch-${Date.now()}`)
+        mkdirSync(root, { recursive: true })
+        execFileSync('git', ['init', '-q', '-b', 'side-work'], { cwd: root })
+        const make = (n, folder) => c.eval(`(async () => { const p = await window.cloth.invoke('projects.create', [{ name: ${JSON.stringify(n)}, folder: ${JSON.stringify(folder)} }]); await window.cloth.invoke('chat.create', [{ title: ${JSON.stringify(`${n} chat`)}, projectId: p.value.id }]) })()`)
+        await make(name, root)
+        await make(`${name} two`, null)
+        await c.eval('window.beforeReload = true, location.reload()')
+        const NAVQ = 'nav[aria-label=Pages]'
+        await c.waitFor(`!window.beforeReload && !!document.querySelector('${NAVQ} [data-project-switcher]')`, { timeout: 15000, what: 'the project switcher' })
+        await c.waitFor(`document.activeElement?.tagName === 'TEXTAREA'`, { what: 'the message box takes focus after loading' })
+        const lists = (t) => c.eval(`[...document.querySelectorAll('${NAVQ} [data-chat-row]')].some((r) => r.querySelector('[data-chat-name]').textContent === ${JSON.stringify(t)})`)
+        const pick = async (n) => {
+          await click('button', 'Project:', { within: NAVQ })
+          await c.waitLocate('menuitemradio', n)
+          await sleep(300)
+          await shot('project-switcher')
+          await c.eval(`[...document.querySelectorAll('${NAVQ} [role=menuitemradio]')].find((r) => r.querySelector('.truncate').textContent === ${JSON.stringify(n)}).click()`)
+          await sleep(300)
+        }
+        await pick(name)
+        expect(await lists(`${name} chat`), 'the project does not list its chat')
+        expect(!(await lists(`${name} two chat`)), 'another project’s chat shows too')
+        await c.waitFor(`document.querySelector('${NAVQ} [data-project-switcher]').innerText.includes('side-work')`, { what: 'the project’s branch under its name' })
         await shot('project-open')
-        const fold = `[...document.querySelectorAll('nav[aria-label=Pages] [data-drop-group]')].find((r) => r.innerText.includes(${JSON.stringify(name)}))`
-        await c.eval(`${fold}.click()`)
-        await c.waitFor(`!(${row})`, { what: 'the project folded' })
-        await c.eval(`${fold}.click()`)
-        await c.waitFor(row, { what: 'the project open again' })
+        await pick(`${name} two`)
+        expect(await lists(`${name} two chat`), 'switching did not list the other project’s chat')
+        expect(!(await lists(`${name} chat`)), 'the first project’s chat still shows')
+        await pick('Other chats')
+        expect(!(await lists(`${name} two chat`)), 'Other chats lists a project’s chat')
       })
       await check('top-bar', 'The chat header has the side panel button and a menu with the rest; + in the message box opens the Add menu', async () => {
         await click('button', 'Chat actions', { exact: true })
@@ -1051,6 +1070,28 @@ const FEATURES = {
         await c.waitFor(`(document.querySelector('main')?.innerText ?? '').includes(${JSON.stringify(title)})`, { what: `the chat ${title} opens` })
         return { id, root }
       }
+      await check('folder-branch', 'Folder and branch are separate buttons; the branch menu switches branch', async () => {
+        const { root } = await openNewChat('Branch buttons', 'manual')
+        expect(await has('button', 'Folder: cloth-branch-buttons'), 'no folder button')
+        expect(!(await has('button', 'Branch:')), 'a folder without git shows a branch button')
+        const git = (...args) => execFileSync('git', args, { cwd: root })
+        git('init', '-q', '-b', 'main')
+        git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'first')
+        await c.eval(`window.dispatchEvent(new Event('focus'))`)
+        await c.waitLocate('button', 'Branch: main')
+        await click('button', 'Branch: main')
+        await c.waitLocate('textbox', 'Find or create a branch')
+        await shot('branch-menu')
+        await fill('textbox', 'Find or create a branch', 'try-this')
+        await c.press('Enter')
+        await c.waitLocate('button', 'Branch: try-this')
+        await click('button', 'Folder: cloth-branch-buttons')
+        await sleep(400)
+        const t = await c.eval(`document.querySelector('[role=dialog][aria-label=Folder]').innerText`)
+        await shot('folder-menu')
+        await c.press('Escape')
+        expect(t.includes('Run commands in') && t.includes('Container') && !/worktree/i.test(t), 'the folder menu has the wrong choices')
+      })
       await check('approval', 'A command with two risks lists both; the safe part runs alone, and Deny is one click', async () => {
         const { root } = await openNewChat('Approval', 'manual')
         const ask = async (command) => {

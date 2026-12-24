@@ -1,7 +1,7 @@
 import { memo, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { create } from 'zustand'
-import { Archive, ArrowElbowDownRight, PushPin, PushPinSlash } from '@phosphor-icons/react'
+import { Archive, ArrowElbowDownRight, CircleNotch, PushPin, PushPinSlash } from '@phosphor-icons/react'
 import type { ChatSession } from '@shared/types'
 import { isMobile } from '@/lib/platform'
 
@@ -56,25 +56,23 @@ export function RowAction({ label, onClick, children }: { label: string; onClick
   )
 }
 
-export function Mark({ mark }: { mark: RowMark }) {
-  if (!mark) return null
-  return (
-    <span
-      role="img"
-      aria-label={mark === 'waiting' ? 'Needs you' : 'Running'}
-      title={mark === 'waiting' ? 'Needs you' : 'Running'}
-      className={clsx('h-[7px] w-[7px] shrink-0 rounded-full', mark === 'waiting' ? 'bg-warn' : 'animate-pulse bg-info motion-reduce:animate-none')}
-    />
-  )
+export function RowEnd({ mark, text }: { mark: RowMark; text: string }) {
+  if (mark === 'waiting') return <span className="shrink-0 text-caption font-medium text-warn">Needs you</span>
+  if (mark === 'running')
+    return (
+      <span role="img" aria-label="Running" title="Running" className="flex shrink-0">
+        <CircleNotch size={13} weight="bold" className="animate-spin text-info motion-reduce:animate-none" />
+      </span>
+    )
+  return text ? <span className="shrink-0 text-caption tabular-nums text-dim">{text}</span> : null
 }
 
 export const ChatRow = memo(function ChatRow({
   chat,
   group,
-  lined,
   job,
   mark,
-  changes,
+  when,
   current,
   tabStop,
   renaming,
@@ -84,10 +82,9 @@ export const ChatRow = memo(function ChatRow({
 }: {
   chat: ChatSession
   group: string
-  lined: boolean
   job: boolean
   mark: RowMark
-  changes: number
+  when: string
   current: boolean
   tabStop: boolean
   renaming: boolean
@@ -98,7 +95,7 @@ export const ChatRow = memo(function ChatRow({
   const fixed = job || !!chat.pinnedAt
   if (renaming) {
     return (
-      <div className={clsx('flex h-7 items-center pr-1 mobile:h-12', lined ? 'pl-9' : 'pl-1')}>
+      <div className="flex h-7 items-center px-1 mobile:h-12">
         <input
           autoFocus
           aria-label="Chat title"
@@ -167,7 +164,7 @@ export const ChatRow = memo(function ChatRow({
       onKeyDown={onKeyDown}
       className={clsx(
         'group relative flex h-7 cursor-default select-none items-center gap-1.5 rounded-md pr-2 text-ui outline-none transition-colors duration-150 [contain-intrinsic-size:auto_28px] [content-visibility:auto] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-12 mobile:text-body mobile:[contain-intrinsic-size:auto_48px]',
-        lined ? (job ? 'pl-[45px]' : 'pl-[41px]') : job ? 'pl-3' : 'pl-2',
+        job ? 'pl-3' : 'pl-2',
         dragged && 'opacity-35',
         current ? 'bg-tint/[0.09] font-medium text-fg' : mark === 'waiting' ? 'text-fg hover:bg-tint/[0.05]' : 'text-muted hover:bg-tint/[0.05] hover:text-fg'
       )}
@@ -178,15 +175,7 @@ export const ChatRow = memo(function ChatRow({
         {chat.title}
       </span>
       <span className={clsx('flex shrink-0 items-center', !isMobile && 'group-hover:hidden group-focus-within:hidden')}>
-        {mark ? (
-          <Mark mark={mark} />
-        ) : (
-          changes > 0 && (
-            <span title={`${changes} changed file${changes === 1 ? '' : 's'}`} aria-label={`${changes} changed file${changes === 1 ? '' : 's'}`} className="text-caption tabular-nums text-ok">
-              ±{changes}
-            </span>
-          )
-        )}
+        <RowEnd mark={mark} text={when} />
       </span>
       <span className={clsx('-mr-1 items-center', isMobile ? 'flex' : 'hidden group-focus-within:flex group-hover:flex')}>
         {!job && !isMobile && (

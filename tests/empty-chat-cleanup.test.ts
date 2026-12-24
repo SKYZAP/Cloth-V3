@@ -42,6 +42,8 @@ interface ThreadsStore {
     setActiveId(id: string | null, opts?: { openPage?: boolean; mobileOpen?: boolean }): void
     setDraftPresent(id: string, present: boolean): void
     markKept(id: string): void
+    showGroup(group: string): void
+    archive(id: string, on: boolean): Promise<void>
   }
   setState(patch: Record<string, unknown>): void
 }
@@ -62,6 +64,8 @@ const runtimeMod = await loadMod('../src/renderer/src/lib/chatRuntime')
 const preloadMod = await loadMod('../src/renderer/src/lib/preload')
 
 const ensureThreadsBridge = threadsMod.ensureThreadsBridge as () => void
+const groupShown = threadsMod.groupShown as (st: unknown) => string
+const newChatHere = threadsMod.newChatHere as () => Promise<ChatSession | undefined>
 const isEmptyEphemeralChat = threadsMod.isEmptyEphemeralChat as (
   session: ChatSession | undefined,
   opts: { isEphemeral: boolean; hasDraft: boolean; running: boolean }
@@ -218,7 +222,7 @@ describe('ephemeral empty chat cleanup', () => {
       activeId: existing.id,
       mobileOpen: false,
       filter: '',
-      collapsed: [],
+      picked: null,
       ephemeralIds: [],
       draftPresentIds: []
     })
@@ -323,5 +327,35 @@ describe('ephemeral empty chat cleanup', () => {
 
     expect(removedIds).toEqual([])
     expect(useThreads.getState().sessions.map((s) => s.id)).toContain('ses_1')
+  })
+
+  describe('which project the sidebar shows', () => {
+    const shown = () => groupShown(useThreads.getState())
+    beforeEach(() => {
+      useThreads.setState({
+        projects: [{ id: 'p1' }, { id: 'p2' }],
+        sessions: [makeSession({ id: 'one', projectId: 'p1', preview: 'x' }), makeSession({ id: 'two', projectId: 'p2', preview: 'x' })],
+        activeId: 'one'
+      })
+    })
+
+    it('starts a new chat in the project on show, not in the open chat’s project', async () => {
+      useThreads.getState().showGroup('p2')
+      expect((await newChatHere())?.projectId).toBe('p2')
+      useThreads.getState().showGroup('chats')
+      expect((await newChatHere())?.projectId).toBeNull()
+    })
+
+    it('moves to the project of a chat that is opened', () => {
+      useThreads.getState().showGroup('chats')
+      useThreads.getState().setActiveId('two')
+      expect(shown()).toBe('p2')
+    })
+
+    it('stays on the project when its open chat is archived and another chat opens', async () => {
+      await useThreads.getState().archive('one', true)
+      expect(useThreads.getState().activeId).toBe('two')
+      expect(shown()).toBe('p1')
+    })
   })
 })

@@ -7,7 +7,8 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 
 - `new-chat` New chat opens an empty composer.
 - `starting-points` it asks "What would you like done?" with four starting points.
-- `project-group` (desktop) a chat in a project shows under it in the sidebar, and the project folds and opens.
+- `project-group` (desktop) the sidebar shows one project at a time, with its branch; the switcher changes it.
+- `folder-branch` (desktop) the folder and the branch or worktree are separate buttons under the message box.
 - `send` a message streams a reply; with knowledge on it searches and cites sources.
 - `persist` the chat is stored on the PC.
 - `slash` typing `/` opens commands and skills.
@@ -41,7 +42,9 @@ Preconditions:
 - **Plan.** In a Plan chat send anything: the mock LLM calls `present_plan`. `section[aria-label="Plan ready"]` shows on the message box; `View Plan` opens a dialog, Escape closes it;
   `Fold the plan` leaves `section[aria-label=Progress]` with `Show the plan`; `Approve and start` leaves Plan mode.
 - **Starting points.** `main` has the heading and the four cards. Don't tap the folder and files cards: they open native dialogs.
-- **Project group.** `projects.create` and `chat.create` with its `projectId`, reload; the chat's `[data-chat-row]` shows; a click on the project's `[data-drop-group]` row hides it, another shows it.
+- **Project group.** `projects.create` (one with a git folder) and `chat.create` with its `projectId`, twice, reload. The `Project:` button opens the switcher; its `menuitemradio` rows pick a project.
+  Only that project's `[data-chat-row]`s show, and `Other chats` holds the rest.
+- **Folder and branch.** A chat on a temp folder has a `Folder:` button only. After `git init` and a commit, `Branch: main` shows; type a new name in its menu and press Enter. The folder menu has `Run commands in`.
 - **Top bar.** `Chat actions` opens a menu with those items; `Open sidebar` (or `Close sidebar`) exists; `Add files, folders and more`
   opens the + menu. Don't tap `Files and images`: it opens a native dialog the harness can't close.
 - **Pin.** Fire `contextmenu` on the open chat's row (`[aria-current=page][data-chat-row]`), choose `Pin`; it shows in

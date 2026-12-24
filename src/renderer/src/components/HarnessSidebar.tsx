@@ -7,7 +7,7 @@ import { openSettingsSection } from '@/lib/settings-place'
 import { useApp } from '@/lib/store'
 import { useHarness, type LibrarySubPage } from '@/lib/harness'
 import { useSyncEffect, useWindowKey } from '@/lib/hooks'
-import { ensureThreadsBridge, useThreads } from '@/lib/threads'
+import { ensureThreadsBridge, newChatHere, useThreads } from '@/lib/threads'
 import { attentionCountFor, useChatRuntime } from '@/lib/chatRuntime'
 import { preloadPage } from '@/lib/preload'
 import { LIBRARY_PAGES, SYSTEM_NAV, WORK_NAV, type NavEntry } from '@/lib/nav'
@@ -34,7 +34,6 @@ export function HarnessSidebar({ mcp }: { mcp: McpStatus | null }) {
   const load = useThreads((s) => s.load)
   const loadProjects = useThreads((s) => s.loadProjects)
   const openProjectDialog = useThreads((s) => s.openProjectDialog)
-  const create = useThreads((s) => s.create)
   const onFreshChat = useThreads((s) => !!s.activeId && s.ephemeralIds.includes(s.activeId))
   const working = useChatRuntime((s) => s.runningIds.length > 0)
   const waiting = useChatRuntime((s) => attentionCountFor(s.approvals, s.questions))
@@ -75,10 +74,7 @@ export function HarnessSidebar({ mcp }: { mcp: McpStatus | null }) {
 
   const isMac = window.cloth.platform === 'darwin'
   const modKey = isMac ? '⌘' : 'Ctrl+'
-  const newChat = () => {
-    const { sessions, activeId } = useThreads.getState()
-    void create(sessions.find((s) => s.id === activeId)?.projectId ?? null)
-  }
+  const newChat = () => void newChatHere()
 
   if (zenMode) return <ProjectDialogHost />
 

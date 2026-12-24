@@ -483,6 +483,7 @@ export interface ClothApi {
     list(): Promise<Project[]>
     create(input: ProjectInput): Promise<Project>
     update(id: string, patch: ProjectInput): Promise<Project>
+    branch(id: string): Promise<string | null>
     remove(id: string, opts?: { deleteChats?: boolean }): Promise<void>
   }
   plans: {

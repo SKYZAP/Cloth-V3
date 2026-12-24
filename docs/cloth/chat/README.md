@@ -373,8 +373,16 @@ changing the model no longer blocks the UI.
 
 ### Groups
 
-The list is headed **Chats**. There's a group per project, plus ungrouped chats. Archived chats are hidden behind
-"Show archived". Within a group, `ordered()` puts unplaced chats first (newest `updatedAt` first), then placed chats
+The list is headed **Chats** and shows one project at a time (`ProjectSwitcher.tsx`). The card at the top has the project's
+name and, under it, the branch its folder is on (`projects.branch`, else the folder's name). Clicking it lists every
+project and **Other chats**, the chats in no project. Each row says **Needs you**, spins while a chat runs, or gives the time
+of its newest chat; Other chats gives its number of chats. Without any project there's no card, only the chats.
+
+`shownGroup()` picks the project: the one picked in the switcher, else the open chat's. Opening or starting a chat goes
+back to following the open chat. Archiving or deleting the open chat keeps the project on show. **New chat** starts in the
+project on show (`newChatHere`). Filtering searches all projects and shows the matches under each project's name.
+
+A chat's row says **Needs you**, spins while it runs, or gives how long ago it changed (`timeShort`). Within a group, `ordered()` puts unplaced chats first (newest `updatedAt` first), then placed chats
 by `sortOrder`.
 
 ### Pinned
@@ -383,16 +391,16 @@ Pinned chats show in a **Pinned** section at the top of the list, in the order t
 (`splitPinned` in `shared/chat-order.ts`), and leave their project or ungrouped group while pinned. Pin and Unpin
 are on the chat's menu and on the row's hover buttons. `chat.pin(id, on)` writes `pinnedAt` into the config
 without touching `updated_at`, like reordering. Pinned rows can't be dragged; unpin first. The phone list shows
-the same section.
+the same section. It sits above the project card, whatever project is on show.
 
 ### Manual order
 
 Drag a row (a ghost follows the pointer) to reorder it. `chat.reorder(ids, clear)` writes `sortOrder` into the
 config **without touching `updated_at`**, because reordering isn't activity.
-- Dropping on a project heading moves the chat to that project, clears its order and adopts the project's folder.
+- Dragging over the project card opens the switcher. Dropping on a project there moves the chat to that project, clears its order and adopts the project's folder.
 - **Esc** cancels a drag.
 - **Alt+↑/↓** moves the open chat.
-- "Sort by date" on a heading clears the order.
+- "Sort by date" on the project card's menu (right-click or **···**) clears the order.
 
 ### Context menu
 
@@ -401,7 +409,7 @@ config **without touching `updated_at`**, because reordering isn't activity.
 
 ### Export
 
-"Export chat…" on a chat's menu, and "Export N chats…" on a project heading's menu, call `chat.exportChats(ids, name)`.
+"Export chat…" on a chat's menu, and "Export N chats…" on the project card's menu, call `chat.exportChats(ids, name)`.
 The save dialog picks the format by extension (`main/agent/chat-export.ts`):
 - **JSON** (`format: 'cloth.chats'`): each chat's full `ChatSession` and every `UiMessage`, tool calls and results included.
 - **Markdown**: a settings table, then the conversation with thinking and tool calls folded into `<details>`.
@@ -530,9 +538,11 @@ The copy button and Ctrl+C on a selection both write Markdown as `text/plain` an
 **Stop** while Cloth works. Knowledge, skills and tools are set in the Setup tab. On a narrow box the icons and the
 context number go, never the names.
 
-The quiet line under the box (`QuietLine.tsx`) has the folder with its branch, worktree or "in container", and the
-model with its reasoning level. The folder menu's **Run in** picks this computer, a worktree or a container, and offers
-to set up a container runtime when none is there. Changing the model applies straight away; the context ring updates
+The quiet line under the box (`QuietLine.tsx`) has a folder button, a branch button and, on the right, the
+model with its reasoning level. The folder menu picks the folder, and its **Run commands in** picks this computer or a
+container and offers to set up a container runtime when none is there. The branch button shows only for a git folder. Its
+menu has Branches (find, switch, create) and Worktrees (start, switch, merge back, leave). In a container, branches can't
+be switched. Changing the model applies straight away; the context ring updates
 when the provider answers.
 
 ### The strip and its light

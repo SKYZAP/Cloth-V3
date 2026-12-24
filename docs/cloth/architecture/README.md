@@ -219,7 +219,7 @@ Per-device conveniences live in `localStorage`:
 - the unsent message box (`cloth.unsent.<chat>`);
 - handed-over drafts (`cloth.draft.<chat>`);
 - the Git repo picked per chat (`cloth.git.repo.<chat>`);
-- side panel layout, collapsed groups.
+- side panel layout.
 
 Losing them never loses data.
 
