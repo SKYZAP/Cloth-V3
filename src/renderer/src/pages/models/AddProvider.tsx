@@ -1,255 +1,225 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
-import type { DetectedProvider, Provider, ProviderEvent, ProviderPreset } from '@shared/types'
-import { api, useEvent } from '@/lib/api'
+import { CheckCircle, WarningCircle } from '@phosphor-icons/react'
+import type { DetectedProvider, Provider, ProviderPreset, ProviderTestResult } from '@shared/types'
+import { plural } from '@shared/text'
+import { api, useAsync } from '@/lib/api'
+import { useFocusOnOpen } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal } from '@/components/ui'
-import { ON_HERE } from './words'
+import { ProviderSignIn, useProviderSignIn } from './ProviderSignIn'
+import { providerChoices, testProblem, type ProviderChoice } from './provider-choices'
+import { HERE } from './words'
 
-const GROUPS: { label: string; categories: NonNullable<ProviderPreset['category']>[] }[] = [
-  { label: 'Cloud', categories: ['cloud'] },
-  { label: 'On your network', categories: ['local', 'gateway'] }
-]
+const STEPS = ['Choose a provider', 'Details and test']
+const FORM = 'add-provider-details'
 
-export function AddProvider({ open, onClose, onAdded, preset: initial }: { open: boolean; onClose(): void; onAdded(p: Provider): void; preset?: string }) {
-  const [presets, setPresets] = useState<ProviderPreset[]>([])
-  const [detected, setDetected] = useState<DetectedProvider[]>([])
-  const [preset, setPreset] = useState<ProviderPreset | null>(null)
-  const [name, setName] = useState('')
-  const [baseUrl, setBaseUrl] = useState('')
+interface AddProviderProps {
+  onClose(): void
+  onAdded(p: Provider): void
+  preset?: string
+}
+
+export function AddProvider({ open, ...props }: AddProviderProps & { open: boolean }) {
+  return open ? <AddProviderSteps {...props} /> : null
+}
+
+function AddProviderSteps({ onClose, onAdded, preset }: AddProviderProps) {
+  const presets = useAsync<ProviderPreset[]>(() => api.providers.presets(), [])
+  const detected = useAsync<DetectedProvider[]>(() => api.providers.detect(), [])
+  const [picked, setPicked] = useState<string | null>(preset ?? null)
+  const [step, setStep] = useState(preset ? 1 : 0)
+  const choices = providerChoices(presets.data ?? [], detected.data ?? [])
+  const choice = choices.find((c) => c.id === picked || c.label.toLowerCase() === picked?.toLowerCase()) ?? null
+  const done = (p: Provider) => {
+    onAdded(p)
+    onClose()
+  }
+
+  if (step === 1 && choice) {
+    return <DetailsStep key={choice.id} choice={choice} onBack={() => setStep(0)} onClose={onClose} onAdded={done} />
+  }
+  return (
+    <Modal open onClose={onClose} title="Add a provider" width={620}>
+      <StepBody step={0}>
+        {presets.error ? (
+          <p role="alert" className="text-ui text-danger-hi">{presets.error}</p>
+        ) : (
+          <ChoiceGrid
+            choices={choices}
+            picked={choice?.id ?? null}
+            onPick={(id) => {
+              setPicked(id)
+              setStep(1)
+            }}
+          />
+        )}
+      </StepBody>
+    </Modal>
+  )
+}
+
+function StepBody({ step, onStep, children }: { step: number; onStep?(n: number): void; children: ReactNode }) {
+  return (
+    <div className="grid min-h-[420px] content-start gap-5 mobile:min-h-0">
+      <ol aria-label="Steps" className="flex gap-2">
+        {STEPS.map((label, i) => (
+          <li key={label} className="flex-1">
+            <button
+              type="button"
+              disabled={i >= step}
+              aria-current={i === step ? 'step' : undefined}
+              onClick={() => onStep?.(i)}
+              className={clsx('grid w-full gap-2 rounded-md py-1 text-left text-ui font-medium outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', i <= step ? 'text-fg' : 'text-dim')}
+            >
+              <span>
+                <span className="tabular-nums">{i + 1}.</span> {label}
+              </span>
+              <span className={clsx('h-1 rounded-full', i < step ? 'bg-ok' : i === step ? 'bg-crimson' : 'bg-line-strong')} />
+            </button>
+          </li>
+        ))}
+      </ol>
+      {children}
+    </div>
+  )
+}
+
+function ChoiceGrid({ choices, picked, onPick }: { choices: ProviderChoice[]; picked: string | null; onPick(id: string): void }) {
+  const first = useRef<HTMLButtonElement>(null)
+  const start = picked ?? choices[0]?.id
+  useFocusOnOpen(choices.length > 0, first)
+  return (
+    <div role="group" aria-label="Providers" className="grid grid-cols-3 gap-2 mobile:grid-cols-2">
+      {choices.map((c) => (
+        <button
+          key={c.id}
+          ref={c.id === start ? first : undefined}
+          type="button"
+          aria-label={c.found ? `${c.label}, found on ${HERE}` : c.label}
+          onClick={() => onPick(c.id)}
+          className={clsx(
+            'flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-ui font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+            c.id === picked ? 'border-crimson-line bg-crimson-soft' : 'border-line bg-card hover:border-line-strong hover:bg-elev'
+          )}
+        >
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{c.label}</span>
+          {c.found && <span className="shrink-0 text-caption font-normal text-ok">Found</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function DetailsStep({ choice, onBack, onClose, onAdded }: { choice: ProviderChoice; onBack(): void; onClose(): void; onAdded(p: Provider): void }) {
+  const [name, setName] = useState(choice.label)
+  const [baseUrl, setBaseUrl] = useState(choice.baseUrl)
   const [apiKey, setApiKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [oauthBusy, setOauthBusy] = useState(false)
-  const [oauthNote, setOauthNote] = useState<string | null>(null)
-  const [oauthUrl, setOauthUrl] = useState<string | null>(null)
-  const [oauthPrompt, setOauthPrompt] = useState<{ id: string; message: string; placeholder?: string; secret?: boolean; options?: { id: string; label: string }[] } | null>(null)
-  const [oauthInput, setOauthInput] = useState('')
+  const [busy, setBusy] = useState<'test' | 'add' | null>(null)
+  const [result, setResult] = useState<ProviderTestResult | null>(null)
+  const signIn = useProviderSignIn(choice.signIn, onAdded)
+  const first = useRef<HTMLInputElement>(null)
+  const askKeyFirst = choice.needsKey && !choice.found
+  useFocusOnOpen(!choice.signInOnly, first)
 
-  const choose = (p: ProviderPreset) => {
-    setPreset(p)
-    setName(p.label)
-    setBaseUrl(p.baseUrl)
-    setOauthNote(null)
-    setOauthUrl(null)
-    setOauthPrompt(null)
+  const change = (set: (v: string) => void) => (e: { target: { value: string } }) => {
+    set(e.target.value)
+    setResult(null)
   }
+  const input = () => ({ name: name.trim(), kind: choice.kind, baseUrl: baseUrl.trim(), apiKey: apiKey.trim() || undefined })
+  const ready = !!name.trim() && !!baseUrl.trim() && (!askKeyFirst || !!apiKey.trim())
 
-  useEffect(() => {
-    if (!open) return
-    setApiKey('')
-    setOauthNote(null)
-    setOauthUrl(null)
-    setOauthPrompt(null)
-    setOauthInput('')
-    void api.providers.presets().then((list) => {
-      setPresets(list)
-      const first = (initial && list.find((p) => p.id === initial || p.label.toLowerCase() === initial.toLowerCase())) || list[0]
-      if (first) choose(first)
-    })
-    void api.providers.detect().then((found) => setDetected(found.filter((d) => !d.alreadyConnected)), () => setDetected([]))
-  }, [open])
-
-  useEvent('providers', (e: ProviderEvent) => {
-    if (!open || e.type !== 'oauth') return
-    if (e.status === 'device_code' && e.userCode) {
-      if (e.verificationUri) setOauthUrl(e.verificationUri)
-      setOauthNote(`Enter the code ${e.userCode} in your browser.`)
-    } else if (e.status === 'auth_url') {
-      if (e.url) setOauthUrl(e.url)
-      setOauthNote(e.message || 'Complete sign-in in your browser…')
-    } else if (e.status === 'progress' || e.status === 'info') {
-      if (e.message) setOauthNote(e.message)
-    } else if (e.status === 'prompt' && e.promptId) {
-      setOauthPrompt({ id: e.promptId, message: e.message || 'Paste sign-in code', placeholder: e.placeholder, secret: e.secret, options: e.options })
-    } else if (e.status === 'done' || e.status === 'error') {
-      setOauthPrompt(null)
-      setOauthUrl(null)
-      if (e.status === 'error' && e.message) setOauthNote(e.message)
-    }
-  })
-
+  const test = async () => {
+    setBusy('test')
+    setResult((await attempt(() => api.providers.check(input()))) ?? null)
+    setBusy(null)
+  }
   const add = async () => {
-    if (!preset) return
-    setBusy(true)
-    const p = await attempt(() => api.providers.create({ name, kind: preset.kind, baseUrl, apiKey: apiKey || undefined }))
-    if (p) {
-      const refreshed = await api.providers.refreshModels(p.id).catch((err) => {
-        useApp.getState().toast(`Added, but listing its models failed: ${err instanceof Error ? err.message : err}`, 'error')
-        return p
+    setBusy('add')
+    const made = await attempt(() => api.providers.create(input()))
+    if (made) {
+      const listed = await api.providers.refreshModels(made.id).catch((err: unknown) => {
+        useApp.getState().toast(`Added, but its models could not be listed: ${err instanceof Error ? err.message : err}`, 'error')
+        return made
       })
-      onAdded(refreshed)
-      onClose()
+      onAdded(listed)
     }
-    setBusy(false)
+    setBusy(null)
   }
-
-  const quickConnect = async (d: DetectedProvider) => {
-    setBusy(true)
-    const p = await attempt(() => api.providers.create({ name: d.name, kind: d.kind, baseUrl: d.baseUrl }))
-    if (p) {
-      const refreshed = await api.providers.refreshModels(p.id).catch(() => p)
-      onAdded(refreshed)
-      onClose()
-    }
-    setBusy(false)
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!ready || busy || signIn.busy) return
+    void (result?.ok ? add() : test())
   }
-
-  const signInOAuth = async () => {
-    if (!preset?.builtinProviderId) return
-    setOauthBusy(true)
-    setOauthUrl(null)
-    setOauthNote('Opening browser for sign-in…')
-    const p = await attempt(() => api.providers.loginOAuth(preset.builtinProviderId!))
-    setOauthBusy(false)
-    if (p) {
-      onAdded(p)
-      onClose()
-    }
+  const leave = (go: () => void) => () => {
+    signIn.cancel()
+    go()
   }
-
-  const submitPrompt = async (value = oauthInput.trim()) => {
-    if (!oauthPrompt || !value) return
-    await attempt(() => api.providers.submitOAuthInput(oauthPrompt.id, value))
-    setOauthPrompt(null)
-    setOauthInput('')
-  }
+  const keyField = (
+    <Field label={askKeyFirst ? 'API key' : 'API key (optional)'}>
+      <Input ref={askKeyFirst ? first : undefined} type="password" autoComplete="off" value={apiKey} disabled={!!busy} onChange={change(setApiKey)} placeholder={askKeyFirst ? 'Paste your key' : ''} />
+    </Field>
+  )
 
   return (
     <Modal
-      open={open}
-      onClose={() => {
-        if (oauthBusy && preset?.builtinProviderId) void api.providers.cancelOAuth(preset.builtinProviderId)
-        onClose()
-      }}
-      title="Add a provider"
+      open
+      onClose={leave(onClose)}
+      title={choice.id === 'custom' ? 'Add your own server' : `Add ${choice.label}`}
       width={620}
       footer={
         <>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              if (oauthBusy && preset?.builtinProviderId) void api.providers.cancelOAuth(preset.builtinProviderId)
-              onClose()
-            }}
-          >
-            Cancel
+          <Button variant="ghost" className="mr-auto" disabled={!!busy} onClick={leave(onBack)}>
+            Back
           </Button>
-          <Button variant="primary" loading={busy} disabled={oauthBusy || !preset || !name.trim() || !baseUrl.trim() || (preset.needsKey && !apiKey)} onClick={() => void add()}>
-            Test and add
-          </Button>
+          {!choice.signInOnly && result && !result.ok && (
+            <Button disabled={!ready || !!busy || signIn.busy} loading={busy === 'add'} onClick={() => void add()}>
+              Add anyway
+            </Button>
+          )}
+          {!choice.signInOnly && (
+            <Button type="submit" form={FORM} variant="primary" loading={busy === 'test' || (busy === 'add' && !!result?.ok)} disabled={!ready || !!busy || signIn.busy}>
+              {result?.ok ? 'Add provider' : result ? 'Test again' : 'Test'}
+            </Button>
+          )}
         </>
       }
     >
-      <div className="grid gap-3.5">
-        {detected.length > 0 && (
-          <div className="grid gap-1.5 rounded-lg border border-line bg-card p-2.5">
-            <span className="text-micro font-medium text-muted">{ON_HERE}</span>
-            <div className="grid gap-1.5">
-              {detected.slice(0, 4).map((d) => (
-                <div key={`${d.source}:${d.id}`} className="flex items-center justify-between gap-2 text-caption">
-                  <span className="min-w-0 truncate">
-                    <span className="font-medium text-fg">{d.name}</span> <span className="text-dim">{d.detail}</span>
-                  </span>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void quickConnect(d)}>
-                    Connect
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </div>
+      <StepBody step={1} onStep={busy ? undefined : leave(onBack)}>
+        {choice.found && (
+          <p className="flex items-center gap-2 text-ui">
+            <CheckCircle size={17} weight="fill" className="shrink-0 text-ok" aria-hidden="true" />
+            Found on {HERE}
+          </p>
         )}
-
-        <div className="grid gap-3">
-          {GROUPS.map((g) => (
-            <div key={g.label} role="group" aria-label={g.label} className="grid gap-1.5">
-              <span className="text-caption font-medium text-muted">{g.label}</span>
-              <div className="grid grid-cols-4 gap-1.5 mobile:grid-cols-2">
-                {presets
-                  .filter((p) => g.categories.includes(p.category ?? 'cloud'))
-                  .map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      aria-pressed={preset?.id === p.id}
-                      title={p.hint}
-                      onClick={() => choose(p)}
-                      className={clsx(
-                        'min-h-9 rounded-lg mobile:min-h-11 border px-2 py-1 text-caption leading-tight transition-colors [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                        preset?.id === p.id ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-bg text-muted hover:border-line-strong hover:text-fg'
-                      )}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {preset && (
-          <>
-            {preset.oauth && preset.builtinProviderId && (
-              <div className="grid gap-2 rounded-lg border border-line bg-card p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-caption text-muted">
-                    Use your <span className="font-medium text-fg">{preset.label}</span> account.
-                  </div>
-                  <Button size="sm" variant="primary" loading={oauthBusy} onClick={() => void signInOAuth()}>
-                    Sign in with {preset.label}
-                  </Button>
-                </div>
-                {oauthNote && <p className="font-mono text-micro text-dim">{oauthNote}</p>}
-                {oauthUrl && (
-                  <div>
-                    <Button size="sm" variant="outline" onClick={() => void api.app.openExternal(oauthUrl)}>
-                      Open in browser
-                    </Button>
-                  </div>
-                )}
-                {oauthPrompt && (
-                  oauthPrompt.options?.length ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {oauthPrompt.options.map((opt) => (
-                        <Button key={opt.id} size="sm" variant="outline" onClick={() => void submitPrompt(opt.id)}>
-                          {opt.label}
-                        </Button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <Input
-                        type={oauthPrompt.secret ? 'password' : 'text'}
-                        value={oauthInput}
-                        onChange={(e) => setOauthInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            void submitPrompt()
-                          }
-                        }}
-                        placeholder={oauthPrompt.placeholder || oauthPrompt.message}
-                      />
-                      <Button size="sm" variant="primary" onClick={() => void submitPrompt()}>
-                        Continue
-                      </Button>
-                    </div>
-                  )
-                )}
-              </div>
-            )}
-
+        {choice.signIn && <ProviderSignIn label={choice.label} state={signIn} disabled={!!busy} />}
+        {choice.signIn && !choice.signInOnly && (
+          <div className="flex items-center gap-3 text-caption text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</div>
+        )}
+        {!choice.signInOnly && (
+          <form id={FORM} onSubmit={submit} className="grid gap-4">
+            {askKeyFirst && keyField}
+            <Field label="Address">
+              <Input ref={askKeyFirst ? undefined : first} className="font-mono" spellCheck={false} value={baseUrl} disabled={!!busy} onChange={change(setBaseUrl)} />
+            </Field>
             <Field label="Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Input value={name} disabled={!!busy} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label="Address" hint={preset.kind === 'anthropic' ? 'Without /v1' : preset.kind === 'google' ? 'Gemini v1beta endpoint' : 'Including /v1'}>
-              <Input className="font-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-            </Field>
-            <Field label={preset.needsKey ? 'API key' : 'API key (optional)'} hint="Kept in the system keychain.">
-              <Input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset.needsKey ? 'Paste your key' : ''} />
-            </Field>
-          </>
+            {!askKeyFirst && keyField}
+          </form>
         )}
-      </div>
+        <div role="status">{result && <TestResult result={result} />}</div>
+      </StepBody>
     </Modal>
+  )
+}
+
+function TestResult({ result }: { result: ProviderTestResult }) {
+  const Icon = result.ok ? CheckCircle : WarningCircle
+  return (
+    <div className={clsx('flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-ui', result.ok ? 'border-line bg-card' : 'border-danger-line bg-danger-soft text-danger-hi')}>
+      <Icon size={17} weight="fill" className={clsx('mt-px shrink-0', result.ok && 'text-ok')} aria-hidden="true" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{result.ok ? `Connected, ${plural(result.models?.length ?? 0, 'model')}` : testProblem(result.message)}</span>
+    </div>
   )
 }

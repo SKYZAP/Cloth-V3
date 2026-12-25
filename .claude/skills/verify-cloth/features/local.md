@@ -3,13 +3,13 @@
 Models › Local driven end to end with real, small models: one Lemonade Server model of each kind (reasoning, vision,
 embedding, reranking, image generation, upscaling, transcription, classification) and one llama.cpp runner added from
 Hugging Face. Proves each kind downloads, lands in the right model lists, loads with its options, does its job, and
-unloads. The read-only page checks live in [models.md](./models.md) (`local-cards`, `local-search`, `local-settings`, `configure`).
+unloads. The read-only page checks live in [models.md](./models.md) (`local-list`, `local-find`, `local-search`, `local-settings`, `configure`).
 
 ## Sub-features
 
 Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, upscaling, transcription, classification):
 
-- `<kind>-download` Local › Search models › Download on its card: it moves to Installed, the pill shows `Downloading N%`, then `On disk`;
+- `<kind>-download` Local › Search models › the download arrow on its row: it moves to Installed, the pill shows `Downloading N%`, then `On disk`;
   Lemonade's `/models` lists it as downloaded.
 - `<kind>-listed` chat, embedding and image models reach the `run-lemonade` provider with the right flags
   (`reasoning`, `vision`, `embedding`, `image`); rerankers, speech, classifiers and upscalers are in no model list,
@@ -30,7 +30,7 @@ Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, up
 llama.cpp runner:
 
 - `runner-engine` Configure › llama.cpp › Install puts an engine build in this run's CLOTH_HOME.
-- `runner-add` Local › search `Qwen3-0.6B` › Choose on a Hugging Face card › Q4_K_M › Download <size>.
+- `runner-add` Local › Search models › `Qwen3-0.6B` › a Hugging Face row › Q4_K_M › Download <size>.
 - `runner-start` Load: Loaded, the log fills, the memory bar names it.
 - `runner-settings` Sampling › Temperature 0.6: the footer says "1 unsaved change: temperature"; Save and restart
   stores `sampling.temp` 0.6 and it runs again.
@@ -52,7 +52,7 @@ Preconditions:
 
 - Side effects are read from Lemonade itself (`<url>/health`, `<url>/models?show_all=true`, url from
   `window.cloth.invoke('lemonade.status')`) and from `providers.list`, `runs.list`, `runs.checkEngines`.
-- Choose a card, then `Fine-tuning` › `All options`: the panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
+- Choose a model, then `Fine-tuning` › `All options`: the panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
 - The chat model picker is the composer button titled "Model and reasoning effort"; its list is
   `[role=listbox][aria-label=Models]`.
 

@@ -20,16 +20,19 @@ export function MemoryBand({ now, preview }: { now: MemoryNow; preview: { name: 
     ...loaded.map((l, i) => ({ ...l, color: COLORS[i % COLORS.length] })),
     ...(preview && preview.gb <= freeGB ? [{ key: 'preview', name: preview.name, gb: preview.gb, color: 'model-preview' }] : [])
   ]
+  const label = now.gpu ? 'GPU memory' : 'Memory'
   const says = `${gb(freeGB)} free of ${gb(totalGB)}${parts.length ? `. ${parts.map((p) => `${p.name} ${gb(p.gb)}`).join(', ')}` : ''}`
   return (
-    <section aria-label="Memory" className="flex shrink-0 items-center gap-6 border-b border-line bg-panel px-5 py-4 mobile:flex-wrap mobile:gap-3 mobile:px-3">
+    <section aria-label={label} className="flex shrink-0 items-center gap-6 border-b border-line bg-panel px-5 py-4 mobile:flex-wrap mobile:gap-3 mobile:px-3">
       <div className="min-w-0 flex-1 mobile:basis-full">
         <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <p className="flex-1 whitespace-nowrap text-ui text-muted">
             {totalGB > 0 ? (
               <>
-                <strong className="text-section font-semibold tabular-nums text-fg">{gb(freeGB)} free</strong> of {gb(totalGB)}
-                {now.onCard ? ' on the graphics card' : ''}
+                <strong className="mr-2.5 text-section font-semibold text-fg">{label}</strong>
+                <span className="tabular-nums">
+                  {gb(freeGB)} free of {gb(totalGB)}
+                </span>
               </>
             ) : (
               'Reading the memory…'

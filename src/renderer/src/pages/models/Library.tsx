@@ -12,17 +12,17 @@ import { Details } from './Details'
 import { fromChoice } from './find'
 import { GetPanel } from './GetPanel'
 import { LoadPanel } from './LoadPanel'
-import { foundCard, localCard } from './LocalModels'
+import { foundRow, localRow } from './LocalModels'
 import { ensureLemonade, isUp, useLemonade } from './lemonade'
 import { ensureLocal, useLocal } from './local'
 import { switchLemonade } from './localActions'
 import { localTags, type LocalRow } from './localRows'
-import { CardGroup, ModelCard, type CardView } from './ModelCard'
+import { ModelRow, RowGroup, type RowView } from './ModelRow'
 import { ModelsHeader, useUsage } from './ModelsHeader'
 import { useLocalPlan } from './plan'
 import { ago, buildRows, ctxLabel, fetchedTimes, markFetched, type Row } from './rows'
 import { PanelHead } from './SidePanel'
-import { byProvider, cardOrder, offerRows, withChoices } from './table'
+import { byProvider, rowOrder, offerRows, withChoices } from './table'
 import { TAG_LABEL, rowTags } from './tags'
 import { useModelsUi } from './ui'
 import { useDraft } from './useDraft'
@@ -45,7 +45,6 @@ export function LibraryPage() {
   const lemStatus = useLemonade((s) => s.status)
   const selected = useModelsUi((s) => s.selected)
   const select = useModelsUi((s) => s.select)
-  const setPage = useApp((s) => s.setPage)
   const plan = useLocalPlan()
   const usage = useUsage(5000)
   const { rows: local, now } = useLocalRows()
@@ -71,7 +70,7 @@ export function LibraryPage() {
     sameRef(settings?.defaultModel, r.ref) ? 'Used for chats' : sameRef(settings?.imageModel, r.ref) ? 'Used for images' : sameRef(settings?.embeddingModel, r.ref) ? 'Used for search' : null
   const downloading = (r: Row) => !!active(r.runner ? progress[progressKey('model', r.runner.id)] : pulls[r.id])
   const words = query.split(/\s+/).filter(Boolean)
-  const shown = cardOrder(
+  const shown = rowOrder(
     rows.filter((r) => {
       if (toGet(r) && r.choice?.place === 'too-big' && !words.length) return false
       if (show === 'local' && r.kind === 'cloud') return false
@@ -87,18 +86,18 @@ export function LibraryPage() {
   const loadable = !found && currentLocal ? currentLocal : null
   const draft = useDraft(loadable, plan?.room ?? null, now)
 
-  const cardOf = (r: Row): CardView => {
+  const rowOf = (r: Row): RowView => {
     const base = { key: r.key, name: r.name, tags: rowTags(r), usedFor: usedFor(r), starred: starred.has(r.starKey) }
     const l = localOf(r)
-    if (toGet(r) && r.choice && !downloading(r)) return { ...foundCard(fromChoice(r.choice, catalog)), ...base, usedFor: null }
-    if (l) return { ...base, tags: localTags(l), ...localCard(l) }
+    if (toGet(r) && r.choice && !downloading(r)) return { ...foundRow(fromChoice(r.choice, catalog)), ...base, usedFor: null }
+    if (l) return { ...base, tags: localTags(l), ...localRow(l) }
     if (r.provider?.enabled === false) return { ...base, state: 'Turned off' }
     return { ...base, state: r.kind === 'cloud' && r.ctx ? `${ctxLabel(r.ctx)} context` : r.source }
   }
-  const card = (r: Row) => (
-    <ModelCard
+  const line = (r: Row) => (
+    <ModelRow
       key={r.key}
-      card={cardOf(r)}
+      row={rowOf(r)}
       selected={inspecting && current?.key === r.key}
       onPick={() => {
         select(r.key)
@@ -146,7 +145,7 @@ export function LibraryPage() {
             icon={<Cpu size={20} />}
             title="No models yet"
             action={
-              <Button variant="primary" onClick={() => setPage('run')}>
+              <Button variant="primary" onClick={() => useModelsUi.getState().open('find')}>
                 Find a model
               </Button>
             }
@@ -192,11 +191,11 @@ export function LibraryPage() {
                 </Button>
               </div>
             )}
-            <CardGroup title={HERE_TITLE} icon={<Desktop size={15} className="text-muted" aria-hidden="true" />} items={shown.filter((r) => r.kind !== 'cloud' && !toGet(r))} render={card} />
+            <RowGroup title={HERE_TITLE} icon={<Desktop size={15} className="text-muted" aria-hidden="true" />} items={shown.filter((r) => r.kind !== 'cloud' && !toGet(r))} render={line} />
             {byProvider(shown).map((g) => (
-              <CardGroup key={g.id} title={g.name} icon={<Cloud size={15} className="text-muted" aria-hidden="true" />} items={g.rows} first={8} render={card} />
+              <RowGroup key={g.id} title={g.name} icon={<Cloud size={15} className="text-muted" aria-hidden="true" />} items={g.rows} first={8} render={line} />
             ))}
-            <CardGroup title="Ready to download" icon={<DownloadSimple size={15} className="text-muted" aria-hidden="true" />} items={shown.filter(toGet)} first={8} render={card} />
+            <RowGroup title="Ready to download" icon={<DownloadSimple size={15} className="text-muted" aria-hidden="true" />} items={shown.filter(toGet)} first={8} render={line} />
             {!shown.length && (
               <div className="grid justify-items-center gap-3 py-14 text-ui text-muted">
                 <p>{show === 'favourites' && !query ? 'No favourites yet. Open a model and star it.' : 'No models match.'}</p>
@@ -218,7 +217,7 @@ export function LibraryPage() {
       <Inspector open={inspecting && !!current} label={current?.name ?? 'Model'} onClose={close} width={390}>
         {current && (
           <>
-            <PanelHead name={current.name} tags={cardOf(current).tags} starKey={found ? undefined : current.starKey} onClose={close} />
+            <PanelHead name={current.name} tags={rowOf(current).tags} starKey={found ? undefined : current.starKey} onClose={close} />
             {found ? (
               <GetPanel key={found.key} found={found} onStarted={(key) => select(rows.some((r) => r.key === key) ? key : current.key)} />
             ) : loadable ? (

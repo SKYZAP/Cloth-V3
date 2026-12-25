@@ -117,6 +117,7 @@ export interface ClothApi {
     update(id: string, input: Partial<ProviderInput>): Promise<Provider>
     remove(id: string): Promise<void>
     test(id: string): Promise<ProviderTestResult>
+    check(input: ProviderInput): Promise<ProviderTestResult>
     refreshModels(id: string): Promise<Provider>
     setModels(id: string, models: ModelInfo[]): Promise<Provider>
     ping(ref: ModelRef): Promise<{ ok: boolean; text: string; latencyMs: number }>
@@ -208,7 +209,6 @@ export interface ClothApi {
   }
   skills: {
     list(): Promise<Skill[]>
-    packs(): Promise<{ id: string; skills: string[] }[]>
     get(name: string): Promise<Skill>
     create(input: SkillInput): Promise<Skill>
     update(name: string, input: SkillInput): Promise<Skill>

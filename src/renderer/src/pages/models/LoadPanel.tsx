@@ -39,6 +39,7 @@ function PanelField({ id, label, children }: { id: string; label: string; childr
 export function LoadPanel({ row, draft, usage }: { row: LocalRow; draft: LoadDraft; usage: SystemUsage | null }) {
   const settings = useApp((s) => s.settings)
   const updateSettings = useApp((s) => s.updateSettings)
+  const gpu = useLocal((s) => !!s.hardware?.gpus[0]?.totalMiB) && draft.place !== 'ram' && draft.tune.backend !== 'cpu'
   const [busy, setBusy] = useState<string | null>(null)
   const [fine, setFine] = useState(false)
   const [all, setAll] = useState(false)
@@ -85,7 +86,7 @@ export function LoadPanel({ row, draft, usage }: { row: LocalRow; draft: LoadDra
         {row.dl && <ProgressBar p={row.dl} onCancel={() => cancelDownload(row)} />}
         {draft.needGB !== null && (
           <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg bg-elev-2 px-3 text-ui">
-            <span className="text-muted">Memory</span>
+            <span className="text-muted">{gpu ? 'GPU memory' : 'Memory'}</span>
             <span className="font-semibold tabular-nums text-fg">
               {on && !draft.dirty ? '' : 'About '}
               {gb(draft.needGB)}

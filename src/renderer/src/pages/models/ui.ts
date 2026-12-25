@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { ModelRef } from '@shared/types'
 
-export type HeaderDialog = 'addLocal' | 'addProvider' | 'configure' | null
+export type HeaderDialog = 'addLocal' | 'addProvider' | 'configure' | 'find' | null
 export type ConfigureTab = 'lemonade' | 'llama' | 'log'
 
 interface ModelsUi {

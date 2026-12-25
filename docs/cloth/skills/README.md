@@ -12,7 +12,7 @@ other tools, installs from the skills.sh registry, and checks them for quality a
 | `src/main/skills/registry.ts` | `SkillRegistry`: skills.sh search, preview, install, update, link and unlink, security audits, repo groups |
 | `src/main/skills/insights.ts` | `SkillInsights`: usage stats, quality checks, safety scan, trigger checks |
 | `src/main/skills/builtin.ts`, `everyday.ts` | Skills Cloth ships, with their bundled files, seeded once |
-| `src/main/skills/packs.ts` | Which built-in skills belong to a group |
+| `src/main/skills/packs.ts` | Which built-in skills belong to a tool pack |
 | `src/main/agent/tools.ts` | `skill_list`, `skill_use`, `skill_create` |
 | `src/main/agent/chat-text.ts` | `/skill` invocation blocks |
 | `src/main/agent/runtime.ts` | Always skills in the system prompt |
@@ -66,14 +66,13 @@ set up from an agent. The Skills page's switches use this.
 
 ## The Skills page (renderer)
 
-`skillLibrary` (`pages/skills/shelves.ts`) sorts every skill into:
-- **Groups:** two or more skills that came together, a built-in group or one GitHub repository. A card lists its skills;
-  a downloaded group has one switch for all of them, and a ··· menu with Open on GitHub and Remove this group.
-- **Single skills:** the rest, one card each.
+`buildShelves` (`pages/skills/shelves.ts`) sorts every skill into shelves, the most used first:
+- **Sets:** two or more skills from one GitHub repository, with one switch for all of them, **Update set** and **Remove set**.
+  A set nobody has used offers to turn it off or remove it.
+- **Single skills:** the rest.
 
-Every card says where the skill came from: **Built in**, **Downloaded from** a repository (its registry source, or the
-skills CLI's lock file) or **Yours**. The filter by the search box narrows to one of these. **Check for updates** asks
-skills.sh about every downloaded skill when pressed, and adds an Update button to the cards that have one.
+A tile has the skill's name, description, how often it was used, and a switch for chats (not on built-in skills). Search
+matches names and descriptions; **All**, **Used** and **Never used** filter by use.
 
 A skill opens in a drawer on the right, with Overview, SKILL.md and Files. Agent pack files are imported from Add skills,
 Local folders.
@@ -180,7 +179,7 @@ page says `{{name}}`, so each page is complete on its own.
 
 The everyday ones (`everyday.ts`): `code-review`, `write-tests`, `release-notes`, `summarise-documents`, `check-my-app`.
 
-The 3D skills are the **3D and games** group (`PACK_SKILLS`).
+The 3D skills belong to the 3D pack (`PACK_SKILLS`).
 
 Built-in skills are always on. `Skill.builtIn` marks them (`isBuiltinSkill`: a name Cloth ships, a description Cloth
 wrote and no registry source), and `allowedSkill` lets them through whatever `skillsOff` holds, so an Off saved

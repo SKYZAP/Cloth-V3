@@ -13,7 +13,7 @@ import { ToggleRow } from './inspector'
 import { isUp, useLemonade } from './lemonade'
 import { useLocal } from './local'
 import { downloadCatalog, downloadChoice, downloadHub } from './localActions'
-import { SourceTags } from './ModelCard'
+import { SourceTags } from './ModelRow'
 import { runtimeNote } from './plan'
 import { gb } from './words'
 
@@ -102,7 +102,7 @@ export function GetPanel({ found, onStarted }: { found: Found; onStarted(key: st
                 <span className="min-w-0 flex-1 truncate font-mono text-caption" translate="no" title={v.name}>
                   {v.name}
                 </span>
-                <span className={clsx('text-caption', v.best ? 'text-ok' : 'text-dim')}>{v.tooBig ? 'Too big' : v.best ? 'Best fit' : v.slow ? 'Slow' : ''}</span>
+                <span className={clsx('text-caption', v.best ? 'text-ok' : 'text-dim')}>{v.tooBig ? 'Too big' : v.best ? 'Recommended' : v.slow ? 'Slow' : ''}</span>
                 <span className="w-16 text-right tabular-nums text-muted">{v.sizeGB ? gb(v.sizeGB) : ''}</span>
               </label>
             ))}

@@ -60,7 +60,7 @@ export function priceCell(row: Row, side: 'input' | 'output'): string {
 
 const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
-export function cardOrder(rows: Row[], rank: (r: Row) => number): Row[] {
+export function rowOrder(rows: Row[], rank: (r: Row) => number): Row[] {
   return rows
     .map((r) => ({ r, n: rank(r) }))
     .sort((a, b) => a.n - b.n || byName.compare(a.r.name, b.r.name) || a.r.source.localeCompare(b.r.source))

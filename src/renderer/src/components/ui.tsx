@@ -220,7 +220,7 @@ export function Segmented<T extends string>({ value, onChange, items, label }: {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
-export function Modal({ open, onClose, title, children, footer, width = 520 }: { open: boolean; onClose(): void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
+export function Modal({ open, onClose, title, children, footer, width = 520 }: { open: boolean; onClose(): void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number | string }) {
   useBackHandler(open, onClose)
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)

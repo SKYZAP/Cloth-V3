@@ -25,7 +25,6 @@ import { copyFile, writeFile } from 'node:fs/promises'
 import type { Services } from './services'
 import { checkFreshness, updateChanged } from './rag/freshness'
 import { turnOnMeaning } from './rag/meaning'
-import { PACK_SKILLS } from './skills/packs'
 import { readLookFromFolder } from './design/read-code'
 import { AGENT_PACK_EXT } from '@shared/agent-pack'
 import { validateCron } from './workflows/workflows'
@@ -127,6 +126,7 @@ export function createApi(s: Services): ClothApi {
       update: async (id, input) => maskProvider(s.providers.update(id, input)),
       remove: async (id) => s.providers.remove(id),
       test: (id) => s.providers.test(id),
+      check: (input) => s.providers.check(input),
       refreshModels: async (id) => maskProvider(await s.providers.refreshModels(id)),
       setModels: async (id, models) => maskProvider(s.providers.setModels(id, models)),
       ping: async (ref) => {
@@ -214,10 +214,6 @@ export function createApi(s: Services): ClothApi {
     },
     skills: {
       list: () => s.skills.list(),
-      packs: async () => {
-        const all = await s.skills.list()
-        return Object.entries(PACK_SKILLS).map(([id, names]) => ({ id, skills: all.filter((k) => names.includes(k.name)).map((k) => k.name) }))
-      },
       get: (name) => s.skills.get(name),
       create: (input) => s.skills.create(input),
       update: (name, input) => s.skills.update(name, input),

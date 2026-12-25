@@ -10,20 +10,21 @@ Local models that Cloth downloads and runs itself are in [run-local-models](../r
 
 | File | Role |
 |---|---|
+| `src/main/providers/presets.ts` | The providers Add provider offers |
 | `src/main/providers/providers.ts` | `ProviderService`: CRUD, model listing, `resolve()` (a `ModelRef` to a pi-ai `Model`), `complete()`, `embed()`, pricing; `guessModelInfo`, LM Studio and LiteLLM enrichment, effort mapping |
 | `src/main/providers/catalog.ts` | pi-ai's built-in model catalogue: limits and prices by provider, by host, or by a normalised model key |
 | `src/shared/effort.ts` | The four effort levels and how they're normalised and rounded |
 | `src/main/core/usage.ts` | `UsageService`: every call's tokens and cost; see [dashboard](../dashboard/README.md) |
 | `src/main/providers/message.ts` | Reading a reply: its text, tool calls, thinking, and whether a model rejects a temperature |
 | `src/main/agent-check.ts`, `src/shared/agent-check.ts` | The agent check: real tool-calling tasks in a throwaway folder, judged from the files |
-| `src/renderer/src/pages/models/Library.tsx`, `table.ts` | All: search, filters, the cards and their order |
-| `src/renderer/src/pages/models/ModelCard.tsx`, `tags.ts` | The card used on All and Local, card groups, and the tags that say what a model is good for |
+| `src/renderer/src/pages/models/Library.tsx`, `table.ts` | All: search, filters, the lists and their order |
+| `src/renderer/src/pages/models/ModelRow.tsx`, `tags.ts` | The row used on All and Local, groups of rows, and the tags that say what a model is good for |
 | `src/renderer/src/pages/models/ModelsHeader.tsx` | The section's header (tabs, Add provider) and the dialogs it opens |
 | `src/renderer/src/pages/models/Details.tsx`, `GetPanel.tsx` | The panel of a cloud model, and of one that isn't downloaded |
 | `src/renderer/src/pages/models/CheckPanel.tsx`, `agentCheck.ts` | The agent check's list, result and state |
 | `src/renderer/src/pages/models/tests.ts`, `TestSets.tsx`, `TestEditor.tsx` | Test sets: state, results and editor |
 | `src/renderer/src/pages/models/rows.ts` | One `Row` per model (provider models and runners), the filters, labels and the fetch times |
-| `src/renderer/src/pages/models/AddProvider.tsx`, `extras.tsx` | Add a provider; the price editor and the image playground |
+| `src/renderer/src/pages/models/AddProvider.tsx`, `ProviderSignIn.tsx`, `provider-choices.ts`, `extras.tsx` | Add a provider; the price editor and the image playground |
 | `src/renderer/src/pages/Evals.tsx` | Test: Compare answers (page `arena`) and Run a test set (page `evals`) |
 | `src/main/evals.ts`, `src/shared/evals.ts` | Test sets, how an answer is checked, and running them |
 | `src/renderer/src/pages/chat/ComposerBar.tsx` | Model and effort picker in a chat |
@@ -170,20 +171,23 @@ come from here.
 ## The Models section
 
 One title, **Models**, with three tabs: **All** (page `providers`, opened by the sidebar), **Local** (`run`) and
-**Test** (`arena` and `evals`, its two modes). **Add provider** (`ModelsHeader`) opens Add a provider: servers found
-on this device with Connect, then the kinds under Cloud and On your network, name, address and key. **Test and add**
-creates it and lists its models.
+**Test** (`arena` and `evals`, its two modes). **Add provider** (`ModelsHeader`) has two steps:
+1. **Choose a provider:** every preset in one list (`providerChoices`), marked **Found** when `detect()` sees its server, key or
+   sign-in on this device.
+2. **Details and test:** sign-in where there is one, then key, address and name. **Test** calls `providers.check`, which lists the
+   models and saves nothing. **Add provider** appears once it passes; after a failure, **Add anyway** adds it all the same.
+   Changing the key or address asks for a new test.
 
 **Local** is in [run-local-models](../run-local-models/README.md#in-the-models-section).
 
 **All** (`Library.tsx`):
 - **Filters:** Find a model (name, id, provider and tags); Show (All, Local, Favourites); a button that refreshes the providers' lists.
 - **Default models:** what chats, images and search use. Each opens Settings › Models.
-- **Cards** in groups: This Device, one for each provider (`byProvider`, by name) and Ready to download. A card has the name, its **tags** (Chat, Tools,
+- **Lists,** one for each group: This Device, one for each provider (`byProvider`, by name) and Ready to download. A row has the name, its **tags** (Chat, Tools,
   Images, Thinking, Search, Speech), one line with its state, size or context, and what Cloth uses it for. Images
   means it reads or makes pictures. Models in use come first, then favourites, then loaded ones. A group shows 12
-  cards (8 for a provider or to download); its last one is a **Show more** card. Models that are too big show only in a search.
-- **A card's panel:** a cloud model has context, price (editable), **Available from** (the same model elsewhere), the
+  rows (8 for a provider or to download), then **Show more**. Models that are too big show only in a search.
+- **A row's panel:** a cloud model has context, price (editable), **Available from** (the same model elsewhere), the
   last test, **Make default** (asks first), **Compare answers**, **Run a test set**, the agent check and the
   provider's connection. A local model has the same load options as on Local; one to download has its versions.
 - Star a model in its panel or in any model picker. The first model starred, when none was, becomes the default

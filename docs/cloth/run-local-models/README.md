@@ -15,9 +15,9 @@ running model available to chats as a free, local provider. In the UI, local mod
 | `src/main/run/download.ts`, `zip.ts`, `untar.ts` | Resumable downloads, archive extraction |
 | `src/renderer/src/pages/models/local.ts` | `useLocal`: runners, their status and downloads, engines and hardware, one copy for the Models section, kept current by `runs` events |
 | `src/shared/local-plan.ts`, `src/main/run/prepare.ts` | Which models fit this computer's memory, best first; getting one ready to answer |
-| `src/renderer/src/pages/models/LocalModels.tsx`, `localRows.ts`, `MemoryBand.tsx`, `room.ts` | Local: the cards, the memory bar, and which models to unload to make room |
+| `src/renderer/src/pages/models/LocalModels.tsx`, `localRows.ts`, `MemoryBand.tsx`, `room.ts` | Local: the installed models, the GPU memory bar, and which models to unload to make room |
 | `src/renderer/src/pages/models/LoadPanel.tsx`, `useDraft.ts` | A model's load options, and the memory they need |
-| `src/renderer/src/pages/models/find.ts`, `useHubSearch.ts`, `GetPanel.tsx` | One search over Lemonade and Hugging Face, and choosing a version to download |
+| `src/renderer/src/pages/models/FindModels.tsx`, `find.ts`, `useHubSearch.ts`, `GetPanel.tsx` | Search models: one search over Lemonade and Hugging Face, and choosing a version to download |
 | `src/renderer/src/pages/models/LocalModelInspector.tsx`, `LogDock.tsx` | All options and the server log |
 | `src/renderer/src/pages/models/localActions.ts` | Load, unload, download, and installing Lemonade after its size is agreed |
 | `src/renderer/src/pages/models/ConfigureModal.tsx`, `LlamaPane.tsx` | Configure: Lemonade, llama.cpp and the log |
@@ -92,17 +92,21 @@ with no GPU.
 
 ## In the Models section
 
-- **Memory** runs across the top of Local: what is free, what each loaded model and other apps use, and, striped, what
-  the chosen model would take. On a separate graphics card it counts that card. **Configure** is beside it.
-- **Search models** looks in Lemonade's catalogue and Hugging Face at once (`joinFound`). A model on both is one card
-  with both source tags: joined by its repository, else by name. Without a search the cards are **Installed** and
-  **Fits this device** (`localPlan`, which leaves out what needs more memory than there is).
-- **A card opens the load options:** memory, **Context length**, picture size and steps for image models, **Load when
+- **GPU memory** runs across the top of Local: what is free, what each loaded model uses and, striped, what the chosen
+  model would take. It counts only models on the GPU (`memoryNow`). On Apple silicon the total is the share of memory
+  the GPU may use (`MAC_GPU_SHARE`). What other apps use is not counted. Without a GPU the bar is **Memory** and counts
+  all of it, other apps too. **Configure** is beside it.
+- **Installed** is the page's one list, a row for each model. **Find an installed model** narrows it by name and tag.
+- **Search models** opens a window that looks in Lemonade's catalogue and Hugging Face at once (`joinFound`), or in one
+  of them. A model on both is one row with both source tags: joined by its repository, else by name. Matching models
+  that are already installed come first, ticked (`searchHits`). Before a search it suggests models that fit
+  (`localPlan`). The window stays open while a model downloads.
+- **A row opens the load options:** GPU memory, **Context length**, picture size and steps for image models, **Load when
   Cloth starts** (`startModels`, loaded by `loadStartModels`), **Show in chats** (`hiddenModels` for Lemonade's models,
   `useInChats` for runners), **Fine-tuning** (where it runs, KV cache, temperature, extra arguments, and **All
   options** with every setting), the agent check, Test it and Delete. **Load** first unloads other models, largest
   first, when that makes enough room, and says which (`makeRoom`).
-- **A card to download** opens its versions with sizes; the best fit is chosen and one that is too big can't be
+- **A model to download** shows its versions with sizes; the recommended one is chosen and one that is too big can't be
   downloaded.
 - **Add a file** adds a GGUF that is already on this device.
 - **Configure** has three tabs. **Lemonade:** on or off, version and update, start with Cloth, port, models loaded at

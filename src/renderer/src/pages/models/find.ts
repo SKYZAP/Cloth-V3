@@ -1,7 +1,7 @@
 import type { HubModel, LemonadeModel } from '@shared/types'
 import { isPrismTernaryRef, lemonadeRole } from '@shared/lemonade'
 import { lemonadeNeedGB, placeFor, plainModelName, type LocalChoice, type LocalPlan, type MemoryRoom, type Place } from '@shared/local-plan'
-import { choiceTags, hubTags, joinTags, lemonadeTags, type Tag } from './tags'
+import { TAG_LABEL, choiceTags, hubTags, joinTags, lemonadeTags, type Tag } from './tags'
 
 export type FoundOn = 'Lemonade' | 'Hugging Face'
 
@@ -61,6 +61,35 @@ export function fromChoice(c: LocalChoice, catalog: LemonadeModel[]): Found {
 export const fitting = (plan: LocalPlan, catalog: LemonadeModel[]): Found[] => plan.choices.filter((c) => !c.installed).map((c) => fromChoice(c, catalog))
 
 const matches = (words: string[], text: string) => words.every((w) => text.includes(w))
+
+export type Source = 'all' | FoundOn
+
+export interface Here {
+  key: string
+  name: string
+  tags: Tag[]
+  on: FoundOn[]
+  onDisk: boolean
+  downloading: boolean
+}
+
+export type Hit = Pick<Here, 'key' | 'name' | 'tags' | 'on'> & { found?: Found }
+
+export const foundKey = (f: Found): string | null =>
+  f.choice?.source === 'runner' ? `r:${f.choice.id}` : f.choice?.ref ? `l:${f.choice.ref.modelId}` : f.catalog ? `l:${f.catalog.id}` : null
+
+export const rowMatches = (r: Pick<Here, 'name' | 'tags'>, words: string): boolean =>
+  matches(words.toLowerCase().split(/\s+/).filter(Boolean), `${r.name} ${r.name.replace(/[-_.]+/g, ' ')} ${r.tags.map((t) => TAG_LABEL[t]).join(' ')}`.toLowerCase())
+
+export function searchHits(input: { here: Here[]; offers: Found[]; words: string; source: Source; started: Record<string, FoundOn[]> }): Hit[] {
+  const { words, source, started } = input
+  const here = input.here
+    .filter((r) => (words ? (r.onDisk || r.downloading || !!started[r.key]) && rowMatches(r, words) : r.downloading || !!started[r.key]))
+    .map((r): Hit => ({ key: r.key, name: r.name, tags: r.tags, on: started[r.key] ?? r.on }))
+  const shown = new Set(here.map((h) => h.key))
+  const rest = input.offers.filter((f) => !shown.has(foundKey(f) ?? '')).map((f): Hit => ({ key: f.key, name: f.name, tags: f.tags, on: f.on, found: f }))
+  return [...here, ...rest].filter((h) => source === 'all' || h.on.includes(source))
+}
 
 export function searchCatalog(query: string, catalog: LemonadeModel[]): LemonadeModel[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)

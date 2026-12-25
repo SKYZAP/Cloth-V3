@@ -1,7 +1,7 @@
 import { Star, X } from '@phosphor-icons/react'
 import { useApp } from '@/lib/store'
 import { IconButton } from '@/components/ui'
-import { TagChips } from './ModelCard'
+import { TagChips } from './ModelRow'
 import { toggleStar } from './rows'
 import type { Tag } from './tags'
 

@@ -10,6 +10,7 @@ import { SectionHeader } from '@/components/SectionHeader'
 import { AddModelModal } from '../run/AddModel'
 import { AddProvider } from './AddProvider'
 import { ConfigureModal } from './ConfigureModal'
+import { FindModels } from './FindModels'
 import { ensureLocal, useLocal } from './local'
 import { useModelsUi } from './ui'
 import { lemonadeListId } from '@shared/lemonade'
@@ -68,6 +69,16 @@ export function ModelsHeader() {
       />
 
       <ConfigureModal open={dialog === 'configure'} onClose={close} />
+      {dialog === 'find' && (
+        <FindModels
+          onClose={close}
+          onOpen={(key) => {
+            close()
+            select(key)
+            setPage('run')
+          }}
+        />
+      )}
       <AddModelModal
         open={dialog === 'addLocal'}
         fromDisk={fromDisk}

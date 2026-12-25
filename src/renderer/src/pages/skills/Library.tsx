@@ -1,190 +1,143 @@
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import { useState } from 'react'
+import { FileText, Layers, RefreshCw, Trash2 } from 'lucide-react'
 import clsx from 'clsx'
-import { BookOpen, Bug, CaretRight, ChartBar, Cube, CursorClick, DotsThree, DownloadSimple, FileText, Flask, GitBranch, Globe, Megaphone, PenNib, SealCheck, ShieldCheck, TextAa, Trash, User, type Icon } from '@phosphor-icons/react'
-import type { SharedSkills } from '@shared/types'
+import type { SharedSkills, Skill } from '@shared/types'
+import { movedOf, usesOf, type Shelf, type Usage } from './shelves'
 import { api } from '@/lib/api'
-import { ContextMenu } from '@/components/ContextMenu'
 import { Button, IconButton, Switch } from '@/components/ui'
-import { firstSentence, movedOf, type LibraryGroup, type LibrarySkill, type SkillFrom } from './shelves'
 
-export const FROM: Record<SkillFrom, { label: string; icon: Icon; tone: string; tint: string }> = {
-  built: { label: 'Built in', icon: SealCheck, tone: 'text-muted', tint: 'bg-elev-2' },
-  downloaded: { label: 'Downloaded', icon: DownloadSimple, tone: 'text-info', tint: 'bg-info/12' },
-  yours: { label: 'Yours', icon: User, tone: 'text-warn', tint: 'bg-warn/12' }
-}
+export { buildShelves, type Shelf, type Usage } from './shelves'
 
-const ICONS: [RegExp, Icon][] = [
-  [/3d|threejs|webgl|game/, Cube],
-  [/review|debug|bug/, Bug],
-  [/test|eval/, Flask],
-  [/release|changelog|announce|market/, Megaphone],
-  [/check-my-app|verify|browser|automation/, CursorClick],
-  [/security|audit/, ShieldCheck],
-  [/design|ui|ux|brand|banner|frontend|style-?guide|canvas|slides/, PenNib],
-  [/writ|style|voice|copy|text/, TextAa],
-  [/git|commit|pull-request/, GitBranch],
-  [/web|site|seo/, Globe],
-  [/data|chart|sql|analy/, ChartBar],
-  [/doc|pdf|summar|notes|readme/, FileText]
-]
+const isOn = (modes: SharedSkills | null, name: string) => !!modes && modes.enabled && !modes.off.includes(name)
 
-export const iconOf = (name: string): Icon => ICONS.find(([re]) => re.test(name))?.[1] ?? BookOpen
-
-export const isOn = (modes: SharedSkills | null, s: LibrarySkill) => s.from === 'built' || (!!modes && modes.enabled && !modes.off.includes(s.skill.name))
-
-export function Source({ from, repo, moved }: { from: SkillFrom; repo: string | null; moved?: boolean }) {
-  const { label, icon: Glyph, tone } = FROM[from]
+export function SkillShelf({
+  shelf,
+  used,
+  most,
+  modes,
+  onOpen,
+  onMode,
+  onUpdate,
+  onRemove
+}: {
+  shelf: Shelf
+  used: Usage
+  most: number
+  modes: SharedSkills | null
+  onOpen(name: string): void
+  onMode(names: string[], on: boolean): void
+  onUpdate(shelf: Shelf): Promise<void>
+  onRemove(shelf: Shelf): void
+}) {
+  const [updating, setUpdating] = useState(false)
+  const isSet = !!shelf.repo
+  const on = shelf.skills.filter((s) => isOn(modes, s.name)).length
+  const id = `shelf-${shelf.key.replace(/[^a-z0-9]+/gi, '-')}`
   return (
-    <span className="flex min-w-0 items-center gap-1.5 text-caption">
-      <Glyph size={14} className={clsx('shrink-0', tone)} aria-hidden="true" />
-      <span className={clsx('truncate', tone)}>{repo ? `Downloaded from ${repo}` : label}</span>
-      {moved && <span className="shrink-0 text-warn">Moved</span>}
-    </span>
-  )
-}
-
-export function Tile({ icon: Glyph, from, size = 40 }: { icon: Icon; from: SkillFrom; size?: number }) {
-  return (
-    <span aria-hidden="true" style={{ width: size, height: size }} className={clsx('grid shrink-0 place-items-center rounded-[10px]', FROM[from].tint, FROM[from].tone)}>
-      <Glyph size={size / 2} />
-    </span>
-  )
-}
-
-export function Shelf({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
-  return (
-    <section aria-label={title}>
-      <h2 className="mb-2.5 text-body font-semibold">{title}</h2>
-      <div className={clsx('grid items-start gap-3', wide ? 'grid-cols-[repeat(auto-fill,minmax(min(100%,440px),1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))]')}>{children}</div>
+    <section aria-labelledby={id} className="rounded-[14px] border border-line bg-panel">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3.5">
+        <span className={clsx('flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg', isSet ? 'bg-skill-soft text-skill-dot' : 'bg-elev-2 text-muted')} aria-hidden="true">
+          {isSet ? <Layers size={16} /> : <FileText size={16} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id={id} className="flex items-baseline gap-2 text-body font-semibold">
+            <span className="truncate">{shelf.title}</span>
+            <span className="text-ui font-normal tabular-nums text-dim">{shelf.skills.length}</span>
+          </h2>
+          {shelf.url && (
+            <button onClick={() => void api.app.openExternal(shelf.url!)} className="truncate font-mono text-caption text-dim hover:text-fg" title={shelf.url} translate="no">
+              {shelf.repo}
+            </button>
+          )}
+        </div>
+        {isSet ? (
+          <>
+            <span className="flex items-center gap-2 text-caption text-muted">
+              {on > 0 && on < shelf.skills.length && <span className="tabular-nums text-dim">{on} of {shelf.skills.length}</span>}
+              <Switch checked={on === shelf.skills.length} onChange={(v) => onMode(shelf.skills.map((s) => s.name), v)} label="In chats" />
+            </span>
+            <Button
+              icon={<RefreshCw size={13} />}
+              loading={updating}
+              onClick={async () => {
+                setUpdating(true)
+                await onUpdate(shelf).finally(() => setUpdating(false))
+              }}
+            >
+              Update set
+            </Button>
+            <IconButton title="Remove set" aria-label={`Remove ${shelf.title}`} onClick={() => onRemove(shelf)}>
+              <Trash2 size={14} />
+            </IconButton>
+          </>
+        ) : (
+          shelf.uses > 0 && <span className="text-caption tabular-nums text-dim">{shelf.uses} uses</span>
+        )}
+      </header>
+      {isSet && shelf.uses === 0 && (
+        <div className="mx-4 mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[9px] bg-elev px-3 py-2 text-caption text-muted">
+          <span className="min-w-[220px] flex-1">None of these {shelf.skills.length} skills has been used in a chat yet.</span>
+          {on > 0 ? (
+            <Button size="sm" onClick={() => onMode(shelf.skills.map((s) => s.name), false)}>
+              Turn off in chats
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => onMode(shelf.skills.map((s) => s.name), true)}>
+              Turn on in chats
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => onRemove(shelf)}>
+            Remove set
+          </Button>
+        </div>
+      )}
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5 p-4">
+        {shelf.skills.map((s) => (
+          <SkillTile key={s.name} skill={s} uses={usesOf(used, s.name)} most={most} on={isOn(modes, s.name)} always={!!modes?.always.includes(s.name)} onOpen={() => onOpen(s.name)} onMode={(v) => onMode([s.name], v)} />
+        ))}
+      </ul>
     </section>
   )
 }
 
-interface CardProps {
-  modes: SharedSkills | null
-  due: Set<string>
-  onOpen(name: string): void
-  onMode(names: string[], on: boolean): void
-  onUpdate(names: string[], title: string): Promise<void>
-}
-
-const CARD = 'rounded-[14px] border border-line bg-panel'
-const ROWS = 5
-
-export function GroupCard({ group, onRemove, modes, due, onOpen, onMode, onUpdate }: { group: LibraryGroup; onRemove(group: LibraryGroup): void } & CardProps) {
-  const [all, setAll] = useState(false)
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const names = group.skills.map((s) => s.skill.name)
-  const stale = names.filter((n) => due.has(n))
-  const openMenu = (e: MouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    setMenu({ x: r.left, y: r.bottom + 4 })
-  }
+function SkillTile({ skill, uses, most, on, always, onOpen, onMode }: { skill: Skill; uses: number; most: number; on: boolean; always: boolean; onOpen(): void; onMode(on: boolean): void }) {
+  const moved = movedOf(skill)
   return (
-    <article aria-label={group.title} className={clsx(CARD, 'overflow-hidden')}>
-      <div className="flex items-center gap-3 px-4 py-3.5">
-        <Tile icon={iconOf(`${group.key} ${group.title}`.toLowerCase())} from={group.from} />
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-body font-semibold" title={group.title}>
-            {group.title}
-          </h3>
-          <Source from={group.from} repo={group.repo} />
-        </div>
-        {stale.length > 0 && <UpdateButton label={`Update ${group.title}`} run={() => onUpdate(stale, group.title)} />}
-        {group.repo && (
-          <>
-            <IconButton title="More" aria-label={`More for ${group.title}`} aria-haspopup="menu" onClick={openMenu}>
-              <DotsThree size={16} weight="bold" />
-            </IconButton>
-            <Switch checked={group.skills.every((s) => isOn(modes, s))} onChange={(v) => onMode(names, v)} ariaLabel={`Use ${group.title} in chats`} />
-          </>
-        )}
-      </div>
-      <ul className="border-t border-line p-1.5">
-        {(all ? group.skills : group.skills.slice(0, ROWS)).map((s) => {
-          const on = isOn(modes, s)
-          return (
-            <li key={s.skill.name}>
-              <button
-                type="button"
-                data-focus-key={`skill:${s.skill.name}`}
-                onClick={() => onOpen(s.skill.name)}
-                className="flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left transition-colors hover:bg-tint/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-11"
-              >
-                <span className={clsx('max-w-[60%] shrink-0 truncate text-ui font-medium', !on && 'text-dim')}>{s.title}</span>
-                <span className="min-w-0 flex-1 truncate text-caption text-dim">{firstSentence(s.skill.description)}</span>
-                {!on && <span className="shrink-0 text-caption text-dim">Off</span>}
-                <CaretRight size={11} className="shrink-0 text-dim" aria-hidden="true" />
-              </button>
-            </li>
-          )
-        })}
-        {group.skills.length > ROWS && (
-          <li>
-            <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="h-9 w-full rounded-lg px-2.5 text-left text-caption text-dim hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:h-11">
-              {all ? 'Show fewer' : `Show all ${group.skills.length}`}
-            </button>
-          </li>
-        )}
-      </ul>
-      {menu && (
-        <ContextMenu
-          at={menu}
-          label={group.title}
-          onClose={() => setMenu(null)}
-          entries={[
-            { kind: 'item', label: 'Open on GitHub', icon: <Globe size={14} />, run: () => void api.app.openExternal(group.url!) },
-            { kind: 'sep' },
-            { kind: 'item', label: 'Remove this group', icon: <Trash size={14} />, danger: true, run: () => onRemove(group) }
-          ]}
-        />
+    <li
+      className={clsx(
+        'group relative flex min-h-[92px] flex-col rounded-[10px] border transition-colors focus-within:border-crimson-line',
+        uses ? 'border-line-strong bg-elev hover:bg-elev-2' : 'border-dashed border-line-strong hover:bg-elev',
+        moved && 'border-warn/40'
       )}
-    </article>
-  )
-}
-
-export function SingleCard({ item, modes, due, onOpen, onMode, onUpdate }: { item: LibrarySkill } & CardProps) {
-  const { skill, title, from, repo } = item
-  return (
-    <article aria-label={title} className={clsx(CARD, 'relative flex h-full flex-col gap-3 px-4 py-3.5 transition-colors hover:border-line-strong')}>
-      <div className="flex flex-1 items-start gap-3">
-        <Tile icon={iconOf(skill.name)} from={from} size={36} />
-        <button
-          type="button"
-          data-focus-key={`skill:${skill.name}`}
-          onClick={() => onOpen(skill.name)}
-          className="min-w-0 flex-1 text-left after:absolute after:inset-0 after:rounded-[14px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-crimson-line"
-        >
-          <span className="block truncate text-body font-semibold">{title}</span>
-          <span className="mt-0.5 line-clamp-2 text-ui text-muted">{firstSentence(skill.description)}</span>
-        </button>
-      </div>
-      <div className="flex min-h-[22px] items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <Source from={from} repo={repo} moved={movedOf(skill)} />
-        </div>
-        <div className="relative z-10 flex items-center gap-2">
-          {due.has(skill.name) && <UpdateButton label={`Update ${skill.name}`} run={() => onUpdate([skill.name], title)} />}
-          {from !== 'built' && <Switch checked={isOn(modes, item)} onChange={(v) => onMode([skill.name], v)} ariaLabel={`Use ${skill.name} in chats`} />}
-        </div>
-      </div>
-    </article>
-  )
-}
-
-function UpdateButton({ label, run }: { label: string; run(): Promise<void> }) {
-  const [busy, setBusy] = useState(false)
-  return (
-    <Button
-      size="sm"
-      loading={busy}
-      aria-label={label}
-      onClick={async () => {
-        setBusy(true)
-        await run().finally(() => setBusy(false))
-      }}
     >
-      Update
-    </Button>
+      <button onClick={onOpen} data-focus-key={`skill:${skill.name}`} className="flex flex-1 flex-col gap-1 rounded-[10px] px-3 pb-9 pt-2.5 text-left focus-visible:outline-none">
+        <span className={clsx('truncate font-mono text-caption', uses ? 'text-fg' : 'text-muted')} translate="no">
+          {skill.name}
+        </span>
+        <span className="line-clamp-2 text-caption leading-[1.4] text-muted">{skill.description || 'No description'}</span>
+      </button>
+      <div className="pointer-events-none absolute inset-x-3 bottom-2.5 flex items-center gap-2.5 text-caption text-dim">
+        {moved ? (
+          <span className="rounded bg-warn/15 px-1.5 font-medium text-warn">moved</span>
+        ) : uses ? (
+          <>
+            <span className="tabular-nums">{uses} uses</span>
+            <span className="h-[3px] w-16 overflow-hidden rounded-full bg-line-strong" aria-hidden="true">
+              <span className="block h-full rounded-full bg-skill-dot" style={{ width: `${Math.max(6, Math.round((uses / Math.max(most, 1)) * 100))}%` }} />
+            </span>
+          </>
+        ) : (
+          <span>never used</span>
+        )}
+        <span className="flex-1" />
+        {always && <span className="text-skill">always</span>}
+        {!on && !skill.builtIn && <span>off in chats</span>}
+        {!skill.builtIn && (
+          <span className={clsx('pointer-events-auto transition-opacity', on && '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100')}>
+            <Switch checked={on} onChange={onMode} ariaLabel={`Use ${skill.name} in chats`} />
+          </span>
+        )}
+      </div>
+    </li>
   )
 }

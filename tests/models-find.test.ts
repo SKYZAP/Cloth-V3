@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { localPlan } from '../src/shared/local-plan'
 import type { Hardware, HubModel, LemonadeModel, LemonadeStatus, SystemUsage } from '../src/shared/types'
-import { joinFound } from '../src/renderer/src/pages/models/find'
+import { foundKey, joinFound, searchHits } from '../src/renderer/src/pages/models/find'
 import { makeRoom, memoryNow } from '../src/renderer/src/pages/models/room'
 import { hubTags, lemonadeTags } from '../src/renderer/src/pages/models/tags'
 
@@ -63,9 +63,46 @@ describe('memory', () => {
     expect(makeRoom(20, { freeGB: 4, loaded }, 'l:new')).toEqual([])
   })
 
-  it('splits what is used between loaded models and other apps', () => {
-    const usage = { ramTotalMiB: 16 * 1024, ramUsedMiB: 10 * 1024, gpu: null, loaded: [{ id: 'a', name: 'Bonsai', aboutMiB: 4 * 1024 }] } as unknown as SystemUsage
-    const now = memoryNow({ hardware: mac, usage, status: { loadedModels: [] } as unknown as LemonadeStatus, models: [], config: null })
-    expect(now).toMatchObject({ totalGB: 16, freeGB: 6, otherGB: 6, onCard: false, loaded: [{ key: 'r:a', name: 'Bonsai', gb: 4 }] })
+  const loadedOnce = { ramTotalMiB: 16 * 1024, ramUsedMiB: 10 * 1024, gpu: null, loaded: [{ id: 'a', name: 'Bonsai', aboutMiB: 4 * 1024, onGpu: true }, { id: 'b', name: 'On the CPU', aboutMiB: 1024, onGpu: false }] } as unknown as SystemUsage
+  const idle = { loadedModels: [] } as unknown as LemonadeStatus
+
+  it('counts GPU memory and the models in it, not what other apps use', () => {
+    const now = memoryNow({ hardware: mac, usage: loadedOnce, status: idle, models: [], config: null })
+    const total = mac.gpus[0].totalMiB / 1024
+    expect(now).toMatchObject({ totalGB: total, otherGB: 0, gpu: true, loaded: [{ key: 'r:a', name: 'Bonsai', gb: 4 }] })
+    expect(now.freeGB).toBeCloseTo(total - 4)
+  })
+
+  it('counts all memory, with other apps, when there is no GPU', () => {
+    const now = memoryNow({ hardware: { ...mac, gpus: [] }, usage: loadedOnce, status: idle, models: [], config: null })
+    expect(now).toMatchObject({ totalGB: 16, freeGB: 6, otherGB: 5, gpu: false })
+    expect(now.loaded.map((l) => l.name)).toEqual(['Bonsai', 'On the CPU'])
+  })
+})
+
+describe('the Search models list', () => {
+  const have = { key: 'l:Qwen3-4B-GGUF', name: 'Qwen3-4B', tags: ['chat' as const], on: ['Lemonade' as const], onDisk: true, downloading: false }
+  const offers = joinFound({ query: 'qwen', catalog: [lemon('Qwen3-8B-GGUF')], hub: [hub('someone/Qwen-Tiny-GGUF')], plan: null })
+  const names = (o: Partial<Parameters<typeof searchHits>[0]>) => searchHits({ here: [have], offers, words: 'qwen', source: 'all', started: {}, ...o }).map((h) => h.name)
+
+  it('puts matching installed models first, then what can be downloaded', () => {
+    expect(names({})[0]).toBe('Qwen3-4B')
+    expect(names({})).toHaveLength(3)
+    expect(names({ words: 'gemma', offers: [] })).toEqual([])
+  })
+
+  it('shows one source when asked', () => {
+    expect(names({ source: 'Hugging Face' })).toEqual(['Qwen-Tiny'])
+  })
+
+  it('without a search leaves installed models out, except what is downloading or was just downloaded', () => {
+    expect(names({ words: '', offers: [] })).toEqual([])
+    expect(names({ words: '', offers: [], here: [{ ...have, onDisk: false, downloading: true }] })).toEqual(['Qwen3-4B'])
+    expect(names({ words: '', offers: [], started: { [have.key]: ['Lemonade'] } })).toEqual(['Qwen3-4B'])
+  })
+
+  it('shows a model once while it downloads', () => {
+    const found = offers.find((f) => f.catalog)!
+    expect(names({ here: [{ ...have, key: foundKey(found)!, name: found.name, onDisk: false, downloading: true }] }).filter((n) => n === found.name)).toHaveLength(1)
   })
 })

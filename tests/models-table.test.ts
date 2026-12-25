@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { localPlan } from '../src/shared/local-plan'
 import type { Hardware } from '../src/shared/types'
-import { byProvider, cardOrder, offerRows, priceCell, sameModel, type Row } from '../src/renderer/src/pages/models/table'
+import { byProvider, rowOrder, offerRows, priceCell, sameModel, type Row } from '../src/renderer/src/pages/models/table'
 
 const row = (id: string, provider: string, over: Partial<Row> = {}): Row =>
   ({ key: `${provider}:${id}`, id, name: id, kind: 'cloud', caps: ['tools'], ctx: 128_000, price: { input: 1, output: 2 }, free: false, provider: { name: provider, enabled: true }, ...over }) as Row
@@ -9,7 +9,7 @@ const row = (id: string, provider: string, over: Partial<Row> = {}): Row =>
 describe('the All models page', () => {
   it('puts the models in use first, then sorts names with numbers in order and the same model by provider', () => {
     const rows = [row('qwen3-30b', 'B', { source: 'B' }), row('qwen3-4b', 'Z', { source: 'Z' }), row('qwen3-4b', 'A', { source: 'A' }), row('zephyr', 'A')]
-    expect(cardOrder(rows, (r) => (r.id === 'zephyr' ? 0 : 1)).map((r) => r.key)).toEqual(['A:zephyr', 'A:qwen3-4b', 'Z:qwen3-4b', 'B:qwen3-30b'])
+    expect(rowOrder(rows, (r) => (r.id === 'zephyr' ? 0 : 1)).map((r) => r.key)).toEqual(['A:zephyr', 'A:qwen3-4b', 'Z:qwen3-4b', 'B:qwen3-30b'])
   })
 
   it('groups cloud models by provider and leaves out the ones on this device', () => {

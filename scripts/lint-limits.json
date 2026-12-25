@@ -72,7 +72,6 @@
     "src/renderer/src/pages/design/Sample.tsx": 1,
     "src/renderer/src/pages/Mcp.tsx": 1,
     "src/renderer/src/pages/Memories.tsx": 1,
-    "src/renderer/src/pages/models/AddProvider.tsx": 1,
     "src/renderer/src/pages/models/extras.tsx": 1,
     "src/renderer/src/pages/models/inspector.tsx": 1,
     "src/renderer/src/pages/WebSearchSettings.tsx": 1
@@ -83,7 +82,7 @@
     "src/main/boards/boards.ts": 1387,
     "src/main/agent/tools.ts": 1315,
     "src/renderer/src/pages/models/LocalModelInspector.tsx": 1299,
-    "src/main/providers/providers.ts": 1086
+    "src/main/providers/providers.ts": 1083
   },
   "tests/no-fixed-sleep": {
     "tests/tiers.test.ts": 6,
