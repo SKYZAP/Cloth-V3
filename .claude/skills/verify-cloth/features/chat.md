@@ -13,10 +13,15 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 - `persist` the chat is stored on the PC.
 - `slash` typing `/` opens commands and skills.
 - `composer-menus` Mode (Chat, Plan, Build) and Permissions (Manual, Auto, Private chat) menus open.
+- `approvals-off` a Build with `Stop for approvals` off, in the strip, runs to Done without asking and leaves its files uncommitted;
+  the side panel's Plan tab › Decisions (desktop) lists only the records that name this spec.
 - `current-step` (desktop) while a task list runs, the strip names only the current task, with its place in front (`2/3`); `Show the steps` lists them all.
 - `plan-ready` (desktop) a plan shows on the message box; View Plan opens it in a window; it folds into the strip; Approve and start switches to Chat.
+- `plans` (desktop) the side panel's Plan tab lists plans, builds, OpenSpec changes and specs by name, with this chat's work on a card at the top;
+  each opens inside the panel with a back button, never in a pop-up.
 - `top-bar` (desktop) the header has `Open sidebar` / `Close sidebar` at the far right, and `Chat actions` left of it holds Rename, Move to project, Show overview, Fullscreen and Archive;
   `+` in the message box (`Add files, folders and more`) lists Files and images, Folder, Skills and commands, Agents.
+- `overview` (desktop) Show overview lists the files a chat changed, what it made, its checks and its sources, and nothing else.
 - `pin` (desktop) a chat's menu has Pin; a pinned chat shows under Pinned at the top of the list; Unpin puts it back.
 - `panel-files|terminal|git|agents|documents` side panel tabs (desktop). The sidebar terminal is the only terminal.
 - `list-new-chat` (desktop) + beside the Chats title starts a chat; chat rows are 36 px tall.
@@ -43,6 +48,8 @@ Preconditions:
 - **Persist.** `chat.list` returns at least one chat.
 - **Slash.** Fill `/`; a menu with skills/commands appears; clear and Escape.
 - **Menus.** `Mode:` and `Permissions:` buttons (match by aria-label prefix) open menus with Chat/Plan/Build and Manual/Auto/Private chat.
+- **Approvals off.** On a temp git repo pick Build, turn the `Stop for approvals` switch on the strip off and send `Make order-search`:
+  the mock LLM writes the spec, builds and reviews. The workflow reaches `done` and `git log` has only the first commit.
 - **Current step.** In an Auto chat send `Make a to-do list, then wait: A; B; C`: the mock LLM writes the list with B in progress and waits 6 s.
   `section[aria-label=Progress]` has B and neither A nor C until `Show the steps` is tapped.
 - **Plan.** In a Plan chat send anything: the mock LLM calls `present_plan`. `section[aria-label="Plan ready"]` shows on the message box; `View Plan` opens a dialog, Escape closes it;
@@ -53,6 +60,8 @@ Preconditions:
 - **Folder and branch.** A chat on a temp folder has a `Folder:` button only. After `git init` and a commit, `Branch: main` shows; type a new name in its menu and press Enter. The folder menu has `Run commands in`.
 - **Top bar.** `Chat actions` opens a menu with those items; `Open sidebar` (or `Close sidebar`) exists; `Add files, folders and more`
   opens the + menu. Don't tap `Files and images`: it opens a native dialog the harness can't close.
+- **Overview.** In an Auto chat on a temp git repo whose `package.json` has a `test` script that prints `Tests  3 passed (3)`, send `Run this command: npm test`,
+  then `Chat actions` › `Show overview`. `[role=region][aria-label="Chat overview"]` has `Changes` (with `Review 1 file`) and `Checks` (`3 passed`), and no other section.
 - **Pin.** Fire `contextmenu` on the open chat's row (`[aria-current=page][data-chat-row]`), choose `Pin`; it shows in
   `section[aria-label=Pinned]` and `chat.list` has `pinnedAt`; do the same on the pinned row and choose `Unpin`.
 - **Side panel.** `Open sidebar` in the top bar, then Files, Terminal, Changes, Agents and Plan each become the selected tab in
@@ -60,6 +69,9 @@ Preconditions:
 - **Approval.** In a Manual chat on a temp folder send `Run this command: mkdir made && npm install ./cloth-nowhere && git push`
   (the mock LLM calls the shell with it). The card says `that does 2 things`; the safe part makes `made` only. Send another and tap `Deny`: the
   `Denied.` row appears and nothing ran.
+- **Plans.** In a chat on a temp folder with `docs/specs/*`, `docs/adr`, `GLOSSARY.md` and `openspec/`, open the Plan tab. Rows are `[data-item="<kind>:<id>"]`
+  (`plan:`, `build:`, `change:`, `spec:`); the chat's own running Build is `build:` with no id. Open one, a ticket, then each row under `Documents`;
+  `All plans` goes back. OpenSpec rows come last: its CLI takes a second or two.
 - **Failed model.** Send `Fail with 401: mock key refused`; the mock answers with that status.
 - **Done gate.** Make a temp git repo with an ast-grep `no-console` warning rule, commit, add a `console.log`.
   Create a chat on it (`chat.create`), set `workflow` to Build with `base`, open it with Quick jump, send `Build it`.

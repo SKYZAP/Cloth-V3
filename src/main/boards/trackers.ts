@@ -291,8 +291,8 @@ export function defaultStateMap(states: TrackerState[]): Record<string, string |
   return {
     new: pick(byName(/backlog/i), inGroup('backlog'), inGroup('unstarted')),
     req: pick(byName(/^(todo|to do)$/i), inGroup('unstarted'), inGroup('backlog')),
-    rev: pick(byName(/spec|refine|requirement/i), byName(/^(todo|to do)$/i), inGroup('unstarted')),
     build: pick(byName(/progress|doing|develop|build/i, ['started']), started[0]),
+    rev: pick(byName(/progress|doing|develop|build/i, ['started']), started[0]),
     pr: pick(byName(/review|\bpr\b|\bqa\b/i, ['started']), started[started.length - 1]),
     merged: pick(byName(/done|closed|complete/i, ['completed']), inGroup('completed'))
   }

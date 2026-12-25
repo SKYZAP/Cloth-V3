@@ -51,7 +51,7 @@ Each feature file: an H1 and one paragraph, then exactly `Sub-features`, `How to
 - [Automations](./automations.md) — empty state, new automation, describe one.
 - [Boards](./boards.md) — setup wizard, or the board view with tickets and filters.
 - [Swatches](./swatches.md) — tabs, examples, ask a chat.
-- [Extensions](./extensions.md) — MCP servers, connect an app, paste config, tools, activity.
+- [Extensions](./extensions.md) — what is connected, use Cloth in other apps, permissions, your own tools, activity.
 - [Dashboard](./dashboard.md) — ranges, usage, count tiles, continue setup.
 - [Settings](./settings.md) — sections, find, a persisted switch, phone pairing, MCP port; phone drill-in layout.
 - [Phone app and pairing](./phone.md) — pairing, live sync, phone layouts by screen size.

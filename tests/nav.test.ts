@@ -19,7 +19,7 @@ const { PAGE_LOADERS, isPage } = await loadMod<Preload>('../src/renderer/src/lib
 
 describe('where pages live', () => {
   it('every page a user could have saved still opens, belongs to one sidebar entry, and can be found by name', () => {
-    const saved = ['dashboard', 'chat', 'boards', 'knowledge', 'memories', 'skills', 'agents', 'tools', 'workflows', 'providers', 'run', 'arena', 'evals', 'mcp', 'design', 'settings', 'swatches']
+    const saved = ['dashboard', 'chat', 'boards', 'knowledge', 'memories', 'skills', 'agents', 'workflows', 'providers', 'run', 'arena', 'evals', 'mcp', 'design', 'settings', 'swatches']
     expect(Object.keys(PAGE_LOADERS).sort()).toEqual([...saved].sort())
     for (const page of saved) {
       expect(isPage(page), page).toBe(true)
@@ -41,6 +41,10 @@ describe('the page opened at start', () => {
     vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'cloth.page' ? saved : null), setItem: () => undefined, removeItem: () => undefined })
     return (await loadMod<{ useApp: { getState(): { page: string } } }>('../src/renderer/src/lib/store')).useApp.getState().page
   }
+  it('opens Extensions for someone who was last on the old Tools page', async () => {
+    expect(await startWith('tools')).toBe('mcp')
+  })
+
   beforeAll(() => vi.stubGlobal('window', { cloth: { platform: 'darwin', onEvent: () => () => undefined }, addEventListener: () => undefined }))
   afterAll(() => vi.unstubAllGlobals())
 

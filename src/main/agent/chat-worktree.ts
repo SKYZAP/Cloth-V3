@@ -84,7 +84,7 @@ export class ChatWorktrees {
     if (pending.code !== 0) throw new Error('The folder isn’t in a git repository, so it can’t have a worktree. Work in the folder.')
     const waiting = pending.stdout.split('\n').filter((l) => l.trim()).length
     if (!waiting) throw new Error('The branch has no changes waiting, so there’s nothing to keep apart from. Work in the folder.')
-    const t = await createWorkerTree(folder, this.dir, { slug: 'chat', label: cur.title || 'chat', id: Date.now().toString(36), commitDocs: false })
+    const t = await createWorkerTree(folder, this.dir, { slug: 'chat', label: cur.title || 'chat', id: Date.now().toString(36) })
     if (!t) throw new Error('The folder isn’t in a git repository on a branch, so it can’t have a worktree. Work in the folder.')
     const now = this.chat.get(id)
     if (now.worktree || now.workspace !== folder) {

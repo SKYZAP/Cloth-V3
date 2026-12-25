@@ -2,7 +2,8 @@ import { useCallback, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowsClockwise, CaretRight, ChatCircleDots, Check, CheckCircle, FlowArrow, GitDiff, Kanban, Trash, WarningCircle, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
-import type { BoardOverview, BoardTicket } from '@shared/boards'
+import { boardColumn, type BoardOverview, type BoardTicket } from '@shared/boards'
+import { ticketSub } from '@/pages/boards/ticketText'
 import type { Workflow, WorkflowOverview, WorkflowRunSummary } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { useChatRuntime } from '@/lib/chatRuntime'
@@ -229,7 +230,7 @@ function Queue({ onDone }: { onDone(): void }) {
     }
 
     for (const t of boards?.tickets ?? []) {
-      const needsAttention = t.pipeline?.status === 'needsYou' || t.pipeline?.status === 'error' || t.stage === 'pr' || t.stage === 'rev'
+      const needsAttention = boardColumn(t) === 'you' || (!!t.linkedPr && t.stage === 'pr')
       if (!needsAttention) continue
       const pr = t.pipeline?.pr ?? t.linkedPr
       out.push({
@@ -237,7 +238,7 @@ function Queue({ onDone }: { onDone(): void }) {
         kind: 'ticket',
         group: 'review',
         title: `${t.key} · ${t.title}`,
-        subtitle: t.pipeline?.status === 'error' ? t.pipeline?.note || 'Pipeline error — inspect details' : pr ? `PR #${pr.number}` : 'Ticket awaiting review',
+        subtitle: t.pipeline?.status === 'error' ? t.pipeline?.note || 'Stopped' : pr ? `PR #${pr.number}` : ticketSub(t),
         createdAt: Date.now(),
         ticket: t
       })

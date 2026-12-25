@@ -92,6 +92,7 @@ export interface PanelState extends PanelStack {
   picker?: boolean
 }
 
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
 const VALID_TABS = new Set<PanelTab>(['overview', 'git', 'swatches', 'spec', 'files', 'agents', 'setup', 'terminal'])
 
 function normalizeTabs(raw: unknown): PanelTab[] {
@@ -530,7 +531,7 @@ export const SidePanel = memo(function SidePanel({
   onInsert,
   onPickFolder,
   gitChanges = 0,
-  running = false,
+  branch = null,
   onUnpinOverview
 }: {
   session: ChatSession
@@ -542,7 +543,7 @@ export const SidePanel = memo(function SidePanel({
   onInsert(path: string): void
   onPickFolder(): void
   gitChanges?: number
-  running?: boolean
+  branch?: string | null
   onUnpinOverview?(): void
 }) {
   const openTabs = useMemo(() => normalizeTabs(state.tabs), [state.tabs])
@@ -633,6 +634,7 @@ export const SidePanel = memo(function SidePanel({
             return (
               <div
                 key={t.id}
+                ref={on ? bringIntoView : undefined}
                 className={clsx(
                   'group/tab relative flex h-7 shrink-0 items-center rounded-md transition-colors',
                   on ? 'bg-tint/[0.1] text-fg' : 'text-dim hover:bg-tint/[0.04] hover:text-fg'
@@ -725,7 +727,7 @@ export const SidePanel = memo(function SidePanel({
               session,
               messages,
               gitChanges,
-              running,
+              branch,
               pinned: true,
               onPinToggle: () => onUnpinOverview?.(),
               onOpenTab: pick
@@ -744,7 +746,7 @@ export const SidePanel = memo(function SidePanel({
         )}
         {seen.has('spec') && (
           <div className="absolute inset-0" style={hiddenStyle('spec')}>
-            {renderPanel('spec', { session, messages, visible: visible('spec') })}
+            {renderPanel('spec', { session, messages, visible: visible('spec') }, session.id)}
           </div>
         )}
         {seen.has('files') && (

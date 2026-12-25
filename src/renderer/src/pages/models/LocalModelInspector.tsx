@@ -31,7 +31,7 @@ export const LEMONADE_PROVIDER = 'run-lemonade'
 
 type LemBackend = '' | 'vulkan' | 'rocm' | 'metal' | 'cpu'
 
-function lemonadeBackends(): { value: LemBackend; label: string }[] {
+export function lemonadeBackends(): { value: LemBackend; label: string }[] {
   const pc = isMobile ? null : window.cloth.platform
   const list: { value: LemBackend; label: string }[] = [{ value: '', label: 'Default' }]
   if (pc !== 'darwin') list.push({ value: 'vulkan', label: 'Vulkan' }, { value: 'rocm', label: 'ROCm' })
@@ -311,7 +311,7 @@ function LemonadeModelPanel({ model }: { model: LemonadeModel }) {
 
   const remove = async () => {
     if (
-      !(await confirmAction(`Its ${mem.weightsGB ? `${mem.weightsGB.toFixed(1)} GB of ` : ''}files are deleted from disk. You can download it again from Add model.`, {
+      !(await confirmAction(`Its ${mem.weightsGB ? `${mem.weightsGB.toFixed(1)} GB of ` : ''}files are deleted from disk. You can download it again from Local.`, {
         title: `Delete ${model.id}?`,
         confirmLabel: 'Delete',
         danger: true
@@ -1021,7 +1021,7 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
               </Button>
             )
           ) : !runner.serverPath ? (
-            <Button size="sm" variant="primary" onClick={() => openDialog('engine')}>
+            <Button size="sm" variant="primary" onClick={() => openDialog('configure', { tab: 'llama' })}>
               Set up PrismML runtime
             </Button>
           ) : isLive ? (
@@ -1083,7 +1083,7 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
                 ? `Setting it up downloads the ${imageKit.textEncoder.file.replace(/\.gguf$/i, '')} text encoder and VAE, then moves it into Lemonade.`
                 : 'Cloth doesn’t know which text encoder and VAE it needs yet.'}
             </p>
-            {imageKit && !lemonadeUp && <p className="mt-1 text-caption text-warn">Turn on Lemonade first, at the top of this page.</p>}
+            {imageKit && !lemonadeUp && <p className="mt-1 text-caption text-warn">Turn on Lemonade first, under Configure.</p>}
           </div>
           {imageKit && (
             <Button size="sm" variant="primary" className="w-fit" icon={<DownloadSimple size={13} />} loading={movingImage} disabled={!lemonadeUp || movingImage} onClick={() => void setUpImage()}>

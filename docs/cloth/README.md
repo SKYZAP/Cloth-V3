@@ -57,7 +57,7 @@ Start with **architecture**: every other spec builds on it.
 | Spec | Covers |
 |---|---|
 | [automations](automations/README.md) | Scheduled, watched and manual agent runs, reporting, the graph engine |
-| [boards](boards/README.md) | Plane, Jira and Cloth boards; the planner, reviewer and implementer pipeline; PRs and check fixes |
+| [boards](boards/README.md) | Plane, Jira and Cloth boards; tickets that go through Spec → Ship; PRs and check fixes |
 | [swatches](swatches/README.md) | Published pages and mockups, the sandboxed share server, chat themes |
 | [design-systems](design-systems/README.md) | Token generation, output files, AI generation, use in projects and mockups |
 | [app-export](app-export/README.md) | Exporting an automation as a standalone Windows app (Flow Runner) |

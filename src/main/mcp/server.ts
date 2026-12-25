@@ -3,7 +3,7 @@ import type { UsageService } from '../core/usage'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { serveMcp } from './http'
-import { ConnectedApps, mayUse } from './keys'
+import { ConnectedApps, mayUse, needOf } from './keys'
 import { z } from 'zod'
 import type { Agent, AgentInput, AgentSnapshot, AgentVersion, AppAccess, McpApp, McpCallLog, McpKey, McpStatus } from '@shared/types'
 import { createServer as createNetServer } from 'node:net'
@@ -123,7 +123,7 @@ export class McpHost {
       url: `http://127.0.0.1:${s.mcpPort}/mcp`,
       port: s.mcpPort,
       error: this.error,
-      tools: shownInOrder(this.activeTools()),
+      tools: shownInOrder(this.activeTools()).map((t) => ({ ...t, needs: needOf(t.name) })),
       recent: this.recent,
       suggestedPort: this.error ? this.suggestedPort : null,
       apps: this.apps.all(),

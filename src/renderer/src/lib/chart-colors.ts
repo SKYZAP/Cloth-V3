@@ -21,7 +21,7 @@ export const SOURCE: Record<UsageSource, { label: string; color: string }> = {
   knowledge: { label: 'Knowledge', color: SERIES[3] },
   mcp: { label: 'MCP clients', color: SERIES[4] },
   builder: { label: 'Automation builder', color: SERIES[5] },
-  tools: { label: 'Tools page', color: SERIES[6] },
+  tools: { label: 'Extensions', color: SERIES[6] },
   other: { label: 'Other', color: OTHER }
 }
 

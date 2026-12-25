@@ -1,8 +1,7 @@
 # Run local models
 
 Cloth downloads llama.cpp builds and GGUF models, starts `llama-server` processes ("runners"), and makes each
-running model available to chats as a free, local provider. In the UI, local models are in **Models › On this Mac**
-(On this computer off macOS), with Lemonade Server's models; see [models-and-providers](../models-and-providers/README.md#the-models-section).
+running model available to chats as a free, local provider. In the UI, local models are in **Models › Local**, with Lemonade Server's models; see [models-and-providers](../models-and-providers/README.md#the-models-section).
 
 ## Code map
 
@@ -16,12 +15,14 @@ running model available to chats as a free, local provider. In the UI, local mod
 | `src/main/run/download.ts`, `zip.ts`, `untar.ts` | Resumable downloads, archive extraction |
 | `src/renderer/src/pages/models/local.ts` | `useLocal`: runners, their status and downloads, engines and hardware, one copy for the Models section, kept current by `runs` events |
 | `src/shared/local-plan.ts`, `src/main/run/prepare.ts` | Which models fit this computer's memory, best first; getting one ready to answer |
-| `src/renderer/src/pages/models/LocalModels.tsx`, `localRows.ts`, `LocalDetails.tsx` | On this Mac: memory, the list, suggestions and the chosen model |
-| `src/renderer/src/pages/models/LocalModelInspector.tsx`, `LogDock.tsx` | Advanced options and the server log |
+| `src/renderer/src/pages/models/LocalModels.tsx`, `localRows.ts`, `MemoryBand.tsx`, `room.ts` | Local: the cards, the memory bar, and which models to unload to make room |
+| `src/renderer/src/pages/models/LoadPanel.tsx`, `useDraft.ts` | A model's load options, and the memory they need |
+| `src/renderer/src/pages/models/find.ts`, `useHubSearch.ts`, `GetPanel.tsx` | One search over Lemonade and Hugging Face, and choosing a version to download |
+| `src/renderer/src/pages/models/LocalModelInspector.tsx`, `LogDock.tsx` | All options and the server log |
 | `src/renderer/src/pages/models/localActions.ts` | Load, unload, download, and installing Lemonade after its size is agreed |
-| `src/renderer/src/pages/models/EngineDialog.tsx` | The llama.cpp engine dialog |
+| `src/renderer/src/pages/models/ConfigureModal.tsx`, `LlamaPane.tsx` | Configure: Lemonade, llama.cpp and the log |
 | `src/renderer/src/pages/models/engineUpdates.tsx` | The weekly update check, its notification, `updateEngine()` and the progress toast |
-| `src/renderer/src/pages/run/AddModel.tsx` | Run a model on this computer: Suggested, Lemonade catalog, Hugging Face, or a file |
+| `src/renderer/src/pages/run/AddModel.tsx` | Add a model file; on the phone also Suggested, Lemonade catalog and Hugging Face |
 | `src/renderer/src/pages/run/Engine.tsx`, `shared.tsx` | Shared pieces: engine status and labels, progress bars, devices |
 
 ## Concepts
@@ -91,16 +92,25 @@ with no GPU.
 
 ## In the Models section
 
-- **On this Mac** (On this computer off macOS): free memory and what uses it; Lemonade Server's state with Turn on or
-  Install; **Ready to use**, chat models first; models Cloth can't chat with, folded away; and **Fits this Mac**, up to
-  three models to download. `localPlan` leaves out every model that needs more memory than there is.
-- **A model's details:** one Load or Unload button, Chat with it, Make default, the agent check, the memory it needs
-  and **How much it can remember** (Short, Normal, Long). **Advanced options** has every llama-server and Lemonade
-  setting; **Server log** opens the log under the list.
+- **Memory** runs across the top of Local: what is free, what each loaded model and other apps use, and, striped, what
+  the chosen model would take. On a separate graphics card it counts that card. **Configure** is beside it.
+- **Search models** looks in Lemonade's catalogue and Hugging Face at once (`joinFound`). A model on both is one card
+  with both source tags: joined by its repository, else by name. Without a search the cards are **Installed** and
+  **Fits this device** (`localPlan`, which leaves out what needs more memory than there is).
+- **A card opens the load options:** memory, **Context length**, picture size and steps for image models, **Load when
+  Cloth starts** (`startModels`, loaded by `loadStartModels`), **Show in chats** (`hiddenModels` for Lemonade's models,
+  `useInChats` for runners), **Fine-tuning** (where it runs, KV cache, temperature, extra arguments, and **All
+  options** with every setting), the agent check, Test it and Delete. **Load** first unloads other models, largest
+  first, when that makes enough room, and says which (`makeRoom`).
+- **A card to download** opens its versions with sizes; the best fit is chosen and one that is too big can't be
+  downloaded.
+- **Add a file** adds a GGUF that is already on this device.
+- **Configure** has three tabs. **Lemonade:** on or off, version and update, start with Cloth, port, models loaded at
+  once. **llama.cpp:** below. **Log:** the running server's output.
 - **Downloads** start only from a button or a question that shows the size. That includes Lemonade Server itself
   (`lemonade.installInfo`).
-- **llama.cpp engine** (`EngineDialog.tsx`): an update banner, PrismML or Official, the build (Vulkan, ROCm, CUDA,
-  CPU, or Metal on a Mac) with a hint for this computer's GPU, the **versions** of that build (the latest release with
+- **llama.cpp** (`LlamaPane.tsx`): an update banner, PrismML or Official, what it runs on (Vulkan, ROCm, CUDA,
+  CPU, or Metal on a Mac) with the recommended one marked, the **versions** of that build (the latest release with
   Install; installed ones with Use or In use, and Remove), Check now, **Check for new builds every week**, and **Use
   your own llama-server**. Use and your own server move every model that ran on one of Cloth's builds to it and
   restart the running ones; Bonsai stays on a PrismML build.
@@ -108,7 +118,7 @@ with no GPU.
   last check is a week old. A newer release of the build in use is posted once to the notification log (the bell
   shows an unread count) with **Update now**, **See versions** and **Later**. Updating shows a progress toast; when
   it's done, models that were running on the old build restart on the new one.
-- **Memory and model servers** (Manage; `runs.usage`): CPU load since the last call, physical memory in use (using `vm_stat` app + wired + compressed pages on macOS), and the GPU memory Cloth's running models take — parsed from `llama-server`'s memory logs when available, with a shared KV-quant-aware fallback estimator (`@shared/run-memory`).
+- **Memory and model servers** (`runs.usage`): CPU load since the last call, physical memory in use (using `vm_stat` app + wired + compressed pages on macOS), and the GPU memory Cloth's running models take — parsed from `llama-server`'s memory logs when available, with a shared KV-quant-aware fallback estimator (`@shared/run-memory`).
 - Older versions can't be installed: Install always fetches the newest release.
 
 ## Hardware

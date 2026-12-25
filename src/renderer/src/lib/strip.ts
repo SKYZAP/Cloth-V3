@@ -45,6 +45,7 @@ export interface StripInput {
   toReview: number
   container: { waiting: number } | null
   now: string
+  autonomous?: boolean
 }
 
 export const finishedOf = (end: { error?: string; failed?: boolean }, ms: number): Finished => ({ ms, ...(end.error ? { error: end.error } : {}), ...(end.failed ? { failed: true } : {}) })
@@ -88,7 +89,7 @@ function specSteps(input: StripInput, waiting: boolean): StripStep[] {
   const status = (i: number): StripStep['status'] => (at > i ? 'done' : at === i ? 'now' : 'next')
   const steps: StripStep[] = [
     { key: 'spec', text: workflow ? 'Spec' : 'Write the spec', status: at === 0 && waiting ? 'done' : status(0) },
-    { key: 'approve', text: APPROVE, status: at > 0 ? 'done' : at === 0 && waiting ? 'now' : 'next', you: true },
+    ...(input.autonomous && !waiting ? [] : [{ key: 'approve', text: APPROVE, status: at > 0 ? ('done' as const) : at === 0 && waiting ? ('now' as const) : ('next' as const), you: true }]),
     { key: 'build', text: 'Build', status: status(1) },
     { key: 'review', text: 'Review', status: status(2) }
   ]

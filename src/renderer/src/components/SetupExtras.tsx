@@ -563,7 +563,7 @@ function ImportStep({ done }: ExtraProps) {
       )}
       {sources && sources.some((s) => s.mcp.length) && (
         <Note tone="warn" icon={<Warning size={15} className="text-warn" />}>
-          <b className="font-semibold text-fg">Everything is ready to use straight away.</b> MCP servers start right after import and every chat can use them. Each of their tools asks before it runs until you change that on the MCP page.
+          <b className="font-semibold text-fg">Everything is ready to use straight away.</b> MCP servers start right after import and every chat can use them. Each of their tools asks before it runs until you change that in Extensions.
         </Note>
       )}
     </Pane>

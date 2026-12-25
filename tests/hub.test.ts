@@ -161,7 +161,7 @@ describe('hub tools in chat', () => {
     faux.setResponses([fauxAssistantMessage([fauxToolCall('tool_create', { name: 'reverse_text', description: 'Reverse', kind: 'prompt', config: { prompt: 'x' } }, { id: 'd' })], { stopReason: 'toolUse' }), fauxAssistantMessage('ok')])
     await env.services.chat.send(env.session.id, 'Make it')
     const t = (await finish(env)).find((x) => x.id === 'd')
-    expect(t?.result).toContain('It is switched off: the user can turn it on on the Tools page.')
+    expect(t?.result).toContain('It is switched off: the user can turn it on on the Extensions page.')
   })
 })
 

@@ -1,13 +1,11 @@
-import { remember } from '@/lib/prefs'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { CaretDown, CaretUp, Check, Copy } from '@phosphor-icons/react'
+import { Check, Copy } from '@phosphor-icons/react'
 import { api, useEvent } from '@/lib/api'
 import { Button, Switch } from '@/components/ui'
 import { useLemonade } from './lemonade'
 
 const MAX_LINES = 2000
-const HIDDEN_KEY = 'cloth.localLog.hidden'
 const WARN = /\bwarn(?:ing)?\b/i
 const ERROR = /\b(?:error|failed|fatal|exception)\b/i
 
@@ -31,20 +29,11 @@ function useRunnerLog(id: string | null): string[] {
   return lines
 }
 
-function readHidden(): boolean {
-  try {
-    return localStorage.getItem(HIDDEN_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
 export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner: { id: string; name: string } | null; prefer: Source; lemonade: boolean; lemonadeExternal?: boolean }) {
   const runnerLines = useRunnerLog(runner?.id ?? null)
   const lemonadeLines = useLemonade((s) => s.logs)
   const sources = useMemo(() => [...(lemonade ? (['lemonade'] as const) : []), ...(runner ? (['runner'] as const) : [])], [runner, lemonade])
   const [source, setSource] = useState<Source>(prefer)
-  const [hidden, setHidden] = useState(readHidden)
   const [filter, setFilter] = useState('')
   const [follow, setFollow] = useState(true)
   const [copied, setCopied] = useState(false)
@@ -76,13 +65,7 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
 
   useLayoutEffect(() => {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight
-  }, [lines, follow, hidden])
-
-  const toggleHidden = () => {
-    const next = !hidden
-    setHidden(next)
-    remember(HIDDEN_KEY, next ? '1' : '0')
-  }
+  }, [lines, follow])
 
   const copy = () => {
     void navigator.clipboard.writeText(lines.join('\n'))
@@ -93,8 +76,8 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
   const label = (s: Source) => (s === 'runner' ? `${runner?.name ?? 'Model'} (PrismML)` : 'Lemonade Server')
 
   return (
-    <section aria-label="Logs" className={clsx('flex min-w-0 shrink-0 flex-col overflow-hidden rounded-[12px] border border-line bg-panel', hidden ? '' : 'h-[300px] min-[1100px]:h-[220px]')}>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-2 pr-1.5" style={hidden ? { borderBottom: 0 } : undefined}>
+    <section aria-label="Logs" className="flex h-[min(460px,52vh)] min-w-0 shrink-0 flex-col overflow-hidden rounded-[12px] border border-line bg-panel">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-2 pr-1.5">
         <div className="flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Log source">
           {sources.length === 0 && <span className="px-2 text-caption text-dim">Log</span>}
           {sources.map((s) => (
@@ -104,10 +87,7 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
               role="tab"
               aria-selected={shown === s}
               aria-controls="local-log"
-              onClick={() => {
-                setSource(s)
-                if (hidden) toggleHidden()
-              }}
+              onClick={() => setSource(s)}
               className={clsx(
                 'inline-flex h-7 max-w-[220px] items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
                 shown === s ? 'bg-elev-2 text-fg' : 'text-muted hover:text-fg'
@@ -125,72 +105,63 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
           ))}
         </div>
         <span className="flex-1" />
-        {!hidden && (
-          <>
-            <input
-              type="search"
-              aria-label="Filter log lines"
-              placeholder="Filter lines…"
-              autoComplete="off"
-              spellCheck={false}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              className="h-7 w-[170px] rounded-[7px] border border-line bg-card px-2 text-caption text-fg placeholder:text-dim focus:border-crimson-line focus:outline-none focus:ring-2 focus:ring-crimson-soft max-[700px]:hidden"
-            />
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-caption text-muted">
-              <Switch checked={follow} onChange={setFollow} ariaLabel="Follow new lines" />
-              <span aria-hidden="true">Follow</span>
-            </span>
-            <Button size="sm" variant="ghost" icon={copied ? <Check size={13} className="text-ok" /> : <Copy size={13} aria-hidden="true" />} disabled={!lines.length} onClick={copy}>
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-          </>
-        )}
-        <Button size="sm" variant="ghost" aria-expanded={!hidden} aria-controls="local-log" icon={hidden ? <CaretUp size={13} aria-hidden="true" /> : <CaretDown size={13} aria-hidden="true" />} onClick={toggleHidden}>
-          {hidden ? 'Show log' : 'Hide'}
+        <input
+          type="search"
+          aria-label="Filter log lines"
+          placeholder="Filter lines…"
+          autoComplete="off"
+          spellCheck={false}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-7 w-[170px] rounded-[7px] border border-line bg-card px-2 text-caption text-fg placeholder:text-dim focus:border-crimson-line focus:outline-none focus:ring-2 focus:ring-crimson-soft max-[700px]:hidden"
+        />
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-caption text-muted">
+          <Switch checked={follow} onChange={setFollow} ariaLabel="Follow new lines" />
+          <span aria-hidden="true">Follow</span>
+        </span>
+        <Button size="sm" variant="ghost" icon={copied ? <Check size={13} className="text-ok" /> : <Copy size={13} aria-hidden="true" />} disabled={!lines.length} onClick={copy}>
+          {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      {!hidden && (
-        <div
-          ref={box}
-          id="local-log"
-          role="log"
-          aria-label={shown ? `${label(shown)} log` : 'Log'}
-          tabIndex={0}
-          translate="no"
-          onScroll={(e) => {
-            const el = e.currentTarget
-            const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-            if (atEnd !== follow) setFollow(atEnd)
-          }}
-          className="selectable min-h-0 flex-1 overflow-auto overscroll-contain bg-card py-2 font-mono text-caption leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
-        >
-          {lines.map((line, i) => (
-            <div
-              key={i}
-              className={clsx(
-                'whitespace-pre-wrap break-all px-3.5 min-[1100px]:whitespace-pre min-[1100px]:break-normal',
-                ERROR.test(line) ? 'text-danger-hi' : WARN.test(line) ? 'text-warn' : 'text-muted'
-              )}
-            >
-              {line || ' '}
-            </div>
-          ))}
-          {!lines.length && (
-            <p className="px-3.5 font-sans text-caption text-dim">
-              {q
-                ? 'No lines match. Clear the filter to see everything.'
-                : !shown
-                  ? 'Select a model to see its log.'
-                  : shown === 'runner'
-                    ? 'Nothing yet. Its output shows here once it starts.'
-                    : lemonadeExternal
-                      ? 'Lemonade was started outside Cloth, so Cloth can’t read its output. Start it from Cloth to see its log here.'
-                      : 'Nothing yet. Lemonade’s output shows here once it starts.'}
-            </p>
-          )}
-        </div>
-      )}
+      <div
+        ref={box}
+        id="local-log"
+        role="log"
+        aria-label={shown ? `${label(shown)} log` : 'Log'}
+        tabIndex={0}
+        translate="no"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+          if (atEnd !== follow) setFollow(atEnd)
+        }}
+        className="selectable min-h-0 flex-1 overflow-auto overscroll-contain bg-card py-2 font-mono text-caption leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+      >
+        {lines.map((line, i) => (
+          <div
+            key={i}
+            className={clsx(
+              'whitespace-pre-wrap break-all px-3.5 min-[1100px]:whitespace-pre min-[1100px]:break-normal',
+              ERROR.test(line) ? 'text-danger-hi' : WARN.test(line) ? 'text-warn' : 'text-muted'
+            )}
+          >
+            {line || ' '}
+          </div>
+        ))}
+        {!lines.length && (
+          <p className="px-3.5 font-sans text-caption text-dim">
+            {q
+              ? 'No lines match. Clear the filter to see everything.'
+              : !shown
+                ? 'Select a model to see its log.'
+                : shown === 'runner'
+                  ? 'Nothing yet. Its output shows here once it starts.'
+                  : lemonadeExternal
+                    ? 'Lemonade was started outside Cloth, so Cloth can’t read its output. Start it from Cloth to see its log here.'
+                    : 'Nothing yet. Lemonade’s output shows here once it starts.'}
+          </p>
+        )}
+      </div>
     </section>
   )
 }

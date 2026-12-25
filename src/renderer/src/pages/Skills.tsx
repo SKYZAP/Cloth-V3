@@ -2,31 +2,33 @@ import { warned } from '@shared/failures'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, FileCode2, FolderOpen, Plus, RefreshCw, Save, Search, Sparkles, Layers, Store, Trash2, Upload, Wand2, X } from 'lucide-react'
 import clsx from 'clsx'
+import { PencilSimple, SquaresFour } from '@phosphor-icons/react'
+import { plural } from '@shared/text'
 import type { ModelRef, RegistryPreview, RegistrySkill, SharedSkills, Skill, SkillGroup, SkillRegistryStatus, SkillUpdateFile } from '@shared/types'
 import type { ExternalSkillInfo } from '@shared/api'
 import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
-import { bytes, compact, timeAgo } from '@/lib/format'
-import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Segmented, Spinner, Tabs, Textarea, confirmAction } from '@/components/ui'
+import { bytes, compact } from '@/lib/format'
+import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Segmented, Spinner, Switch, Tabs, Textarea, confirmAction } from '@/components/ui'
 import { Inspector, refocus } from '@/components/Inspector'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
 import { Markdown } from '@/components/Markdown'
 import { DiffView } from '@/components/DiffView'
 import { SkillOverview } from './skills/Overview'
-import { PackRow, SetRow, SkillCard, SkillRows } from './skills/Library'
-import { skillSections, type Shelf, type Usage } from './skills/shelves'
+import { FROM, GroupCard, iconOf, isOn, Shelf, SingleCard, Source, Tile } from './skills/Library'
+import { skillLibrary, type LibraryGroup, type LibrarySkill, type SkillFrom, type Usage } from './skills/shelves'
 import { ImportPackDialog, pickAgentPack } from './agents/PackDialogs'
 import { LibraryHeader } from '@/components/LibraryHeader'
 import { PageBody } from '@/components/Page'
 import { isMobile } from '@/lib/platform'
-import { TOOL_PACKS, packOn } from '@shared/tool-packs'
+import { TOOL_PACKS } from '@shared/tool-packs'
 import type { AgentPackPreview } from '@shared/agent-pack'
 
 type Tab = 'overview' | 'instructions' | 'files'
 
-type Filter = 'all' | 'used' | 'never'
+type Filter = 'all' | SkillFrom
 
 export function SkillsPage() {
   const [skills, setSkills] = useCachedState<Skill[]>('skills:list', [])
@@ -36,16 +38,16 @@ export function SkillsPage() {
   const [loaded, setLoaded] = useState(() => hasCache('skills:list'))
   const [openName, setOpenName] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
+  const [from, setFrom] = useState<Filter>('all')
   const [creating, setCreating] = useState<NewMode | null>(null)
   const [adding, setAdding] = useState<{ open: boolean; tab: AddTab }>({ open: false, tab: 'registry' })
-
-  const settings = useApp((s) => s.settings)
+  const [due, setDue] = useCachedState<string[]>('skills:due', [])
+  const [checking, setChecking] = useState(false)
   const [packs, setPacks] = useCachedState<{ id: string; skills: string[] }[]>('skills:packs', [])
   const [incoming, setIncoming] = useState<AgentPackPreview | null>(null)
 
   const load = async (open?: string) => {
-    const [list, inPacks, g, u, m] = await Promise.all([api.skills.list(), api.skills.packs().catch(warned('loading skill packs', [])), api.skills.groups().catch(warned('loading skill groups', [])), api.skills.usageAll().catch(warned('loading skill usage', {})), api.chat.sharedSkills().catch(warned('loading shared skills', null))])
+    const [list, inPacks, g, u, m] = await Promise.all([api.skills.list(), api.skills.packs().catch(warned('loading skill packs', [])), api.skills.groups().catch(warned('loading skill groups', [])), api.skills.usageAll().catch(warned('loading skill usage', {})), api.chat.sharedSkills().catch(warned('loading the skill switches', null))])
     setSkills(list)
     setPacks(inPacks)
     setGroups(g)
@@ -62,46 +64,52 @@ export function SkillsPage() {
     if (e.type === 'changed') void load()
   })
 
-  const q = query.trim().toLowerCase()
-  const shown = skills.filter((s) => (!q || `${s.name} ${s.description}`.toLowerCase().includes(q)) && (filter === 'all' || (filter === 'used') === !!used[s.name]?.total))
-  const sections = skillSections(shown, groups, used, packs)
-  const open = skills.find((s) => s.name === openName) ?? null
+  const titled = packs.map((p) => ({ ...p, title: TOOL_PACKS.find((t) => t.id === p.id)?.title ?? p.id }))
+  const every = skillLibrary(skills, groups, used, titled)
+  const shown = skillLibrary(skills, groups, used, titled, { query, from })
+  const items = [...every.groups.flatMap((g) => g.skills), ...every.singles]
+  const open = items.find((s) => s.skill.name === openName) ?? null
+  const downloaded = items.filter((s) => s.from === 'downloaded').map((s) => s.skill.name)
   const close = () => {
     const name = openName
     setOpenName(null)
     refocus(name ? `skill:${name}` : null)
   }
 
-  const togglePack = async (id: string, on: boolean) => {
-    await attempt(() => useApp.getState().updateSettings({ toolPacks: { ...useApp.getState().settings?.toolPacks, [id]: on } }))
-    void load()
-  }
   const setMode = async (names: string[], on: boolean) => {
     const next = await attempt(() => api.chat.setSharedSkills(names, on ? 'auto' : 'off'))
     if (next) setModes(next)
   }
-  const updateSet = async (shelf: Shelf) => {
-    const status = await Promise.all(shelf.skills.map((s) => api.skills.registryStatus(s.name).then((st) => (st.updateAvailable ? s.name : null), () => null)))
-    const due = status.filter((n): n is string => !!n)
-    if (!due.length) return useApp.getState().toast(`${shelf.title} is up to date`, 'ok')
-    if (!(await confirmAction(`skills.sh has newer versions of ${due.join(', ')}. Each skill’s folder is replaced; its evals.json is kept.`, { title: `Update ${due.length} skill${due.length === 1 ? '' : 's'}?`, confirmLabel: 'Update' }))) return
-    let done = 0
-    for (const name of due) if (await attempt(() => api.skills.registryUpdate(name))) done++
-    if (done) useApp.getState().toast(`Updated ${done} skill${done === 1 ? '' : 's'} in ${shelf.title}`, 'ok')
+  const checkUpdates = async () => {
+    setChecking(true)
+    const found = await Promise.all(downloaded.map((n) => api.skills.registryStatus(n).then((st) => (st.updateAvailable ? n : null), warned('checking a skill for updates', null))))
+    setChecking(false)
+    const newer = found.filter((n): n is string => !!n)
+    setDue(newer)
+    useApp.getState().toast(newer.length ? `${plural(newer.length, 'skill')} can be updated` : 'Your downloaded skills are up to date', newer.length ? 'info' : 'ok')
+  }
+  const updateSkills = async (names: string[], title: string) => {
+    if (!(await confirmAction(`skills.sh has a newer version of ${names.join(', ')}. Each skill’s folder is replaced; its evals.json is kept.`, { title: `Update ${title}?`, confirmLabel: 'Update' }))) return
+    const done: string[] = []
+    for (const name of names) if (await attempt(() => api.skills.registryUpdate(name))) done.push(name)
+    setDue(due.filter((n) => !done.includes(n)))
+    if (done.length) useApp.getState().toast(`Updated ${title}`, 'ok')
     void load()
   }
-  const removeSet = async (shelf: Shelf) => {
-    if (!(await confirmAction(`All ${shelf.skills.length} skills from ${shelf.repo} move to the skills-trash folder, where you can still recover them.`, { title: `Remove ${shelf.title}?`, confirmLabel: 'Move to trash', danger: true }))) return
-    for (const s of shelf.skills) await attempt(() => api.skills.remove(s.name))
+  const removeGroup = async (group: LibraryGroup) => {
+    const all = every.groups.find((g) => g.key === group.key)?.skills ?? group.skills
+    if (!(await confirmAction(`All ${all.length} skills from ${group.repo} move to the skills-trash folder, where you can still recover them.`, { title: `Remove ${group.title}?`, confirmLabel: 'Move to trash', danger: true }))) return
+    for (const s of all) await attempt(() => api.skills.remove(s.skill.name))
     void load()
   }
 
   const importPack = async () => {
     const preview = await pickAgentPack()
-    if (preview) setIncoming(preview)
+    if (!preview) return
+    setAdding((a) => ({ ...a, open: false }))
+    setIncoming(preview)
   }
-  const rows = { used, modes, onOpen: setOpenName, onMode: (names: string[], on: boolean) => void setMode(names, on) }
-  const filtering = !!q || filter !== 'all'
+  const card = { modes, due: new Set(due), onOpen: setOpenName, onMode: (names: string[], on: boolean) => void setMode(names, on), onUpdate: updateSkills }
 
   return (
     <div className="relative flex h-full flex-col bg-bg">
@@ -110,8 +118,8 @@ export function SkillsPage() {
         count={loaded ? skills.length : null}
         actions={
           <>
-            <Button size="sm" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
-              Write one
+            <Button size="sm" icon={<PencilSimple size={13} />} onClick={() => setCreating('ai')}>
+              Write a skill
             </Button>
             <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
               Add skills
@@ -120,101 +128,76 @@ export function SkillsPage() {
         }
       />
       <PageBody>
-        <div className="grid gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-ui text-muted">
-              Skills teach Cloth how to do a job your way. It picks the right one, or type <span className="font-mono text-fg">/</span>.
-            </p>
-            <div className="flex flex-wrap items-center gap-2 mobile:w-full">
-              {skills.length > 0 && (
-                <Segmented
-                  label="Filter skills"
-                  value={filter}
-                  onChange={setFilter}
-                  items={[
-                    { value: 'all', label: 'All' },
-                    { value: 'used', label: 'Used' },
-                    { value: 'never', label: 'Never used' }
-                  ]}
-                />
-              )}
-              <div className="relative w-[260px] mobile:w-full">
+        {skills.length > 0 && (
+          <div className="grid gap-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative w-[300px] mobile:w-full">
                 <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-                <Input className="w-full pl-7" type="search" aria-label="Search skills" placeholder="Search skills…" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <Input className="w-full pl-7" type="search" aria-label="Find a skill" placeholder="Find a skill" value={query} onChange={(e) => setQuery(e.target.value)} />
               </div>
+              <Segmented label="Where skills come from" value={from} onChange={setFrom} items={(['all', 'built', 'downloaded', 'yours'] as const).map((f) => ({ value: f, label: <FilterLabel from={f} count={every.counts[f]} /> }))} />
+              {downloaded.length > 0 && (
+                <Button size="sm" variant="ghost" className="ml-auto mobile:ml-0" icon={<RefreshCw size={12} />} loading={checking} onClick={() => void checkUpdates()}>
+                  Check for updates
+                </Button>
+              )}
             </div>
-          </div>
-
-          {sections.everyday.length > 0 && (
-            <SkillCard title="Everyday work">
-              <SkillRows skills={sections.everyday} {...rows} />
-            </SkillCard>
-          )}
-          {sections.mine.length > 0 && (
-            <SkillCard title="More skills">
-              <SkillRows skills={sections.mine} {...rows} />
-            </SkillCard>
-          )}
-          {(!filtering || sections.sets.length > 0 || sections.packs.some((p) => p.skills.length > 0)) && (
-            <SkillCard title="Packs">
-              {sections.packs
-                .filter((p) => !filtering || p.skills.length > 0)
-                .map((p) => (
-                  <PackRow
-                    key={p.id}
-                    title={TOOL_PACKS.find((t) => t.id === p.id)?.title ?? p.id}
-                    count={packs.find((x) => x.id === p.id)?.skills.length ?? 0}
-                    on={packOn(settings, p.id)}
-                    skills={p.skills}
-                    onToggle={(on) => void togglePack(p.id, on)}
-                    {...rows}
-                  />
+            {shown.groups.length > 0 && (
+              <Shelf title="Groups" wide>
+                {shown.groups.map((g) => (
+                  <GroupCard key={g.key} group={g} onRemove={(x) => void removeGroup(x)} {...card} />
                 ))}
-              {sections.sets.map((shelf) => (
-                <SetRow key={shelf.key} shelf={shelf} onUpdate={updateSet} onRemove={(s) => void removeSet(s)} {...rows} />
-              ))}
-              {!isMobile && !filtering && (
-                <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <div className="min-w-[200px] flex-1">
-                    <h3 className="text-ui font-medium">Your team’s packs</h3>
-                    <p className="text-caption text-dim">One file can hold an agent, its skills and its automation. Make one from an agent’s menu.</p>
-                  </div>
-                  <Button size="sm" icon={<Download size={13} />} onClick={() => void importPack()}>
-                    Import file
+              </Shelf>
+            )}
+            {shown.singles.length > 0 && (
+              <Shelf title="Single skills">
+                {shown.singles.map((s) => (
+                  <SingleCard key={s.skill.name} item={s} {...card} />
+                ))}
+              </Shelf>
+            )}
+            {!shown.groups.length && !shown.singles.length && (
+              <div className="flex flex-col items-center gap-3 py-14">
+                <p className="text-ui text-muted">{query.trim() ? 'No skill matches that.' : from === 'yours' ? 'You haven’t written a skill yet.' : 'You haven’t downloaded a skill yet.'}</p>
+                <Button
+                  onClick={() => {
+                    setQuery('')
+                    setFrom('all')
+                  }}
+                >
+                  Show every skill
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+        {loaded && !skills.length && (
+          <div className="rounded-[14px] border border-dashed border-line-strong">
+            <Empty
+              icon={<Sparkles size={20} />}
+              title="Add your first skill"
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button icon={<Store size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
+                    Browse skills.sh
+                  </Button>
+                  <Button icon={<FolderOpen size={13} />} onClick={() => setAdding({ open: true, tab: 'local' })}>
+                    Import existing
+                  </Button>
+                  <Button variant="primary" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
+                    Write one with AI
                   </Button>
                 </div>
-              )}
-            </SkillCard>
-          )}
-          {loaded && skills.length > 0 && !shown.length && <p className="py-10 text-center text-ui text-dim">No skills match{q ? ` “${query.trim()}”` : ''}.</p>}
-          {loaded && !skills.length && (
-            <div className="rounded-[14px] border border-dashed border-line-strong">
-              <Empty
-                icon={<Sparkles size={20} />}
-                title="Add your first skill"
-                action={
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button icon={<Store size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
-                      Browse skills.sh
-                    </Button>
-                    <Button icon={<FolderOpen size={13} />} onClick={() => setAdding({ open: true, tab: 'local' })}>
-                      Import existing
-                    </Button>
-                    <Button variant="primary" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
-                      Write one with AI
-                    </Button>
-                  </div>
-                }
-              >
-                Skills are folders with a SKILL.md. Cloth’s chats load one when a task calls for it, and other apps get them over MCP.
-              </Empty>
-            </div>
-          )}
-        </div>
+              }
+            >
+              A skill teaches Cloth to do a job your way.
+            </Empty>
+          </div>
+        )}
       </PageBody>
 
-      <Inspector open={!!open} label={open ? open.name : ''} onClose={close} width={1100}>
-        {open && <SkillView key={open.name} skill={open} onClose={close} onChanged={(name) => void load(name)} />}
+      <Inspector open={!!open} label={open?.title ?? ''} onClose={close} width={800}>
+        {open && <SkillView key={open.skill.name} item={open} on={isOn(modes, open)} onUse={(v) => void setMode([open.skill.name], v)} onClose={close} onChanged={(name) => void load(name)} />}
       </Inspector>
       <NewSkill open={!!creating} mode={creating ?? 'ai'} onClose={() => setCreating(null)} onCreated={(n) => void load(n)} />
       <AddSkills
@@ -223,6 +206,7 @@ export function SkillsPage() {
         onTab={(tab) => setAdding((a) => ({ ...a, tab }))}
         onClose={() => setAdding((a) => ({ ...a, open: false }))}
         onImported={() => void load()}
+        onPackFile={() => void importPack()}
       />
       {incoming && (
         <ImportPackDialog
@@ -235,6 +219,17 @@ export function SkillsPage() {
         />
       )}
     </div>
+  )
+}
+
+function FilterLabel({ from, count }: { from: Filter; count: number }) {
+  const { label, icon: Glyph, tone } = from === 'all' ? { label: 'All', icon: SquaresFour, tone: 'text-muted' } : FROM[from]
+  return (
+    <span className="flex items-center gap-1.5">
+      <Glyph size={14} className={clsx('mobile:hidden', tone)} aria-hidden="true" />
+      {label}
+      <span className="font-normal tabular-nums text-dim">{count}</span>
+    </span>
   )
 }
 
@@ -356,7 +351,7 @@ function NewSkill({ open, mode: initialMode, onClose, onCreated }: { open: boole
 
 type AddTab = 'registry' | 'local'
 
-function AddSkills({ open, tab, onTab, onClose, onImported }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; onImported(name?: string): void }) {
+function AddSkills({ open, tab, onTab, onClose, onImported, onPackFile }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; onImported(name?: string): void; onPackFile(): void }) {
   return (
     <Modal open={open} onClose={onClose} title="Add skills" width={900}>
       <Tabs
@@ -368,7 +363,7 @@ function AddSkills({ open, tab, onTab, onClose, onImported }: { open: boolean; t
           { value: 'local', label: <span className="flex items-center gap-1.5"><FolderOpen size={13} /> Local folders</span> }
         ]}
       />
-      {tab === 'registry' ? <RegistryBrowser onInstalled={onImported} /> : <LocalImport open={open} onImported={() => onImported()} />}
+      {tab === 'registry' ? <RegistryBrowser onInstalled={onImported} /> : <LocalImport open={open} onImported={() => onImported()} onPackFile={onPackFile} />}
     </Modal>
   )
 }
@@ -574,7 +569,7 @@ function RegistryBrowser({ onInstalled }: { onInstalled(name: string): void }) {
   )
 }
 
-function LocalImport({ open, onImported }: { open: boolean; onImported(): void }) {
+function LocalImport({ open, onImported, onPackFile }: { open: boolean; onImported(): void; onPackFile(): void }) {
   const [found, setFound] = useState<ExternalSkillInfo[] | null>(null)
   const [extra, setExtra] = useState<string[]>([])
   useEffect(() => {
@@ -599,6 +594,11 @@ function LocalImport({ open, onImported }: { open: boolean; onImported(): void }
     <div className="h-[min(520px,60vh)] overflow-y-auto">
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="text-caption text-dim">Skills found in ~/.claude/skills, ~/.agents/skills, ~/.codex/skills, ~/.cursor/skills and ~/.omp/skills.</div>
+        {!isMobile && (
+          <Button size="sm" className="ml-auto" icon={<Download size={13} />} onClick={onPackFile}>
+            Import a pack file…
+          </Button>
+        )}
         {!isMobile && (
           <Button
             size="sm"
@@ -653,7 +653,8 @@ function LocalImport({ open, onImported }: { open: boolean; onImported(): void }
   )
 }
 
-function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name?: string): void; onClose(): void }) {
+function SkillView({ item, on, onUse, onChanged, onClose }: { item: LibrarySkill; on: boolean; onUse(on: boolean): void; onChanged(name?: string): void; onClose(): void }) {
+  const { skill } = item
   const [tab, setTab] = useState<Tab>('overview')
   const [name, setName] = useState(skill.name)
   const [description, setDescription] = useState(skill.description)
@@ -721,25 +722,20 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
     <div className="flex h-full flex-col">
       <PageHeader
         title={
-          <span className="flex items-center gap-2">
-            <span className="font-mono">{skill.name}</span>
-          </span>
-        }
-        subtitle={
-          linked ? (
-            <span className="flex items-center gap-1">
-              <button onClick={() => void api.app.openExternal(linked.url)} className="flex items-center gap-1 text-dim hover:text-fg" title={linked.url}>
-                <Store size={11} /> {linked.id.split('/').slice(0, 2).join('/')} on skills.sh
-              </button>
-              {` · updated ${timeAgo(skill.updatedAt)}`}
+          <span className="flex items-center gap-3">
+            <Tile icon={iconOf(skill.name)} from={item.from} size={36} />
+            <span className="min-w-0">
+              <span className="block truncate">{item.title}</span>
+              <span className="block font-normal tracking-normal">
+                <Source from={item.from} repo={item.repo} />
+              </span>
             </span>
-          ) : (
-            `Updated ${timeAgo(skill.updatedAt)}`
-          )
+          </span>
         }
         actions={
           <>
-            <IconButton title="Open folder" onClick={() => void api.app.openPath(skill.dir)}>
+            {item.from !== 'built' && <Switch checked={on} onChange={onUse} ariaLabel={`Use ${skill.name} in chats`} />}
+            <IconButton title="Show the folder" aria-label="Show the folder" onClick={() => void api.app.openPath(skill.dir)}>
               <FolderOpen size={14} />
             </IconButton>
             {linked && (
@@ -751,16 +747,19 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
             <Button icon={<Upload size={13} />} onClick={() => setInstallOpen(true)}>
               Install to…
             </Button>
-            <IconButton
-              title="Delete (moves to skills-trash)"
-              onClick={async () => {
-                if (!(await confirmAction(`“${skill.name}” will be moved to the skills-trash folder, where you can still recover it.`, { title: 'Delete skill?', confirmLabel: 'Move to trash', danger: true }))) return
-                await attempt(() => api.skills.remove(skill.name))
-                onChanged()
-              }}
-            >
-              <Trash2 size={14} />
-            </IconButton>
+            {item.from !== 'built' && (
+              <IconButton
+                title="Delete this skill"
+                aria-label="Delete this skill"
+                onClick={async () => {
+                  if (!(await confirmAction(`“${skill.name}” will be moved to the skills-trash folder, where you can still recover it.`, { title: 'Delete skill?', confirmLabel: 'Move to trash', danger: true }))) return
+                  await attempt(() => api.skills.remove(skill.name))
+                  onChanged()
+                }}
+              >
+                <Trash2 size={14} />
+              </IconButton>
+            )}
             <Button variant="primary" icon={<Save size={13} />} disabled={!dirty} loading={saving} onClick={() => void save()}>
               Save
             </Button>

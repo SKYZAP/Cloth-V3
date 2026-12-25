@@ -57,13 +57,6 @@ export interface ToolPackReport {
   model: { name: string; window: number } | null
 }
 
-export interface ToolUsage {
-  calls: number
-  errors: number
-  lastAt: number
-  daily: number[]
-}
-
 export interface ToolRunResult {
   ok: boolean
   output: string

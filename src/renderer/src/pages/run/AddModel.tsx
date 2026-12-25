@@ -46,7 +46,7 @@ export function hardwareLine(hw: Hardware): string {
   return gpu ? `${gpu.name}, ${Math.round(gpu.totalMiB / 1024)} GB · ${ram}` : `No GPU found · ${ram}`
 }
 
-function LemonadeSetupPrompt({ compact: isCompact = false }: { compact?: boolean }) {
+export function LemonadeSetupPrompt({ compact: isCompact = false }: { compact?: boolean }) {
   const status = useLemonade((s) => s.status)
   const [busy, setBusy] = useState<'install' | 'start' | null>(null)
   const run = async (kind: 'install' | 'start') => {
@@ -102,6 +102,7 @@ export function AddModelModal({
   useSyncEffect(() => {
     if (open) setDisk(fromDisk)
   }, [open, fromDisk])
+  const fileOnly = fromDisk && !isMobile
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<HubModel[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -244,9 +245,9 @@ export function AddModelModal({
   )
 
   return (
-    <Modal open={open} onClose={onClose} title={`Run a model on ${HERE}`} width={Math.min(1240, Math.round(window.innerWidth * 0.86))}>
+    <Modal open={open} onClose={onClose} title={fileOnly ? 'Add a model file' : `Run a model on ${HERE}`} width={fileOnly ? 640 : Math.min(1240, Math.round(window.innerWidth * 0.86))}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {!fileOnly && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Segmented
             value={disk ? 'featured' : source}
             onChange={(v) => {
@@ -286,7 +287,7 @@ export function AddModelModal({
               <span className="truncate">{Here}: {hardwareLine(hardware)}</span>
             </span>
           )}
-        </div>
+        </div>}
 
         {disk ? (
           <div className="flex h-[min(680px,64vh)] min-h-0 flex-col rounded-[12px] border border-line bg-elev">

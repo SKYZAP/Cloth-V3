@@ -6,7 +6,9 @@ import type { ContextSliceKey, SubagentRun } from '@shared/types'
 import { FILE_OPEN } from './attachments'
 
 export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | null | undefined): boolean {
-  if (!gate || !flow || flow.autoContinue === false || gate.problems?.length) return false
+  if (!gate || !flow) return false
+  if (flow.autonomous) return true
+  if (gate.problems?.length) return false
   if (gate.stage === 'build') return true
   if (gate.stage === 'review') return !(gate.findings ?? []).some(openFix)
   return false
@@ -15,7 +17,7 @@ export function autoAdvances(gate: StageGate | undefined, flow: SpecWorkflow | n
 export function workflowReport(r: { error?: string; finished?: StageGate; onward: boolean; wrapped: boolean; slug: string | null; reply: string }): { title: string; body: string } | null {
   const what = r.slug ? ` (${r.slug})` : ''
   const clipped = (s: string) => (s.length > 180 ? `${s.slice(0, 180)}…` : s)
-  if (r.wrapped && !r.error) return { title: `Build finished${what}`, body: clipped(r.reply.replace(/\s+/g, ' ').trim()) || 'The feature is built, checked and committed.' }
+  if (r.wrapped && !r.error) return { title: `Build finished${what}`, body: clipped(r.reply.replace(/\s+/g, ' ').trim()) || 'The feature is built and checked. Nothing is committed.' }
   if (r.error && (r.finished || r.wrapped)) return { title: `Build stopped${what}`, body: clipped(r.error) }
   if (!r.finished || r.onward) return null
   const open = (r.finished.findings ?? []).filter(openFix).length

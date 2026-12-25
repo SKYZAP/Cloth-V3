@@ -1,5 +1,4 @@
-import { jsonOrNull, warned } from '@shared/failures'
-import { execFile } from 'node:child_process'
+import { warned } from '@shared/failures'
 import { existsSync } from 'node:fs'
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
@@ -15,17 +14,19 @@ import {
   type BoardTicket,
   type DoneTicket,
   type LinkedPr,
-  type PrReview,
   type TicketDetails,
   type TicketDetailsEdit,
   type NewTicketInput,
   type Stage,
+  type TicketChange,
+  type TicketDocs,
   type TicketPipeline,
+  type TicketShip,
   type TrackerConnectInput,
   type TrackerConnection,
   type TrackerState
 } from '@shared/boards'
-import type { ModelRef } from '@shared/types'
+import { openFix, type ModelRef, type ReviewFinding } from '@shared/types'
 import { errorMessage, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
 import type { AgentService } from '../agent/agents'
@@ -40,9 +41,15 @@ import { LOCAL_STATE_MAP, localTracker, type LocalTracker } from './local'
 import { detailsBrief, ticketDetails } from './details'
 import { mergeConfidence } from '../agent/merge-confidence'
 import { feedbackPrompt, newSince, parseReplies, prFeedback, replyBody, reviewedSince, type GhInlineComment, type GhPrView } from './feedback'
-import { applyCopy, changeCount, changesIn, copyFolder, inGitRepo, loadSnapshot, saveSnapshot } from './copy'
+import { applyCopy, changesIn, copyFolder, inGitRepo, loadSnapshot, saveSnapshot } from './copy'
 import { boardKeyError, normaliseBoardKey, rekeyTicket } from '@shared/board-key'
-import { PLANNER, REVIEWER, CODE_REVIEWER, FIXER, RESPONDER, IMPLEMENTER, IMPLEMENTER_COPY, IMPLEMENTER_NO_GIT } from './prompts'
+import { CODE_REVIEWER, FIXER, RESPONDER } from './prompts'
+import { copyChanges, gitChanges } from './changes'
+import { checksReport, cleanLog, commitHeader, commitMessage, describe, exec, failedChecks, gitRun, installCommand, parseJson, prBody, prTitle, reviewOf, type FailedCheck, type RollupCheck } from './report'
+import { builtFrom, commitType, criteriaOf, notesIn, outOfScopeOf, readDocs, restoreDocs, runStage, stagePrompt, ticketSlug, trackerText, withGate, type ShipStage, type StageOutcome } from './ship'
+import { indexSpec, logFindings } from '../agent/workflow'
+import { cleanupWorkflow } from '../agent/worktrees'
+import { plural } from '@shared/text'
 
 const K_CONN = 'boards.connection'
 const K_PROJECT = 'boards.project'
@@ -50,12 +57,15 @@ const K_SETTINGS = 'boards.settings'
 const K_PIPES = 'boards.pipelines'
 const K_LINKS = 'boards.links'
 const K_DETAILS = 'boards.details'
+const K_DOCS = 'boards.docs'
+const FLOW = 3
 const SYNC_MS = 60_000
 const MAX_RUNNING = 2
 const REVIEW_ROUNDS = 2
 const CHECK_FIXES = 0
 const FEEDBACK_ROUNDS = 3
 const DEFAULT_COMMANDS = ['npm test', 'npm run', 'npx tsc', 'npx vitest', 'pnpm test', 'pnpm run', 'yarn test']
+const LOOK_COMMANDS = ['git diff', 'git status', 'git log', 'git show']
 const PACKAGE_COMMANDS = ['npm install', 'npm i', 'npm ci', 'npm view', 'pnpm install', 'pnpm add', 'pnpm view', 'yarn install', 'yarn add', 'yarn info']
 const clamp = (n: unknown, lo: number, hi: number, fallback: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback)
 
@@ -64,131 +74,19 @@ interface StoredConn extends Omit<TrackerConfig, 'token' | 'kind'> {
   token: string
 }
 type StoredPipe = TicketPipeline & { projectId: string; key: string; title: string }
+type StoredSettings = Partial<BoardProjectSettings> & { flow?: number }
+const STEPS = {
+  req: { run: 'grill', agent: 'planner', activity: 'Reading the code' },
+  build: { run: 'build', agent: 'implementer', activity: 'Building' },
+  rev: { run: 'review', agent: 'reviewer', activity: 'Checking the work' }
+} as const satisfies Record<string, { run: ShipStage; agent: keyof BoardAgents; activity: string }>
+const outsideSpecs = (path: string) => !path.startsWith('docs/specs/')
 
 export interface BoardDeps {
   runtime: AgentRuntime
   agents: AgentService
   settings: SettingsService
   projects: ProjectService
-}
-
-function exec(cmd: string, args: string[], cwd: string, timeoutMs = 120_000, shell = false): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: shell && process.platform === 'win32' }, (err, stdout, stderr) => {
-      if (err) {
-        const missing = (err as NodeJS.ErrnoException).code === 'ENOENT'
-        reject(new Error(missing ? `${cmd} isn't installed or isn't on the PATH.` : (String(stderr || stdout || err.message).trim().split('\n').slice(-3).join(' '))))
-      } else resolve(String(stdout))
-    })
-  })
-}
-
-export function installCommand(dir: string): { cmd: string; args: string[] } | null {
-  if (!existsSync(join(dir, 'package.json')) || existsSync(join(dir, 'node_modules'))) return null
-  if (existsSync(join(dir, 'pnpm-lock.yaml'))) return { cmd: 'pnpm', args: ['install', '--frozen-lockfile'] }
-  if (existsSync(join(dir, 'yarn.lock'))) return { cmd: 'yarn', args: ['install', '--frozen-lockfile'] }
-  if (existsSync(join(dir, 'bun.lock')) || existsSync(join(dir, 'bun.lockb'))) return { cmd: 'bun', args: ['install', '--frozen-lockfile'] }
-  if (existsSync(join(dir, 'package-lock.json'))) return { cmd: 'npm', args: ['ci', '--no-audit', '--no-fund'] }
-  return { cmd: 'npm', args: ['install', '--no-package-lock', '--no-audit', '--no-fund'] }
-}
-
-const gitRun = async (cwd: string, args: string[]) => {
-  const r = await git(cwd, args, { timeoutMs: 120_000 })
-  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ') || `git ${args[0]} failed`)
-  return r.stdout
-}
-
-export function parseJson<T>(text: string): T | null {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1]
-  for (const candidate of [fenced, text]) {
-    if (!candidate) continue
-    const start = candidate.indexOf('{')
-    const end = candidate.lastIndexOf('}')
-    if (start < 0 || end <= start) continue
-    const parsed = jsonOrNull<T>(candidate.slice(start, end + 1))
-    if (parsed !== null) return parsed
-  }
-  return null
-}
-
-export function describe(goal: string, requirements: string[], outOfScope: string[]): string {
-  const parts = [`## Goal`, goal.trim()]
-  if (requirements.length) parts.push('', '## Requirements', ...requirements.map((r) => `- ${r}`))
-  if (outOfScope.length) parts.push('', '## Out of scope', ...outOfScope.map((r) => `- ${r}`))
-  parts.push('', 'Written by Cloth agents.')
-  return parts.join('\n')
-}
-
-export { goalOf } from '@shared/boards'
-
-const COMMIT_TYPES = ['feat', 'fix', 'test', 'refactor', 'perf', 'docs', 'build', 'ci', 'chore', 'style', 'revert']
-
-export function commitHeader(line: unknown): string | null {
-  const s = String(line ?? '').trim().split('\n')[0].replace(/\.$/, '')
-  const m = /^(\w+)(\([\w./-]+\))?(!)?: (.+)$/.exec(s)
-  return m && COMMIT_TYPES.includes(m[1]) && m[4].length <= 100 ? s : null
-}
-
-export function commitMessage(pipe: Pick<TicketPipeline, 'commit' | 'built'>, t: { key: string; title: string; url?: string | null }): string {
-  const type = COMMIT_TYPES.includes(pipe.commit?.type ?? '') ? pipe.commit!.type : 'feat'
-  const subject = (pipe.commit?.subject || t.title).trim().replace(/\.$/, '')
-  const header = `${type}: ${subject.charAt(0).toLowerCase()}${subject.slice(1)}`
-  return [header, pipe.built?.summary, `Refs: ${t.key}${t.url ? ` ${t.url}` : ''}`].filter(Boolean).join('\n\n')
-}
-
-export const prTitle = (t: { key: string; title: string }) => `[Cloth][${t.key}] ${t.title.trim()}`
-
-export function prBody(t: { key: string; title: string; url?: string | null }, pipe: Pick<TicketPipeline, 'goal' | 'requirements' | 'outOfScope' | 'built' | 'research'>, files: string[]): string {
-  const list = (xs: string[]) => xs.map((x) => `- ${x}`)
-  const parts = ['## Summary', pipe.built?.summary?.trim() || pipe.goal.trim(), '', '## Ticket', t.url ? `[${t.key}](${t.url}): ${t.title}` : `${t.key}: ${t.title}`, '', '## Goal', pipe.goal.trim()]
-  if (pipe.requirements.length) parts.push('', '## Acceptance criteria', ...pipe.requirements.map((r) => `- [ ] ${r}`))
-  if (pipe.outOfScope.length) parts.push('', '## Out of scope', ...list(pipe.outOfScope))
-  if (files.length) parts.push('', '## Changes', ...list(files.slice(0, 40).map((f) => `\`${f}\``)), ...(files.length > 40 ? [`- … and ${files.length - 40} more`] : []))
-  parts.push('', '## Testing', ...(pipe.built?.testing.length ? list(pipe.built.testing) : ['- Not reported by the implementer.']))
-  if (pipe.research?.assumptions.length) parts.push('', '## Assumptions', ...list(pipe.research.assumptions))
-  parts.push('', '---', '_Opened by Cloth Boards._')
-  return parts.join('\n')
-}
-
-export function cleanLog(log: string): string {
-  return log
-    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
-    .split('\n')
-    .map((l) => l.replace(/^[^\t]*\t[^\t]*\t\d{4}-\d\d-\d\dT[\d:.]+Z ?/, ''))
-    .join('\n')
-}
-
-const FAILED = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED']
-
-export interface RollupCheck {
-  name?: string
-  context?: string
-  status?: string
-  conclusion?: string
-  state?: string
-  detailsUrl?: string
-  targetUrl?: string
-  description?: string
-}
-
-export function reviewOf(decision: string | undefined | null): PrReview {
-  return decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : decision === 'REVIEW_REQUIRED' ? 'pending' : 'none'
-}
-
-export interface FailedCheck {
-  name: string
-  url: string
-  description: string
-}
-
-export function failedChecks(roll: RollupCheck[]): FailedCheck[] {
-  return roll
-    .filter((c) => FAILED.includes(String(c.conclusion ?? c.state ?? '')))
-    .map((c) => ({ name: c.name || c.context || 'Unnamed check', url: c.detailsUrl || c.targetUrl || '', description: c.description ?? '' }))
-}
-
-export function checksReport(checks: (FailedCheck & { log: string })[]): string {
-  return checks.map((c) => [`### ${c.name}${c.url ? ` (${c.url})` : ''}`, c.description, c.log ? '```\n' + c.log + '\n```' : '(No log available.)'].filter(Boolean).join('\n')).join('\n\n')
 }
 
 export class BoardService {
@@ -213,12 +111,17 @@ export class BoardService {
     if (c) this.tracker = this.trackerFor(c)
     const pipes = this.pipes()
     let changed = false
-    for (const p of Object.values(pipes))
+    for (const p of Object.values(pipes)) {
       if (p.status === 'running' || p.status === 'queued') {
         p.status = 'paused'
         p.note = 'Cloth closed during this step. Resume to run it again.'
         changed = true
       }
+      if (p.status !== 'done' && !p.ship && (p.stage === 'rev' || p.stage === 'build')) {
+        Object.assign(p, { stage: 'req', status: 'paused', note: 'Boards now writes a full spec first. Resume to start with it.', requirements: [], outOfScope: [] })
+        changed = true
+      }
+    }
     if (changed) this.ctx.kv.set(K_PIPES, pipes)
   }
 
@@ -326,18 +229,18 @@ export class BoardService {
   }
 
   private settingsFor(projectId: string): BoardProjectSettings {
-    const all = this.ctx.kv.get<Record<string, BoardProjectSettings>>(K_SETTINGS, {})
-    const saved = all[this.skey(projectId)] as Partial<BoardProjectSettings> | undefined
+    const saved = this.ctx.kv.get<Record<string, StoredSettings>>(K_SETTINGS, {})[this.skey(projectId)]
+    const mapped = (saved?.flow ?? 0) >= 2
     const stateMap = this.isLocal()
       ? { ...LOCAL_STATE_MAP }
-      : ({ ...defaultStateMap(this.states.get(projectId) ?? []), ...Object.fromEntries(Object.entries(saved?.stateMap ?? {}).filter(([, v]) => v)) } as BoardProjectSettings['stateMap'])
+      : ({ ...defaultStateMap(this.states.get(projectId) ?? []), ...Object.fromEntries(Object.entries(saved?.stateMap ?? {}).filter(([k, v]) => v && (mapped || k !== 'rev'))) } as BoardProjectSettings['stateMap'])
     const git = saved?.git === 'commit' || saved?.git === 'pr' ? saved.git : 'none'
     return {
       repo: saved?.repo ?? null,
       stateMap,
       git,
       trackerUpdates: saved?.trackerUpdates === true,
-      approveRequirements: saved?.approveRequirements === true,
+      approvals: saved?.approvals === true,
       reviewRounds: clamp(saved?.reviewRounds, 1, 5, REVIEW_ROUNDS),
       checkFixes: clamp(saved?.checkFixes, 0, 5, CHECK_FIXES),
       feedbackRounds: clamp(saved?.feedbackRounds, 0, 5, FEEDBACK_ROUNDS),
@@ -413,7 +316,7 @@ export class BoardService {
       const ticketId = k.slice(prefix.length)
       this.running.get(ticketId)?.abort()
       this.queue = this.queue.filter((q) => q !== ticketId)
-      if (pipe.local?.dir && (pipe.local.mode === 'none' || pipe.local.mode === 'copy')) await this.dropWorktree(pipe.local.dir, s)
+      if (pipe.ship?.dir) await this.dropWorktree(pipe.ship.dir, s)
       delete pipes[k]
     }
     this.ctx.kv.set(K_PIPES, pipes)
@@ -447,7 +350,7 @@ export class BoardService {
     next.checkFixes = clamp(next.checkFixes, 0, 5, CHECK_FIXES)
     next.feedbackRounds = clamp(next.feedbackRounds, 0, 5, FEEDBACK_ROUNDS)
     if (next.git !== 'pr') next.autoMerge = false
-    all[this.skey(projectId)] = next
+    all[this.skey(projectId)] = Object.assign(next, { flow: FLOW })
     this.ctx.kv.set(K_SETTINGS, all)
     this.changed()
     return this.overview()
@@ -532,7 +435,7 @@ export class BoardService {
         pipe.status = 'done'
         changed = true
       } else if (this.writes(s) && t.stateId === s.stateMap.req && STAGES.indexOf(pipe.stage) > STAGES.indexOf('req') && pipe.stage !== 'pr') {
-        Object.assign(pipe, { stage: 'req', status: 'needsYou', note: 'Moved back to Requirements in the tracker. Resume to write the requirements again.', activity: undefined, review: undefined, sendBacks: 0, updatedAt: Date.now() })
+        Object.assign(pipe, { stage: 'req', status: 'needsYou', note: 'Moved back in the tracker. Resume to write the spec again.', activity: undefined, sendBacks: 0, updatedAt: Date.now(), ...(pipe.ship ? { ship: { ...pipe.ship, waiting: undefined, accepted: undefined, gates: [] } } : {}) })
         changed = true
       }
     }
@@ -577,11 +480,10 @@ export class BoardService {
     const p = this.project()
     if (!t || !p) throw new Error('Connect a tracker and pick a project first')
     const title = input.title.trim()
-    const goal = input.goal.trim()
     if (!title) throw new Error('Enter a title')
-    if (input.auto && !goal) throw new Error('Enter a goal: the planner writes the requirements from it')
+    const goal = input.goal.trim() || (input.auto ? title : '')
     const s = this.settingsFor(p.id)
-    if (!this.writes(s)) throw new Error(`Ticket updates are off for this project, so Cloth won't create tickets in ${TRACKER_NAMES[t.kind]}. Turn on “Allow ticket sync and updates” in Project settings, or create the ticket in ${TRACKER_NAMES[t.kind]}.`)
+    if (!this.writes(s)) throw new Error(`Ticket updates are off for this board, so Cloth won't create tickets in ${TRACKER_NAMES[t.kind]}. Turn on “Update ${TRACKER_NAMES[t.kind]}” in board settings, or create the ticket in ${TRACKER_NAMES[t.kind]}.`)
     const made = await t.create(p, { title, description: goal ? describe(goal, [], []) : '', stateId: s.stateMap.new })
     this.raw.set(p.id, [made, ...(this.raw.get(p.id) ?? [])])
     if (input.auto) this.startPipeline(p, made, goal, { ...s.agents, ...input.agents })
@@ -599,8 +501,59 @@ export class BoardService {
     return this.overview()
   }
 
+  docs(ticketId: string): TicketDocs {
+    return this.ctx.kv.get<Record<string, TicketDocs>>(K_DOCS, {})[this.pkey(ticketId)] ?? { spec: null, diagram: null, built: null }
+  }
+
+  private setDocs(ticketId: string, docs: TicketDocs | null): void {
+    const { [this.pkey(ticketId)]: _old, ...all } = this.ctx.kv.get<Record<string, TicketDocs>>(K_DOCS, {})
+    this.ctx.kv.set(K_DOCS, docs ? { ...all, [this.pkey(ticketId)]: docs } : all)
+  }
+
+  async changes(ticketId: string): Promise<TicketChange[]> {
+    const { s, pipe } = this.find(ticketId)
+    if (!pipe || !s.repo || !existsSync(s.repo)) return []
+    const dir = pipe.local?.dir ?? pipe.ship?.dir
+    if (dir && existsSync(dir)) {
+      if (existsSync(this.snapshotFile(dir))) return copyChanges(dir, s.repo, await loadSnapshot(this.snapshotFile(dir)))
+      return pipe.ship?.base ? gitChanges(dir, pipe.ship.base) : []
+    }
+    const root = pipe.branch ? await repoRoot(s.repo) : null
+    return root ? gitChanges(root, pipe.ship?.base ?? pipe.local?.base ?? 'HEAD', pipe.branch) : []
+  }
+
+  answer(ticketId: string, answers: (string | null)[]): BoardOverview {
+    const pipe = this.pipes()[this.pkey(ticketId)]
+    const round = pipe?.ship?.questions
+    if (!pipe?.ship || !round || pipe.status === 'running') throw new Error('This ticket has no open questions')
+    const said = round.questions.map((q, i) => `${q.title} ${answers[i]?.trim() || `Yes: ${q.recommendation}`}`)
+    this.update(ticketId, { ship: { ...pipe.ship, questions: undefined, waiting: undefined, said: [...pipe.ship.said, ...said] }, status: 'queued', note: undefined })
+    this.enqueue(ticketId)
+    return this.overview()
+  }
+
+  sendBack(ticketId: string, note: string): BoardOverview {
+    const pipe = this.pipes()[this.pkey(ticketId)]
+    const text = note.trim()
+    if (!text) throw new Error('Say what should change')
+    if (!pipe?.ship || pipe.status === 'done') throw new Error('There is nothing to send back on this ticket')
+    if (this.running.has(ticketId) || this.queue.includes(ticketId)) throw new Error('Pause the agents before sending the work back')
+    const spec = pipe.stage === 'req'
+    this.update(ticketId, {
+      stage: spec ? 'req' : 'build',
+      status: 'queued',
+      note: undefined,
+      sendBacks: 0,
+      ship: { ...pipe.ship, waiting: undefined, accepted: undefined, said: [...pipe.ship.said, `${spec ? 'About the spec' : 'After seeing the finished work'}: ${text}`] },
+      ...(pipe.pr ? { pr: { ...pipe.pr, checks: 'pending' as const, failing: [] } } : {})
+    })
+    this.enqueue(ticketId)
+    return this.overview()
+  }
+
   private startPipeline(p: BoardProject, t: RawTicket, goal: string, agents: BoardAgents): void {
     const pipes = this.pipes()
+    this.setDocs(t.id, null)
     pipes[this.pkey(t.id)] = { projectId: p.id, key: t.key, title: t.title, stage: 'req', status: 'queued', goal, requirements: [], outOfScope: [], sendBacks: 0, agents, updatedAt: Date.now() }
     this.ctx.kv.set(K_PIPES, pipes)
     this.enqueue(t.id)
@@ -622,7 +575,9 @@ export class BoardService {
       void this.sync()
       return this.overview()
     }
-    this.update(ticketId, { status: 'queued', note: undefined, sendBacks: pipe.status === 'needsYou' && pipe.stage === 'req' ? 0 : pipe.sendBacks })
+    if (pipe.ship?.waiting === 'answers') return this.answer(ticketId, [])
+    const ship = pipe.ship && { ...pipe.ship, waiting: undefined, ...(pipe.ship.waiting === 'problems' ? { accepted: true } : {}) }
+    this.update(ticketId, { status: 'queued', note: undefined, ...(ship ? { ship } : {}), ...(pipe.ship?.waiting === 'spec' ? { stage: 'build' as const } : {}) })
     this.enqueue(ticketId)
     return this.overview()
   }
@@ -744,7 +699,7 @@ export class BoardService {
     const { p, t, s, pipe } = this.find(ticketId)
     const local = pipe?.local
     if (!pipe || pipe.stage !== 'pr' || !local) throw new Error('This ticket has no finished changes to apply')
-    if (!s.repo || !existsSync(s.repo)) throw new Error('Pick the code folder for this project in Project settings first')
+    if (!s.repo || !existsSync(s.repo)) throw new Error('Pick the code folder for this board in board settings first')
     if (local.mode === 'copy') {
       if (!local.dir || !existsSync(local.dir)) throw new Error('The copy holding these changes is gone, so there is nothing to apply')
       const files = await applyCopy(local.dir, s.repo, await loadSnapshot(this.snapshotFile(local.dir)))
@@ -784,9 +739,10 @@ export class BoardService {
     if (!text) throw new Error('Enter a goal')
     if (pipe && this.running.has(ticketId)) throw new Error('Pause the agents before changing the goal')
     if (pipe) this.update(ticketId, { goal: text })
-    else if (!this.writes(s)) throw new Error(`Ticket updates are off for this project: change the description in ${TRACKER_NAMES[this.tracker!.kind]}`)
+    else if (!this.writes(s)) throw new Error(`Ticket updates are off for this board: change the description in ${TRACKER_NAMES[this.tracker!.kind]}`)
     if (this.writes(s)) {
-      const description = describe(text, pipe?.requirements ?? [], pipe?.outOfScope ?? [])
+      const docs = this.docs(ticketId)
+      const description = docs.spec ? trackerText(text, docs) : describe(text, pipe?.requirements ?? [], pipe?.outOfScope ?? [])
       await this.tracker!.setDescription(p, t, description)
       t.description = description
     }
@@ -822,7 +778,7 @@ export class BoardService {
     const { p, t, s, pipe } = this.find(ticketId)
     this.running.get(ticketId)?.abort()
     this.queue = this.queue.filter((q) => q !== ticketId)
-    if ((pipe?.local?.mode === 'none' || pipe?.local?.mode === 'copy') && pipe.local.dir) await this.dropWorktree(pipe.local.dir, s)
+    if (pipe?.ship?.dir) await this.dropWorktree(pipe.ship.dir, s)
     if (pipe) this.update(ticketId, { status: 'done', activity: undefined })
     await local.setState(p, t, 'merged')
     t.stateId = 'merged'
@@ -836,10 +792,11 @@ export class BoardService {
     const { p, s, pipe } = this.find(ticketId)
     this.running.get(ticketId)?.abort()
     this.queue = this.queue.filter((q) => q !== ticketId)
-    if ((pipe?.local?.mode === 'none' || pipe?.local?.mode === 'copy') && pipe.local.dir) await this.dropWorktree(pipe.local.dir, s)
+    if (pipe?.ship?.dir) await this.dropWorktree(pipe.ship.dir, s)
     const pipes = this.pipes()
     delete pipes[this.pkey(ticketId)]
     this.ctx.kv.set(K_PIPES, pipes)
+    this.setDocs(ticketId, null)
     await local.deleteTicket(p, ticketId)
     this.raw.set(p.id, (this.raw.get(p.id) ?? []).filter((x) => x.id !== ticketId))
     this.changed()
@@ -907,12 +864,7 @@ export class BoardService {
       const s = this.settingsFor(p.id)
       await this.moveTo(p, raw, s, pipe.stage)
       this.update(ticketId, { status: 'running', note: undefined })
-      if (pipe.stage === 'req') await this.plan(p, raw, s, pipe, signal)
-      else if (pipe.stage === 'rev') {
-        const ok = await this.review(p, raw, pipe, signal)
-        if (!ok) return
-      } else if (pipe.stage === 'build') await this.build(p, raw, s, pipe, signal)
-      else return
+      if (!(await this.step(p, raw, s, pipe, pipe.stage, signal))) return
     }
   }
 
@@ -935,141 +887,197 @@ export class BoardService {
     return { model, system, saved }
   }
 
-  private readScope(repo: string | null, saved: ReturnType<AgentService['find']>, web = false): ToolScope {
-    const base: ToolScope = { collectionIds: [], skillsEnabled: false, webEnabled: web, customTools: false, workspace: repo && existsSync(repo) ? repo : null, fileAccess: 'read', permissions: () => 'manual', autoApprove: () => 'none', codeIntel: false }
-    return saved ? { ...agentScope(saved, base), fileAccess: 'read', shell: false, codeIntel: false, autoApprove: () => 'none', ...(web ? { webEnabled: true } : {}) } : base
-  }
-
-  private async ask(agentId: string | null, role: string, prompt: string, repo: string | null, signal: AbortSignal, onActivity: (a: string) => void, research = false): Promise<string> {
+  private async ask(agentId: string | null, role: string, prompt: string, signal: AbortSignal): Promise<string> {
     const { model, system, saved } = this.model(agentId)
-    const res = await this.deps.runtime.run({
-      model,
-      prompt,
-      systemPrompt: [system, role].filter(Boolean).join('\n\n'),
-      scope: this.readScope(repo, saved, research),
-      thinking: saved?.thinking ?? undefined,
-      maxTurns: research ? 40 : 20,
-      signal,
-      onEvent: (_turn, progress) => progress.current && onActivity(progress.current.summary || progress.current.tool)
-    })
+    const base: ToolScope = { collectionIds: [], skillsEnabled: false, webEnabled: false, customTools: false, workspace: null, fileAccess: 'read', permissions: () => 'manual', autoApprove: () => 'none', codeIntel: false }
+    const scope = saved ? { ...agentScope(saved, base), fileAccess: 'read' as const, shell: false, codeIntel: false, autoApprove: () => 'none' as const } : base
+    const res = await this.deps.runtime.run({ model, prompt, systemPrompt: [system, role].filter(Boolean).join('\n\n'), scope, thinking: saved?.thinking ?? undefined, maxTurns: 20, signal })
     return res.text
   }
 
-  private async plan(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
-    this.update(t.id, { activity: 'Researching the ticket' })
-    const revise = pipe.review?.verdict === 'revise' ? `\n\nThe reviewer sent the last version back:\n${pipe.review.notes}\n\nThe last version:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}${pipe.research?.notes.length ? `\n\nWhat you found last time:\n${pipe.research.notes.map((r) => `- ${r}`).join('\n')}` : ''}` : ''
-    const ticket = t.description.trim() && t.description.trim() !== pipe.goal.trim() ? `\n\nThe ticket as written in the tracker:\n${t.description.trim()}` : ''
-    const facts = await ticketDetails({ title: t.title, description: t.description, pipeline: null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, t.id) }).catch(warned('gathering the ticket details', null))
-    const known = facts ? detailsBrief(facts) : ''
-    const details = known ? `\n\nWhat is known about the ticket so far:\n${known}` : ''
-    const text = await this.ask(pipe.agents.planner, PLANNER, `Ticket ${t.key}: ${t.title}${t.url ? `\nLink: ${t.url}` : ''}\n\nGoal: ${pipe.goal}${ticket}${details}${revise}`, s.repo, signal, (a) => this.update(t.id, { activity: a }), true)
-    const out = parseJson<{ requirements?: unknown; outOfScope?: unknown; notes?: unknown; assumptions?: unknown; type?: unknown; summary?: unknown }>(text)
-    const strings = (v: unknown) => (Array.isArray(v) ? v.map(String).map((x) => x.trim()).filter(Boolean) : [])
-    const requirements = strings(out?.requirements)
-    if (!requirements.length) throw new Error('The planner didn\'t return any requirements. Resume to try again.')
-    const outOfScope = strings(out?.outOfScope)
-    const research = { notes: strings(out?.notes), assumptions: strings(out?.assumptions) }
-    const type = String(out?.type ?? '').trim().toLowerCase()
-    const commit = { type: COMMIT_TYPES.includes(type) ? type : 'feat', subject: String(out?.summary ?? '').trim().slice(0, 72) || t.title }
-    this.update(t.id, { research, commit })
-    if (this.writes(s)) {
-      await this.tracker!.setDescription(p, t, describe(pipe.goal, requirements, outOfScope))
-      t.description = describe(pipe.goal, requirements, outOfScope)
-    }
-    this.update(t.id, { requirements, outOfScope, stage: 'rev', activity: undefined })
+  private patchShip(ticketId: string, patch: Partial<TicketShip>): TicketShip {
+    const cur = this.pipes()[this.pkey(ticketId)]?.ship
+    const ship: TicketShip = { slug: '', gates: [], said: [], ...cur, ...patch }
+    this.update(ticketId, { ship })
+    return ship
   }
 
-  private async review(p: BoardProject, t: RawTicket, pipe: StoredPipe, signal: AbortSignal): Promise<boolean> {
-    this.update(t.id, { activity: 'Reviewing' })
-    const s = this.settingsFor(p.id)
-    const facts = `\n\nThe planner's research:\n${pipe.research?.notes.map((r) => `- ${r}`).join('\n') || '(none)'}\n\nThe planner's assumptions:\n${pipe.research?.assumptions.map((r) => `- ${r}`).join('\n') || '(none)'}`
-    const text = await this.ask(pipe.agents.reviewer, REVIEWER, `Ticket ${t.key}: ${t.title}\n\nGoal: ${pipe.goal}\n\nRequirements:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}\n\nOut of scope:\n${pipe.outOfScope.map((r) => `- ${r}`).join('\n') || '(none)'}${facts}`, s.repo, signal, (a) => this.update(t.id, { activity: a }), true)
-    const out = parseJson<{ verdict?: string; notes?: string }>(text)
-    const verdict = out?.verdict === 'approve' ? 'approve' : 'revise'
-    const notes = String(out?.notes ?? (out ? '' : text)).trim()
-    await this.note(p, t, s, verdict === 'approve' ? `Cloth review: the requirements match the goal. Approved.${notes ? `\n${notes}` : ''}` : `Cloth review: sent back to the planner.\n${notes}`)
-    if (verdict === 'approve') {
-      if (s.approveRequirements) {
-        this.update(t.id, { review: { verdict, notes }, stage: 'build', status: 'needsYou', note: 'The reviewer approved the requirements. Check them, then resume to build.', activity: undefined })
-        return false
+  private async request(p: BoardProject, t: RawTicket, s: BoardProjectSettings, goal: string): Promise<string> {
+    const written = t.description.includes('Written by Cloth agents.') ? '' : t.description.trim()
+    const facts = await ticketDetails({ title: t.title, description: written, pipeline: null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, t.id) }).catch(warned('gathering the ticket details', null))
+    const known = facts ? detailsBrief(facts) : ''
+    return [`${t.key}: ${t.title}${t.url ? `\nLink: ${t.url}` : ''}`, `Goal: ${goal}`, written && written !== goal.trim() ? `As written in the tracker:\n${written}` : '', known && `What is known about it so far:\n${known}`].filter(Boolean).join('\n\n')
+  }
+
+  private async workspace(t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, repo: string): Promise<{ root: string | null; project: string; dir: string; ship: TicketShip }> {
+    const root = await repoRoot(repo)
+    const fresh = !pipe.ship?.dir
+    const slug = pipe.ship?.slug || ticketSlug(t.key, t.title)
+    let dir = this.ticketDir(t.key)
+    let project = dir
+    let ship: TicketShip
+    if (!root) {
+      if (fresh || !existsSync(this.snapshotFile(dir)) || !existsSync(dir)) {
+        this.update(t.id, { branch: undefined, activity: 'Copying the code folder' })
+        await saveSnapshot(this.snapshotFile(dir), await copyFolder(repo, dir))
       }
-      this.update(t.id, { review: { verdict, notes }, stage: 'build', activity: undefined })
-      return true
+      ship = this.patchShip(t.id, { slug, dir })
+    } else {
+      const head = async (args: string[]) => (await gitRun(root, ['rev-parse', ...args, 'HEAD'])).trim()
+      const named = pipe.ship?.from ?? (await head(['--abbrev-ref']))
+      const from = named === 'HEAD' ? await head([]) : named
+      const branch = s.git === 'none' ? undefined : (pipe.branch ?? `boards/${t.key.toLowerCase()}`)
+      this.update(t.id, { branch, activity: 'Setting up the worktree' })
+      if (fresh && existsSync(dir)) await this.dropWorktree(dir, s)
+      dir = await this.worktree(root, branch ?? null, from, t.key)
+      const base = pipe.ship?.base ?? (await gitRun(dir, ['merge-base', from, 'HEAD'])).trim()
+      project = join(dir, relative(canonicalPath(root), canonicalPath(repo)))
+      ship = this.patchShip(t.id, { slug, dir, from, base })
     }
-    const sendBacks = pipe.sendBacks + 1
-    if (sendBacks >= s.reviewRounds) {
-      const times = sendBacks === 1 ? 'once' : sendBacks === 2 ? 'twice' : `${sendBacks} times`
-      this.update(t.id, { review: { verdict, notes }, sendBacks, stage: 'req', status: 'needsYou', note: `Review sent the requirements back ${times}. Edit the goal${this.isLocal() ? '' : ' in the tracker'}, or resume for one more round.`, activity: undefined })
+    if (!fresh) await restoreDocs(this.docs(t.id), join(project, 'docs', 'specs', slug))
+    return { root, project, dir, ship }
+  }
+
+  private async touched(dir: string, base: string | undefined): Promise<string[]> {
+    if (existsSync(this.snapshotFile(dir))) {
+      const c = await changesIn(dir, await loadSnapshot(this.snapshotFile(dir)))
+      return [...c.changed, ...c.added, ...c.removed].filter(outsideSpecs)
+    }
+    const names = async (args: string[]) => (await gitRun(dir, ['-c', 'core.quotepath=false', ...args])).split('\n').map((f) => f.trim()).filter(Boolean)
+    return [...new Set([...(await names(['diff', '--name-only', base ?? 'HEAD'])), ...(await names(['ls-files', '--others', '--exclude-standard']))])].filter(outsideSpecs)
+  }
+
+  private async step(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, stage: 'req' | 'build' | 'rev', signal: AbortSignal): Promise<boolean> {
+    if (!s.repo || !existsSync(s.repo)) {
+      this.patchShip(t.id, { slug: pipe.ship?.slug || ticketSlug(t.key, t.title), waiting: 'folder' })
+      this.update(t.id, { status: 'needsYou', note: 'Pick the code folder for this board, then resume.', activity: undefined })
       return false
     }
-    this.update(t.id, { review: { verdict, notes }, sendBacks, stage: 'req', activity: undefined })
+    const { root, project, dir, ship } = await this.workspace(t, s, pipe, s.repo)
+    if (stage === 'rev' && ship.accepted) return this.deliver(p, t, s, root, project, dir, signal)
+    const { run, agent, activity } = STEPS[stage]
+    const { model, system, saved } = this.model(pipe.agents[agent])
+    const extra = run === 'grill' ? '' : await this.installDeps(dir, project, t.key, (a) => this.update(t.id, { activity: a }))
+    if (signal.aborted) return false
+    this.update(t.id, { activity })
+    const scope = this.writeScope(project, s, saved)
+    const out = await runStage({
+      runtime: this.deps.runtime,
+      stage: run,
+      slug: ship.slug,
+      base: ship.base,
+      workspace: project,
+      model,
+      system,
+      thinking: saved?.thinking ?? undefined,
+      scope: run === 'grill' ? { ...scope, shell: false, webEnabled: true } : scope,
+      prompt: await stagePrompt({ stage: run, slug: ship.slug, workspace: project, request: await this.request(p, t, s, pipe.goal), said: ship.said, gates: ship.gates, base: ship.base, extra: extra.trim() }),
+      signal,
+      autonomous: !s.approvals,
+      onEvent: (progress) => this.update(t.id, { ...(run === 'build' ? { files: progress.files.filter(outsideSpecs).length } : {}), ...(progress.current ? { activity: progress.current.summary || progress.current.tool } : {}) })
+    })
+    if (signal.aborted) return false
+    this.setDocs(t.id, await readDocs(project, out.slug))
+    if (run === 'grill') return this.specDone(p, t, s, pipe, out)
+    if (run === 'build') return this.buildDone(t, ship, out, await this.touched(dir, ship.base))
+    if (!(await this.reviewDone(p, t, s, pipe, ship, out))) return this.pipes()[this.pkey(t.id)]?.stage === 'build'
+    return this.deliver(p, t, s, root, project, dir, signal)
+  }
+
+  private async specDone(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, out: StageOutcome): Promise<boolean> {
+    if (out.questions) {
+      const asked = out.questions.questions
+      this.patchShip(t.id, { slug: out.slug, questions: out.questions, waiting: 'answers' })
+      this.update(t.id, { status: 'needsYou', note: `${plural(asked.length, 'question')} before the spec is written.`, activity: undefined })
+      await this.note(p, t, s, `Cloth asked:\n${asked.map((q) => `- ${q.title} (suggests: ${q.recommendation})`).join('\n')}`)
+      return false
+    }
+    const docs = this.docs(t.id)
+    const requirements = criteriaOf(docs.spec ?? '')
+    const gates = out.gate ? [out.gate] : []
+    this.patchShip(t.id, { slug: out.slug, gates, questions: undefined, waiting: s.approvals ? 'spec' : undefined })
+    this.update(t.id, { requirements, outOfScope: outOfScopeOf(docs.spec ?? ''), research: { notes: [], assumptions: notesIn(gates, 'Assumed') }, commit: { type: commitType(t.title), subject: t.title }, activity: undefined })
+    if (this.writes(s)) {
+      const text = trackerText(pipe.goal, docs)
+      await this.tracker!.setDescription(p, t, text)
+      t.description = text
+    }
+    await this.note(p, t, s, `Cloth wrote the spec, with ${requirements.length} acceptance ${requirements.length === 1 ? 'criterion' : 'criteria'}.`)
+    if (s.approvals) this.update(t.id, { status: 'needsYou', note: 'The spec is ready. Approve it to start building.' })
+    else this.update(t.id, { stage: 'build' })
+    return !s.approvals
+  }
+
+  private buildDone(t: RawTicket, ship: TicketShip, out: StageOutcome, files: string[]): boolean {
+    if (!files.length) throw new Error('The agent finished without changing anything. Resume to try again.')
+    const gates = withGate(ship.gates.filter((g) => g.stage !== 'review'), out.gate!)
+    this.patchShip(t.id, { gates, accepted: undefined })
+    this.update(t.id, { stage: 'rev', files: files.length, built: builtFrom(gates), activity: undefined })
     return true
   }
 
-  private async build(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
-    if (!s.repo || !existsSync(s.repo)) {
-      this.update(t.id, { status: 'needsYou', note: 'Pick the code folder for this project in Project settings, then resume.', activity: undefined })
-      throw Object.assign(new Error('no repo'), { quiet: true })
+  private async reviewDone(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, ship: TicketShip, out: StageOutcome): Promise<boolean> {
+    const gates = withGate(ship.gates, out.gate!)
+    const findings = out.gate!.findings ?? []
+    const open = findings.filter(openFix)
+    const list = (fs: ReviewFinding[]) => fs.map((f) => `- ${f.title}${f.where ? ` (${f.where})` : ''}`).join('\n')
+    this.update(t.id, { built: builtFrom(gates), activity: undefined })
+    await this.note(p, t, s, `Cloth reviewed the work: ${findings.length ? `${plural(findings.length, 'finding')}, ${findings.filter((f) => f.status === 'fixed').length} fixed` : 'nothing to fix'}.${open.length ? `\nStill open:\n${list(open)}` : ''}`)
+    if (!open.length) {
+      this.patchShip(t.id, { gates, accepted: true })
+      return true
     }
-    const root = await repoRoot(s.repo)
-    if (!root) return this.buildInCopy(p, t, s, pipe, signal)
-    const base = (await gitRun(root, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-    const branch = s.git === 'none' ? undefined : (pipe.branch ?? `boards/${t.key.toLowerCase()}`)
-    this.update(t.id, { branch, activity: 'Setting up the worktree' })
-    const dir = await this.worktree(root, branch ?? null, base, t.key)
-    const { model, system, saved } = this.model(pipe.agents.implementer)
-    const project = join(dir, relative(canonicalPath(root), canonicalPath(s.repo)))
-    const deps = await this.installDeps(dir, project, t.key, (a) => this.update(t.id, { activity: a }))
-    if (signal.aborted) return
-    const scope = this.writeScope(project, s, saved)
-    this.update(t.id, { activity: 'Starting' })
-    const research = pipe.research?.notes.length || pipe.research?.assumptions.length ? `\n\nWhat the planner found out:\n${[...(pipe.research?.notes ?? []), ...(pipe.research?.assumptions ?? []).map((a) => `Assumed: ${a}`)].map((r) => `- ${r}`).join('\n')}` : ''
-    const res = await this.deps.runtime.run({
-      model,
-      prompt: `Ticket ${t.key}: ${t.title}\n\nGoal: ${pipe.goal}\n\nRequirements:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}\n\nOut of scope:\n${pipe.outOfScope.map((r) => `- ${r}`).join('\n') || '(none)'}${research}${deps}`,
-      systemPrompt: [system, s.git === 'none' ? IMPLEMENTER_NO_GIT : IMPLEMENTER].filter(Boolean).join('\n\n'),
-      scope,
-      thinking: saved?.thinking ?? undefined,
-      maxTurns: 80,
-      signal,
-      onEvent: (_turn, progress) => this.update(t.id, { files: progress.files.length, ...(progress.current ? { activity: progress.current.summary || progress.current.tool } : {}) })
-    })
-    if (signal.aborted) return
-    const report = parseJson<{ summary?: unknown; testing?: unknown }>(res.text)
-    const built = { summary: String(report?.summary ?? '').trim(), testing: Array.isArray(report?.testing) ? report.testing.map(String).filter(Boolean) : [] }
-    this.update(t.id, { built })
-    const done = { ...pipe, built }
-    if (s.git === 'none') {
-      const changed = (await gitRun(dir, ['status', '--porcelain'])).trim()
-      if (!changed) throw new Error('The implementer finished without changing anything. Resume to try again.')
-      const files = changed.split('\n').length
-      this.update(t.id, { stage: 'pr', status: 'needsYou', files, local: { mode: 'none', base, dir }, note: 'The changes are ready, uncommitted, in their own copy of the code. Apply them to your code folder, or open that copy to look first.', activity: undefined })
+    const sendBacks = pipe.sendBacks + 1
+    if (sendBacks < s.reviewRounds) {
+      this.patchShip(t.id, { gates, said: [...ship.said, `The review left these problems open. Fix them:\n${list(open)}`] })
+      this.update(t.id, { stage: 'build', sendBacks })
+      return false
+    }
+    if (!s.approvals) {
+      this.patchShip(t.id, { gates, accepted: true })
+      return true
+    }
+    this.patchShip(t.id, { gates, waiting: 'problems' })
+    this.update(t.id, { status: 'needsYou', sendBacks, note: `The review left ${plural(open.length, 'problem')} open. Send the work back, or finish anyway.` })
+    return false
+  }
+
+  private async deliver(p: BoardProject, t: RawTicket, s: BoardProjectSettings, root: string | null, project: string, dir: string, signal: AbortSignal): Promise<boolean> {
+    const pipe = this.pipes()[this.pkey(t.id)]
+    const ship = pipe?.ship
+    if (!pipe || !ship) return false
+    this.update(t.id, { activity: 'Wrapping up' })
+    await indexSpec(project, ship.slug)
+    await logFindings(project, ship.slug, ship.gates.find((g) => g.stage === 'review')?.findings ?? [])
+    const count = (await this.touched(dir, ship.base)).length
+    const open = (ship.gates.find((g) => g.stage === 'review')?.findings ?? []).filter(openFix)
+    const still = open.length ? ` The review left ${plural(open.length, 'problem')} open, listed under Review.` : ''
+    const ready = async (local: NonNullable<StoredPipe['local']>, note: string, comment: string) => {
+      this.update(t.id, { stage: 'pr', status: 'needsYou', files: count, local, note: `${note}${still}`, activity: undefined })
       await this.moveTo(p, t, s, 'pr')
-      await this.note(p, t, s, `Cloth built this ticket. ${files} file${files === 1 ? '' : 's'} changed, uncommitted, in ${dir}.`)
-      return
+      await this.note(p, t, s, comment)
+      return false
     }
+    if (!root) return ready({ mode: 'copy', base: '', dir }, 'The changes are ready in their own copy of the code. Approve them to put them in your code folder.', `Cloth built this ticket. ${plural(count, 'file')} changed, in a copy of ${s.repo} at ${dir}.`)
+    await cleanupWorkflow(project, ship.slug).catch(warned('cleaning up after the workers'))
+    const base = ship.from ?? 'HEAD'
+    const branch = pipe.branch
+    if (s.git === 'none' || !branch) return ready({ mode: 'none', base, dir }, 'The changes are ready in their own copy of the code. Approve them to put them in your code folder, uncommitted.', `Cloth built this ticket. ${plural(count, 'file')} changed, uncommitted, in ${dir}.`)
     this.update(t.id, { activity: 'Committing' })
     await gitRun(dir, ['add', '-A'])
-    const changed = (await gitRun(dir, ['status', '--porcelain'])).trim()
-    if (!changed && !(await gitRun(dir, ['log', `${base}..HEAD`, '--oneline'])).trim()) throw new Error('The implementer finished without changing anything. Resume to try again.')
-    const pushed = branch ? (await git(root, ['ls-remote', '--exit-code', '--heads', 'origin', branch])).code === 0 : false
-    if (!pushed) {
-      const fork = (await gitRun(dir, ['merge-base', base, 'HEAD'])).trim()
-      if (fork) await gitRun(dir, ['reset', '--soft', fork])
-    }
-    if ((await gitRun(dir, ['status', '--porcelain'])).trim()) await gitRun(dir, ['commit', '-m', commitMessage(done, t)])
-    if (s.git === 'commit' || !branch) {
+    const pushed = (await git(root, ['ls-remote', '--exit-code', '--heads', 'origin', branch])).code === 0
+    if (!pushed) await gitRun(dir, ['reset', '--soft', (await gitRun(dir, ['merge-base', base, 'HEAD'])).trim()])
+    if ((await gitRun(dir, ['status', '--porcelain'])).trim()) await gitRun(dir, ['commit', '-m', commitMessage(pipe, t)])
+    if (s.git === 'commit') {
       await git(root, ['worktree', 'remove', '--force', dir])
-      this.update(t.id, { stage: 'pr', status: 'needsYou', local: { mode: 'commit', base, branch }, note: `Committed to the local branch ${branch}. Nothing was pushed. Apply the changes to your code folder, or merge the branch yourself.`, activity: undefined })
-      await this.moveTo(p, t, s, 'pr')
-      await this.note(p, t, s, `Cloth built this ticket and committed it to the local branch ${branch}.`)
-      return
+      return ready({ mode: 'commit', base, branch }, `Committed to the local branch ${branch}. Nothing was pushed. Approve the changes to put them in your code folder, or merge the branch yourself.`, `Cloth built this ticket and committed it to the local branch ${branch}.`)
     }
+    if (signal.aborted) return false
     this.update(t.id, { activity: 'Pushing the branch' })
     await gitRun(dir, ['push', '-u', 'origin', branch])
     this.update(t.id, { activity: 'Opening the pull request' })
     const files = (await gitRun(dir, ['diff', '--name-only', `${base}...HEAD`])).split('\n').map((f) => f.trim()).filter(Boolean)
-    const body = prBody(t, done, files)
+    const body = prBody(t, pipe, files, this.docs(t.id).diagram, open)
     let url = ''
     try {
       url = (await exec('gh', ['pr', 'view', branch, '--json', 'url', '-q', '.url'], dir)).trim()
@@ -1080,50 +1088,24 @@ export class BoardService {
     const number = Number(/\/pull\/(\d+)/.exec(url)?.[1] ?? 0)
     if (!number) throw new Error(`GitHub didn't return a pull request link (${url || 'nothing'})`)
     await this.note(p, t, s, `Cloth opened a pull request: ${url}`)
-    this.update(t.id, { stage: 'pr', status: 'running', pr: { number, url, checks: 'pending', merging: false, feedbackAt: Date.now() }, activity: undefined })
+    this.update(t.id, { stage: 'pr', status: 'running', files: count, pr: { number, url, checks: 'pending', merging: false, feedbackAt: Date.now() }, activity: undefined })
     await this.moveTo(p, t, s, 'pr')
     await git(root, ['worktree', 'remove', '--force', dir])
-    if (s.autoMerge) await this.tryAutoMerge(p, t, root, base, branch, signal)
-    this.update(t.id, { status: s.autoMerge ? 'running' : 'needsYou', note: s.autoMerge ? undefined : 'Waiting for you to review and merge.' })
+    if (s.autoMerge && !open.length) await this.tryAutoMerge(p, t, root, base, branch, signal)
+    else this.update(t.id, { status: 'needsYou', note: `Waiting for you to review and merge.${still}` })
+    return false
+  }
+
+  private ticketDir(key: string): string {
+    return join(this.ctx.dataDir, 'boards', 'worktrees', `${this.storedConn()?.kind ?? 'none'}-${key.toLowerCase()}`)
   }
 
   private snapshotFile(dir: string): string {
     return `${dir}.snapshot.json`
   }
 
-  private async buildInCopy(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
-    const repo = s.repo!
-    const dir = join(this.ctx.dataDir, 'boards', 'worktrees', `${this.storedConn()?.kind ?? 'none'}-${t.key.toLowerCase()}`)
-    this.update(t.id, { branch: undefined, activity: 'Copying the code folder' })
-    const snap = await copyFolder(repo, dir)
-    await saveSnapshot(this.snapshotFile(dir), snap)
-    const { model, system, saved } = this.model(pipe.agents.implementer)
-    const deps = await this.installDeps(dir, dir, t.key, (a) => this.update(t.id, { activity: a }))
-    if (signal.aborted) return
-    this.update(t.id, { activity: 'Starting' })
-    const research = pipe.research?.notes.length || pipe.research?.assumptions.length ? `\n\nWhat the planner found out:\n${[...(pipe.research?.notes ?? []), ...(pipe.research?.assumptions ?? []).map((a) => `Assumed: ${a}`)].map((r) => `- ${r}`).join('\n')}` : ''
-    const res = await this.deps.runtime.run({
-      model,
-      prompt: `Ticket ${t.key}: ${t.title}\n\nGoal: ${pipe.goal}\n\nRequirements:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}\n\nOut of scope:\n${pipe.outOfScope.map((r) => `- ${r}`).join('\n') || '(none)'}${research}${deps}`,
-      systemPrompt: [system, IMPLEMENTER_COPY].filter(Boolean).join('\n\n'),
-      scope: this.writeScope(dir, s, saved),
-      thinking: saved?.thinking ?? undefined,
-      maxTurns: 80,
-      signal,
-      onEvent: (_turn, progress) => this.update(t.id, { files: progress.files.length, ...(progress.current ? { activity: progress.current.summary || progress.current.tool } : {}) })
-    })
-    if (signal.aborted) return
-    const report = parseJson<{ summary?: unknown; testing?: unknown }>(res.text)
-    this.update(t.id, { built: { summary: String(report?.summary ?? '').trim(), testing: Array.isArray(report?.testing) ? report.testing.map(String).filter(Boolean) : [] } })
-    const files = changeCount(await changesIn(dir, snap))
-    if (!files) throw new Error('The implementer finished without changing anything. Resume to try again.')
-    this.update(t.id, { stage: 'pr', status: 'needsYou', files, local: { mode: 'copy', base: '', dir }, note: 'The changes are ready in their own copy of the code. Apply them to your code folder, or open that copy to look first.', activity: undefined })
-    await this.moveTo(p, t, s, 'pr')
-    await this.note(p, t, s, `Cloth built this ticket. ${files} file${files === 1 ? '' : 's'} changed, in a copy of ${repo} at ${dir}.`)
-  }
-
   private async worktree(root: string, branch: string | null, start: string, key: string): Promise<string> {
-    const dir = join(this.ctx.dataDir, 'boards', 'worktrees', `${this.storedConn()?.kind ?? 'none'}-${key.toLowerCase()}`)
+    const dir = this.ticketDir(key)
     if (!existsSync(dir)) {
       await mkdir(join(this.ctx.dataDir, 'boards', 'worktrees'), { recursive: true })
       if (!branch) await gitRun(root, ['worktree', 'add', '--detach', dir, start])
@@ -1158,7 +1140,7 @@ export class BoardService {
   }
 
   private writeScope(workspace: string, s: BoardProjectSettings, saved: ReturnType<AgentService['find']>): ToolScope {
-    const commandAllow = s.commands.length ? [...new Set([...s.commands, ...PACKAGE_COMMANDS])] : []
+    const commandAllow = s.commands.length ? [...new Set([...s.commands, ...PACKAGE_COMMANDS, ...LOOK_COMMANDS])] : []
     const scope: ToolScope = { collectionIds: [], skillsEnabled: true, webEnabled: false, customTools: false, workspace, fileAccess: 'write', shell: true, commandAllow, permissions: () => 'manual', autoApprove: () => 'edits', codeIntel: false }
     return saved ? { ...agentScope(saved, scope), fileAccess: 'write', shell: true, commandAllow, autoApprove: () => 'edits', codeIntel: false } : scope
   }
@@ -1187,7 +1169,7 @@ export class BoardService {
   private async fix(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
     const pr = pipe.pr!
     if (!s.repo || !existsSync(s.repo)) {
-      this.update(t.id, { status: 'needsYou', note: 'Pick the code folder for this project in Project settings, then fix the checks again.', activity: undefined })
+      this.update(t.id, { status: 'needsYou', note: 'Pick the code folder for this board in board settings, then fix the checks again.', activity: undefined })
       throw Object.assign(new Error('no repo'), { quiet: true })
     }
     const root = await repoRoot(s.repo)
@@ -1258,7 +1240,7 @@ export class BoardService {
   private async respond(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, signal: AbortSignal): Promise<void> {
     const pr = pipe.pr!
     if (!s.repo || !existsSync(s.repo)) {
-      this.update(t.id, { responding: false, status: 'needsYou', note: 'Pick the code folder for this project in Project settings, then answer the comments again.', activity: undefined })
+      this.update(t.id, { responding: false, status: 'needsYou', note: 'Pick the code folder for this board in board settings, then answer the comments again.', activity: undefined })
       throw Object.assign(new Error('no repo'), { quiet: true })
     }
     const root = await repoRoot(s.repo)
@@ -1331,7 +1313,7 @@ export class BoardService {
     if (!pipe?.pr) return
     this.update(t.id, { activity: 'Reviewing the code' })
     const diff = (await gitRun(root, ['diff', `${base}...${branch}`])).slice(0, 60_000)
-    const text = await this.ask(pipe.agents.reviewer, CODE_REVIEWER, `Requirements:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}\n\nDiff:\n${diff}`, null, signal, () => undefined)
+    const text = await this.ask(pipe.agents.reviewer, CODE_REVIEWER, `Requirements:\n${pipe.requirements.map((r) => `- ${r}`).join('\n')}\n\nDiff:\n${diff}`, signal)
     const out = parseJson<{ verdict?: string; notes?: string }>(text)
     if (out?.verdict !== 'approve') {
       await this.note(p, t, this.settingsFor(p.id), `Cloth code review didn't approve, so it won't merge on its own.\n${out?.notes ?? ''}`)

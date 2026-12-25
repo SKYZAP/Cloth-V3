@@ -67,7 +67,7 @@ export interface JobReport {
 }
 export interface ChatSetup {
   tools: { name: string; description: string; tokens: number; on: boolean; later?: boolean }[]
-  skills: { name: string; description: string; mode: SkillMode; listedTokens: number; fullTokens: number }[]
+  skills: { name: string; description: string; mode: SkillMode; builtIn?: boolean; listedTokens: number; fullTokens: number }[]
   knowledgeTokens: number
 }
 export interface ChatWorktree {
@@ -103,6 +103,15 @@ export interface PlanFile {
   chatId: string | null
   createdAt: number
   steps: number
+}
+
+export interface BuildFolder {
+  slug: string
+  title: string | null
+  at: number
+  built: boolean
+  done: number
+  total: number
 }
 
 export interface FileChange {

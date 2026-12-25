@@ -190,8 +190,6 @@ export interface ClothApi {
   }
   tools: {
     builtins(): Promise<BuiltinToolInfo[]>
-    packs(): Promise<import('./types').ToolPackReport>
-    usage(): Promise<Record<string, import('./types').ToolUsage>>
     list(): Promise<CustomTool[]>
     create(input: CustomToolInput): Promise<CustomTool>
     update(id: string, input: CustomToolInput): Promise<CustomTool>
@@ -199,8 +197,6 @@ export interface ClothApi {
     approve(id: string, seen: number): Promise<CustomTool>
     remove(id: string): Promise<void>
     test(tool: Pick<CustomTool, 'kind' | 'config' | 'params'>, args: Record<string, unknown>): Promise<ToolRunResult>
-    tryBuiltin(name: string, args: Record<string, unknown>, folder: string | null): Promise<ToolRunResult>
-    tryable(): Promise<string[]>
     draft(description: string): Promise<CustomToolInput>
     usedBy(): Promise<Record<string, string[]>>
   }
@@ -263,6 +259,7 @@ export interface ClothApi {
     stopTerminal(id: string): Promise<void>
     gitStatus(sessionId: string, repo?: string): Promise<GitStatus>
     gitRepos(sessionId: string): Promise<import('./types').GitRepo[]>
+    builds(sessionId: string): Promise<import('./types').BuildFolder[]>
     openspec(sessionId: string): Promise<{ initialised: boolean; changes: unknown; specs: unknown; error: string | null }>
     gitInit(sessionId: string): Promise<GitStatus>
     gitDiff(sessionId: string, path: string, staged: boolean, repo?: string): Promise<string>
@@ -321,7 +318,7 @@ export interface ClothApi {
     approvePlan(sessionId: string, mode: 'auto' | 'manual'): Promise<ChatSession>
     startWorkflow(sessionId: string, idea?: string, squadId?: string | null): Promise<ChatSession>
     advanceWorkflow(sessionId: string): Promise<ChatSession>
-    setWorkflowAutoContinue(sessionId: string, on: boolean): Promise<ChatSession>
+    setWorkflowAutonomous(sessionId: string, on: boolean): Promise<ChatSession>
     stopWorkflow(sessionId: string): Promise<ChatSession>
     searchSessions(query: string, opts?: { excludeSessionId?: string; limit?: number }): Promise<{ sessionId: string; title: string; snippet: string; rank: number }[]>
     blackboard(sessionId: string): Promise<{ entries: { key: string; value: string; author: string; tags: string[]; updatedAt: number }[]; claims: { path: string; owner: string; claimedAt: number }[] }>
@@ -367,7 +364,6 @@ export interface ClothApi {
     overview(): Promise<import('./boards').BoardOverview>
     sample(): Promise<import('./board-sample').SampleState>
     playSample(action: import('./board-sample').SampleAction): Promise<import('./board-sample').SampleState>
-    removeSample(): Promise<import('./board-sample').SampleState>
     restoreSample(): Promise<import('./board-sample').SampleState>
     connect(input: import('./boards').TrackerConnectInput): Promise<import('./boards').BoardOverview>
     createProject(name: string, key?: string): Promise<import('./boards').BoardOverview>
@@ -388,6 +384,10 @@ export interface ClothApi {
     pause(ticketId: string): Promise<import('./boards').BoardOverview>
     resume(ticketId: string): Promise<import('./boards').BoardOverview>
     stopAgents(ticketId: string): Promise<import('./boards').BoardOverview>
+    docs(ticketId: string): Promise<import('./boards').TicketDocs>
+    changes(ticketId: string): Promise<import('./boards').TicketChange[]>
+    answer(ticketId: string, answers: (string | null)[]): Promise<import('./boards').BoardOverview>
+    sendBack(ticketId: string, note: string): Promise<import('./boards').BoardOverview>
     fixChecks(ticketId: string): Promise<import('./boards').BoardOverview>
     answerFeedback(ticketId: string): Promise<import('./boards').BoardOverview>
     details(ticketId: string): Promise<import('./boards').TicketDetails>

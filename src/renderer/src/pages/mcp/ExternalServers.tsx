@@ -48,8 +48,8 @@ export function aboutOf(c: Pick<McpClientConfig, 'name' | 'transport' | 'url' | 
       return 'A server at a web address'
     }
   }
-  const pkg = c.args.find((a) => !a.startsWith('-'))
-  return pkg ? `Runs ${pkg} on this computer` : `Runs ${c.command} on this computer`
+  const pkg = c.args.find((a) => !a.startsWith('-'))?.replace(/^(?:\/|~|[A-Za-z]:).*[\\/](?=[^\\/]+$)/, '')
+  return pkg ? `Runs ${pkg} on this computer` : `Runs ${c.command.split(/[\\/]/).pop()} on this computer`
 }
 
 export function useExternalServers() {

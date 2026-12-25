@@ -174,9 +174,6 @@ export function latestTodos(messages: AgentMessage[]): TodoItem[] {
   return []
 }
 
-export const TRYABLE = ['web_search', 'web_fetch', 'rag_search', 'skill_list', 'sculta_inspect', 'polyhaven_search', 'gltf_inspect', 'read', 'ls', 'find', 'grep', 'ast_grep']
-const FOLDER_TOOLS = ['read', 'ls', 'find', 'grep', 'ast_grep']
-
 const PERSONAL_NOTES_LIMIT = 12_000
 
 export class AgentRuntime {
@@ -335,7 +332,7 @@ export class AgentRuntime {
     }
     const installed = scope.skillsEnabled || scope.skillsAlways?.length ? await this.skills.list().catch(warned('listing skills', [])) : []
     if (scope.skillsEnabled) {
-      const skills = installed.filter((s) => allowedSkill(scope, s.name) && !scope.skillsAlways?.includes(s.name) && (!!scope.skillNames || this.packs.on(scope, packOfSkill(s.name) ?? 'core')))
+      const skills = installed.filter((s) => allowedSkill(scope, s) && !scope.skillsAlways?.includes(s.name) && (!!scope.skillNames || this.packs.onDemand(scope) || this.packs.on(scope, packOfSkill(s.name) ?? 'core')))
       if (skills.length) {
         lines.push(
           '',
@@ -480,15 +477,6 @@ export class AgentRuntime {
     ]
   }
 
-  async tryTool(name: string, args: Record<string, unknown>, folder: string | null): Promise<string> {
-    if (!TRYABLE.includes(name)) throw new Error(`${name} changes things or needs a chat, so it can't be tried here`)
-    const scope: ToolScope = { collectionIds: [], knowledgeEnabled: true, skillsEnabled: false, webEnabled: true, customTools: false, workspace: folder, fileAccess: 'read', shell: false, codeIntel: false, subagents: false, onlyTools: [name] }
-    const tool = this.toolset({ model: { providerId: '', modelId: '' }, scope }).find((t) => t.name === name)
-    if (!tool) throw new Error(folder || !FOLDER_TOOLS.includes(name) ? `${name} isn't available` : 'Pick a folder for this tool to look in')
-    const out = await tool.execute(`try_${Date.now()}`, args)
-    return out.content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n')
-  }
-
   private modelHasVision(model: ModelRef): boolean {
     if (!model.providerId || !model.modelId) return false
     try {
@@ -547,7 +535,8 @@ export class AgentRuntime {
       .map((s) => ({
         name: s.name,
         description: s.description,
-        mode: (scope.skillsOff?.includes(s.name) ? 'off' : scope.skillsAlways?.includes(s.name) ? 'always' : 'auto') as ChatSetup['skills'][number]['mode'],
+        mode: (!s.builtIn && scope.skillsOff?.includes(s.name) ? 'off' : scope.skillsAlways?.includes(s.name) ? 'always' : 'auto') as ChatSetup['skills'][number]['mode'],
+        ...(s.builtIn ? { builtIn: true } : {}),
         listedTokens: est(`- ${s.name}: ${s.description}\n`),
         fullTokens: est(this.skills.instructions(s))
       }))

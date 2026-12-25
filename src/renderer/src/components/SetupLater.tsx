@@ -6,7 +6,7 @@ import { isMobile } from '@/lib/platform'
 import { useApp } from '@/lib/store'
 import { useSetupAsk } from './setupAsk'
 
-const IMPORT_PAGES = ['skills', 'agents', 'mcp', 'tools']
+const IMPORT_PAGES = ['skills', 'agents', 'mcp']
 
 function remember(what: SetupExtra): void {
   const { settings, updateSettings } = useApp.getState()

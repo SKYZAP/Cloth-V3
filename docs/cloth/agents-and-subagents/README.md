@@ -153,12 +153,12 @@ The description adapts to what's allowed.
    wait, shown as "Queued…", and can be cancelled while waiting.
 5. **Workspace.** In a Build mode chat's Build or Review stage, or with `worktree: true` in any chat, a worker or
    verifier gets its **own git worktree** (`createWorkerTree`):
-   - Workers are on a branch that Cloth commits and merges back when they finish. A merge that conflicts, or a chat
+   - Workers are on a branch that Cloth merges back when they finish. In Build mode the changes land in the folder
+     uncommitted; elsewhere they are committed and merged. A merge that conflicts, or a chat
      folder now on another branch, keeps the work on its branch and says so.
-   - Verifiers get a throwaway copy with the uncommitted changes copied in, deleted afterwards.
-   - When the workflow goes on by itself, these trees auto-approve (risky actions still ask in Manual). Outside a
-     workflow the chat's own approvals apply.
-   - Outside Build mode the tree starts from the last commit and nothing is committed first (`commitDocs: false`),
+   - Verifiers get a throwaway copy that includes the uncommitted changes, deleted afterwards.
+   - In Build mode these trees auto-approve, since they are copies. Outside it the chat's own approvals apply.
+   - Outside Build mode the tree starts from the last commit and nothing is committed first,
      so the person's uncommitted files stay as they are and aren't in the copy. A folder that isn't in a git
      repository on a branch refuses `worktree` with an error, rather than sharing the folder.
 
@@ -176,7 +176,8 @@ The description adapts to what's allowed.
    partial result, at most 4 times a second (`throttle(250ms)`). The chat shows this live as an `AgentRunLine`.
 9. **Finishing.**
    - Usage is logged (`tool('task')`, plus `agentRun` for named agents) and the agent's activity updated.
-   - A worker tree is committed and merged, giving a note like "merged into main (3 files)". A failure keeps the
+   - A worker tree is merged, giving a note like "merged into main (3 files)", or in Build mode "its changes are now in
+     the chat's folder, uncommitted (3 files)". A failure keeps the
      branch and tells the parent how to `continueFrom` it.
    - A verifier tree is removed.
    - The report becomes the tool result. Notes are added: tier note, tree note, merge result, check verdict.

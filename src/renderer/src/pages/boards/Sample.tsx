@@ -1,116 +1,95 @@
 import { useState } from 'react'
-import { Folder, Kanban, Plus, Trash } from '@phosphor-icons/react'
-import type { SampleAction, SampleBoard, SampleColumn, SampleState, SampleTicket } from '@shared/board-sample'
+import { MagnifyingGlass, Rows, Trash } from '@phosphor-icons/react'
+import type { SampleAction, SampleBoard, SampleState, SampleTicket } from '@shared/board-sample'
+import { plural } from '@shared/text'
 import { api } from '@/lib/api'
+import { useBackHandler } from '@/lib/back'
 import { attempt } from '@/lib/store'
-import { Button, Field, Input, Modal, PageHeader, PageTitle, Spinner, Textarea } from '@/components/ui'
-import { BoardColumns, type BoardCard } from './Columns'
+import { Inspector } from '@/components/Inspector'
+import { Button, IconButton, Spinner } from '@/components/ui'
+import { BoardColumns, BoardList, Face, type BoardCard } from './Columns'
+import { BoardHeader } from './Header'
+import { NewTicketModal } from './NewTicket'
+import { ChangeList, DrawerHead, pickClass, Section, SpecView } from './parts'
 
-const COLUMNS: { id: SampleColumn; title: string; empty: string }[] = [
-  { id: 'todo', title: 'To do', empty: 'Nothing to start' },
-  { id: 'working', title: 'Working', empty: 'No one is working' },
-  { id: 'you', title: 'Needs you', empty: 'Nothing is waiting for you' },
-  { id: 'done', title: 'Done', empty: 'Finished tickets show here' }
-]
+const sub = (t: SampleTicket) => (t.column === 'todo' ? 'Not started' : t.column === 'working' ? 'Step 3 of 5, build' : t.column === 'done' ? 'Approved by you' : t.ask === 'answer' ? 'Has a question' : `${plural(Math.max(1, t.edits?.length ?? 0), 'change')} ready`)
 
-const edits = (t: SampleTicket) => t.edits?.length ?? 0
-const files = (n: number) => `${n} ${n === 1 ? 'edit' : 'edits'}`
-
-function sampleCard(t: SampleTicket, onOpen: () => void): BoardCard {
-  const sub = t.column === 'todo' ? 'Not started' : t.column === 'working' ? (edits(t) ? `Making ${files(edits(t))}` : 'Working on it') : t.column === 'done' ? 'Approved by you' : t.ask === 'answer' ? (t.question ?? 'Has a question') : edits(t) ? `${files(edits(t))} ready` : 'Ready to review'
-  return { id: t.id, title: t.title, sub, face: t.column === 'todo' ? undefined : 'cloth', ask: t.column === 'you' ? (t.ask === 'answer' ? 'Answer' : 'Review') : undefined, onOpen }
-}
-
-export function SampleView({ board, onState, onUseFolder }: { board: SampleBoard; onState(s: SampleState): void; onUseFolder(): Promise<void> }) {
+export function SampleView({ board, onState, onOwn }: { board: SampleBoard; onState(s: SampleState): void; onOwn(): void }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [list, setList] = useState(false)
+  const [query, setQuery] = useState<string | null>(null)
   const ticket = board.tickets.find((t) => t.id === openId) ?? null
-  const play = async (action: SampleAction, close = true) => {
+  const close = () => setOpenId(null)
+  useBackHandler(!!ticket, close)
+  const play = async (action: SampleAction) => {
     const next = await attempt(() => api.boards.playSample(action))
     if (next) onState(next)
-    if (next && close) setOpenId(null)
+    if (next) close()
     return !!next
   }
-  const clear = async () => {
-    const next = await attempt(() => api.boards.removeSample())
-    if (next) onState(next)
-  }
+  const card = (t: SampleTicket): BoardCard => ({
+    id: t.id,
+    title: t.title,
+    sub: sub(t),
+    face: t.column === 'todo' ? undefined : 'cloth',
+    working: t.column === 'working',
+    action: t.column === 'todo' ? { label: 'Start', run: () => void play({ type: 'start', id: t.id }) } : t.column === 'you' ? { label: t.ask === 'answer' ? 'Answer' : 'Review', run: () => setOpenId(t.id) } : undefined,
+    onOpen: () => setOpenId(t.id)
+  })
+  const q = (query ?? '').trim().toLowerCase()
+  const columns = (['todo', 'working', 'you', 'done'] as const).map((id) => ({ id, cards: board.tickets.filter((t) => t.column === id && t.title.toLowerCase().includes(q)).map(card) }))
+  return (
+    <div className="relative flex h-full flex-col">
+      <BoardHeader title="Sample board" beside={<Button size="sm" onClick={onOwn}>Use my own code</Button>} query={query} onQuery={setQuery} onNew={() => setAdding(true)}>
+        <IconButton aria-label="Search tickets" title="Search tickets" active={query !== null} onClick={() => setQuery(query === null ? '' : null)}><MagnifyingGlass size={16} /></IconButton>
+        <IconButton aria-label="Show as a list" title="Show as a list" aria-pressed={list} active={list} onClick={() => setList(!list)}><Rows size={16} /></IconButton>
+      </BoardHeader>
+      {list ? <BoardList columns={columns} /> : <BoardColumns columns={columns} agent="Cloth" />}
+      <Inspector open={!!ticket} label={ticket?.title ?? 'Ticket'} onClose={close} width={580}>
+        {ticket && <SampleTicketBody ticket={ticket} onClose={close} onPlay={(a) => void play(a)} />}
+      </Inspector>
+      {adding && <NewTicketModal name="the sample board" onClose={() => setAdding(false)} onCreate={async ({ title, goal }) => play({ type: 'add', title, goal })} />}
+    </div>
+  )
+}
+
+function SampleTicketBody({ ticket: t, onClose, onPlay }: { ticket: SampleTicket; onClose(): void; onPlay(a: SampleAction): void }) {
+  const showEdits = t.column === 'done' || t.ask === 'review'
+  const changes = (t.edits ?? []).map((e) => ({ path: e.file, status: 'changed' as const, added: 1, removed: 1, diff: `@@ -1 +1 @@\n-${e.before}\n+${e.after}` }))
   return (
     <>
-      <PageHeader title={<PageTitle>Sample board</PageTitle>} actions={<Button icon={<Plus size={14} />} onClick={() => setAdding(true)}>New ticket</Button>} />
-      <div className="mx-5 mt-4 flex flex-wrap items-center gap-3 rounded-[10px] border border-line bg-panel px-4 py-3.5 mobile:mx-3">
-        <Kanban size={18} aria-hidden className="shrink-0 text-crimson-text" />
-        <div className="min-w-[200px] flex-1">
-          <p className="text-ui font-semibold">This is a sample. Try it, then use your own folder.</p>
-          <p className="mt-0.5 text-caption text-muted">No agent runs here and no files change. On your own board, Cloth works on a separate copy and asks you before merging.</p>
+      <DrawerHead title={t.title} onClose={onClose} actions={<IconButton aria-label="Delete ticket" title="Delete ticket" onClick={() => onPlay({ type: 'delete', id: t.id })}><Trash size={15} /></IconButton>}>
+        <div className="mt-1.5 flex items-center gap-2 text-ui text-muted">
+          {t.column !== 'todo' && <Face who="cloth" size={22} working={t.column === 'working'} />}
+          {sub(t)}
         </div>
-        <Button variant="ghost" onClick={() => void clear()}>Clear sample</Button>
-        <Button variant="primary" icon={<Folder size={14} />} onClick={() => void onUseFolder()}>Use my folder</Button>
-      </div>
-      <BoardColumns columns={COLUMNS.map((c) => ({ ...c, cards: board.tickets.filter((t) => t.column === c.id).map((t) => sampleCard(t, () => setOpenId(t.id))) }))} />
-      {ticket && <SampleTicketModal ticket={ticket} onClose={() => setOpenId(null)} onPlay={(a) => void play(a)} />}
-      {adding && <AddSample onClose={() => setAdding(false)} onAdd={async (title, goal) => { if (await play({ type: 'add', title, goal })) setAdding(false) }} />}
-    </>
-  )
-}
-
-function SampleTicketModal({ ticket: t, onClose, onPlay }: { ticket: SampleTicket; onClose(): void; onPlay(a: SampleAction): void }) {
-  const showEdits = t.column === 'done' || t.ask === 'review'
-  const footer =
-    t.column === 'todo' ? (
-      <Button variant="primary" onClick={() => onPlay({ type: 'start', id: t.id })}>Hand to agents</Button>
-    ) : t.ask === 'review' ? (
-      <>
-        <Button onClick={() => onPlay({ type: 'sendBack', id: t.id })}>Send back</Button>
-        <Button variant="primary" onClick={() => onPlay({ type: 'approve', id: t.id })}>Approve</Button>
-      </>
-    ) : t.ask === 'answer' ? undefined : (
-      <Button onClick={onClose}>Close</Button>
-    )
-  return (
-    <Modal open onClose={onClose} title={t.title} width={520} footer={<><Button variant="ghost" className="mr-auto" icon={<Trash size={14} />} onClick={() => onPlay({ type: 'delete', id: t.id })}>Delete</Button>{footer}</>}>
-      <div className="grid gap-4 text-ui">
-        <p className="text-caption text-muted">Sample ticket</p>
-        {t.goal && (
-          <div>
-            <h3 className="text-caption text-muted">Goal</h3>
-            <p className="mt-0.5">{t.goal}</p>
-          </div>
-        )}
-        {t.answer && <p className="text-muted">You answered: <span className="text-fg">{t.answer}</span></p>}
-        {t.column === 'working' && <p className="flex items-center gap-2 text-muted"><Spinner />Working. It moves to Needs you when it is ready.</p>}
+      </DrawerHead>
+      <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-5 overflow-y-auto px-5 py-4 text-ui [overflow-wrap:anywhere]">
         {t.ask === 'answer' && (
-          <div role="group" aria-label={t.question} className="grid gap-2">
-            <h3 className="font-semibold">{t.question}</h3>
-            <div className="flex flex-wrap gap-2">{t.choices?.map((c) => <Button key={c} onClick={() => onPlay({ type: 'answer', id: t.id, choice: c })}>{c}</Button>)}</div>
+          <div role="group" aria-label={t.question} className="grid grid-cols-1 gap-2">
+            <h3 className="mb-1 text-body font-semibold">{t.question}</h3>
+            {t.choices?.map((c) => <button key={c} type="button" className={pickClass(false)} onClick={() => onPlay({ type: 'answer', id: t.id, choice: c })}>{c}</button>)}
           </div>
         )}
-        {showEdits && (t.edits?.length ? (
-          <div className="grid gap-2">
-            {t.edits.map((e) => (
-              <div key={e.file} className="overflow-hidden rounded-[10px] border border-line">
-                <div className="border-b border-line px-3 py-1.5 font-mono text-caption text-muted">{e.file}</div>
-                <pre className="overflow-x-auto px-3 py-2 font-mono text-caption leading-relaxed"><span className="block text-danger-hi">- {e.before}</span><span className="block text-ok">+ {e.after}</span></pre>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-muted">On your own board, the changed files show here for you to read.</p>
-        ))}
+        {t.column === 'working' && <p className="flex items-center gap-2 text-muted"><Spinner />It moves to Needs you when it is ready.</p>}
+        {showEdits && <Section label="Changes">{changes.length ? <ChangeList changes={changes} /> : <p className="text-muted">On your own board, the changed files show here.</p>}</Section>}
+        {t.goal && <Section label="Goal"><p className="text-muted">{t.goal}</p></Section>}
+        {t.answer && <Section label="What you said"><p className="text-muted">{t.answer}</p></Section>}
+        {t.spec && t.column !== 'todo' && <Section label="Spec"><SpecView docs={{ spec: t.spec.criteria.map((c) => `- ${c}`).join('\n'), diagram: t.spec.diagram, built: null }} /></Section>}
       </div>
-    </Modal>
-  )
-}
-
-function AddSample({ onClose, onAdd }: { onClose(): void; onAdd(title: string, goal: string): Promise<void> }) {
-  const [title, setTitle] = useState('')
-  const [goal, setGoal] = useState('')
-  return (
-    <Modal open onClose={onClose} title="New sample ticket" width={480} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!title.trim()} onClick={() => void onAdd(title, goal)}>Create ticket</Button></>}>
-      <div className="grid gap-3.5">
-        <Field label="Title"><Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus placeholder="Add a search box…" /></Field>
-        <Field label="Goal" hint="What should be true when it’s done."><Textarea rows={3} value={goal} onChange={(e) => setGoal(e.target.value)} /></Field>
-      </div>
-    </Modal>
+      {(t.column === 'todo' || t.ask === 'review') && (
+        <div className="flex shrink-0 gap-2 border-t border-line px-5 py-3.5">
+          {t.column === 'todo' ? (
+            <Button variant="primary" className="h-9 flex-1" onClick={() => onPlay({ type: 'start', id: t.id })}>Start</Button>
+          ) : (
+            <>
+              <Button className="h-9 flex-1" onClick={() => onPlay({ type: 'sendBack', id: t.id })}>Send back</Button>
+              <Button variant="primary" className="h-9 flex-1" onClick={() => onPlay({ type: 'approve', id: t.id })}>Approve</Button>
+            </>
+          )}
+        </div>
+      )}
+    </>
   )
 }

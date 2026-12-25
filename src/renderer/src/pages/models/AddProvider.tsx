@@ -4,7 +4,12 @@ import type { DetectedProvider, Provider, ProviderEvent, ProviderPreset } from '
 import { api, useEvent } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal } from '@/components/ui'
-import { HERE } from './words'
+import { ON_HERE } from './words'
+
+const GROUPS: { label: string; categories: NonNullable<ProviderPreset['category']>[] }[] = [
+  { label: 'Cloud', categories: ['cloud'] },
+  { label: 'On your network', categories: ['local', 'gateway'] }
+]
 
 export function AddProvider({ open, onClose, onAdded, preset: initial }: { open: boolean; onClose(): void; onAdded(p: Provider): void; preset?: string }) {
   const [presets, setPresets] = useState<ProviderPreset[]>([])
@@ -48,7 +53,7 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
     if (!open || e.type !== 'oauth') return
     if (e.status === 'device_code' && e.userCode) {
       if (e.verificationUri) setOauthUrl(e.verificationUri)
-      setOauthNote(`Code: ${e.userCode} — opened ${e.verificationUri ?? 'browser'}`)
+      setOauthNote(`Enter the code ${e.userCode} in your browser.`)
     } else if (e.status === 'auth_url') {
       if (e.url) setOauthUrl(e.url)
       setOauthNote(e.message || 'Complete sign-in in your browser…')
@@ -138,12 +143,12 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
       <div className="grid gap-3.5">
         {detected.length > 0 && (
           <div className="grid gap-1.5 rounded-lg border border-line bg-card p-2.5">
-            <span className="text-micro font-medium text-muted">Found on {HERE}</span>
+            <span className="text-micro font-medium text-muted">{ON_HERE}</span>
             <div className="grid gap-1.5">
               {detected.slice(0, 4).map((d) => (
                 <div key={`${d.source}:${d.id}`} className="flex items-center justify-between gap-2 text-caption">
                   <span className="min-w-0 truncate">
-                    <span className="font-medium text-fg">{d.name}</span> <span className="text-dim">· {d.detail}</span>
+                    <span className="font-medium text-fg">{d.name}</span> <span className="text-dim">{d.detail}</span>
                   </span>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void quickConnect(d)}>
                     Connect
@@ -154,23 +159,30 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
           </div>
         )}
 
-        <p className="text-caption text-dim">Connect a cloud account or local server. Models appear in the library once connected.</p>
-        <div role="group" aria-label="Kind" className="grid max-h-[210px] grid-cols-3 gap-2 overflow-y-auto pr-0.5 mobile:grid-cols-2">
-          {presets.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={preset?.id === p.id}
-              title={p.hint}
-              onClick={() => choose(p)}
-              className={clsx(
-                'min-h-10 rounded-lg border px-2 py-1 text-caption leading-tight transition-colors [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                preset?.id === p.id ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-bg text-muted hover:border-line-strong hover:text-fg'
-              )}
-            >
-              {p.label}
-              {p.oauth && <span className="ml-1 text-micro text-dim">OAuth</span>}
-            </button>
+        <div className="grid gap-3">
+          {GROUPS.map((g) => (
+            <div key={g.label} role="group" aria-label={g.label} className="grid gap-1.5">
+              <span className="text-caption font-medium text-muted">{g.label}</span>
+              <div className="grid grid-cols-4 gap-1.5 mobile:grid-cols-2">
+                {presets
+                  .filter((p) => g.categories.includes(p.category ?? 'cloud'))
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={preset?.id === p.id}
+                      title={p.hint}
+                      onClick={() => choose(p)}
+                      className={clsx(
+                        'min-h-9 rounded-lg mobile:min-h-11 border px-2 py-1 text-caption leading-tight transition-colors [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+                        preset?.id === p.id ? 'border-crimson-line bg-crimson-soft text-fg' : 'border-line bg-bg text-muted hover:border-line-strong hover:text-fg'
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+              </div>
+            </div>
           ))}
         </div>
 
@@ -180,7 +192,7 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
               <div className="grid gap-2 rounded-lg border border-line bg-card p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-caption text-muted">
-                    Sign in directly with your <span className="font-medium text-fg">{preset.label}</span> account (OAuth).
+                    Use your <span className="font-medium text-fg">{preset.label}</span> account.
                   </div>
                   <Button size="sm" variant="primary" loading={oauthBusy} onClick={() => void signInOAuth()}>
                     Sign in with {preset.label}
@@ -218,7 +230,7 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
                         placeholder={oauthPrompt.placeholder || oauthPrompt.message}
                       />
                       <Button size="sm" variant="primary" onClick={() => void submitPrompt()}>
-                        Submit
+                        Continue
                       </Button>
                     </div>
                   )
@@ -232,8 +244,8 @@ export function AddProvider({ open, onClose, onAdded, preset: initial }: { open:
             <Field label="Address" hint={preset.kind === 'anthropic' ? 'Without /v1' : preset.kind === 'google' ? 'Gemini v1beta endpoint' : 'Including /v1'}>
               <Input className="font-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
             </Field>
-            <Field label={preset.needsKey ? 'API key' : 'API key (optional)'} hint="Saved in the system keychain, never in Cloth's settings file.">
-              <Input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset.needsKey ? 'Paste your key' : 'Not needed for local/ambient/OAuth'} />
+            <Field label={preset.needsKey ? 'API key' : 'API key (optional)'} hint="Kept in the system keychain.">
+              <Input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset.needsKey ? 'Paste your key' : ''} />
             </Field>
           </>
         )}

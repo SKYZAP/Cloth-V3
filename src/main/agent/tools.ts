@@ -43,7 +43,7 @@ import type { SkillService } from '../skills/skills'
 import type { WebService } from '../web/web'
 import type { CustomToolService } from '../tools/custom'
 import { createSkill, createTool, indexKnowledge, RAG_INDEX_DESCRIPTION, SKILL_CREATE_DESCRIPTION, TOOL_CREATE_DESCRIPTION } from './hub'
-import { docsOnly } from './workflow'
+import { docsOnly, flowLimits, type StageHooks } from './workflow'
 import { finishStage } from './finish-stage'
 import type { HubAdmin } from './admin'
 import { pausesBeforeApply, runOpenSpec } from './openspec'
@@ -84,7 +84,7 @@ export interface ToolDeps {
   sessionSearch?: SessionSearchIndex
 }
 
-export interface ToolScope extends Pick<ChatSession, 'privateChat'> {
+export interface ToolScope extends Pick<ChatSession, 'privateChat'>, StageHooks {
   collectionIds: string[]
   knowledgeEnabled?: boolean
   skillsEnabled: boolean
@@ -127,7 +127,6 @@ export interface ToolScope extends Pick<ChatSession, 'privateChat'> {
   todos?: () => TodoItem[]
   workflow?: () => SpecWorkflow | null
   setWorkflowSlug?: (slug: string) => void
-  stageFinished?: (gate: StageGate) => void
   refused?: () => number
   openspec?: () => OpenSpecRun | null
   setOpenSpec?: (patch: Partial<OpenSpecRun>) => void
@@ -147,8 +146,8 @@ export function inPlanMode(scope: ToolScope): boolean {
   return scope.permissions?.() === 'plan'
 }
 
-export function allowedSkill(scope: ToolScope, name: string): boolean {
-  return (!scope.skillNames || scope.skillNames.includes(name)) && !scope.skillsOff?.includes(name)
+export function allowedSkill(scope: ToolScope, skill: { name: string; builtIn?: boolean }): boolean {
+  return (!scope.skillNames || scope.skillNames.includes(skill.name)) && (!!skill.builtIn || !scope.skillsOff?.includes(skill.name))
 }
 
 export interface Ctx {
@@ -314,13 +313,14 @@ export const BUILTINS: BuiltinSpec[] = [
     }),
     description: () =>
       'Ask the person this round of grilling questions and stop. Each question gets your recommended answer. They answer each one (or accept all your recommendations) and the next round starts from their answers.',
-    when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && ctx.scope.workflow?.()?.stage === 'grill',
+    when: ({ scope }) => (!!scope.sessionId || !!scope.roundAsked) && !scope.depth && scope.workflow?.()?.stage === 'grill' && !scope.unattended?.(),
     async run(p, ctx) {
       const questions = (p.questions ?? [])
         .map((q) => ({ title: String(q.title ?? '').trim(), ...(q.context?.trim() ? { context: q.context.trim() } : {}), recommendation: String(q.recommendation ?? '').trim() }))
         .filter((q) => q.title && q.recommendation)
       if (!questions.length) throw new Error('A round needs at least one question with a recommendation')
       const round: QuestionRound = { round: Math.max(1, Math.round(Number(p.round) || 1)), questions, ...(p.recorded?.trim() ? { recorded: p.recorded.trim() } : {}) }
+      ctx.scope.roundAsked?.(round)
       return {
         text: `Round ${round.round} sent (${questions.length} question${questions.length === 1 ? '' : 's'}). Stop here and wait for the answers.`,
         details: { questions: round as unknown as ToolDetails[string] },
@@ -358,7 +358,7 @@ export const BUILTINS: BuiltinSpec[] = [
     }),
     description: () =>
       "Finish the workflow's current stage: show the person what it produced and stop. Cloth starts the next stage by itself when nothing needs the person, and otherwise waits for their OK; if they ask for changes, make them and call this again.",
-    when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && inWorkflow(ctx.scope),
+    when: (ctx) => (!!ctx.scope.sessionId || !!ctx.scope.roundAsked) && !ctx.scope.depth && inWorkflow(ctx.scope),
     run: (p, ctx) => finishStage(p, ctx)
   }),
   spec({
@@ -374,7 +374,7 @@ export const BUILTINS: BuiltinSpec[] = [
     }),
     description: () =>
       'Ask the user a question and wait for the answer. Use it when you need a decision, a preference or missing information that you cannot find out yourself, instead of guessing — e.g. choosing between approaches or confirming scope. Offer options when the likely answers are known. Ask one focused question at a time; do not ask for things you can look up.',
-    when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && !!ctx.deps.approvals,
+    when: (ctx) => !!ctx.scope.sessionId && !ctx.scope.depth && !!ctx.deps.approvals && !ctx.scope.unattended?.(),
     async run(p, ctx, signal, toolCallId) {
       const options = [...new Set((p.options ?? []).map((o) => String(o).trim()).filter(Boolean))].slice(0, 8)
       const answer = await ctx.deps.approvals!.ask(
@@ -473,7 +473,7 @@ export const BUILTINS: BuiltinSpec[] = [
     description: () => 'List the skills available in the Cloth skill hub.',
     when: (ctx) => ctx.scope.skillsEnabled,
     async run(_p, ctx) {
-      const skills = (await ctx.deps.skills.list()).filter((s) => allowedSkill(ctx.scope, s.name))
+      const skills = (await ctx.deps.skills.list()).filter((s) => allowedSkill(ctx.scope, s))
       return { text: skills.map((s) => `- ${s.name}: ${s.description}`).join('\n') || 'No skills installed.' }
     }
   }),
@@ -489,7 +489,7 @@ export const BUILTINS: BuiltinSpec[] = [
     description: () => 'Load the full instructions of a skill by name (and optionally one of its bundled files). Load a skill before doing a task it covers.',
     when: (ctx) => ctx.scope.skillsEnabled,
     async run(p, ctx) {
-      if (!allowedSkill(ctx.scope, p.name)) throw new Error(`The skill "${p.name}" is not available here`)
+      if (!allowedSkill(ctx.scope, (await ctx.deps.skills.list()).find((s) => s.name === p.name) ?? { name: p.name })) throw new Error(`The skill "${p.name}" is not available here`)
       if (p.file) return { text: await ctx.deps.skills.readFile(p.name, p.file), details: { skill: p.name, file: p.file } }
       try {
         const s = await ctx.deps.skills.get(p.name)
@@ -502,7 +502,7 @@ export const BUILTINS: BuiltinSpec[] = [
         const code = (err as NodeJS.ErrnoException)?.code
         if (code === 'ENOENT') {
           const available = (await ctx.deps.skills.list().catch(warned('listing skills', [])))
-            .filter((s) => allowedSkill(ctx.scope, s.name))
+            .filter((s) => allowedSkill(ctx.scope, s))
             .map((s) => s.name)
           const q = p.name.toLowerCase()
           const terms = q.split(/[-_\s]+/).filter((t) => t.length >= 2)
@@ -1280,7 +1280,7 @@ export function buildTools(deps: ToolDeps, scope: ToolScope): AgentTool<any, Too
         checkRisk: !scope.container,
         asksBeforeRisky: () => asksBeforeRisky(scope.permissions?.(), !!scope.sessionId),
         readOnly: () => inPlanMode(scope),
-        docsOnly: () => docsOnly(scope.workflow?.())
+        ...flowLimits(scope)
       })
     )
   }

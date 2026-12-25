@@ -6,8 +6,8 @@
     "src/renderer/src/pages/models/LocalModels.tsx",
     "src/renderer/src/pages/models/LocalModelInspector.tsx",
     "src/renderer/src/pages/models/LemonadeCatalog.tsx",
-    "src/renderer/src/pages/models/EngineDialog.tsx",
-    "src/renderer/src/pages/models/ServerSettingsDialog.tsx",
+    "src/renderer/src/pages/models/ConfigureModal.tsx",
+    "src/renderer/src/pages/models/LlamaPane.tsx",
     "src/renderer/src/pages/run/"
   ],
   "chat": ["src/renderer/src/pages/Chat.tsx", "src/renderer/src/components/chats/", "src/renderer/src/pages/chat/"],
@@ -17,7 +17,7 @@
   "automations": ["src/renderer/src/pages/Workflows.tsx", "src/renderer/src/pages/automation/"],
   "boards": ["src/renderer/src/pages/Boards.tsx", "src/renderer/src/pages/boards/"],
   "swatches": ["src/renderer/src/pages/Swatches.tsx", "src/renderer/src/pages/swatches/", "src/renderer/src/pages/Design.tsx", "src/renderer/src/pages/design/", "src/renderer/src/components/SwatchesHeader.tsx"],
-  "extensions": ["src/renderer/src/pages/Mcp.tsx", "src/renderer/src/pages/mcp/", "src/renderer/src/pages/Tools.tsx", "src/renderer/src/pages/tools/", "src/renderer/src/components/ExtensionsHeader.tsx"],
+  "extensions": ["src/renderer/src/pages/Mcp.tsx", "src/renderer/src/pages/mcp/", "src/renderer/src/components/ExtensionsHeader.tsx"],
   "dashboard": ["src/renderer/src/pages/Dashboard.tsx"],
   "settings": [
     "src/renderer/src/pages/Settings.tsx",

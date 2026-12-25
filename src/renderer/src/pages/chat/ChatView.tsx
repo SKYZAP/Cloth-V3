@@ -22,7 +22,7 @@ import { attempt, useApp } from '@/lib/store'
 import { buildStrip, placeholderFor, traces, waitingGate, type StripAction } from '@/lib/strip'
 import { openSwatchInPanel } from '@/lib/swatchNav'
 import { useThreads } from '@/lib/threads'
-import { docsVersion, ticketProgress } from '@/lib/tickets'
+import { docsVersion, ticketProgress } from '@shared/tickets'
 import { useElementHeight } from '@/lib/visibility'
 import { buildWorkBar } from '@/lib/workbar'
 import { ChatBackdrop } from '@/components/ChatBackdrop'
@@ -53,6 +53,8 @@ const ThreadOverview = lazy(() => import('./ThreadOverview').then((m) => ({ defa
 const SquadsModal = lazy(() => import('../agents/Squads').then((m) => ({ default: m.SquadsModal })))
 
 const LOG_SPACE = isMobile ? 190 : 250
+const FADE = isMobile ? 32 : 40
+const fadeUnder = (height: number) => (height > FADE ? `linear-gradient(to bottom, #000 calc(100% - ${height}px), transparent calc(100% - ${height - FADE}px))` : undefined)
 
 export function ChatView({
   session,
@@ -89,6 +91,7 @@ export function ChatView({
   const markKept = useThreads((s) => s.markKept)
   const collections = useApp((s) => s.collections)
   const providers = useApp((s) => s.providers)
+  const buildAutonomous = useApp((s) => !!s.settings?.buildAutonomous)
   const queued = useQueue((s) => s.bySession[id]) ?? NO_QUEUE
   const nudges = useQueue((s) => s.nudges[id]) ?? NO_NUDGES
   const composer = useRef<HTMLDivElement>(null)
@@ -222,7 +225,7 @@ export function ChatView({
     if (!s) return box.setDraft(idea)
     modes.disarm()
     onChange(s)
-    openSpecDocs()
+    if (!isMobile) openSpecDocs()
   }
 
   const send = async (text = box.draft, later = false) => {
@@ -313,7 +316,10 @@ export function ChatView({
   const gate = waitingGate(messages, session.workflow, running)
   const action = running ? traces(messages).findLast((t) => t.status === 'running') : undefined
   const step = action ? liveStep(action) : null
+  const building = !!flow || modes.armed
+  const autonomous = building && (flow ? !!flow.autonomous : buildAutonomous)
   const strip = buildStrip({
+    autonomous,
     mode: modes.mode,
     running,
     messages,
@@ -342,7 +348,10 @@ export function ChatView({
     squad: squadHint(squadRoom, session.workflow)
   })
 
-  const setAutoContinue = (on: boolean) => actOnSession(() => api.chat.setWorkflowAutoContinue(id, on))
+  const stopForApprovals = async (on: boolean) => {
+    if (flow) onChange((await attempt(() => api.chat.setWorkflowAutonomous(id, !on))) ?? session)
+    await attempt(() => useApp.getState().updateSettings({ buildAutonomous: !on }))
+  }
   const approvePlan = () => actOnSession(() => api.chat.approvePlan(id, accessOf(session)))
   const askForChanges = () => {
     setPlanView({ id: planId, view: 'asking' })
@@ -358,7 +367,7 @@ export function ChatView({
   const details = openspec ? (
     <OpenSpecDetails run={openspec} running={running} onWait={(on) => void update({ openspec: { ...openspec, waitAfterPropose: on, ...(on ? {} : { awaitingReview: false }) } })} />
   ) : workBar || flow ? (
-    <WorkBarBody bar={workBar} flow={session.workflow} stages={stages} onAutoContinue={(on) => void setAutoContinue(on)} />
+    <WorkBarBody bar={workBar} flow={session.workflow} stages={stages} />
   ) : null
 
   const decide = async (a: PendingApproval, decision: ApprovalDecision, reason?: string) => {
@@ -487,7 +496,7 @@ export function ChatView({
                     session={session}
                     messages={messages}
                     gitChanges={git.changes}
-                    running={running}
+                    branch={git.branch}
                     pinned={false}
                     onPinToggle={side.pinOverview}
                     onClose={() => side.setOverviewOpen(false)}
@@ -500,7 +509,7 @@ export function ChatView({
               </section>
             )}
 
-            <div ref={scroll.scroller} className="min-h-0 flex-1 overflow-y-auto" onCopy={copySelection} onLoadCapture={scroll.onLoadCapture} onScroll={scroll.onScroll}>
+            <div ref={scroll.scroller} style={{ maskImage: fadeUnder(composerHeight) }} className="min-h-0 flex-1 overflow-y-auto" onCopy={copySelection} onLoadCapture={scroll.onLoadCapture} onScroll={scroll.onScroll}>
               <div>
                 <TranscriptLog
                   session={session}
@@ -571,7 +580,7 @@ export function ChatView({
                     onFold={() => setPlanView({ id: planId, view: 'folded' })}
                   />
                 ) : (
-                  <Strip strip={strip} since={feed.since} busy={busy} onAction={onStripAction} details={details} open={detailsOpen} onOpen={setDetailsOpen} />
+                  <Strip strip={strip} since={feed.since} busy={busy} approvals={building ? { on: !autonomous, onChange: (on) => void stopForApprovals(on) } : null} onAction={onStripAction} details={details} open={detailsOpen} onOpen={setDetailsOpen} />
                 )
               }
               chip={modes.chip}
@@ -632,6 +641,8 @@ export function ChatView({
                   canSend={typed && !!session.model}
                   onMode={(m) => void modes.pick(m)}
                   onUpdate={update}
+                  autonomous={autonomous}
+                  onStopForApprovals={() => void stopForApprovals(true)}
                   onDocs={openSpecDocs}
                   onFiles={() => void box.pick()}
                   onFolder={() => setFolderOpen(true)}
@@ -668,7 +679,7 @@ export function ChatView({
             state={side.panel}
             set={side.setPanel}
             gitChanges={git.changes}
-            running={running}
+            branch={git.branch}
             onUnpinOverview={side.unpinOverview}
             onAttach={(f) => void attachWorkspaceFile(f)}
             onInsert={(path) => {

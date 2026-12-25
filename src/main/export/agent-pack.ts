@@ -120,7 +120,7 @@ export class AgentPackService {
   }
 
   private async plan(pack: AgentPack): Promise<{ skill: PackSkill; state: 'new' | 'same' | 'renamed'; savedAs: string }[]> {
-    const have = new Set((await this.deps.skills.listAll()).map((s) => s.name))
+    const have = new Set((await this.deps.skills.list()).map((s) => s.name))
     const taken = new Set([...have, ...pack.skills.map((s) => s.name)])
     const out: { skill: PackSkill; state: 'new' | 'same' | 'renamed'; savedAs: string }[] = []
     for (const skill of pack.skills) {

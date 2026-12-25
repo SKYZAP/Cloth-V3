@@ -8,7 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../../../..')
 const argv = process.argv.slice(2)
 const flag = (n) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined }
-const NEEDS_MODEL = ['chat', 'knowledge', 'dashboard']
+const NEEDS_MODEL = ['boards', 'chat', 'knowledge', 'dashboard']
 const asked = flag('only')?.split(',').filter(Boolean)
 const only = asked && [...new Set(['onboarding', ...(asked.some((f) => NEEDS_MODEL.includes(f)) ? ['models'] : []), ...asked])].join(',')
 const label = flag('label') ?? 'desktop'

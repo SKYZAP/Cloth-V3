@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut, Check, MagnifyingGlass } from '@phosphor-icons/react'
-import type { McpClientConfig, McpPreset } from '@shared/types'
+import type { CustomToolKind, McpClientConfig, McpPreset } from '@shared/types'
 import type { ImportSource, ImportSourceId } from '@shared/onboarding'
 import { fillWay, type McpRegistryServer } from '@shared/mcp-registry'
 import { detectServers } from '@shared/mcp-config'
@@ -9,9 +9,10 @@ import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Empty, Input, ListItem, Modal, Spinner, Tabs, Textarea } from '@/components/ui'
 import type { ExternalServers } from './ExternalServers'
+import { KINDS } from './ToolMaker'
 import { GuidedServerForm } from './GuidedServerForm'
 
-export type AddTab = 'registry' | 'import' | 'new'
+export type AddTab = 'registry' | 'import' | 'new' | 'tool'
 
 type NewServer = Omit<McpClientConfig, 'id'>
 const fresh = (c: Pick<McpClientConfig, 'name' | 'transport' | 'command' | 'args' | 'env' | 'url' | 'headers' | 'oauth'>): NewServer => ({ ...c, enabled: true, defaultOn: false, approval: 'ask' })
@@ -22,30 +23,51 @@ function freeName(want: string, taken: string[]): string {
   for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
 }
 
-export type AddSeed = { query?: string; preset?: string }
-
-export function AddServers({ open, tab, onTab, onClose, servers, onAdded, seed }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; servers: ExternalServers; onAdded(id: string): void; seed?: AddSeed }) {
+export function AddServers({ open, tab, onTab, onClose, servers, onAdded, onMakeTool }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; servers: ExternalServers; onAdded(id: string): void; onMakeTool(kind: CustomToolKind): void }) {
   const [importable, setImportable] = useState<ImportItem[] | null>(null)
   useEffect(() => {
     if (open) void api.onboarding.importSources().then((s) => setImportable(importItems(s)), () => setImportable([]))
   }, [open])
   const waiting = importable?.filter((i) => !i.imported).length ?? 0
   return (
-    <Modal open={open} onClose={onClose} title="Add connection" width={900}>
+    <Modal open={open} onClose={onClose} title="Add extension" width={900}>
       <Tabs
         className="-mx-4 -mt-4 mb-4 px-3"
         value={tab}
         onChange={onTab}
         items={[
-          { value: 'registry', label: 'MCP registry' },
+          { value: 'registry', label: 'Find an app' },
           { value: 'import', label: <span className="flex items-center gap-1.5">Import{waiting > 0 && <span className="font-normal tabular-nums text-dim">{waiting}</span>}</span> },
-          { value: 'new', label: 'Add new server' }
+          { value: 'new', label: 'Paste a config' },
+          { value: 'tool', label: 'Make a tool' }
         ]}
       />
-      {tab === 'registry' && <Registry key={`${seed?.query ?? ''}|${seed?.preset ?? ''}`} servers={servers} onAdded={onAdded} seed={seed} />}
+      {tab === 'registry' && <Registry servers={servers} onAdded={onAdded} />}
       {tab === 'import' && <Import items={importable} servers={servers} onAdded={onAdded} />}
       {tab === 'new' && <NewServerTab servers={servers} onAdded={onAdded} />}
+      {tab === 'tool' && <ToolKinds onPick={onMakeTool} />}
     </Modal>
+  )
+}
+
+function ToolKinds({ onPick }: { onPick(kind: CustomToolKind): void }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1">
+      {(Object.keys(KINDS) as CustomToolKind[]).map((k) => {
+        const { icon: Glyph, label, blurb } = KINDS[k]
+        return (
+          <button key={k} type="button" onClick={() => onPick(k)} className="flex gap-3 rounded-[12px] border border-line bg-elev p-4 text-left outline-none hover:border-line-strong hover:bg-elev-2 focus-visible:ring-2 focus-visible:ring-crimson-line">
+            <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-elev-2 text-fg">
+              <Glyph size={18} />
+            </span>
+            <span className="grid content-start gap-0.5">
+              <span className="text-ui font-semibold">{label}</span>
+              <span className="text-caption text-muted">{blurb}</span>
+            </span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -53,12 +75,12 @@ const TOPICS = ['github', 'postgres', 'browser', 'filesystem', 'sentry', 'notion
 
 type Chosen = { kind: 'preset'; name: string } | { kind: 'registry'; id: string }
 
-function Registry({ servers, onAdded, seed }: { servers: ExternalServers; onAdded(id: string): void; seed?: AddSeed }) {
-  const [query, setQuery] = useState(seed?.query ?? '')
+function Registry({ servers, onAdded }: { servers: ExternalServers; onAdded(id: string): void }) {
+  const [query, setQuery] = useState('')
   const [results, setResults] = useState<McpRegistryServer[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [pick, setPick] = useState<Chosen | null>(seed?.preset ? { kind: 'preset', name: seed.preset } : servers.unused[0] ? { kind: 'preset', name: servers.unused[0].name } : null)
+  const [pick, setPick] = useState<Chosen | null>(servers.unused[0] ? { kind: 'preset', name: servers.unused[0].name } : null)
 
   useEffect(() => {
     const q = query.trim()
@@ -130,7 +152,7 @@ function Registry({ servers, onAdded, seed }: { servers: ExternalServers; onAdde
               </div>
             </>
           )}
-          {results && !results.length && <p className="p-2 text-caption text-dim">Nothing in the registry matches “{query.trim()}”. If you have its command or address, paste it under Add new server.</p>}
+          {results && !results.length && <p className="p-2 text-caption text-dim">Nothing in the registry matches “{query.trim()}”. If you have its command or address, paste it under Paste a config.</p>}
           {results?.map((r) => {
             const web = r.ways.some((w) => w.config.transport === 'http')
             const local = r.ways.some((w) => w.config.transport !== 'http')
@@ -388,7 +410,7 @@ function Import({ items, servers, onAdded }: { items: ImportItem[] | null; serve
         </ul>
       ) : (
         <div className="flex-1">
-          <Empty title="Nothing to import">None of those apps has MCP servers set up on this computer. Search the registry, or paste a server under Add new server.</Empty>
+          <Empty title="Nothing to import">None of those apps has MCP servers set up on this computer. Search the registry, or paste a server under Paste a config.</Empty>
         </div>
       )}
       {list.length > 0 && (

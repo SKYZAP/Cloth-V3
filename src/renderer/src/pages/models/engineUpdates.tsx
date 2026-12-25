@@ -38,7 +38,7 @@ export async function updateEngine(): Promise<void> {
 export function seeVersions(): void {
   const app = useApp.getState()
   if (!['providers', 'run', 'arena', 'evals'].includes(app.page)) app.setPage('run')
-  useModelsUi.getState().open('engine')
+  useModelsUi.getState().open('configure', { tab: 'llama' })
 }
 
 export function EngineUpdateWatcher() {

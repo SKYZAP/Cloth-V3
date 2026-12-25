@@ -23,6 +23,8 @@ export function ComposerBar({
   canSend,
   onMode,
   onUpdate,
+  autonomous,
+  onStopForApprovals,
   onDocs,
   onFiles,
   onFolder,
@@ -42,6 +44,8 @@ export function ComposerBar({
   canSend: boolean
   onMode(m: ChatMode): void
   onUpdate(p: Partial<ChatSession>): Promise<void>
+  autonomous: boolean
+  onStopForApprovals(): void
   onDocs(): void
   onFiles(): void
   onFolder(): void
@@ -52,14 +56,15 @@ export function ComposerBar({
   onSend(): void
   onStop(): void
 }) {
-  const access = accessOf(session)
+  const access = autonomous ? 'auto' : accessOf(session)
   const flow = session.workflow && session.workflow.stage !== 'done' ? session.workflow : null
   const ModeIcon = MODE_ICON[mode]
   const Shield = ACCESS_SHIELD[access]
   const [menu, setMenu] = useState<string | null>(null)
   const bind = (id: string) => ({ open: menu === id, onOpen: (on: boolean) => setMenu(on ? id : null) })
   const pickAccess = (next: Access) => {
-    if (next !== access) void onUpdate(session.permissions === 'plan' ? { access: next } : { permissions: next })
+    if (autonomous && next === 'manual') onStopForApprovals()
+    if (next !== accessOf(session)) void onUpdate(session.permissions === 'plan' ? { access: next } : { permissions: next })
   }
   return (
     <div className="@container px-2.5 pb-2.5">

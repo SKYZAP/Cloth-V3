@@ -30,7 +30,7 @@ export interface SpecWorkflow {
   kind: 'spec-ship'
   stage: WorkflowStage
   slug: string | null
-  autoContinue?: boolean
+  autonomous?: boolean
   base?: string
   squadId?: string | null
   refusals?: number

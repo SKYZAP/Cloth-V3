@@ -1,20 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, Plus } from '@phosphor-icons/react'
-import type { McpCallLog, McpStatus } from '@shared/types'
+import { warned } from '@shared/failures'
+import type { CustomTool, CustomToolKind, McpCallLog, McpStatus } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { duration, preview } from '@/lib/format'
 import { Button, Segmented } from '@/components/ui'
 import { ExtensionsHeader, useMcpSection } from '@/components/ExtensionsHeader'
-import { Inspector, refocus } from '@/components/Inspector'
+import { refocus } from '@/components/Inspector'
 import { appName } from '@shared/mcp-setup'
 import { useExternalServers } from './mcp/ExternalServers'
-import { ShareCard } from './mcp/ShareCard'
+import { ShareBar } from './mcp/ShareBar'
 import { ServerBoard } from './mcp/ServerBoard'
-import { AddServers, type AddSeed, type AddTab } from './mcp/AddServers'
-import { ServerDrawer } from './mcp/ServerDrawer'
+import { AddServers, type AddTab } from './mcp/AddServers'
+import { ConnectionDialog } from './mcp/ConnectionDialog'
+import { OffPacks } from './mcp/OffPacks'
+import { ToolMaker } from './mcp/ToolMaker'
 import { WaitingTools } from './mcp/WaitingTools'
 import { PageBody } from '@/components/Page'
 
@@ -30,22 +33,29 @@ export function McpPage() {
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [addTab, setAddTab] = useState<AddTab>('registry')
-  const [seed, setSeed] = useState<AddSeed | undefined>()
+  const [making, setMaking] = useState<{ id?: string; kind?: CustomToolKind } | null>(null)
+  const [tools, setTools] = useCachedState<CustomTool[]>('tools:custom', [])
+  const [usedBy, setUsedBy] = useCachedState<Record<string, string[]>>('tools:usedBy', {})
   const settings = useApp((s) => s.settings)
   const updateSettings = useApp((s) => s.updateSettings)
   const servers = useExternalServers()
+  const loadTools = () => {
+    void api.tools.list().then(setTools, warned('listing tools'))
+    void api.tools.usedBy().then(setUsedBy, warned('loading where tools are used'))
+  }
   useEffect(() => {
+    loadTools()
     void api.mcp.status().then(setStatus)
     void api.mcp.externalCalls().then(setOutCalls, () => undefined)
   }, [])
   useEvent('mcp', setStatus)
+  useEvent('tools', loadTools)
   useEvent('mcpCalls', (c) => setOutCalls((list) => [c, ...list].slice(0, 50)))
 
   const calls = useMemo(() => [...(status?.recent ?? []).map((c) => ({ ...c, direction: 'in' as const })), ...outCalls].sort((a, b) => b.at - a.at).slice(0, 60), [status?.recent, outCalls])
 
-  const openAdd = (tab: AddTab = 'registry', s?: AddSeed) => {
+  const openAdd = (tab: AddTab = 'registry') => {
     setAddTab(tab)
-    setSeed(s)
     setAdding(true)
   }
   const closeAdd = () => {
@@ -63,6 +73,23 @@ export function McpPage() {
     refocus(selected)
   }
 
+  if (making) {
+    const tool = tools.find((t) => t.id === making.id) ?? null
+    return (
+      <ToolMaker
+        key={making.id ?? 'new'}
+        tool={tool}
+        kind={making.kind}
+        taken={tools.filter((t) => t.id !== making.id).map((t) => t.name)}
+        usedBy={(tool && usedBy[tool.name]) || []}
+        onClose={() => {
+          setMaking(null)
+          loadTools()
+        }}
+      />
+    )
+  }
+
   return (
     <div className="relative flex h-full flex-col bg-bg">
       <ExtensionsHeader
@@ -70,7 +97,7 @@ export function McpPage() {
         action={
           section === 'servers' && (
             <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => openAdd()} data-focus-key="add">
-              Add connection
+              Add extension
             </Button>
           )
         }
@@ -79,30 +106,18 @@ export function McpPage() {
           {section === 'activity' ? (
             <Activity calls={calls} />
           ) : status && settings ? (
-            <div className="grid grid-cols-[minmax(0,1.16fr)_minmax(0,1fr)] items-start gap-4 max-[960px]:grid-cols-[minmax(0,1fr)]">
-              <div className="grid gap-4">
-                <ServerBoard servers={servers} onManage={setSelected} onOpen={openAdd} onAdded={added} />
-                <WaitingTools />
-              </div>
-              <ShareCard status={status} setStatus={setStatus} />
+            <div className="grid gap-6">
+              <ShareBar status={status} setStatus={setStatus} />
+              <WaitingTools tools={tools} onChanged={loadTools} />
+              <OffPacks />
+              <ServerBoard servers={servers} tools={tools} onManage={setSelected} onTool={(id) => setMaking({ id })} onAdd={() => openAdd()} />
             </div>
           ) : null}
       </PageBody>
 
-      <Inspector open={!!managed && section === 'servers'} label={managed?.name ?? 'Connection'} onClose={closeManaged} width={480}>
-        {managed && (
-          <>
-            <div className="flex justify-end px-3 pt-2">
-              <Button size="sm" variant="ghost" onClick={closeManaged}>
-                Close
-              </Button>
-            </div>
-            <ServerDrawer key={managed.id} config={managed} servers={servers} />
-          </>
-        )}
-      </Inspector>
+      {managed && section === 'servers' && <ConnectionDialog key={managed.id} config={managed} servers={servers} onClose={closeManaged} onReopen={() => setSelected(managed.id)} />}
 
-      <AddServers open={adding} tab={addTab} onTab={setAddTab} onClose={closeAdd} servers={servers} onAdded={added} seed={seed} />
+      <AddServers open={adding} tab={addTab} onTab={setAddTab} onClose={closeAdd} servers={servers} onAdded={added} onMakeTool={(kind) => (setAdding(false), setMaking({ kind }))} />
 
       {status?.error && <PortProblem status={status} setStatus={setStatus} onUsePort={(p) => void updateSettings({ mcpPort: p })} />}
     </div>

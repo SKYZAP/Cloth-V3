@@ -35,11 +35,10 @@ describe('the sample board', () => {
     expect(tickets.some((t) => t.id === 's6')).toBe(false)
   })
 
-  it('stays cleared until you ask for it again', () => {
+  it('starts over when you ask for it again', () => {
     const { sample } = setup()
-    expect(sample.remove()).toEqual({ board: null, removed: true, hasOwn: false })
-    expect(sample.state().board).toBeNull()
-    expect(() => sample.play({ type: 'start', id: 's1' })).toThrow(/closed/)
+    sample.play({ type: 'delete', id: 's1' })
+    expect(sample.state().board?.tickets).toHaveLength(5)
     expect(sample.restore().board?.tickets).toHaveLength(6)
   })
 
@@ -65,7 +64,9 @@ describe('board columns', () => {
   it('names what each one needs', () => {
     expect(askWord(ticket('pr', { status: 'needsYou', stage: 'pr', pr: { checks: 'pass' } }))).toBe('Review')
     expect(askWord(ticket('pr', { status: 'needsYou', stage: 'pr', pr: { checks: 'fail' } }))).toBe('Fix')
-    expect(askWord(ticket('rev', { status: 'needsYou', stage: 'rev' }))).toBe('Answer')
+    expect(askWord(ticket('req', { status: 'needsYou', stage: 'req', ship: { waiting: 'answers' } }))).toBe('Answer')
+    expect(askWord(ticket('req', { status: 'needsYou', stage: 'req', ship: { waiting: 'spec' } }))).toBe('Read spec')
+    expect(askWord(ticket('rev', { status: 'needsYou', stage: 'rev', ship: { waiting: 'problems' } }))).toBe('Review')
     expect(askWord(ticket('build', { status: 'error', stage: 'build' }))).toBe('See why')
   })
 })

@@ -1,7 +1,7 @@
 # Chat side panel
 
 The panel to the right of a chat. Up to three tabs can be stacked in it: **Setup, Files, Terminal, Git, Agents,
-Documents, Swatches**.
+Plan, Swatches**.
 
 ## Code map
 
@@ -15,13 +15,30 @@ Documents, Swatches**.
 | `pages/chat/Files.tsx`, `src/shared/file-links.ts` | File tree and viewer; file paths in chat text that open in it |
 | `pages/chat/Terminals.tsx`, `src/shared/terminal-tabs.ts` | Terminal tab (xterm.js) |
 | `pages/chat/GitPanel.tsx` | Git tab |
-| `pages/chat/AgentsPanel.tsx`, `SpecTab.tsx`, `SwatchesPanel.tsx` | The other tabs; see their own specs |
-| `pages/chat/PlansPanel.tsx`, `src/main/agent/plans.ts` | Documents › Plans: the plans Plan mode saved in `~/.cloth/plans` |
+| `pages/chat/AgentsPanel.tsx`, `SwatchesPanel.tsx` | The other tabs; see their own specs |
+| `pages/chat/SpecTab.tsx`, `PlansHome.tsx`, `PlanView.tsx`, `PlanParts.tsx`, `usePlanWork.ts` | Plan tab: what is open, the list, one opened item, the shared rows and icons, a build's or change's live progress |
+| `lib/planItems.ts`, `lib/planFiles.ts` | Plan tab: names, ticket and task rows, groups and reading a plan or glossary (pure); loading a build's or change's files |
+| `src/main/agent/plans.ts`, `src/main/panel/builds.ts` | The plans Plan mode saved in `~/.cloth/plans`; the builds in the folder's `docs/specs` (`api.panel.builds`) |
 
-**Documents** (tab id `spec`, kept so saved layouts still work) has three views: **Plans**, **Build mode** and
-**OpenSpec**. It follows the mode the chat is running, and switches to Plans when a plan is opened from the chat.
-- **Plans** (`api.plans.list/read/reveal`) lists this chat's plans first, then the others. Picking one opens it in
-  a window; a plan opened from its box in the chat reads in the panel, with **Open larger** and **Show in folder**.
+## Plan tab
+
+Tab id `spec`, kept so saved layouts still work. One list, and everything opens inside the panel with a back button: no
+pop-ups, and no file paths under names.
+
+- **Card at the top** (`chatItem`): what this chat is working on. A running OpenSpec change, else a running Build, else
+  the chat's newest plan, else its finished Build. It shows the name, how many tickets or tasks are done, a bar and the
+  current one. Before there are tickets it counts the mode's own steps.
+- **Groups:** Plans (all chats, newest first, with dates), Builds (every folder of `docs/specs` with a spec, mockup or
+  tickets), OpenSpec (changes) and Specs (finished OpenSpec specs). Unfinished ones show a ring with the count, finished
+  ones Done. A long group shows 3 and **Show N more**. **Find a plan** searches names in every group.
+- **Names** come from the plan's title or the spec's heading, else from the folder's name (`humanName`).
+- **A build or change** shows its tickets or tasks, then **Documents**. A ticket opens to its checks. The icon says its
+  state: done, in progress (turning while the chat works), ready, or waiting, whose label names the tickets it waits
+  for. Tasks are grouped by the headings in `tasks.md`. The glossary is a table of terms (its "Avoid" words stay in the
+  file), decisions fold open, and the mockup is shown as the page it is.
+- **A plan** shows its goal, numbered steps, files marked new, changed or deleted, then its diagram and notes.
+- **Show in folder** is at the top right of an open item; phones don't have it.
+- Opening a plan from the chat (`openPlan`) or starting a Build (`openSpecDocs`) opens that item here.
 
 ## Layout
 

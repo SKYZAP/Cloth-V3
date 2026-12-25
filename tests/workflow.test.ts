@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall, getCurrentSystemPrompt, type Context } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { ChatEvent, Permissions, ToolTrace } from '../src/shared/types'
-import { DOCS_ONLY_REFUSAL, docsOnly, FLOW_STAGES, isDocPath, nextStage, stageNote, stageText, workflowSection, handoverText } from '../src/main/agent/workflow'
+import { DOCS_ONLY_REFUSAL, NO_COMMITS_REFUSAL, docsOnly, FLOW_STAGES, isDocPath, nextStage, stageNote, stageText, workflowSection, handoverText } from '../src/main/agent/workflow'
 import { makeServices } from './helpers'
 import { git } from '../src/main/panel/git'
 import { wait } from '@shared/time'
@@ -34,6 +34,12 @@ async function settle(env: ReturnType<typeof setup>) {
   const msgs = env.services.chat.messages(env.session.id)
   const traces = msgs.flatMap((m) => m.blocks).filter((b) => b.type === 'tool').map((b) => (b as { trace: ToolTrace }).trace)
   return { msgs, traces }
+}
+
+async function replied(env: ReturnType<typeof setup>, text: string) {
+  const said = () => env.services.chat.messages(env.session.id).some((m) => m.blocks.some((b) => b.type === 'text' && b.text === text))
+  for (let i = 0; i < 500 && !said(); i++) await wait(10)
+  return settle(env)
 }
 
 describe('Spec → Ship helpers', () => {
@@ -101,6 +107,9 @@ describe('Spec → Ship helpers', () => {
   })
 })
 
+const SPEC = '# Spec\n## State machine\n```mermaid\nstateDiagram-v2\n  [*] --> Saved: saves it\n```\n'
+const history = async (root: string) => (await git(root, ['log', '--format=%s'])).stdout.trim().split('\n')
+
 describe('Spec → Ship in a chat', () => {
   it('grills, gates, refuses code before Build, and moves stage by stage', async () => {
     const env = setup('plan')
@@ -109,7 +118,7 @@ describe('Spec → Ship in a chat', () => {
     const push = (ctx: Context) => void seen.push(ctx)
     faux.setResponses([
       (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('ask_questions', { round: 1, questions: [{ title: 'Where do they appear?', recommendation: 'Beside the search box.' }], recorded: 'Glossary +1 term' }, { id: 'q' })], { stopReason: 'toolUse' })),
-      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('write', { path: 'GLOSSARY.md', content: '# Search\n' }, { id: 'g' }), fauxToolCall('write', { path: 'src/x.ts', content: 'x' }, { id: 'c' }), fauxToolCall('write', { path: 'docs/specs/saved-searches/spec.md', content: '# Spec\n' }, { id: 's' })], { stopReason: 'toolUse' })),
+      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('write', { path: 'GLOSSARY.md', content: '# Search\n' }, { id: 'g' }), fauxToolCall('write', { path: 'src/x.ts', content: 'x' }, { id: 'c' }), fauxToolCall('write', { path: 'docs/specs/saved-searches/spec.md', content: SPEC }, { id: 's' })], { stopReason: 'toolUse' })),
       (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['1 decision', '3 criteria'], files: ['GLOSSARY.md'], slug: 'Saved Searches' }, { id: 'f1' })], { stopReason: 'toolUse' })),
       (ctx) => (push(ctx), fauxAssistantMessage('Building.'))
     ])
@@ -129,7 +138,7 @@ describe('Spec → Ship in a chat', () => {
     expect(r2.traces.find((t) => t.id === 'c')).toMatchObject({ status: 'error' })
     expect(r2.traces.find((t) => t.id === 'c')?.result).toContain(DOCS_ONLY_REFUSAL)
     expect(r2.traces.find((t) => t.id === 'f1')?.stageGate).toEqual({ stage: 'grill', summary: ['1 decision', '3 criteria'], files: ['GLOSSARY.md'] })
-    expect(readFileSync(join(env.root, 'docs/specs/saved-searches/spec.md'), 'utf8')).toBe('# Spec\n')
+    expect(readFileSync(join(env.root, 'docs/specs/saved-searches/spec.md'), 'utf8')).toBe(SPEC)
     expect(env.services.chat.get(env.session.id).workflow).toEqual({ kind: 'spec-ship', stage: 'grill', slug: 'saved-searches' })
 
     const advanced = await env.services.chat.advanceWorkflow(env.session.id)
@@ -157,21 +166,25 @@ describe('Spec → Ship in a chat', () => {
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses([
       () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Fixed casing'] }, { id: 'a' })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage([fauxToolCall('write', { path: 'docs/specs/flag-casing/spec.md', content: '# Casing' })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Fixed casing'], slug: 'flag-casing' }, { id: 'b' })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage([fauxToolCall('write', { path: 'docs/specs/flag-casing/spec.md', content: SPEC })], { stopReason: 'toolUse' }),
       () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Fixed casing', 'Assumed: nothing'], slug: 'flag-casing' }, { id: 'c' })], { stopReason: 'toolUse' }),
       () => fauxAssistantMessage('Building.')
     ])
     await env.services.chat.startWorkflow(env.session.id, 'Flag names should ignore case')
     const r = await settle(env)
     expect(r.traces.find((t) => t.id === 'a')?.result).toMatch(/give its slug/)
+    expect(r.traces.find((t) => t.id === 'b')?.result).toMatch(/no state machine/)
     expect(r.traces.find((t) => t.id === 'c')?.stageGate).toMatchObject({ stage: 'grill' })
-    expect(env.services.chat.get(env.session.id).workflow).toEqual({ kind: 'spec-ship', stage: 'grill', slug: 'flag-casing' })
+    expect(env.services.chat.get(env.session.id).workflow).toMatchObject({ stage: 'grill', slug: 'flag-casing' })
     const advanced = await env.services.chat.advanceWorkflow(env.session.id)
     expect(advanced.workflow?.stage).toBe('build')
     const r2 = await settle(env)
     expect(r2.msgs.filter((m) => m.role === 'user').at(-1)).toMatchObject({ workflowStage: 'build', blocks: [{ type: 'text', text: 'Approved the spec' }] })
   }, 30_000)
 
-  it('goes from Build to Review on its own unless switched off, and the review reports its findings', async () => {
+  it('goes from Build to Review on its own, and the review reports its findings', async () => {
     const env = setup('manual')
     env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x' } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
@@ -206,15 +219,47 @@ describe('Spec → Ship in a chat', () => {
     expect(getCurrentSystemPrompt(seen[0].messages)).toContain('### Stage: Review')
     expect(r.msgs.filter((m) => m.role === 'user').at(-1)).toMatchObject({ workflowStage: 'review', blocks: [{ type: 'text', text: 'Approved the build' }] })
     expect(r.traces.find((t) => t.id === 'r')?.stageGate?.findings).toEqual([{ axis: 'spec', fix: true, title: 'AC-2 untested', where: 'AC-2', status: 'open' }])
+  }, 30_000)
 
-    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'x' } })
-    expect(env.services.chat.setWorkflowAutoContinue(env.session.id, false).workflow?.autoContinue).toBe(false)
-    faux.setResponses([() => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built', 'Built here: a one-line change, because it was too small to brief'] }, { id: 'b2' })], { stopReason: 'toolUse' })])
-    await env.services.chat.send(env.session.id, 'build again')
-    await settle(env)
-    await wait(300)
-    expect(env.services.chat.isRunning(env.session.id)).toBe(false)
-    expect(env.services.chat.get(env.session.id).workflow?.stage).toBe('build')
+  it('runs from the request to Done without asking when stopping for approvals is off, and commits nothing', async () => {
+    const env = setup('manual')
+    const g = (...args: string[]) => git(env.root, ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+    await g('init', '-q', '-b', 'main')
+    await g('config', 'core.autocrlf', 'false')
+    writeFileSync(join(env.root, 'README.md'), '# app')
+    await g('add', '-A')
+    await g('commit', '-q', '-m', 'start')
+    env.services.settings.update({ buildAutonomous: true })
+    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
+    const seen: Context[] = []
+    const push = (ctx: Context) => void seen.push(ctx)
+    const open = [{ axis: 'spec', fix: true, title: 'AC-2 is missing', status: 'open' }]
+    const shell = process.platform === 'win32' ? 'powershell' : 'bash'
+    faux.setResponses([
+      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('write', { path: 'docs/specs/feat/spec.md', content: SPEC })], { stopReason: 'toolUse' })),
+      () => fauxAssistantMessage([fauxToolCall('finish_stage', { slug: 'feat', summary: ['Two criteria'] })], { stopReason: 'toolUse' }),
+      (ctx) => (push(ctx), fauxAssistantMessage([fauxToolCall('write', { path: 'a.txt', content: 'a' }), fauxToolCall(shell, { command: 'git add -A && git commit -m "mine"' }, { id: 'commit' })], { stopReason: 'toolUse' })),
+      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built'] })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['1 finding'], findings: open })], { stopReason: 'toolUse' }),
+      (ctx) => (push(ctx), fauxAssistantMessage('Done, with AC-2 still missing.'))
+    ])
+    const started = await env.services.chat.startWorkflow(env.session.id, 'Add a')
+    expect(started.workflow).toEqual({ kind: 'spec-ship', stage: 'grill', slug: null, autonomous: true })
+    for (let i = 0; i < 1500 && !(env.services.chat.get(env.session.id).workflow?.stage === 'done' && !env.services.chat.isRunning(env.session.id) && seen.length === 3); i++) await wait(10)
+    const { traces, msgs } = await settle(env)
+    expect(seen).toHaveLength(3)
+    expect(getCurrentSystemPrompt(seen[0].messages)).toContain('Nobody stops to approve')
+    expect(getCurrentSystemPrompt(seen[1].messages)).toContain('## Permissions: Auto')
+    for (const ctx of seen) expect(system(ctx)).not.toMatch(/"name":"ask_(user|questions)"/)
+    expect(traces.find((t) => t.id === 'commit')?.result).toContain(NO_COMMITS_REFUSAL)
+    expect(msgs.filter((m) => m.workflowStage).map((m) => m.blocks.map((b) => (b.type === 'text' ? b.text : '')).join(''))).toEqual(['Add a', 'Finished the spec', 'Finished the build', 'Finished the review'])
+    expect(env.services.chat.get(env.session.id)).toMatchObject({ permissions: 'manual', workflow: { stage: 'done' } })
+    expect(env.services.chat.pendingApprovals(env.session.id)).toEqual([])
+    expect(await history(env.root)).toEqual(['start'])
+    expect((await g('status', '--porcelain')).stdout.trim().split('\n').sort()).toEqual(['?? a.txt', '?? docs/'])
+
+    const again = env.services.chat.setWorkflowAutonomous(env.session.id, false)
+    expect(again.workflow).not.toHaveProperty('autonomous')
   }, 30_000)
 
   it('needs a folder, and refuses to advance a chat that is not running it', async () => {
@@ -244,7 +289,7 @@ describe('Spec → Ship in a chat', () => {
     expect(system(seen[1])).toMatch(/"name":"read"/)
   }, 30_000)
 
-  it('builds a worker in its own git copy and merges it back', async () => {
+  it('builds a worker in its own git copy and brings its files back uncommitted', async () => {
     const env = setup('manual')
     const g = (...args: string[]) => git(env.root, ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
     await g('init', '-q', '-b', 'main')
@@ -264,11 +309,12 @@ describe('Spec → Ship in a chat', () => {
     await env.services.chat.send(env.session.id, 'build ticket 01')
     const { traces } = await settle(env)
     const task = traces.find((t) => t.id === 't')!
-    expect(task.result).toContain('merged into main (1 file)')
+    expect(task.result).toContain("now in the chat's folder, uncommitted (1 file)")
     expect(task.subagent?.files).toEqual(['feature.txt'])
     expect(readFileSync(join(env.root, 'feature.txt'), 'utf8')).toBe('built')
     expect((await git(env.root, ['branch', '--format=%(refname:short)'])).stdout.trim()).toBe('main')
-    expect((await git(env.root, ['log', '-1', '--format=%s'])).stdout.trim()).toMatch(/^Merge cloth\/feat\/ticket-01-/)
+    expect(await history(env.root)).toEqual(['start'])
+    expect((await g('status', '--porcelain')).stdout.trim()).toBe('?? feature.txt')
     expect(system(seen[1])).toContain('cloth-worktrees')
   }, 60_000)
 
@@ -311,7 +357,7 @@ describe('Spec → Ship in a chat', () => {
     mkdirSync(join(env.root, 'docs/specs/feat-a'), { recursive: true })
     writeFileSync(join(env.root, 'docs/specs/feat-a/spec.md'), '# Feature A\n')
     writeFileSync(join(env.root, 'docs/specs/README.md'), '# Specs\n\n- [feat-a](feat-a/spec.md): Feature A\n')
-    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'done', slug: 'feat-a', autoContinue: false } })
+    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'done', slug: 'feat-a' } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     const seen: Context[] = []
     faux.setResponses([
@@ -328,21 +374,22 @@ describe('Spec → Ship in a chat', () => {
     expect(first).toContain('Thanks, looks good')
     expect(JSON.stringify(seen[0].messages)).not.toContain('The secret first-feature detail.')
     expect(traces.find((t) => t.id === 'same')?.result).toMatch(/docs\/specs\/feat-a is an earlier, finished spec/)
-    expect(env.services.chat.get(env.session.id).workflow).toMatchObject({ stage: 'grill', slug: 'feat-b', autoContinue: false })
+    expect(env.services.chat.get(env.session.id).workflow).toMatchObject({ stage: 'grill', slug: 'feat-b' })
     expect(readFileSync(join(env.root, 'docs/specs/feat-a/spec.md'), 'utf8')).toBe('# Feature A\n')
     expect(env.services.chat.messages(env.session.id).some((m) => m.archived && m.blocks.some((b) => b.type === 'text' && b.text === 'The secret first-feature detail.'))).toBe(true)
   }, 30_000)
 
   it('turns agents on for the workflow, and Build may finish without handing work to a worker', async () => {
     const env = setup('manual')
-    env.services.chat.update(env.session.id, { subagents: false, workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', autoContinue: false } })
+    env.services.chat.update(env.session.id, { subagents: false, workflow: { kind: 'spec-ship', stage: 'build', slug: 'x' } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     const seen: Context[] = []
     faux.setResponses([
-      (ctx) => (seen.push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built'] }, { id: 'f1' })], { stopReason: 'toolUse' }))
+      (ctx) => (seen.push(ctx), fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built'] }, { id: 'f1' })], { stopReason: 'toolUse' })),
+      () => fauxAssistantMessage('Looking.')
     ])
     await env.services.chat.send(env.session.id, 'build it')
-    const { traces } = await settle(env)
+    const { traces } = await replied(env, 'Looking.')
     expect(system(seen[0])).toMatch(/"name":"task"/)
     expect(traces.find((t) => t.id === 'f1')?.stageGate).toMatchObject({ stage: 'build' })
   }, 30_000)
@@ -353,19 +400,20 @@ describe('Spec → Ship in a chat', () => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, '01-a.md'), '# 01: A\n- [x] AC-1\n')
     writeFileSync(join(dir, '02-b.md'), '# 02: B\n- [x] AC-2\n- [ ] AC-3\n')
-    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'feat', autoContinue: false } })
+    env.services.chat.update(env.session.id, { workflow: { kind: 'spec-ship', stage: 'build', slug: 'feat' } })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses([
       () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built', 'Built here: a one-line change, because it was too small to brief'] }, { id: 'a' })], { stopReason: 'toolUse' }),
-      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built', 'Built here: a one-line change, because it was too small to brief', 'Partly done: 02 (AC-3)'], unfinished: ['2'] }, { id: 'b' })], { stopReason: 'toolUse' })
+      () => fauxAssistantMessage([fauxToolCall('finish_stage', { summary: ['Built', 'Built here: a one-line change, because it was too small to brief', 'Partly done: 02 (AC-3)'], unfinished: ['2'] }, { id: 'b' })], { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage('Looking.')
     ])
     await env.services.chat.send(env.session.id, 'build it')
-    const { traces } = await settle(env)
+    const { traces } = await replied(env, 'Looking.')
     expect(traces.find((t) => t.id === 'a')?.result).toMatch(/Ticket 02 still has unticked criteria/)
     expect(traces.find((t) => t.id === 'b')?.stageGate).toMatchObject({ stage: 'build' })
   }, 30_000)
 
-  it('commits what the wrap-up changed once the workflow is done', async () => {
+  it('leaves what the wrap-up changed uncommitted, and lists the spec', async () => {
     const env = setup('manual')
     const g = (...args: string[]) => git(env.root, ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
     await g('init', '-q', '-b', 'main')
@@ -382,11 +430,9 @@ describe('Spec → Ship in a chat', () => {
     ])
     await env.services.chat.advanceWorkflow(env.session.id)
     await settle(env)
-    for (let i = 0; i < 300 && (await g('log', '-1', '--format=%s')).stdout.trim() === 'start'; i++) await wait(10)
-    expect((await g('log', '-1', '--format=%s')).stdout.trim()).toBe('Spec → Ship: feat done (final changes)')
-    expect((await g('show', '--name-only', '--format=', 'HEAD')).stdout.trim().split('\n').sort()).toEqual(['docs/specs/README.md', 'docs/specs/feat/spec.md', 'src/fix.ts'])
+    expect(await history(env.root)).toEqual(['start'])
     expect(readFileSync(join(env.root, 'docs/specs/README.md'), 'utf8')).toBe('# Specs\n\n- [feat](feat/spec.md): feat\n')
-    expect((await g('status', '--porcelain')).stdout.trim()).toBe('?? mine.txt')
+    expect((await g('status', '--porcelain', '-uall')).stdout.trim().split('\n').sort()).toEqual(['?? docs/specs/README.md', '?? docs/specs/feat/spec.md', '?? mine.txt', '?? src/fix.ts'])
   }, 30_000)
 
   it('finishes on its own after a review with nothing to fix, and hands the review the exact change', async () => {
@@ -410,9 +456,7 @@ describe('Spec → Ship in a chat', () => {
     for (let i = 0; i < 1500 && !(env.services.chat.get(env.session.id).workflow?.stage === 'done' && !env.services.chat.isRunning(env.session.id) && seen.length === 2); i++) await wait(10)
     await settle(env)
     expect(env.services.chat.get(env.session.id).workflow?.stage).toBe('done')
-    for (let i = 0; i < 300 && (await g('log', '-1', '--format=%s')).stdout.trim() !== 'Spec → Ship: feat done (final changes)'; i++) await wait(10)
-    expect((await g('log', '-1', '--format=%s')).stdout.trim()).toBe('Spec → Ship: feat done (final changes)')
-    expect((await g('status', '--porcelain')).stdout.trim()).toBe('')
+    expect(await history(env.root)).toEqual(['start'])
     const reviewStart = JSON.stringify(seen[0].messages.find((m) => m.role === 'user'))
     expect(reviewStart).toContain('Tests: 3 passed')
     expect(reviewStart).toMatch(/The change: `git diff [0-9a-f]+`, 1 file: src\/a\.ts \(new, uncommitted\)/)

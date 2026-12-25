@@ -1,19 +1,21 @@
+import type { QuestionRound, StageGate } from './types'
+
 export type TrackerKind = 'plane' | 'jira' | 'cloth'
 
 export const TRACKER_NAMES: Record<TrackerKind, string> = { plane: 'Plane', jira: 'Jira', cloth: 'Cloth' }
 
 export type GitMode = 'none' | 'commit' | 'pr'
 
-export const STAGES = ['new', 'req', 'rev', 'build', 'pr'] as const
+export const STAGES = ['new', 'req', 'build', 'rev', 'pr'] as const
 export type Stage = (typeof STAGES)[number]
 export type MappedStage = Stage | 'merged'
 export const MAPPED_STAGES: MappedStage[] = [...STAGES, 'merged']
 
 export const STAGE_LABELS: Record<MappedStage, string> = {
   new: 'New',
-  req: 'Requirements',
-  rev: 'Review',
+  req: 'Spec',
   build: 'Building',
+  rev: 'Checking',
   pr: 'PR open',
   merged: 'Merged'
 }
@@ -71,7 +73,7 @@ export interface BoardProjectSettings {
   stateMap: Record<MappedStage, string | null>
   git: GitMode
   trackerUpdates: boolean
-  approveRequirements: boolean
+  approvals: boolean
   reviewRounds: number
   checkFixes: number
   feedbackRounds: number
@@ -98,7 +100,34 @@ export type TicketPriority = 'urgent' | 'high' | 'medium' | 'low' | 'none'
 
 export type PipelineStatus = 'queued' | 'running' | 'paused' | 'needsYou' | 'error' | 'done'
 
+export interface TicketShip {
+  slug: string
+  from?: string
+  base?: string
+  dir?: string
+  waiting?: 'folder' | 'answers' | 'spec' | 'problems'
+  accepted?: boolean
+  gates: StageGate[]
+  questions?: QuestionRound
+  said: string[]
+}
+
+export interface TicketDocs {
+  spec: string | null
+  diagram: string | null
+  built: string | null
+}
+
+export interface TicketChange {
+  path: string
+  status: 'added' | 'changed' | 'removed'
+  diff: string
+  added: number
+  removed: number
+}
+
 export interface TicketPipeline {
+  ship?: TicketShip
   stage: Stage
   status: PipelineStatus
   activity?: string
@@ -106,7 +135,6 @@ export interface TicketPipeline {
   goal: string
   requirements: string[]
   outOfScope: string[]
-  review?: { verdict: 'approve' | 'revise'; notes: string }
   sendBacks: number
   agents: BoardAgents
   branch?: string
@@ -198,7 +226,7 @@ export function cardState(t: Pick<BoardTicket, 'stage' | 'pipeline' | 'linkedPr'
     if (p.status === 'error' || p.pr?.checks === 'fail') return 'failing'
     if (p.status === 'done') return 'done'
     if (p.stage === 'pr') return p.pr ? (p.pr.checks === 'pass' && p.pr.review === 'approved' ? 'done' : 'review') : 'done'
-    if (p.status === 'needsYou' && p.stage === 'rev') return 'review'
+    if (p.status === 'needsYou' && (p.stage === 'rev' || p.ship?.waiting === 'spec')) return 'review'
     return p.status === 'queued' && p.stage === 'new' ? 'todo' : 'building'
   }
   const pr = t.linkedPr
@@ -220,7 +248,17 @@ export function askWord(t: Pick<BoardTicket, 'pipeline'>): string {
   if (p.status === 'paused') return 'Resume'
   if (p.status === 'error') return 'See why'
   if (p.stage === 'pr') return p.pr?.checks === 'fail' ? 'Fix' : 'Review'
-  return p.review?.verdict === 'approve' ? 'Approve' : 'Answer'
+  return ASK_WORDS[p.ship?.waiting ?? 'none']
+}
+
+const ASK_WORDS = { folder: 'Pick a folder', answers: 'Answer', spec: 'Read spec', problems: 'Review', none: 'Open' }
+
+export const TICKET_STEPS = ['Spec', 'You approve it', 'Build', 'Review', 'Ready'] as const
+
+export function ticketStep(p: Pick<TicketPipeline, 'stage' | 'ship'>, approvals: boolean): { step: number; steps: string[] } {
+  const steps = TICKET_STEPS.filter((s) => s !== 'You approve it' || approvals || p.ship?.waiting === 'spec')
+  const now: (typeof TICKET_STEPS)[number] = p.stage === 'pr' ? 'Ready' : p.stage === 'rev' ? 'Review' : p.stage === 'build' ? 'Build' : p.ship?.waiting === 'spec' ? 'You approve it' : 'Spec'
+  return { step: steps.indexOf(now) + 1, steps }
 }
 
 export interface DoneTicket {

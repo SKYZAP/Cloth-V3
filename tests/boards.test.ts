@@ -6,10 +6,10 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai'
 import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import { git } from '../src/main/panel/git'
 import { makeServices } from './helpers'
-import { checksReport, cleanLog, installCommand, commitHeader, commitMessage, describe as describeTicket, failedChecks, goalOf, parseJson, prBody, prTitle } from '../src/main/boards/boards'
+import { checksReport, cleanLog, installCommand, commitHeader, commitMessage, describe as describeTicket, failedChecks, parseJson, prBody, prTitle } from '../src/main/boards/report'
 import { adfToText, defaultStateMap, htmlToText, projectIdentifiers, textToAdf, textToHtml } from '../src/main/boards/trackers'
-import type { TrackerState } from '../src/shared/boards'
-import { wait } from '@shared/time'
+import { goalOf, type TrackerState } from '../src/shared/boards'
+import { buildIt, reviewIt, settled, specText, useModel, writeSpec } from './helpers-boards'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -90,7 +90,7 @@ describe('boards helpers', () => {
   it('maps stages to the closest states', () => {
     const s = (id: string, name: string, group: TrackerState['group']): TrackerState => ({ id, name, group, custom: false })
     const map = defaultStateMap([s('b', 'Backlog', 'backlog'), s('t', 'Todo', 'unstarted'), s('p', 'In Progress', 'started'), s('r', 'In Review', 'started'), s('d', 'Done', 'completed')])
-    expect(map).toEqual({ new: 'b', req: 't', rev: 't', build: 'p', pr: 'r', merged: 'd' })
+    expect(map).toEqual({ new: 'b', req: 't', build: 'p', rev: 'p', pr: 'r', merged: 'd' })
   })
 
   it('makes ticket key prefixes from a project name', () => {
@@ -101,42 +101,33 @@ describe('boards helpers', () => {
 })
 
 describe('boards', () => {
-  it('connects, lists tickets by stage, and runs a new ticket through requirements and review', async () => {
+  it('connects, lists tickets by stage, and writes the spec onto the ticket in the tracker', async () => {
     const plane = fakePlane()
     const { services } = makeServices()
-    const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
-    services.settings.update({ defaultModel: { providerId: provider.id, modelId: 'faux-1' } })
+    useModel(services)
     await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: ' secret-tok-123 ' })
-    services.boards.saveSettings('p-1', { trackerUpdates: true })
+    services.boards.saveSettings('p-1', { trackerUpdates: true, repo: await gitRepo() })
 
     const o = services.boards.overview()
     expect(o.connection).toMatchObject({ kind: 'plane', label: 'plane.test · 1 project' })
-    expect(o.settings?.stateMap).toMatchObject({ new: 's-backlog', req: 's-todo', rev: 's-spec', build: 's-prog', pr: 's-rev', merged: 's-done' })
+    expect(o.settings?.stateMap).toMatchObject({ new: 's-backlog', req: 's-todo', build: 's-prog', rev: 's-prog', pr: 's-rev', merged: 's-done' })
     expect(o.tickets).toEqual([expect.objectContaining({ key: 'CL-1', stage: 'req', pipeline: null, priority: 'high' })])
     expect(JSON.stringify(o)).not.toContain('secret-tok')
 
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses([
-      fauxAssistantMessage('```json\n{"requirements":["Adds drag to reorder","Pins stay on top"],"outOfScope":[]}\n```'),
-      fauxAssistantMessage('{"verdict":"revise","notes":"Drag to reorder isn\'t in the goal."}'),
-      fauxAssistantMessage('{"requirements":["Pins stay on top"],"outOfScope":["Drag to reorder"]}'),
-      fauxAssistantMessage('{"verdict":"approve","notes":""}')
-    ])
+    services.boards.saveSettings(o.projectId!, { approvals: true })
+    faux.setResponses(writeSpec('cl-2-pin-chats', specText(['Pins stay on top'], { out: ['Drag to reorder'] })))
     await services.boards.createTicket({ title: 'Pin chats', goal: 'Important chats stay at the top.', auto: true })
-    let t = services.boards.overview().tickets.find((x) => x.title === 'Pin chats')
-    for (let i = 0; i < 200 && t?.pipeline?.status !== 'needsYou'; i++) {
-      await wait(10)
-      t = services.boards.overview().tickets.find((x) => x.title === 'Pin chats')
-    }
-    expect(t?.pipeline).toMatchObject({ stage: 'build', status: 'needsYou', sendBacks: 1, requirements: ['Pins stay on top'], outOfScope: ['Drag to reorder'] })
-    expect(t?.pipeline?.note).toMatch(/code folder/)
+    const t = await settled(services, 'Pin chats')
+    expect(t.pipeline).toMatchObject({ stage: 'req', status: 'needsYou', requirements: ['Pins stay on top'], outOfScope: ['Drag to reorder'], ship: { waiting: 'spec' } })
     const issue = plane.issues.find((i) => i.name === 'Pin chats')!
-    expect(issue.state).toBe('s-prog')
-    expect(String(issue.description_html)).toContain('<li>Pins stay on top</li>')
-    expect(plane.comments[0]).toContain('sent back')
-    expect(plane.comments[1]).toContain('Approved')
+    expect(issue.state).toBe('s-todo')
+    expect(String(issue.description_html)).toContain('Pins stay on top</li>')
+    expect(String(issue.description_html)).toContain('<li>Missing → Written: the agent writes the file</li>')
+    expect(goalOf(htmlToText(String(issue.description_html)))).toBe('Important chats stay at the top.')
+    expect(plane.comments[0]).toContain('wrote the spec, with 1 acceptance criterion')
     services.boards.stop()
-  })
+  }, 60_000)
 
   it('links a chat project to the Plane project with its name, or creates one', async () => {
     const plane = fakePlane()
@@ -158,20 +149,11 @@ describe('boards', () => {
     services.boards.stop()
   })
 
-  it('refuses a ticket handed to agents without a goal', async () => {
-    fakePlane()
-    const { services } = makeServices()
-    await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
-    services.boards.saveSettings('p-1', { trackerUpdates: true })
-    await expect(services.boards.createTicket({ title: 'x', goal: ' ', auto: true })).rejects.toThrow(/goal/)
-    services.boards.stop()
-  })
-
   it('starts with commits, PRs and ticket updates off, and keeps the other settings in range', async () => {
     fakePlane()
     const { services } = makeServices()
     await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
-    expect(services.boards.overview().settings).toMatchObject({ git: 'none', trackerUpdates: false, approveRequirements: false, reviewRounds: 2, checkFixes: 0, autoMerge: false })
+    expect(services.boards.overview().settings).toMatchObject({ git: 'none', trackerUpdates: false, approvals: false, reviewRounds: 2, checkFixes: 0, autoMerge: false })
     expect(services.boards.saveSettings('p-1', { autoMerge: true, reviewRounds: 9, checkFixes: -1 }).settings).toMatchObject({ autoMerge: false, reviewRounds: 5, checkFixes: 0 })
     expect(services.boards.saveSettings('p-1', { git: 'pr', autoMerge: true }).settings).toMatchObject({ git: 'pr', autoMerge: true })
     expect(services.boards.saveSettings('p-1', { git: 'commit' }).settings?.autoMerge).toBe(false)
@@ -181,60 +163,23 @@ describe('boards', () => {
   it('with ticket updates off, reads the tracker but changes nothing in it', async () => {
     const plane = fakePlane()
     const { services } = makeServices()
-    const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
-    services.settings.update({ defaultModel: { providerId: provider.id, modelId: 'faux-1' } })
+    useModel(services)
     await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
     await expect(services.boards.createTicket({ title: 'New one', goal: 'g', auto: true })).rejects.toThrow(/Ticket updates are off/)
 
+    services.boards.saveSettings('p-1', { repo: await gitRepo(), approvals: true })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses([fauxAssistantMessage('{"requirements":["Keeps it"],"outOfScope":[]}'), fauxAssistantMessage('{"verdict":"approve","notes":""}')])
+    faux.setResponses(writeSpec('cl-1-old-ticket', specText(['Keeps it'])))
     services.boards.handToAgents('i-1')
-    let t = services.boards.overview().tickets[0]
-    for (let i = 0; i < 200 && t?.pipeline?.status !== 'needsYou'; i++) {
-      await wait(10)
-      t = services.boards.overview().tickets[0]
-    }
-    expect(t.pipeline).toMatchObject({ stage: 'build', status: 'needsYou', requirements: ['Keeps it'] })
+    const t = await settled(services, 'Old ticket')
+    expect(t.pipeline).toMatchObject({ stage: 'req', status: 'needsYou', requirements: ['Keeps it'] })
     await services.boards.sync()
-    expect(services.boards.overview().tickets[0].pipeline?.stage).toBe('build')
+    expect(services.boards.overview().tickets[0].pipeline?.ship?.waiting).toBe('spec')
     expect(plane.calls.filter((c) => !c.startsWith('GET'))).toEqual([])
     expect(plane.comments).toEqual([])
     expect(plane.issues[0].state).toBe('s-todo')
     services.boards.stop()
-  })
-
-  it('waits for you to approve the requirements when the project asks, and sends back as often as it allows', async () => {
-    const { services } = makeServices()
-    const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
-    services.settings.update({ defaultModel: { providerId: provider.id, modelId: 'faux-1' } })
-    const o = await services.boards.connect({ kind: 'cloth' })
-    services.boards.saveSettings(o.projectId!, { approveRequirements: true, reviewRounds: 1 })
-    faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses([
-      fauxAssistantMessage('{"requirements":["A"],"outOfScope":[]}'),
-      fauxAssistantMessage('{"verdict":"revise","notes":"Too vague."}'),
-      fauxAssistantMessage('{"requirements":["A, exactly"],"outOfScope":[]}'),
-      fauxAssistantMessage('{"verdict":"approve","notes":""}')
-    ])
-    await services.boards.createTicket({ title: 'Do A', goal: 'A happens.', auto: true })
-    const ticket = async () => {
-      let t = services.boards.overview().tickets[0]
-      for (let i = 0; i < 200 && t?.pipeline?.status !== 'needsYou'; i++) {
-        await wait(10)
-        t = services.boards.overview().tickets[0]
-      }
-      return t
-    }
-    let t = await ticket()
-    expect(t.pipeline).toMatchObject({ stage: 'req', status: 'needsYou', sendBacks: 1 })
-    expect(t.pipeline?.note).toMatch(/back once/)
-    services.boards.resume(t.id)
-    await wait(20)
-    t = await ticket()
-    expect(t.pipeline).toMatchObject({ stage: 'build', status: 'needsYou', requirements: ['A, exactly'] })
-    expect(t.pipeline?.note).toMatch(/approved the requirements/)
-    services.boards.stop()
-  })
+  }, 60_000)
 })
 
 async function gitRepo(): Promise<string> {
@@ -253,28 +198,14 @@ async function gitRepo(): Promise<string> {
 }
 
 describe('the Cloth board', () => {
-  const buildResponses = () => [
-    fauxAssistantMessage('{"requirements":["Adds notes.txt"],"outOfScope":[]}'),
-    fauxAssistantMessage('{"verdict":"approve","notes":"Good."}'),
-    fauxAssistantMessage([fauxToolCall('write', { path: 'notes.txt', content: 'from the agent\n' })], { stopReason: 'toolUse' }),
-    fauxAssistantMessage('Added notes.txt.')
-  ]
+  const SLUG = 'mb-1-add-notes'
+  const buildResponses = () => [...writeSpec(SLUG), ...buildIt(SLUG), ...reviewIt()]
 
   async function board() {
     const { services } = makeServices()
-    const provider = services.providers.create({ name: 'faux', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1' })
-    services.settings.update({ defaultModel: { providerId: provider.id, modelId: 'faux-1' } })
+    useModel(services)
     const o = await services.boards.connect({ kind: 'cloth' })
     return { services, projectId: o.projectId! }
-  }
-
-  async function settle(services: Awaited<ReturnType<typeof board>>['services'], title: string) {
-    let t = services.boards.overview().tickets.find((x) => x.title === title)
-    for (let i = 0; i < 400 && t?.pipeline?.status !== 'needsYou' && t?.pipeline?.status !== 'error'; i++) {
-      await wait(10)
-      t = services.boards.overview().tickets.find((x) => x.title === title)
-    }
-    return t!
   }
 
   it('keeps projects and tickets on this computer, with no token, and records the agents as comments', async () => {
@@ -282,17 +213,15 @@ describe('the Cloth board', () => {
     const o = services.boards.overview()
     expect(o.connection).toMatchObject({ kind: 'cloth', label: 'On this computer · 1 project' })
     expect(o.projects).toEqual([expect.objectContaining({ name: 'My board' })])
-    expect(o.settings?.stateMap).toEqual({ new: 'new', req: 'req', rev: 'rev', build: 'build', pr: 'pr', merged: 'merged' })
+    expect(o.settings?.stateMap).toEqual({ new: 'new', req: 'req', build: 'build', rev: 'rev', pr: 'pr', merged: 'merged' })
 
     await services.boards.createTicket({ title: 'Manual one', goal: '', auto: false })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses(buildResponses().slice(0, 2))
+    faux.setResponses([])
     await services.boards.createTicket({ title: 'Agent one', goal: 'Notes exist.', auto: true })
-    const t = await settle(services, 'Agent one')
-    expect(t).toMatchObject({ key: 'MB-2', stage: 'build', stateName: 'Building', url: '' })
+    const t = await settled(services, 'Agent one')
+    expect(t).toMatchObject({ key: 'MB-2', stage: 'req', stateName: 'Spec', url: '', pipeline: { ship: { waiting: 'folder' } } })
     expect(t.pipeline?.note).toMatch(/code folder/)
-    expect(t.description).toContain('- Adds notes.txt')
-    expect(t.comments?.map((c) => c.text)).toEqual([expect.stringContaining('Approved')])
 
     const more = await services.boards.createProject('Side project')
     expect(more.projects.map((p) => p.name)).toEqual(['My board', 'Side project'])
@@ -317,11 +246,12 @@ describe('the Cloth board', () => {
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses(buildResponses())
     await services.boards.createTicket({ title: 'Add notes', goal: 'Notes exist.', auto: true })
-    const t = await settle(services, 'Add notes')
+    const t = await settled(services, 'Add notes')
     expect(t.pipeline?.note ?? '').not.toMatch(/error/i)
     expect(t).toMatchObject({ stage: 'pr', stateName: 'Ready', pipeline: { status: 'needsYou', files: 1, local: { mode: 'none', base: 'main' } } })
     const dir = t.pipeline!.local!.dir!
     expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('from the agent\n')
+    expect((await services.boards.changes(t.id))[0]).toMatchObject({ path: 'notes.txt', status: 'added', added: 1 })
     expect((await git(repo, ['log', '--oneline'])).stdout.trim().split('\n')).toHaveLength(1)
     expect((await git(repo, ['branch', '--format=%(refname:short)'])).stdout.trim()).toBe('main')
     expect(existsSync(join(repo, 'notes.txt'))).toBe(false)
@@ -348,11 +278,12 @@ describe('the Cloth board', () => {
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses(buildResponses())
     await services.boards.createTicket({ title: 'Add notes', goal: 'Notes exist.', auto: true })
-    const t = await settle(services, 'Add notes')
+    const t = await settled(services, 'Add notes')
     expect(t.pipeline?.note ?? '').not.toMatch(/error/i)
     expect(t.pipeline).toMatchObject({ status: 'needsYou', files: 1, local: { mode: 'copy' } })
     const dir = t.pipeline!.local!.dir!
     expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('from the agent\n')
+    expect((await services.boards.changes(t.id))[0]).toMatchObject({ path: 'notes.txt', status: 'added', added: 1 })
     expect(existsSync(join(dir, 'node_modules', 'x'))).toBe(false)
     expect(existsSync(join(repo, 'notes.txt'))).toBe(false)
 
@@ -417,7 +348,7 @@ describe('the Cloth board', () => {
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses(buildResponses())
     await services.boards.createTicket({ title: 'Add notes', goal: 'Notes exist.', auto: true })
-    const t = await settle(services, 'Add notes')
+    const t = await settled(services, 'Add notes')
     expect(t.pipeline).toMatchObject({ status: 'needsYou', branch: 'boards/mb-1', local: { mode: 'commit', branch: 'boards/mb-1', base: 'main' } })
     expect((await git(repo, ['log', '--format=%s', 'boards/mb-1', '-1'])).stdout.trim()).toBe('feat: add notes')
     expect((await git(repo, ['remote'])).stdout.trim()).toBe('')
@@ -476,6 +407,7 @@ describe('commits and pull requests', () => {
     const body = prBody(t, { goal: 'Get to 80%.', requirements: ['Coverage is 80%'], outOfScope: ['E2E'], built: { summary: 'Added specs.', testing: ['npm test: passed'] }, research: { notes: [], assumptions: ['Jest config stays'] } }, ['src/a.spec.ts'])
     const headings = body.split('\n').filter((l) => l.startsWith('## '))
     expect(headings).toEqual(['## Summary', '## Ticket', '## Goal', '## Acceptance criteria', '## Out of scope', '## Changes', '## Testing', '## Assumptions'])
+    expect(prBody(t, { goal: 'g', requirements: [], outOfScope: [] }, [], 'stateDiagram-v2')).toContain('## State machine\n```mermaid\nstateDiagram-v2\n```')
     expect(body).toContain('- [ ] Coverage is 80%')
     expect(body).toContain('[BB-2](http://plane.test/i/2)')
   })

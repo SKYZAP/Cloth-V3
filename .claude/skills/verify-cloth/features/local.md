@@ -1,15 +1,15 @@
 # Local models (real models of every kind)
 
-Models › On this Mac (On this computer off macOS) driven end to end with real, small models: one Lemonade Server model of each kind (reasoning, vision,
+Models › Local driven end to end with real, small models: one Lemonade Server model of each kind (reasoning, vision,
 embedding, reranking, image generation, upscaling, transcription, classification) and one llama.cpp runner added from
 Hugging Face. Proves each kind downloads, lands in the right model lists, loads with its options, does its job, and
-unloads. The read-only page checks live in [models.md](./models.md) (`local-table`, `local-settings`, `local-log`).
+unloads. The read-only page checks live in [models.md](./models.md) (`local-cards`, `local-search`, `local-settings`, `configure`).
 
 ## Sub-features
 
 Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, upscaling, transcription, classification):
 
-- `<kind>-download` Add model › Run one on this Mac › Lemonade catalog › choose the model › Download <size>: the dialog closes, the list shows it, the pill shows `Downloading N%`, then `On disk`;
+- `<kind>-download` Local › Search models › Download on its card: it moves to Installed, the pill shows `Downloading N%`, then `On disk`;
   Lemonade's `/models` lists it as downloaded.
 - `<kind>-listed` chat, embedding and image models reach the `run-lemonade` provider with the right flags
   (`reasoning`, `vision`, `embedding`, `image`); rerankers, speech, classifiers and upscalers are in no model list,
@@ -21,7 +21,7 @@ Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, up
 - `reasoning-chat`, `vision-chat` Open chat opens a chat on that model and it finishes a real reply to 17 × 3 (more
   than one token; reasoning shows its thinking). Whether the answer is 51 is recorded, not required: tiny models get
   sums wrong.
-- `image-generate` Models › All models › the model › Generate an image › Generate: an image appears.
+- `image-generate` Models › All › the model › Generate an image › Generate: an image appears.
 - `upscaling-not-generator` the upscaler is never an image-generation model.
 - `<kind>-unload` Unload: pill back to `On disk`, gone from `/health`.
 - `reranking-delete` Delete from disk (confirmed) removes the download (only when this run downloaded it).
@@ -29,8 +29,8 @@ Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, up
 
 llama.cpp runner:
 
-- `runner-engine` Manage › Settings › Manage builds › Install puts an engine build in this run's CLOTH_HOME.
-- `runner-add` Add model › Run one on this Mac › Hugging Face › search `Qwen3-0.6B` › `Qwen3 0.6B unsloth` › Q4_K_M › Download <size>.
+- `runner-engine` Configure › llama.cpp › Install puts an engine build in this run's CLOTH_HOME.
+- `runner-add` Local › search `Qwen3-0.6B` › Choose on a Hugging Face card › Q4_K_M › Download <size>.
 - `runner-start` Load: Loaded, the log fills, the memory bar names it.
 - `runner-settings` Sampling › Temperature 0.6: the footer says "1 unsaved change: temperature"; Save and restart
   stores `sampling.temp` 0.6 and it runs again.
@@ -39,7 +39,7 @@ llama.cpp runner:
 
 ## How to get to it (user POV)
 
-- Sidebar › Models › On this Mac. Image generation: Models › All models › the image model.
+- Sidebar › Models › Local. Image generation: Models › All › the image model.
 
 ## Driving it with journeys.mjs
 
@@ -52,7 +52,7 @@ Preconditions:
 
 - Side effects are read from Lemonade itself (`<url>/health`, `<url>/models?show_all=true`, url from
   `window.cloth.invoke('lemonade.status')`) and from `providers.list`, `runs.list`, `runs.checkEngines`.
-- Choose a model, then `Advanced options`: the panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
+- Choose a card, then `Fine-tuning` › `All options`: the panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
 - The chat model picker is the composer button titled "Model and reasoning effort"; its list is
   `[role=listbox][aria-label=Models]`.
 

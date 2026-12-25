@@ -23,7 +23,9 @@ export const NEW_APP_ACCESS: AppAccess = { read: true, run: true, change: false 
 const RUNS = new Set(['workflow_run'])
 const CHANGES = new Set(['rag_index', 'tool_create', 'skill_create', 'create_agent', 'edit_agent', 'rollback_agent'])
 
-export const mayUse = (can: AppAccess, tool: string): boolean => (CHANGES.has(tool) ? can.change : RUNS.has(tool) ? can.run : can.read)
+export const needOf = (tool: string): keyof AppAccess => (CHANGES.has(tool) ? 'change' : RUNS.has(tool) ? 'run' : 'read')
+
+export const mayUse = (can: AppAccess, tool: string): boolean => can[needOf(tool)]
 
 const digest = (key: string): Buffer => createHash('sha256').update(key).digest()
 const program = (userAgent: string): string => userAgent.split(/[\s/]/)[0].toLowerCase()

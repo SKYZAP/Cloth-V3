@@ -1,13 +1,10 @@
 import { useState } from 'react'
 import clsx from 'clsx'
 import { Warning } from '@phosphor-icons/react'
-import { warned } from '@shared/failures'
 import type { CustomTool, CustomToolKind } from '@shared/types'
 import { appName } from '@shared/mcp-setup'
-import { api, useEvent } from '@/lib/api'
-import { useCachedState } from '@/lib/cache'
+import { api } from '@/lib/api'
 import { pretty } from '@/lib/format'
-import { useSyncEffect } from '@/lib/hooks'
 import { isMobile } from '@/lib/platform'
 import { attempt } from '@/lib/store'
 import { Button, Modal, confirmAction } from '@/components/ui'
@@ -21,12 +18,8 @@ const DOES: Record<CustomToolKind, string> = {
 
 const LABELS: Record<string, string> = { url: 'Address', method: 'Method', headers: 'Headers', body: 'Body', code: 'Script', command: 'Program', args: 'Arguments', cwd: 'Folder', timeoutMs: 'Time limit (ms)', system: 'Instructions', prompt: 'Prompt', model: 'Model' }
 
-export function WaitingTools() {
-  const [tools, setTools] = useCachedState<CustomTool[]>('tools:custom', [])
+export function WaitingTools({ tools, onChanged: load }: { tools: CustomTool[]; onChanged(): void }) {
   const [checking, setChecking] = useState<string | null>(null)
-  const load = () => void api.tools.list().then(setTools, warned('listing tools'))
-  useSyncEffect(load, [])
-  useEvent('tools', load)
   const waiting = tools.filter((t) => t.waitingFrom)
   const open = waiting.find((t) => t.id === checking)
   if (!waiting.length) return null

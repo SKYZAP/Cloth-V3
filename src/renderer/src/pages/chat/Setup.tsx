@@ -1,3 +1,4 @@
+import { askWords } from '@shared/mcp-rules'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut, CaretLeft, CaretRight, FolderSimple, Gauge, MagnifyingGlass, Monitor, NotePencil, Robot, X } from '@phosphor-icons/react'
@@ -640,7 +641,7 @@ export function SkillsView({ back, target: session, update, m }: { back?: () => 
               onChange={(m) => setMode(s.name, m)}
               label={`${s.name}: when to load`}
               options={[
-                { value: 'off', label: 'Off' },
+                ...(s.builtIn ? [] : [{ value: 'off' as const, label: 'Off' }]),
                 { value: 'auto', label: 'Auto' },
                 { value: 'always', label: 'Always' }
               ]}
@@ -668,7 +669,7 @@ export function ServersView({ back, target: session, update, m, status }: { back
         const on = chosen.includes(c.id)
         const desc =
           st?.state === 'ready'
-            ? `${on ? `${onTools.length} of ${own.length} tools on` : `${own.length} tools`} · ${c.approval === 'ask' ? 'asks first' : 'runs freely'}`
+            ? `${on ? `${onTools.length} of ${own.length} tools on` : `${own.length} tools`} · ${askWords(c)}`
             : st?.state === 'error'
               ? 'Failed to start. See MCP servers'
               : st?.state === 'starting'
@@ -711,7 +712,7 @@ function ServerPage({ row, m, initialQuery, back, setServer }: { row: ServerRow;
   const short = (name: string) => name.split('__')[2] ?? name
   const shown = useMemo(() => own.filter((t) => matches(q, short(t.name), t.description)), [own, q])
   const allOn = on && own.length > 0 && onTools.length === own.length
-  const approval = `Approval: ${c.approval === 'ask' ? 'asks first' : 'automatic'}`
+  const approval = `Approval: ${askWords(c)}`
   return (
     <Drill
       title={c.name}

@@ -91,7 +91,7 @@ function ItemRow({ item }: { item: StageItem }) {
   )
 }
 
-function StageRow({ n, stage, status, record, live, note }: { n: number; stage: Exclude<WorkflowStage, 'done'>; status: StepStatus; record?: StageRecord; live: Bar | null; note: string }) {
+function StageRow({ n, stage, status, record, live, alone }: { n: number; stage: Exclude<WorkflowStage, 'done'>; status: StepStatus; record?: StageRecord; live: Bar | null; alone: boolean }) {
   const current = status === 'in_progress'
   const items = record?.items ?? []
   const files = record?.files ?? []
@@ -114,7 +114,7 @@ function StageRow({ n, stage, status, record, live, note }: { n: number; stage: 
           {n} · {STAGE_LABEL[stage]}
         </span>
         <span className="flex shrink-0 items-center gap-2 text-caption">
-          {current && STAGE_YOU[stage] ? <span className="text-warn">needs you</span> : note ? <span className="text-dim">{note}</span> : null}
+          {current && !alone && STAGE_YOU[stage] && <span className="text-warn">needs you</span>}
           {summary && <span className="text-dim mobile:hidden">{summary}</span>}
           {!!record?.cost && <span className="font-mono tabular-nums text-dim">{formatCost(record.cost)}</span>}
         </span>
@@ -142,18 +142,15 @@ function StageRow({ n, stage, status, record, live, note }: { n: number; stage: 
 export function WorkBarBody({
   bar,
   flow,
-  stages: records,
-  onAutoContinue
+  stages: records
 }: {
   bar: Bar | null
   flow?: SpecWorkflow | null
   stages?: Partial<Record<WorkflowStage, StageRecord>>
-  onAutoContinue?(on: boolean): void
 }) {
   const stage = flow && flow.stage !== 'done' ? flow.stage : null
   const stages = FLOW_STAGES
   const at = stage ? flowIndex(stage) : -1
-  const autoContinue = flow?.autoContinue !== false
   return (
     <div className="max-h-72 overflow-y-auto px-2 py-1.5">
       {stage &&
@@ -165,15 +162,9 @@ export function WorkBarBody({
             status={i < at ? 'completed' : i === at ? 'in_progress' : 'pending'}
             record={i <= at ? records?.[s] : undefined}
             live={i === at ? bar : null}
-            note={i > at && autoContinue && s === 'review' ? 'continues on its own' : ''}
+            alone={!!flow?.autonomous}
           />
         ))}
-      {stage && onAutoContinue && (
-        <label className="mx-1.5 mt-1 flex cursor-pointer items-center gap-2 border-t border-line px-1.5 pb-0.5 pt-2 text-caption text-muted">
-          <input type="checkbox" checked={autoContinue} onChange={(e) => onAutoContinue(e.target.checked)} className="size-[13px] shrink-0 accent-crimson" />
-          Build, check and fix on its own, then report back
-        </label>
-      )}
       {!stage &&
         bar?.rows.map((row) => (
           <Row key={row.key} row={row} />

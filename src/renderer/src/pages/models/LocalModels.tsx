@@ -1,335 +1,259 @@
-import { useMemo, useRef, useState } from 'react'
-import clsx from 'clsx'
-import { CaretLeft, CaretRight, DownloadSimple } from '@phosphor-icons/react'
+import { useDeferredValue, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { FolderOpen, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
-import { memoryRoom, type LocalChoice, type LocalPlan } from '@shared/local-plan'
-import { estimateLemonadeMemory, formatGiB } from '@shared/run-memory'
-import type { SystemUsage } from '@shared/types'
 import { plural } from '@shared/text'
 import { api, useAsync } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
-import { Button, Input, Spinner } from '@/components/ui'
-import { ProgressBar, live, stopped } from '../run/shared'
-import { ModelsHeader, useUsage } from './ModelsHeader'
-import { LocalModelInspector, type LocalInspectorTarget } from './LocalModelInspector'
-import { LocalDetails } from './LocalDetails'
-import { LogDock } from './LogDock'
+import { sameRef, useApp } from '@/lib/store'
+import { Button, IconButton, Input, Spinner } from '@/components/ui'
+import { Inspector } from '@/components/Inspector'
+import { active, progressKey } from '../run/shared'
+import { fitting, fromChoice, joinFound, type Found } from './find'
+import { GetPanel } from './GetPanel'
+import { LoadPanel } from './LoadPanel'
 import { ensureLemonade, isUp, useLemonade } from './lemonade'
 import { ensureLocal, useLocal } from './local'
-import { downloadChoice, installLemonade, switchLemonade } from './localActions'
-import { groupRows, isLive, localRows, rowLine, rowState, type LocalRow } from './localRows'
-import { runtimeNote, useLocalPlan } from './plan'
+import { downloadCatalog, downloadChoice, setLoaded } from './localActions'
+import { groupRows, isLive, localTags, percentOf, refOf, type LocalRow } from './localRows'
+import { MemoryBand, ServerNote } from './MemoryBand'
+import { CardGroup, ModelCard, type CardView } from './ModelCard'
+import { ModelsHeader, useUsage } from './ModelsHeader'
+import { useLocalPlan } from './plan'
+import { starKeyOf } from './rows'
+import { PanelHead } from './SidePanel'
+import { TAG_LABEL } from './tags'
 import { useModelsUi } from './ui'
+import { useDraft } from './useDraft'
+import { useHubSearch } from './useHubSearch'
+import { useLocalRows } from './useLocalRows'
 import { HERE, gb } from './words'
 
-const SEARCH_FROM = 9
-const SUGGESTIONS = 3
-
-function MemoryCard({ usage }: { usage: SystemUsage | null }) {
-  const hardware = useLocal((s) => s.hardware)
-  const status = useLemonade((s) => s.status)
-  const models = useLemonade((s) => s.models)
-  const config = useLemonade((s) => s.config)
-  const installing = useLemonade((s) => s.installProgress)
-  const openDialog = useModelsUi((s) => s.open)
-  const [busy, setBusy] = useState(false)
-  const room = hardware ? memoryRoom(hardware) : null
-  const onCard = !!room && room.gpuGB > 0 && !room.shared
-  const parts = [
-    ...(usage?.loaded ?? []).filter((l) => !onCard || l.onGpu !== false).map((l) => ({ name: l.name, mib: l.aboutMiB })),
-    ...(status?.loadedModels ?? [])
-      .filter((l) => !onCard || !/npu|cpu/i.test(l.device ?? ''))
-      .flatMap((l) => {
-        const m = models.find((x) => x.id === l.model_name)
-        const mib = m ? estimateLemonadeMemory(m, l.recipe_options, config?.ctxSize).totalMiB : 0
-        return mib ? [{ name: l.model_name, mib }] : []
-      })
-  ]
-  const byModels = parts.reduce((n, p) => n + p.mib, 0)
-  const total = onCard ? (hardware?.gpus[0]?.totalMiB ?? 0) : (usage?.ramTotalMiB ?? hardware?.ramMiB ?? 0)
-  const used = onCard ? byModels : Math.max(usage?.ramUsedMiB ?? 0, 0)
-  const free = Math.max(0, total - used)
-  const ofModels = Math.min(byModels, total)
-  const rest = Math.max(0, Math.min(total, used) - ofModels)
-  const uses = parts.map((p) => `${p.name} uses about ${formatGiB(p.mib)} GB`).join('. ')
-  const pct = (mib: number) => `${total ? (mib / total) * 100 : 0}%`
-  const up = isUp(status)
-  const word = !status ? 'Checking the model server…' : up ? 'Lemonade is running' : status.state === 'starting' ? 'Lemonade is starting' : status.installed ? 'Lemonade is off' : 'Lemonade is not installed'
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true)
-    await fn()
-    setBusy(false)
-  }
-  return (
-    <section aria-label="Memory and model server" className="grid gap-3 rounded-[12px] border border-line bg-panel px-5 py-4 mobile:px-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="min-w-[220px] flex-1 text-ui text-muted">
-          {total > 0 ? (
-            <>
-              <strong className="font-semibold text-fg">
-                {onCard ? 'About ' : ''}
-                {formatGiB(free)} GB free
-              </strong>{' '}
-              of {gb(total / 1024)}
-              {room?.machine ? ` on ${room.machine}` : ''}.{uses ? ` ${uses}.` : ' No model is loaded.'}
-            </>
-          ) : (
-            'Reading the memory…'
-          )}
-        </p>
-        <span className="flex items-center gap-2 text-ui text-muted">
-          <span aria-hidden="true" className={clsx('h-2 w-2 rounded-full', up ? 'bg-ok' : status?.state === 'error' ? 'bg-danger' : 'bg-line-strong')} />
-          {word}
-        </span>
-        {status && !up && status.state !== 'starting' && !installing && (
-          <Button size="sm" loading={busy} onClick={() => void run(() => (status.installed ? switchLemonade(true) : installLemonade()))}>
-            {status.installed ? 'Turn on' : 'Install'}
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => openDialog('pc')}>
-          Manage
-        </Button>
-      </div>
-      {total > 0 && (
-        <div role="img" aria-label={`${formatGiB(free)} GB free of ${gb(total / 1024)}${uses ? `. ${uses}` : ''}`} className="flex h-2 overflow-hidden rounded-full bg-elev-2">
-          <span className="bg-dim" style={{ width: pct(rest) }} />
-          <span className="bg-ok" style={{ width: pct(ofModels) }} />
-        </div>
-      )}
-      {installing && <ProgressBar p={installing} label="Installing Lemonade Server" onCancel={() => void api.lemonade.cancelInstall()} />}
-      {status?.error && (
-        <p role="alert" className="break-words text-caption text-danger-hi">
-          Lemonade: {status.error}
-        </p>
-      )}
-    </section>
+const wideQuery = window.matchMedia('(min-width: 1080px)')
+const useWide = () =>
+  useSyncExternalStore(
+    (cb) => {
+      wideQuery.addEventListener('change', cb)
+      return () => wideQuery.removeEventListener('change', cb)
+    },
+    () => wideQuery.matches
   )
+
+export function localCard(r: LocalRow): Pick<CardView, 'tone' | 'state' | 'percent'> {
+  const size = r.gbUsed ? gb(r.gbUsed) : null
+  if (r.dl) return { tone: 'busy', state: r.dl.total ? `Downloading, ${percentOf(r.dl)}%` : 'Downloading', percent: percentOf(r.dl) }
+  if (r.starting) return { tone: 'busy', state: 'Loading' }
+  if (r.loaded) return { tone: 'ok', state: size ? `Loaded, ${size}` : 'Loaded' }
+  if (r.error) return { tone: 'bad', state: r.onDisk ? 'Stopped with an error' : 'Download stopped' }
+  return { state: r.onDisk ? (size ?? 'Ready') : 'No model file' }
 }
 
-function ModelRows({ rows, selected, onPick }: { rows: LocalRow[]; selected: string | null; onPick(key: string): void }) {
-  return (
-    <ul className="divide-y divide-line">
-      {rows.map((r) => {
-        const on = r.key === selected
-        return (
-          <li key={r.key}>
-            <button
-              type="button"
-              aria-current={on ? 'true' : undefined}
-              onClick={() => onPick(r.key)}
-              className={clsx('flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:min-h-14', on ? 'bg-tint/[0.08]' : 'hover:bg-tint/[0.04]')}
-            >
-              <span aria-hidden="true" className={clsx('h-2 w-2 shrink-0 rounded-full', r.loaded ? 'bg-ok' : r.starting ? 'bg-warn' : r.dl ? 'bg-info' : r.error ? 'bg-danger' : 'bg-line-strong')} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body font-medium text-fg" translate="no" title={r.name}>
-                  {r.name}
-                </span>
-                <span className="block truncate text-caption text-dim">{rowLine(r)}</span>
-              </span>
-              <span className={clsx('shrink-0 text-caption tabular-nums', r.loaded ? 'text-ok' : r.error ? 'text-danger-hi' : 'text-muted')}>{rowState(r)}</span>
-            </button>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-function FitsCard({ plan }: { plan: LocalPlan | null }) {
-  const openDialog = useModelsUi((s) => s.open)
-  const select = useModelsUi((s) => s.select)
-  const engines = useLocal((s) => s.engines)
-  const progress = useLocal((s) => s.progress)
-  const pulls = useLemonade((s) => s.pulls)
-  const status = useLemonade((s) => s.status)
-  const [busy, setBusy] = useState<string | null>(null)
-  const downloading = (c: LocalChoice) => (c.source === 'runner' ? progress[`model:${c.id}`]?.state === 'downloading' : pulls[c.id]?.state === 'downloading')
-  const offers = (plan?.choices ?? []).filter((c) => !c.installed && !downloading(c) && (c.source !== 'hub' || status?.installed || isUp(status))).slice(0, SUGGESTIONS)
-  if (!plan) return null
-  const start = async (c: LocalChoice) => {
-    setBusy(c.key)
-    const started = await downloadChoice(c)
-    setBusy(null)
-    if (started) select(c.source === 'runner' ? `r:${c.id}` : `l:${started.ref.modelId}`)
-  }
-  return (
-    <section aria-label={`Fits ${HERE}`} className="rounded-[12px] border border-line bg-panel">
-      <div className="flex items-center gap-2 px-4 py-3">
-        <h2 className="flex-1 text-ui font-semibold text-fg">Fits {HERE}</h2>
-        <Button size="sm" variant="ghost" onClick={() => openDialog('addLocal')}>
-          See all
-        </Button>
-      </div>
-      {offers.length ? (
-        <ul className="divide-y divide-line border-t border-line">
-          {offers.map((c) => (
-            <li key={c.key} className="flex items-center gap-3 px-4 py-2.5">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body font-medium text-fg" translate="no" title={c.name}>
-                  {c.name}
-                </span>
-                <span className="block text-caption text-dim">
-                  {[`Uses about ${gb(c.needGB)} of memory`, c.vision && 'reads images', c.place === 'ram' && 'slow: runs outside the graphics card'].filter(Boolean).join(', ')}. {runtimeNote(engines, c)}
-                </span>
-              </span>
-              <Button size="sm" aria-label={`Download ${c.name}, ${gb(c.downloadGB ?? 0)}`} icon={<DownloadSimple size={13} />} loading={busy === c.key} onClick={() => void start(c)}>
-                {gb(c.downloadGB ?? 0)}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="border-t border-line px-4 py-3 text-caption text-dim">{isUp(status) ? 'Nothing new to suggest. See all models to search for more.' : 'Turn on Lemonade to see more models.'}</p>
-      )}
-    </section>
-  )
+export function foundCard(f: Found): CardView {
+  return { key: f.key, name: f.name, tags: f.tags, on: f.on, state: f.sizeGB ? gb(f.sizeGB) : (f.maker ?? '') }
 }
 
 export function LocalPage() {
   const usage = useUsage(5000)
+  const settings = useApp((s) => s.settings)
   const runners = useLocal((s) => s.runners)
-  const statuses = useLocal((s) => s.statuses)
   const progress = useLocal((s) => s.progress)
   const lemStatus = useLemonade((s) => s.status)
-  const lemModels = useLemonade((s) => s.models)
+  const catalog = useLemonade((s) => s.models)
   const pulls = useLemonade((s) => s.pulls)
   const selectedKey = useModelsUi((s) => s.selected)
   const select = useModelsUi((s) => s.select)
   const openDialog = useModelsUi((s) => s.open)
+  const { rows, now } = useLocalRows()
   const plan = useLocalPlan()
-  const { data: featured } = useAsync(() => api.runs.featured(), [], 'models:featured')
-  const { data: moved, setData: setMoved } = useAsync(() => api.runs.migratedNotice(), [isUp(lemStatus), lemModels.length])
+  const wide = useWide()
+  const { data: moved, setData: setMoved } = useAsync(() => api.runs.migratedNotice(), [isUp(lemStatus), catalog.length])
   const [query, setQuery] = useState('')
-  const [unfolded, setUnfolded] = useState(false)
-  const [advanced, setAdvanced] = useState(false)
-  const [logOpen, setLogOpen] = useState(false)
-  const details = useRef<HTMLDivElement>(null)
+  const [picked, setPicked] = useState<Found | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const words = useDeferredValue(query).trim().toLowerCase()
+  const search = useHubSearch(query)
   useSyncEffect(() => {
     ensureLocal()
     ensureLemonade()
   }, [])
 
-  const rows = useMemo(() => localRows({ runners: runners ?? [], statuses, progress, models: lemModels, pulls, usage, featured: featured ?? [] }), [runners, statuses, progress, lemModels, pulls, usage, featured])
   const { ready, other } = useMemo(() => groupRows(rows), [rows])
-  const words = query.trim().toLowerCase()
-  const matching = (list: LocalRow[]) => (words ? list.filter((r) => `${r.name} ${rowLine(r)}`.toLowerCase().includes(words)) : list)
-  const shown = matching(ready)
-  const others = matching(other)
-  const selected = rows.find((r) => r.key === selectedKey) ?? shown[0] ?? ready[0] ?? other[0] ?? null
-  const openOther = unfolded || !!words || (!!selected && other.includes(selected))
+  const installed = useMemo(() => {
+    const all = [...ready, ...other]
+    return words ? all.filter((r) => words.split(/\s+/).every((w) => `${r.name} ${localTags(r).map((t) => TAG_LABEL[t]).join(' ')}`.toLowerCase().includes(w))) : all
+  }, [ready, other, words])
+  const downloading = (f: Found) => !!(f.choice?.source === 'runner' ? active(progress[progressKey('model', f.choice.id)]) : f.catalog && active(pulls[f.catalog.id]))
+  const offers = (words ? joinFound({ query: words, catalog, hub: search.hub, plan }) : plan ? fitting(plan, catalog) : []).filter((f) => !downloading(f))
 
-  const pick = (key: string) => {
+  const missing = rows.find((r) => r.key === selectedKey && !r.onDisk && !r.dl && !r.error)
+  const row = missing ? null : (rows.find((r) => r.key === selectedKey) ?? null)
+  const choice = missing?.kind === 'runner' ? [...(plan?.choices ?? []), ...(plan?.big ?? [])].find((c) => c.key === `runner:${missing.runner.id}`) : undefined
+  const found = row ? null : (picked ?? (choice ? fromChoice(choice, catalog) : null))
+  const plain = missing && !choice ? missing : row
+  const draft = useDraft(plain, plan?.room ?? null, now)
+
+  const pickRow = (key: string) => {
+    setPicked(null)
     select(key)
-    setAdvanced(false)
-    if (!window.matchMedia('(min-width: 1000px)').matches) requestAnimationFrame(() => details.current?.scrollIntoView({ block: 'start' }))
   }
-  const target: LocalInspectorTarget | null = !selected ? null : selected.kind === 'lemonade' ? { kind: 'lemonade', model: selected.model } : { kind: 'prism', runner: selected.runner, status: selected.status, download: selected.dl }
-  const running = (runners ?? []).find((r) => live(statuses[r.id] ?? stopped(r.id))) ?? null
-  const logRunner = selected?.kind === 'runner' ? selected.runner : running
+  const pickFound = (f: Found) => {
+    select(null)
+    setPicked(f)
+  }
+  const close = () => {
+    setPicked(null)
+    select(null)
+  }
+  const run = async (key: string, fn: () => Promise<unknown>) => {
+    setBusy(key)
+    await fn()
+    setBusy(null)
+  }
+  const get = (f: Found) =>
+    run(f.key, async () => {
+      if (f.choice) {
+        const got = await downloadChoice(f.choice)
+        if (got) pickRow(f.choice.source === 'runner' ? `r:${f.choice.id}` : `l:${got.ref.modelId}`)
+      } else if (f.catalog) {
+        void downloadCatalog(f.catalog.id)
+        pickRow(`l:${f.catalog.id}`)
+      }
+    })
+  const usedFor = (r: LocalRow) => (sameRef(settings?.defaultModel, refOf(r)) ? 'Used for chats' : sameRef(settings?.imageModel, refOf(r)) ? 'Used for images' : null)
+
+  const rowAction = (r: LocalRow): ReactNode => {
+    if (!r.onDisk || r.dl || (r.kind === 'lemonade' && r.model.labels.some((l) => l.toLowerCase() === 'on-demand'))) return null
+    const on = isLive(r)
+    return (
+      <Button size="sm" loading={busy === r.key} aria-label={`${on ? 'Unload' : 'Load'} ${r.name}`} onClick={() => void run(r.key, () => setLoaded(r, !on, now))}>
+        {on ? 'Unload' : 'Load'}
+      </Button>
+    )
+  }
+  const canGet = isUp(lemStatus) || !!lemStatus?.installed
+  const foundAction = (f: Found): ReactNode => {
+    if (f.place === 'too-big') return <span className="text-dim">Too big</span>
+    if (!f.sizeGB) {
+      return (
+        <Button size="sm" aria-label={`Choose a version of ${f.name}`} onClick={() => pickFound(f)}>
+          Choose
+        </Button>
+      )
+    }
+    return (
+      <Button size="sm" loading={busy === f.key} disabled={f.choice?.source !== 'runner' && !canGet} aria-label={`Download ${f.name}, ${gb(f.sizeGB)}`} onClick={() => void get(f)}>
+        Download
+      </Button>
+    )
+  }
+
+  const title = plain?.name ?? found?.name
+  const preview = plain && !isLive(plain) && draft.needGB ? { name: plain.name, gb: draft.needGB } : null
+  const panel = title && (
+    <>
+      <PanelHead name={title} tags={plain ? localTags(plain) : (found?.tags ?? [])} starKey={plain && plain.use !== 'other' ? starKeyOf(refOf(plain)) : undefined} onClose={close} />
+      {plain ? <LoadPanel key={plain.key} row={plain} draft={draft} usage={usage} /> : found && <GetPanel key={found.key} found={found} onStarted={pickRow} />}
+    </>
+  )
+  const finding = runners === null || (lemStatus === null && !rows.length)
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
       <ModelsHeader />
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 mobile:px-3 mobile:py-3">
-        <div className="grid gap-4">
-          <MemoryCard usage={usage} />
-          {!!moved?.length && (
-            <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line bg-panel px-4 py-2.5 text-ui text-muted">
-              <span className="min-w-0 flex-1">{moved.length === 1 ? `${moved[0].runnerName} now runs in Lemonade.` : `${plural(moved.length, 'model')} now run in Lemonade.`} No files were copied.</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setMoved([])
-                  void api.runs.dismissMigratedNotice().catch(warned('closing the notice'))
-                }}
-              >
-                Dismiss
+      <MemoryBand now={now} preview={preview} />
+      <div className="flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3 mobile:py-3">
+          <div className="grid gap-5">
+            <div className="flex items-center gap-2">
+              <label className="relative min-w-0 flex-1">
+                <span className="sr-only">Search models</span>
+                <MagnifyingGlass size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+                <Input ref={field} type="text" role="searchbox" aria-label="Search models" placeholder="Search models…" className="h-[42px] w-full rounded-[10px] pl-10 pr-11 text-body" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} autoComplete="off" />
+                <span className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center">
+                  {search.busy ? (
+                    <Spinner size={14} className="mr-1.5 text-dim" />
+                  ) : (
+                    query && (
+                      <IconButton
+                        aria-label="Clear search"
+                        onClick={() => {
+                          setQuery('')
+                          field.current?.focus()
+                        }}
+                      >
+                        <X size={14} />
+                      </IconButton>
+                    )
+                  )}
+                </span>
+              </label>
+              <Button className="h-[42px]" icon={<FolderOpen size={15} />} onClick={() => openDialog('addLocal', { fromDisk: true })}>
+                Add a file
               </Button>
             </div>
-          )}
-          <div className="grid items-start gap-4 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
-            <div className="grid min-w-0 gap-4">
-              <section aria-label="Local models" className="overflow-hidden rounded-[12px] border border-line bg-panel">
-                <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <h2 className="flex-1 text-ui font-semibold text-fg">
-                    Ready to use <span className="ml-1 font-normal tabular-nums text-dim">{ready.length}</span>
-                  </h2>
-                  {rows.length >= SEARCH_FROM && <Input type="search" aria-label="Search models" placeholder="Search" className="h-7 w-[180px]" value={query} onChange={(e) => setQuery(e.target.value)} />}
-                </div>
-                <div className="border-t border-line">
-                  {runners === null || (lemStatus === null && !shown.length) ? (
-                    <p role="status" className="flex items-center justify-center gap-2 py-8 text-caption text-dim">
-                      <Spinner size={14} /> Finding your models…
-                    </p>
-                  ) : shown.length ? (
-                    <ModelRows rows={shown} selected={selected?.key ?? null} onPick={pick} />
-                  ) : words ? (
-                    <p className="px-4 py-8 text-center text-ui text-dim">No models match.</p>
-                  ) : (
-                    <div className="grid justify-items-center gap-3 px-6 py-8 text-center">
-                      <p className="text-ui text-muted">There are no models on {HERE} yet.</p>
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <Button size="sm" variant="primary" onClick={() => openDialog('addLocal')}>
-                          Find a model
-                        </Button>
-                        <Button size="sm" onClick={() => openDialog('addLocal', { fromDisk: true })}>
-                          Use a file I have
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-                {others.length > 0 && (
-                  <div className="border-t border-line">
-                    <button
-                      type="button"
-                      aria-expanded={openOther}
-                      onClick={() => setUnfolded(!openOther)}
-                      className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-ui text-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line mobile:min-h-11"
-                    >
-                      <CaretRight size={12} aria-hidden="true" className={clsx('transition-transform motion-reduce:transition-none', openOther && 'rotate-90')} />
-                      {plural(others.length, 'model')} Cloth can’t chat with
-                    </button>
-                    {openOther && <ModelRows rows={others} selected={selected?.key ?? null} onPick={pick} />}
+            <ServerNote />
+            {!!moved?.length && (
+              <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line bg-panel px-4 py-2.5 text-ui text-muted">
+                <span className="min-w-0 flex-1">{moved.length === 1 ? `${moved[0].runnerName} now runs in Lemonade.` : `${plural(moved.length, 'model')} now run in Lemonade.`}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setMoved([])
+                    void api.runs.dismissMigratedNotice().catch(warned('closing the notice'))
+                  }}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            )}
+            {finding ? (
+              <p role="status" className="flex items-center justify-center gap-2 py-10 text-ui text-dim">
+                <Spinner size={14} /> Finding your models…
+              </p>
+            ) : (
+              <>
+                <CardGroup
+                  title="Installed"
+                  items={installed}
+                  first={24}
+                  render={(r) => <ModelCard key={r.key} card={{ key: r.key, name: r.name, tags: localTags(r), usedFor: usedFor(r), ...localCard(r) }} selected={plain?.key === r.key} action={rowAction(r)} onPick={() => pickRow(r.key)} />}
+                />
+                {!rows.some((r) => r.onDisk) && !words && <p className="text-ui text-muted">There are no models on {HERE} yet.</p>}
+                <CardGroup key={words} title={words ? 'Ready to download' : `Fits ${HERE}`} items={offers} render={(f) => <ModelCard key={f.key} card={foundCard(f)} selected={found?.key === f.key} action={foundAction(f)} onPick={() => pickFound(f)} />} />
+                {search.error && (
+                  <div role="alert" className="flex flex-wrap items-center gap-3 text-ui text-muted">
+                    <span className="min-w-0 break-words">Hugging Face did not answer: {search.error}</span>
+                    <Button size="sm" onClick={search.retry}>
+                      Try again
+                    </Button>
                   </div>
                 )}
-              </section>
-              <FitsCard plan={plan} />
-            </div>
-            <div ref={details} className="min-w-0 scroll-mt-3">
-              {selected && target && advanced ? (
-                <div className="grid gap-2">
-                  <Button size="sm" variant="ghost" className="justify-self-start" icon={<CaretLeft size={13} />} onClick={() => setAdvanced(false)}>
-                    Back
-                  </Button>
-                  <LocalModelInspector key={selected.key} target={target} usage={usage} />
-                </div>
-              ) : (
-                selected && (
-                  <LocalDetails
-                    key={selected.key}
-                    row={selected}
-                    featured={selected.kind === 'runner' ? (featured?.find((f) => f.id === selected.runner.builtin) ?? null) : null}
-                    room={plan?.room ?? null}
-                    onAdvanced={() => setAdvanced(true)}
-                    logOpen={logOpen}
-                    onLog={() => setLogOpen(!logOpen)}
-                  />
-                )
-              )}
-            </div>
+                {words && !installed.length && !offers.length && !search.error && (
+                  <div className="grid justify-items-center gap-3 py-14 text-ui text-muted">
+                    {search.busy ? (
+                      <p role="status">Searching…</p>
+                    ) : (
+                      <>
+                        <p>Nothing on Hugging Face or Lemonade matches that.</p>
+                        <Button onClick={() => setQuery('')}>Clear search</Button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
-          {logOpen && (
-            <LogDock
-              runner={logRunner ? { id: logRunner.id, name: logRunner.name } : null}
-              prefer={selected?.kind === 'runner' && isLive(selected) ? 'runner' : 'lemonade'}
-              lemonade={isUp(lemStatus) || !!lemStatus?.installed}
-              lemonadeExternal={lemStatus?.state === 'external'}
-            />
-          )}
         </div>
+        {wide && panel && (
+          <aside aria-label="Load options" className="flex w-[350px] shrink-0 flex-col border-l border-line bg-panel">
+            {panel}
+          </aside>
+        )}
       </div>
+      <Inspector open={!wide && !!panel} label={title ?? 'Model'} onClose={close} width={390}>
+        {panel}
+      </Inspector>
     </div>
   )
 }

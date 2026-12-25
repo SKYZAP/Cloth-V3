@@ -291,7 +291,10 @@ else {
       void services.lemonade.refreshStatus().then((st) => {
         if (st.state === 'stopped' && st.installed && services?.lemonade.config().autoStart) return services.lemonade.start().then(() => undefined, warned('starting Lemonade'))
       }).catch(warned('checking Lemonade')).finally(() => {
-        if (!quitting) services?.workflows.settleMissed()
+        if (quitting || !services) return
+        services.workflows.settleMissed()
+        const { startModels } = services.settings.get()
+        if (startModels.length) void import('./run/prepare').then((m) => services && m.loadStartModels(services, startModels))
       })
     }
     console.log(`[cloth] data dir ${app.getPath('userData')}; MCP ${services.mcp.status().url} running=${services.mcp.status().running}`)

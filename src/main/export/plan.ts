@@ -58,7 +58,7 @@ export function planExport(wf: Pick<Workflow, 'nodes'>, inv: Inventory): ExportP
   for (const name of tools) {
     const t = inv.tools.find((x) => x.name === name)
     if (!t) errors.push(`The flow uses the tool "${name}", which no longer exists`)
-    else if (!t.enabled) errors.push(`The tool "${name}" is disabled — enable it on the Tools page or take it out of the flow`)
+    else if (!t.enabled) errors.push(`The tool "${name}" is disabled — enable it on the Extensions page or take it out of the flow`)
     else if (t.kind === 'command') warnings.push(`The tool "${name}" runs "${t.config.command}", which must be installed on the computer that runs the app`)
     else if (t.kind === 'http' && /localhost|127\.0\.0\.1/.test(String(t.config.url ?? ''))) warnings.push(`The tool "${name}" calls a local address, which other computers will not have`)
   }

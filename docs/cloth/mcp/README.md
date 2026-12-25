@@ -19,7 +19,7 @@ Cloth works with MCP in both directions:
 | `src/shared/mcp-config.ts` | Read and write the standard JSON config (Claude Desktop, Cursor, VS Code, Claude Code shapes); `detectServers` reads whatever was pasted |
 | `src/shared/mcp-registry.ts`, `src/main/mcp/registry.ts` | The official MCP Registry: search it, turn an entry into ways to run it and what each needs (`fromRegistryEntry`, `fillWay`) |
 | `src/shared/mcp-select.ts` | `pickedServers`: which servers a chat uses |
-| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | The page (see [The Connections page](#the-connections-page-extensions--connections)) |
+| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | The page (see [The Extensions page](#the-extensions-page)) |
 
 ## Cloth as a client
 
@@ -27,7 +27,7 @@ Cloth works with MCP in both directions:
 
 `mcp.json` uses the `mcpServers` shape of Claude Code, Cursor and GitHub Copilot (`mcp-file.ts`): `command`,
 `args`, `env` for a program; `type: "http"`, `url`, `headers` for an address; plus Cloth's own `disabled: true`,
-`approval: "auto"` and `oauth`. A VS Code style `servers` object is read too.
+`approval: "auto"`, `rules` and `oauth`. A VS Code style `servers` object is read too.
 - **Secrets** (values whose names say they hold one, as in `shared/secret-fields.ts`) are written as
   `${secret:<server>.<env|headers|url|oauth>.<name>}`. Their values are in `kv 'mcp.secrets'`, encrypted. A plain
   value typed into the file works, and moves out of it the next time Cloth saves.
@@ -42,10 +42,11 @@ Cloth works with MCP in both directions:
 | `oauth` | http: optional `clientId`/`clientSecret`, a fixed `callbackPort`, `scope` |
 | `enabled` | On: every chat, agent and automation may use it. Off: never started |
 | `approval` | `ask` (each call asks, in every mode, until "Always allow here") or `auto` |
+| `rules` | `read` and `change`, each `allow`, `ask` or `off` (`shared/mcp-rules.ts`). `read` is for tools that declare `readOnlyHint`, `change` for the rest. Without it both follow `approval` |
 
 Secret values (env, headers, OAuth client secret and tokens) are encrypted at rest (`secret-fields.ts`).
 
-**Adding servers** (the Connections page's Add connection dialog, below, or the agent with `mcp_server_add`):
+**Adding servers** (the Extensions page's Add extension dialog, below, or the agent with `mcp_server_add`):
 - **Presets** (`MCP_PRESETS`): Playwright (`@playwright/mcp`, with file access so it can open pages built in a
   chat folder; calls ask) and Context7 (library docs; auto).
 - **The MCP Registry** (`registry.modelcontextprotocol.io`, `mcp.registrySearch`). It matches anywhere in the name
@@ -97,11 +98,12 @@ Every server added this way is on, asks before each tool call, and starts at onc
 - the description is the tool's own, plus "(external tool from the X MCP server)", at most 1,024 characters;
 - the parameters are the tool's JSON Schema, passed straight through (`Type.Unsafe`).
 
-**Plan mode:** only tools that declare `readOnlyHint`, or tools of servers set to `auto`, are offered
+**Plan mode:** only tools that declare `readOnlyHint`, or tools of servers whose `change` rule is `allow`, are offered
 (`mcpReadOnly`). Others refuse with "put this step in your plan".
 
 **Approval (`approve`):**
-- Servers set to `auto` run.
+- A tool whose rule is `off` isn't offered to any chat or automation, and a call to it fails.
+- Tools whose rule is `allow` run.
 - Runs that approve everything up front, with no permission mode (automations), run.
 - Otherwise, in a chat, an approval card (`kind: 'tool'`) shows the server, the tool and the arguments (up to
   4,000 characters).
@@ -117,22 +119,22 @@ Every server added this way is on, asks before each tool call, and starts at onc
 **Call log:** every call (in or out) is recorded (`record`: tool, args, ok, duration, peer, error) and goes out on
 the `mcpCalls` event. The Activity view shows it.
 
-`call(id, tool, args)` runs one tool directly, for the page's "try it".
+`call(id, tool, args)` runs one tool directly.
 
-## The Connections page (Extensions → Connections)
+## The Extensions page
 
-- **Extensions header** (`components/ExtensionsHeader.tsx`, shared with the Tools page): Connections (with the count
-  of servers), Tools (with the count of tools you made) and Activity, and the open view's button on the right: Add
-  connection, Add tool, or none on Activity. Which view is open lives in the `useMcpSection` store.
-- **Let Cloth use other apps** (`ServerBoard`): one search over servers, their tools and Cloth's presets (Enter
-  searches the MCP registry), a row for each server with its state and **Manage**, up to four presets not added yet
-  with **Add**, Import from them, and Paste a config. Servers that need you come first.
-- **Manage** opens `ServerDrawer` from the right: state, Sign in / Restart / Turn on, Use in chats, Before a tool runs
-  (Ask first / Just run), the error in full, the tools, Edit (fields or JSON) and Remove….
+- **Header** (`components/ExtensionsHeader.tsx`): Connections (with the count) and Activity, and **Add extension**. Which
+  one is open lives in the `useMcpSection` store.
+- **Use Cloth inside other apps** (`ShareBar`), at the top: On, Off, Starting… or Not running, the switch, **Connect an
+  app**, the connected apps (each opens what it may do and **Disconnect**), and the tools other apps get, grouped by
+  what an app must be allowed to do (`needs`), with the address and Restart.
 - **Waiting for your OK** (`WaitingTools`): tools made by outside apps that you haven't checked. **Check it** shows
   everything the tool would do before **Turn on**. See [custom-tools](../custom-tools/README.md).
-- **Let other apps use Cloth** (`ShareCard`): the on/off switch, the connected apps, **Connect an app**, and under
-  Advanced the address, Restart and the tools other apps get.
+- **Connected to Cloth** (`ServerBoard`): a card for each server with its state, ones that need you first. With more than
+  six cards there is a search. **Tools you made** follow. Nothing that isn't connected is listed.
+- **A card** opens `ConnectionDialog`: the switch, Sign in, the error in full, **What Cloth may do**, Restart, Edit
+  (fields or JSON) and Remove.
+- **Add extension** (`AddServers`): Find an app (presets and the MCP registry), Import, Paste a config, Make a tool.
 - **Activity**: every tool call either way, filterable.
 - **On a phone** the apps are listed, but connecting, disconnecting, changing what an app can do and approving its
   tools are left out. `remoteAllowed` refuses those calls from a phone as well.
@@ -174,11 +176,11 @@ the `mcpCalls` event. The Activity view shows it.
 | `swatch_list` | swatches |
 
 Tools whose service isn't there (agents, workflows, boards, runs, swatches) aren't offered. The page lists
-what can be offered right now under Advanced.
+what can be offered right now.
 
 Calls run with usage source `mcp` and are logged as `in` calls.
 
 ## Tests
 
-`mcp`, `mcp-client`, `mcp-client-trust`, `mcp-http-client`, `mcp-oauth`, `mcp-config`, `mcp-presets` and
-`mcp-select` (all `tests/<name>.test.ts`).
+`mcp`, `mcp-client`, `mcp-client-trust`, `mcp-http-client`, `mcp-oauth`, `mcp-config`, `mcp-presets`, `mcp-rules`
+and `mcp-select` (all `tests/<name>.test.ts`).

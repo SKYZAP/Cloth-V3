@@ -42,7 +42,7 @@ export function ModelPicker({
   className?: string
   pill?: boolean
 }) {
-  const { options, starred, toggleStar } = useModelOptions(kind)
+  const { options, starred, toggleStar } = useModelOptions(kind, value)
   const current = value ? options.find((o) => o.key === keyOf(value)) : undefined
 
   const [open, setOpen] = useState(false)
@@ -165,7 +165,7 @@ export function ModelPicker({
   )
 }
 
-function useModelOptions(kind: 'chat' | 'embedding' | 'image') {
+function useModelOptions(kind: 'chat' | 'embedding' | 'image', value: ModelRef | null | undefined) {
   const providers = useApp((s) => s.providers)
   const loadProviders = useApp((s) => s.loadProviders)
   const settings = useApp((s) => s.settings)
@@ -176,12 +176,15 @@ function useModelOptions(kind: 'chat' | 'embedding' | 'image') {
   useEffect(() => {
     if (!settings) void loadSettings()
   }, [settings, loadSettings])
+  const hidden = settings?.hiddenModels
+  const kept = value ? keyOf(value) : null
   const options = useMemo<Option[]>(() => {
     const fits = (m: ModelInfo) => (kind === 'embedding' ? m.embedding : kind === 'image' ? !!m.image : !m.embedding && !m.image)
     return providers
       .filter((p) => p.enabled)
       .flatMap((p) => p.models.filter(fits).map((m) => ({ key: `${p.id}${SEP}${m.id}`, ref: { providerId: p.id, modelId: m.id }, model: m, provider: p, local: isLocal(p) })))
-  }, [providers, kind])
+      .filter((o) => o.key === kept || !hidden?.includes(o.key))
+  }, [providers, kind, hidden, kept])
   const starred = settings?.starredModels ?? []
   const toggleStar = (key: string) => {
     const next = starred.includes(key) ? starred.filter((k) => k !== key) : [...starred, key]
@@ -191,7 +194,7 @@ function useModelOptions(kind: 'chat' | 'embedding' | 'image') {
 }
 
 export function ModelMenu({ value, onChange, autoFocus }: { value: ModelRef | null | undefined; onChange(ref: ModelRef): void; autoFocus?: boolean }) {
-  const { options, starred, toggleStar } = useModelOptions('chat')
+  const { options, starred, toggleStar } = useModelOptions('chat', value)
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<Set<FilterId>>(new Set())
   const current = value ? options.find((o) => o.key === keyOf(value)) : undefined

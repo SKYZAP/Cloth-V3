@@ -60,8 +60,6 @@ handed work to).
 | `inventory` | Counts of providers, models, collections, documents, chunks, skills, custom tools, automations, chats |
 | `recent` | The latest events with a readable label |
 
-`toolUsage()` gives per-tool totals for the Tools page.
-
 ## Work done on this computer
 
 The page leads with the share of tokens handled on this computer (`totals.hereTokens` of `totals.tokens`), the

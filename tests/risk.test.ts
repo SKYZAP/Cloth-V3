@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { commandRisk, commandRiskResolved, commandRisks, pathRisk, pathRiskResolved, RISK, type RiskContext } from '../src/main/agent/risk'
+import { commandRisk, commandRiskResolved, commandRisks, pathRisk, pathRiskResolved, RISK, savesToGit, type RiskContext } from '../src/main/agent/risk'
 
 const bash: RiskContext = { root: '/home/me/proj', shell: 'bash', platform: 'posix', home: '/home/me' }
 const ps: RiskContext = { root: 'C:\\Users\\me\\proj', shell: 'powershell', platform: 'win32', home: 'C:\\Users\\me' }
@@ -325,5 +325,16 @@ describe('publishing and changing what others see', () => {
   it('names them plainly, on PowerShell too', () => {
     expect(commandRisks('npm publish; docker push a; gh pr create', bash).map((r) => r.title)).toEqual(['Publishes a package', 'Publishes a container image', 'Changes something on GitHub'])
     expect(commandRisks('npm.cmd publish; gh.exe pr merge 1', ps).map((r) => r.id)).toEqual(['publish', 'github'])
+  })
+})
+
+describe('saving work to git', () => {
+  it('finds commits, pushes and GitHub changes in any part of a command', () => {
+    for (const c of ['git commit -am "x"', 'npm test && git add -A && git commit -m x', 'git -C sub commit -m x', 'git push', 'git push --force', 'git cherry-pick abc', 'git revert HEAD', 'gh pr create --fill', "bash -c 'git commit -m x'"]) expect(savesToGit(c, bash), c).toBe(true)
+    expect(savesToGit('git add -A; git commit -m x', ps)).toBe(true)
+  })
+
+  it('leaves reading git, and a repository made for a test, alone', () => {
+    for (const c of ['git status', 'git diff', 'git log --oneline', 'git add -A', 'npm run commit-lint', 'echo "git commit"', 'gh pr view 3', 'cd tmp && git init && git add . && git commit -m base']) expect(savesToGit(c, bash), c).toBe(false)
   })
 })

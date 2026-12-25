@@ -3,10 +3,11 @@ import { existsSync, watch, type Dirent, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 import type { EventMap } from '@shared/api'
-import type { GitBranch, GitRepo, GitStatus, GitWorktree, WorkspaceRoot } from '@shared/types'
+import type { BuildFolder, GitBranch, GitRepo, GitStatus, GitWorktree, WorkspaceRoot } from '@shared/types'
 import type { ChatService } from '../agent/chat'
 import type { ContainerService } from '../agent/containers'
 import type { ProviderService } from '../providers/providers'
+import { listBuilds } from './builds'
 import { inside, invalidateWorkspaceIndex, listDir, readWorkspaceFile, searchWorkspaceFiles } from './files'
 import { diffForMessage, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitSwitch, gitUnstage, gitWorktrees, repoRoot } from './git'
 import type { TerminalService } from './terminals'
@@ -77,6 +78,11 @@ export class PanelService {
     const root = this.files(sessionId)
     if (dir === '') invalidateWorkspaceIndex(root)
     return listDir(root, dir)
+  }
+
+  async builds(sessionId: string): Promise<BuildFolder[]> {
+    const { path } = this.root(sessionId)
+    return path ? listBuilds(path) : []
   }
 
   async searchFiles(sessionId: string, query: string, includeDirs = false, limit = 20): Promise<string[]> {

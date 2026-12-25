@@ -14,12 +14,12 @@ interface Run {
   stderr: string
 }
 
-export function git(cwd: string, args: string[], opts: { timeoutMs?: number; input?: string } = {}): Promise<Run> {
+export function git(cwd: string, args: string[], opts: { timeoutMs?: number; input?: string; env?: Record<string, string> } = {}): Promise<Run> {
   return new Promise((resolve) => {
     const child = execFile(
       'git',
       args,
-      { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: opts.timeoutMs ?? 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
+      { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: opts.timeoutMs ?? 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...opts.env } },
       (err, stdout, stderr) => {
         const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0
         resolve({ code, stdout: String(stdout), stderr: String(stderr || (err && !stdout ? err.message : '')) })

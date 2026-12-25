@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileChange, ToolTrace, UiBlock } from '@shared/types'
-import { activityStats, backgroundTasks, changedFiles, currentStep, elapsed, groupTurn, olderSwatchTraces, planRun, recentSteps, runNow, runState, runStepCount, runToolIds } from '../src/renderer/src/lib/activity'
+import { activityStats, changedFiles, currentStep, elapsed, groupTurn, olderSwatchTraces, planRun, recentSteps, runNow, runState, runStepCount, runToolIds } from '../src/renderer/src/lib/activity'
 
 const trace = (id: string, extra: Partial<ToolTrace> = {}): ToolTrace => ({ id, name: 'read', args: {}, status: 'ok', result: '', durationMs: null, references: [], ...extra })
 const tool = (id: string, extra: Partial<ToolTrace> = {}): UiBlock => ({ type: 'tool', trace: trace(id, extra) })
@@ -219,12 +219,5 @@ describe('olderSwatchTraces', () => {
   it('a swatch shows once in the chat, at its latest version', () => {
     const older = olderSwatchTraces([msg('m1', [swatch('a1', 's1', 1), swatch('b1', 's2', 1)]), msg('m2', [swatch('a2', 's1', 2), swatch('a3', 's1', 3), swatch('bad', 's1', 4, 'error')])])
     expect([...older].sort()).toEqual(['a1', 'a2'])
-  })
-})
-
-describe('backgroundTasks', () => {
-  it('MCP tool calls are not background tasks', () => {
-    const blocks: UiBlock[] = [{ type: 'tool', trace: trace('r1') }, { type: 'tool', trace: trace('m1', { name: 'mcp__github__search' }) }, { type: 'tool', trace: trace('t1', { name: 'todo_write' }) }]
-    expect(backgroundTasks([{ id: 'a', role: 'assistant', blocks, createdAt: 0 }]).map((t) => t.id)).toEqual(['r1'])
   })
 })

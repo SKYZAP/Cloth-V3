@@ -1,73 +1,58 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { Cpu, MagnifyingGlass } from '@phosphor-icons/react'
+import { ArrowsClockwise, Cloud, Cpu, Desktop, DownloadSimple, MagnifyingGlass } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import { api, useAsync } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
 import { sameRef, useApp } from '@/lib/store'
-import { Button, Empty, Input, Segmented, Select } from '@/components/ui'
-import { Inspector, InspectorHead } from '@/components/Inspector'
+import { Button, Empty, IconButton, Input, Segmented } from '@/components/ui'
+import { Inspector } from '@/components/Inspector'
 import { active, progressKey } from '../run/shared'
 import { openSettingsSection } from '../Settings'
 import { Details } from './Details'
-import { ModelTable } from './ModelTable'
-import { ModelsHeader } from './ModelsHeader'
-import { OfferDetails } from './OfferDetails'
+import { fromChoice } from './find'
+import { GetPanel } from './GetPanel'
+import { LoadPanel } from './LoadPanel'
+import { foundCard, localCard } from './LocalModels'
 import { ensureLemonade, isUp, useLemonade } from './lemonade'
 import { ensureLocal, useLocal } from './local'
-import { downloadChoice, switchLemonade } from './localActions'
+import { switchLemonade } from './localActions'
+import { localTags, type LocalRow } from './localRows'
+import { CardGroup, ModelCard, type CardView } from './ModelCard'
+import { ModelsHeader, useUsage } from './ModelsHeader'
 import { useLocalPlan } from './plan'
-import { CAN_DO, ago, buildRows, fetchedTimes, isLocalUrl, isRunning, markFetched, matchesChip, matchesSource, saveSort, savedSort, type CapFilter, type Row } from './rows'
-import { offerRows, rowStatus, sortRows, withChoices, type RowStatus } from './table'
-import { useModelsUi, type SourceFilter } from './ui'
-import { Here } from './words'
+import { ago, buildRows, ctxLabel, fetchedTimes, markFetched, type Row } from './rows'
+import { PanelHead } from './SidePanel'
+import { byProvider, cardOrder, offerRows, withChoices } from './table'
+import { TAG_LABEL, rowTags } from './tags'
+import { useModelsUi } from './ui'
+import { useDraft } from './useDraft'
+import { useLocalRows } from './useLocalRows'
+import { HERE, HERE_TITLE } from './words'
 
-type Show = 'all' | 'ready' | 'here' | 'cloud'
+type Show = 'all' | 'local' | 'favourites'
 
-const sourceValue = (s: SourceFilter) => ('id' in s ? s.id : s.kind)
-
-function useRowStatus(): (r: Row) => RowStatus {
-  const settings = useApp((s) => s.settings)
-  const statuses = useLocal((s) => s.statuses)
-  const progress = useLocal((s) => s.progress)
-  const loaded = useLemonade((s) => s.status?.loadedModels)
-  const pulls = useLemonade((s) => s.pulls)
-  return useMemo(() => {
-    const inUse = new Set((loaded ?? []).map((m) => m.model_name))
-    return (r) => {
-      const dl = active(r.runner ? progress[progressKey('model', r.runner.id)] : r.provider?.runnerId === 'lemonade' || r.kind === 'offer' ? pulls[r.id] : undefined)
-      const lemonade = r.provider?.runnerId === 'lemonade'
-      const isDefault = [settings?.defaultModel, settings?.embeddingModel, settings?.imageModel].some((m) => sameRef(m, r.ref))
-      const here = r.runner || lemonade
-      return rowStatus(r, {
-        ...(dl ? { downloading: dl.total ? Math.floor((dl.received / dl.total) * 100) : null } : {}),
-        starting: !!r.runner && statuses[r.runner.id]?.state === 'starting',
-        inUse: r.runner ? isRunning(statuses[r.runner.id]) : lemonade ? inUse.has(r.id) : !here && isDefault && !!r.provider?.enabled
-      })
-    }
-  }, [settings?.defaultModel, settings?.embeddingModel, settings?.imageModel, statuses, progress, loaded, pulls])
-}
+const localKey = (r: Row) => (r.runner ? `r:${r.runner.id}` : r.provider?.runnerId === 'lemonade' ? `l:${r.id}` : null)
+const toGet = (r: Row) => r.kind === 'offer' || (!!r.runner && !r.runner.modelPath)
 
 export function LibraryPage() {
   const all = useApp((s) => s.providers)
+  const settings = useApp((s) => s.settings)
   const loadProviders = useApp((s) => s.loadProviders)
-  const starredList = useApp((s) => s.settings?.starredModels)
-  const updateSettings = useApp((s) => s.updateSettings)
   const runners = useLocal((s) => s.runners)
+  const progress = useLocal((s) => s.progress)
+  const pulls = useLemonade((s) => s.pulls)
+  const catalog = useLemonade((s) => s.models)
   const lemStatus = useLemonade((s) => s.status)
-  const chosenSource = useModelsUi((s) => s.source)
-  const setSource = useModelsUi((s) => s.setSource)
   const selected = useModelsUi((s) => s.selected)
   const select = useModelsUi((s) => s.select)
-  const openDialog = useModelsUi((s) => s.open)
+  const setPage = useApp((s) => s.setPage)
   const plan = useLocalPlan()
-  const status = useRowStatus()
+  const usage = useUsage(5000)
+  const { rows: local, now } = useLocalRows()
   const [q, setQ] = useState('')
   const [show, setShow] = useState<Show>('all')
-  const [can, setCan] = useState<CapFilter>('any')
-  const [sort, setSort] = useState(savedSort)
   const [refreshing, setRefreshing] = useState(false)
   const [turningOn, setTurningOn] = useState(false)
-  const [starting, setStarting] = useState<string | null>(null)
   const [inspecting, setInspecting] = useState(false)
   const [fetched, setFetched] = useState(fetchedTimes)
   const { data: evals } = useAsync(() => api.evals.history(), [], 'evals:history')
@@ -76,34 +61,53 @@ export function LibraryPage() {
     ensureLemonade()
   }, [])
 
-  const starred = useMemo(() => new Set(starredList ?? []), [starredList])
+  const starred = useMemo(() => new Set(settings?.starredModels), [settings?.starredModels])
   const providers = useMemo(() => all.filter((p) => !p.runnerId || p.runnerId === 'lemonade'), [all])
-  const source: SourceFilter = 'id' in chosenSource && !providers.some((p) => p.id === chosenSource.id) ? { kind: 'all' } : chosenSource
+  const locals = useMemo(() => new Map(local.map((r) => [r.key, r])), [local])
+  const localOf = (r: Row): LocalRow | undefined => locals.get(localKey(r) ?? '')
   const rows = useMemo(() => [...withChoices(buildRows(all, runners), plan), ...(plan ? offerRows(plan) : [])], [all, runners, plan])
   const query = useDeferredValue(q).trim().toLowerCase()
-  const shown = useMemo(() => {
-    const inShow = (r: Row) => {
-      if (show === 'all') return true
-      if (show === 'ready') return ['use', 'ready'].includes(status(r).kind)
-      return (r.kind === 'cloud') === (show === 'cloud')
-    }
-    return sortRows(rows.filter((r) => inShow(r) && matchesChip(r, can) && matchesSource(r, source, starred) && (!query || `${r.name} ${r.id} ${r.source}`.toLowerCase().includes(query))), sort, status)
-  }, [rows, show, can, source, starred, query, sort, status])
+  const usedFor = (r: Row): string | null =>
+    sameRef(settings?.defaultModel, r.ref) ? 'Used for chats' : sameRef(settings?.imageModel, r.ref) ? 'Used for images' : sameRef(settings?.embeddingModel, r.ref) ? 'Used for search' : null
+  const downloading = (r: Row) => !!active(r.runner ? progress[progressKey('model', r.runner.id)] : pulls[r.id])
+  const words = query.split(/\s+/).filter(Boolean)
+  const shown = cardOrder(
+    rows.filter((r) => {
+      if (toGet(r) && r.choice?.place === 'too-big' && !words.length) return false
+      if (show === 'local' && r.kind === 'cloud') return false
+      if (show === 'favourites' && !starred.has(r.starKey)) return false
+      const text = `${r.name} ${r.id} ${r.source} ${rowTags(r).map((t) => TAG_LABEL[t]).join(' ')}`.toLowerCase()
+      return words.every((w) => text.includes(w))
+    }),
+    (r) => (usedFor(r) ? 0 : starred.has(r.starKey) ? 1 : localOf(r)?.loaded ? 2 : 3)
+  )
   const current = rows.find((r) => r.key === selected) ?? null
+  const currentLocal = current ? localOf(current) : undefined
+  const found = current?.choice && toGet(current) && !currentLocal?.dl && !currentLocal?.error ? fromChoice(current.choice, catalog) : null
+  const loadable = !found && currentLocal ? currentLocal : null
+  const draft = useDraft(loadable, plan?.room ?? null, now)
 
-  const toggleStar = (r: Row) => {
-    const now = useApp.getState().settings?.starredModels ?? []
-    void updateSettings({ starredModels: now.includes(r.starKey) ? now.filter((k) => k !== r.starKey) : [...now, r.starKey] })
+  const cardOf = (r: Row): CardView => {
+    const base = { key: r.key, name: r.name, tags: rowTags(r), usedFor: usedFor(r), starred: starred.has(r.starKey) }
+    const l = localOf(r)
+    if (toGet(r) && r.choice && !downloading(r)) return { ...foundCard(fromChoice(r.choice, catalog)), ...base, usedFor: null }
+    if (l) return { ...base, tags: localTags(l), ...localCard(l) }
+    if (r.provider?.enabled === false) return { ...base, state: 'Turned off' }
+    return { ...base, state: r.kind === 'cloud' && r.ctx ? `${ctxLabel(r.ctx)} context` : r.source }
   }
-  const download = async (r: Row) => {
-    if (!r.choice) return
-    setStarting(r.key)
-    const started = await downloadChoice(r.choice)
-    if (r.choice.source === 'hub') await started?.done
-    setStarting(null)
-  }
+  const card = (r: Row) => (
+    <ModelCard
+      key={r.key}
+      card={cardOf(r)}
+      selected={inspecting && current?.key === r.key}
+      onPick={() => {
+        select(r.key)
+        setInspecting(true)
+      }}
+    />
+  )
 
-  const targets = 'id' in source ? providers.filter((p) => p.id === source.id) : providers.filter((p) => p.enabled)
+  const targets = providers.filter((p) => p.enabled)
   const refresh = async () => {
     setRefreshing(true)
     const before = new Map(providers.map((p) => [p.id, new Set(p.models.map((m) => m.id))]))
@@ -129,132 +133,103 @@ export function LibraryPage() {
   }
   const times = targets.map((p) => fetched[p.id]).filter((t): t is number => !!t)
   const nothing = !rows.length && runners !== null
-  const lemonadeOff = !!lemStatus?.installed && !isUp(lemStatus) && lemStatus.state !== 'starting' && show !== 'cloud'
+  const lemonadeOff = !!lemStatus?.installed && !isUp(lemStatus) && lemStatus.state !== 'starting' && show !== 'favourites'
+  const filtered = !!query || show !== 'all'
+  const close = () => setInspecting(false)
 
   return (
     <div className="flex h-full flex-col">
       <ModelsHeader />
-      <div className="@container min-h-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3 mobile:py-3">
-        <section aria-label="Models" className="grid gap-3.5">
-          {nothing ? (
-            <Empty
-              icon={<Cpu size={20} />}
-              title="No models yet"
-              action={
-                <Button variant="primary" onClick={() => openDialog('add')}>
-                  Add a model
-                </Button>
-              }
-            >
-              Run one on {Here.charAt(0).toLowerCase()}
-              {Here.slice(1)}, or connect an account.
-            </Empty>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="relative w-[280px] max-w-full mobile:w-full">
-                  <span className="sr-only">Search models</span>
-                  <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
-                  <Input type="search" className="h-8 w-full pl-7" aria-label="Search models" placeholder={`Search ${rows.length} models`} value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} autoComplete="off" />
-                </label>
-                <div role="group" aria-label="Show">
-                  <Segmented<Show>
-                    value={show}
-                    onChange={setShow}
-                    items={[
-                      { value: 'all', label: 'All' },
-                      { value: 'ready', label: 'Ready now' },
-                      { value: 'here', label: Here },
-                      { value: 'cloud', label: 'Cloud' }
-                    ]}
-                  />
-                </div>
-                <span className="flex-1" />
-                <Select
-                  aria-label="Provider"
-                  className="w-auto max-w-[200px]"
-                  value={sourceValue(source)}
-                  onChange={(e) => {
-                    const p = providers.find((x) => x.id === e.target.value)
-                    setSource(p ? { kind: isLocalUrl(p.baseUrl) ? 'server' : 'provider', id: p.id } : { kind: e.target.value === 'favourites' ? 'favourites' : 'all' })
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3 mobile:py-3">
+        {nothing ? (
+          <Empty
+            icon={<Cpu size={20} />}
+            title="No models yet"
+            action={
+              <Button variant="primary" onClick={() => setPage('run')}>
+                Find a model
+              </Button>
+            }
+          >
+            Run one on {HERE}, or add a provider.
+          </Empty>
+        ) : (
+          <div className="grid gap-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative w-[280px] max-w-full mobile:w-full">
+                <span className="sr-only">Find a model</span>
+                <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+                <Input type="search" className="h-8 w-full pl-8" aria-label="Find a model" placeholder="Find a model" value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} autoComplete="off" />
+              </label>
+              <Segmented<Show>
+                label="Show"
+                value={show}
+                onChange={setShow}
+                items={[
+                  { value: 'all', label: 'All' },
+                  { value: 'local', label: 'Local' },
+                  { value: 'favourites', label: 'Favourites' }
+                ]}
+              />
+              <span className="flex-1" />
+              <IconButton aria-label="Refresh the model lists" title={times.length ? `Refresh the model lists. Last fetched ${ago(Math.min(...times))}.` : 'Refresh the model lists'} disabled={refreshing || !targets.length} onClick={() => void refresh()}>
+                <ArrowsClockwise size={15} className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined} />
+              </IconButton>
+            </div>
+            <Defaults />
+            {lemonadeOff && (
+              <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line bg-panel px-4 py-2.5 text-ui text-muted">
+                <span className="min-w-0 flex-1">The model server is off, so its models are not listed.</span>
+                <Button
+                  size="sm"
+                  loading={turningOn}
+                  onClick={() => {
+                    setTurningOn(true)
+                    void switchLemonade(true).then(() => setTurningOn(false))
                   }}
                 >
-                  <option value="all">Any provider</option>
-                  <option value="favourites">Favourites</option>
-                  {providers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                      {p.enabled ? '' : ', turned off'}
-                    </option>
-                  ))}
-                </Select>
-                <Select aria-label="Can do" className="w-auto" value={can} onChange={(e) => setCan(CAN_DO.find((c) => c.id === e.target.value)?.id ?? 'any')}>
-                  {CAN_DO.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              {lemonadeOff && (
-                <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line bg-panel px-4 py-2.5 text-ui text-muted">
-                  <span className="min-w-0 flex-1">Lemonade is off, so its models are not listed.</span>
-                  <Button
-                    size="sm"
-                    loading={turningOn}
-                    onClick={() => {
-                      setTurningOn(true)
-                      void switchLemonade(true).then(() => setTurningOn(false))
-                    }}
-                  >
-                    Turn on
-                  </Button>
-                </div>
-              )}
-              {shown.length ? (
-                <ModelTable
-                  rows={shown}
-                  currentKey={inspecting ? (current?.key ?? null) : null}
-                  starred={starred}
-                  status={status}
-                  sort={sort}
-                  busy={starting}
-                  onSort={(next) => {
-                    setSort(next)
-                    saveSort(next)
-                  }}
-                  onPick={(r) => {
-                    select(r.key)
-                    setInspecting(true)
-                  }}
-                  onStar={toggleStar}
-                  onDownload={(r) => void download(r)}
-                />
-              ) : (
-                <p className="rounded-[12px] border border-line bg-panel py-8 text-center text-ui text-dim">
-                  {source.kind === 'favourites' && !query && can === 'any' && show === 'all' ? 'No favourites yet. Star the models you use most; they come first in every model picker.' : 'No models match.'}
-                </p>
-              )}
-              <Defaults />
-              <div className="flex items-center justify-end gap-2 text-caption text-dim">
-                {times.length > 0 && `Provider lists fetched ${ago(Math.min(...times))}.`}
-                <Button size="sm" variant="ghost" loading={refreshing} disabled={!targets.length} onClick={() => void refresh()}>
-                  Refresh lists
+                  Turn on
                 </Button>
               </div>
-            </>
-          )}
-        </section>
+            )}
+            <CardGroup title={HERE_TITLE} icon={<Desktop size={15} className="text-muted" aria-hidden="true" />} items={shown.filter((r) => r.kind !== 'cloud' && !toGet(r))} render={card} />
+            {byProvider(shown).map((g) => (
+              <CardGroup key={g.id} title={g.name} icon={<Cloud size={15} className="text-muted" aria-hidden="true" />} items={g.rows} first={8} render={card} />
+            ))}
+            <CardGroup title="Ready to download" icon={<DownloadSimple size={15} className="text-muted" aria-hidden="true" />} items={shown.filter(toGet)} first={8} render={card} />
+            {!shown.length && (
+              <div className="grid justify-items-center gap-3 py-14 text-ui text-muted">
+                <p>{show === 'favourites' && !query ? 'No favourites yet. Open a model and star it.' : 'No models match.'}</p>
+                {filtered && (
+                  <Button
+                    onClick={() => {
+                      setQ('')
+                      setShow('all')
+                    }}
+                  >
+                    Show all models
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
-      <Inspector open={inspecting && !!current} label={current?.name ?? 'Model'} onClose={() => setInspecting(false)} width={420}>
-        <InspectorHead title={<span translate="no">{current?.name}</span>} sub={current?.source} onClose={() => setInspecting(false)} />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {current?.kind === 'offer' ? (
-            <OfferDetails key={current.key} row={current} status={status(current)} busy={starting === current.key} onDownload={() => void download(current)} />
-          ) : (
-            current && <Details key={current.key} row={current} rows={rows} evals={evals ?? []} />
-          )}
-        </div>
+      <Inspector open={inspecting && !!current} label={current?.name ?? 'Model'} onClose={close} width={390}>
+        {current && (
+          <>
+            <PanelHead name={current.name} tags={cardOf(current).tags} starKey={found ? undefined : current.starKey} onClose={close} />
+            {found ? (
+              <GetPanel key={found.key} found={found} onStarted={(key) => select(rows.some((r) => r.key === key) ? key : current.key)} />
+            ) : loadable ? (
+              <LoadPanel key={loadable.key} row={loadable} draft={draft} usage={usage} />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <Details key={current.key} row={current} rows={rows} evals={evals ?? []} />
+              </div>
+            )}
+          </>
+        )}
       </Inspector>
     </div>
   )
@@ -263,26 +238,26 @@ export function LibraryPage() {
 function Defaults() {
   const settings = useApp((s) => s.settings)
   const items = [
-    ['Chat', settings?.defaultModel?.modelId ?? 'Not set'],
+    ['Chats', settings?.defaultModel?.modelId ?? 'Not set'],
     ['Images', settings?.imageModel?.modelId ?? 'Picked for you'],
     ['Search', settings?.embeddingModel?.modelId ?? 'Keywords only']
   ]
   return (
-    <div role="group" aria-label="Default models" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[12px] border border-line bg-panel px-4 py-3 text-ui">
-      <Cpu size={15} className="text-muted" aria-hidden="true" />
-      <span className="text-muted">Used for</span>
+    <div role="group" aria-label="Default models" className="grid grid-cols-3 gap-px overflow-hidden rounded-[12px] border border-line bg-line mobile:grid-cols-1">
       {items.map(([label, value]) => (
-        <span key={label} className="flex min-w-0 max-w-full gap-1 text-fg">
-          {label}:
-          <span className="truncate font-semibold" translate="no" title={value}>
+        <button
+          key={label}
+          type="button"
+          onClick={() => openSettingsSection('models')}
+          title={`Change the model for ${label.toLowerCase()}`}
+          className="flex min-w-0 items-center gap-3 bg-panel px-4 py-3 text-left text-ui outline-none transition-colors hover:bg-card focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+        >
+          <span className="shrink-0 text-muted">{label}</span>
+          <span className="min-w-0 flex-1 truncate font-semibold text-fg" translate="no">
             {value}
           </span>
-        </span>
+        </button>
       ))}
-      <span className="flex-1" />
-      <button type="button" onClick={() => openSettingsSection('models')} className="rounded text-crimson-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-crimson-line">
-        Change defaults
-      </button>
     </div>
   )
 }

@@ -444,12 +444,24 @@ At the far right (desktop), **Open sidebar / Close sidebar** (⌘⇧D) shows or 
 (`HeaderMenu.tsx`) has the rest:
 - Rename, which turns the title into a text box; Write a new title with AI, for a title Cloth or you wrote before;
 - Move to project; Chat setup, which opens the Setup tab; Archive or Unarchive; Delete;
-- **Show overview** (desktop) toggles the chat overview. Its Background Tasks list counts the chat's tool calls,
-  except `todo_write` and MCP tools (`mcp__…`), which aren't background work (`backgroundTasks` in
-  `lib/activity.ts`). Its extensions section ends with a **Setup** button that opens the Setup tab;
+- **Show overview** (desktop) toggles the chat overview (below);
 - **Fullscreen** (desktop) hides the app sidebar and the side panel so only the chat shows. The header then has an Exit
   fullscreen button;
 - **Open folder** (desktop) opens the chat's folder in the system file manager (`app.openPath`).
+
+### The chat overview
+
+`ThreadOverview.tsx` floats over the chat, or sits in the side panel once pinned. `chatOverview` (`lib/overview.ts`) reads
+the chat's messages, subagents' included, and a section shows only when it has something:
+
+| Section | Holds |
+|---|---|
+| Changes | Each file the chat changed with its lines added and removed, undone changes left out; the branch; **Review N files**, which opens Changes with everything uncommitted in the folder |
+| Made in this chat | Swatches and plans, each once, newest first |
+| Checks | The latest test, type and lint commands the chat ran, with their result. A pass turns into "Changed since" once a file changes after it. A failure hidden by a pipe is read from the output. A failed command that ran two checks is one row, since it can't tell which failed |
+| Sources | Web pages read, and documents and pages the replies cite |
+
+A new chat says "Nothing here yet" with its folder and branch.
 
 ## The new-chat screen (renderer)
 
@@ -586,7 +598,7 @@ use the network: Permissions decides those.
 | Nudges | `nudge`, `unnudge`, `nudges` |
 | Context | `contextUsage`, `compact`, `stripToolResults`, `setup` |
 | Approvals and questions | `pendingApprovals`, `resolveApproval`, `pendingQuestions`, `answerQuestion`, `undoChange` |
-| Workflows | `approvePlan`, `startWorkflow`, `advanceWorkflow`, `stopWorkflow`, `setWorkflowAutoContinue` |
+| Workflows | `approvePlan`, `startWorkflow`, `advanceWorkflow`, `stopWorkflow`, `setWorkflowAutonomous` |
 
 Events go out on `chat`, with the `ChatEvent` union: `start`, `message`, `end`, `title`, `setup`, `approval`,
 `approval-done`, `question`, `question-done`, `compacting`, `compacted`, `report` and `nudges`.

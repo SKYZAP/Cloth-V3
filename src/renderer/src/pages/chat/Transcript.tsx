@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowClockwise, Books, CaretLeft, CaretRight, Check, Copy, GitFork, NotePencil, PencilSimple } from '@phosphor-icons/react'
-import type { ModelRef, PlanProposal, RagHit, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
+import type { ModelRef, PlanProposal, SpecWorkflow, UiBlock, UiMessage, UiUsage } from '@shared/types'
 import { isMobile } from '@/lib/platform'
 import { PhoneChangedFiles } from '@/mobile/PhoneChanges'
 import { FailureCard } from './FailureCard'
@@ -26,7 +26,8 @@ import { RoundCard, StageGateCard } from './Workflow'
 import { agentSlug, invokedSkills, SkillToken } from './slash'
 import { AgentFace } from '@/components/AgentFace'
 import { CLOTH_LOOK } from '@shared/agent-look'
-import { CITATION, ENTER } from './state'
+import { citedHits, withRefs } from '@/lib/overview'
+import { ENTER } from './state'
 
 const enterProps = (fresh: boolean) =>
   fresh ? { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: ENTER } : { initial: false as const }
@@ -168,25 +169,8 @@ function AssistantTurnView({
     ],
     [invoked, tagged, message.blocks, message.id]
   )
-  const blocks = useMemo(() => {
-    let refs: RagHit[] = []
-    return all.map((b) => {
-      if (b.type === 'tool' && b.trace.references.length) refs = b.trace.references
-      return { block: b, refs }
-    })
-  }, [all])
-  const cited = useMemo(() => {
-    const seen = new Map<string, { hit: RagHit; n: number }>()
-    for (const { block, refs } of blocks) {
-      if (block.type !== 'text' || !refs.length) continue
-      for (const m of block.text.matchAll(CITATION)) {
-        const n = Number(m[1])
-        const hit = refs[n - 1]
-        if (hit && !seen.has(hit.chunkId)) seen.set(hit.chunkId, { hit, n })
-      }
-    }
-    return [...seen.values()]
-  }, [blocks])
+  const blocks = useMemo(() => withRefs(all), [all])
+  const cited = useMemo(() => citedHits(blocks), [blocks])
   const text = joinText(message.blocks)
   const lastTextIdx = all.map((b) => b.type).lastIndexOf('text')
   const lastTodoIdx = all.map((b) => (b.type === 'tool' && b.trace.name === 'todo_write' ? 't' : '')).lastIndexOf('t')

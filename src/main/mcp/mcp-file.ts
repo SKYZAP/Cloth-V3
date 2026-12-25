@@ -1,4 +1,5 @@
-import type { McpClientConfig } from '@shared/types'
+import type { McpClientConfig, McpRules } from '@shared/types'
+import { readRules } from '@shared/mcp-rules'
 import { mapSecrets, mapUrlSecrets } from '../core/secret-fields'
 import { newId } from '../core/context'
 
@@ -11,6 +12,7 @@ export interface McpFileEntry {
   headers?: Record<string, string>
   disabled?: boolean
   approval?: 'ask' | 'auto'
+  rules?: McpRules
   oauth?: McpClientConfig['oauth']
 }
 
@@ -42,6 +44,7 @@ export function toMcpFile(clients: McpClientConfig[], stash: (key: string, value
     if (c.env && Object.keys(c.env).length) entry.env = mapSecrets(c.env, hide('env'))
     if (!c.enabled) entry.disabled = true
     if (c.approval === 'auto') entry.approval = 'auto'
+    if (c.rules) entry.rules = c.rules
     const oauth = c.oauth && Object.fromEntries(Object.entries(c.oauth).filter(([, v]) => v !== undefined && v !== ''))
     if (oauth && Object.keys(oauth).length) entry.oauth = { ...oauth, ...(oauth.clientSecret ? { clientSecret: hide('oauth')(String(oauth.clientSecret), 'clientSecret') } : {}) }
     mcpServers[c.name] = entry
@@ -77,7 +80,8 @@ export function fromMcpFile(file: unknown, ids: Record<string, string>, secret: 
       ...(e.oauth && typeof e.oauth === 'object' ? { oauth: { ...e.oauth, ...(e.oauth.clientSecret ? { clientSecret: fill(String(e.oauth.clientSecret)) } : {}) } } : {}),
       enabled: e.disabled !== true,
       defaultOn: false,
-      approval: e.approval === 'auto' ? 'auto' : 'ask'
+      approval: e.approval === 'auto' ? 'auto' : 'ask',
+      ...(e.rules ? { rules: readRules(e.rules) } : {})
     })
   }
   return { clients, ids: nextIds }

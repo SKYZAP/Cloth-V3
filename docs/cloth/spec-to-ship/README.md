@@ -1,6 +1,6 @@
 # Build mode and OpenSpec
 
-Two chat modes that take a feature from an idea to committed code with documents, tests and proven checks.
+Two chat modes that take a feature from an idea to finished code with documents, tests and proven checks.
 - **Build mode** is Cloth's own staged workflow.
 - **OpenSpec** mode drives the bundled OpenSpec CLI.
 
@@ -12,13 +12,13 @@ Build is picked from the Mode button in the message box; OpenSpec with `/openspe
 |---|---|
 | `src/main/agent/workflow.ts` | Stage texts (`COMMON`, `STAGES`), `nextStage`, `docsOnly`/`isDocPath`, `workflowSection`, handover text, spec index line, findings log |
 | `src/main/agent/chat-text.ts` | `autoAdvances`, `workflowReport` |
-| `src/main/agent/chat.ts` | `startWorkflow`, `advanceWorkflow`, `handOver`, `workflowGates`, `indexSpec`, `logFindings`, the wrap-up commit in `run()`'s `finally` |
+| `src/main/agent/chat.ts` | `startWorkflow`, `advanceWorkflow`, `handOver`, `workflowGates`, `indexSpec`, `logFindings`, `setWorkflowAutonomous` |
 | `src/main/agent/tools.ts`, `finish-stage.ts` | `ask_questions`, `finish_stage` (its body in `finish-stage.ts`), `openspec`, `openspec_step` |
 | `src/main/agent/gate.ts`, `src/shared/limits.ts` | The Done gate (`runGate`) and per-project limits (`.cloth/limits.json`) |
-| `src/main/agent/worktrees.ts` | Worker worktrees: create, finish (commit and merge), park, copy working changes for verifiers, clean-up, final commits |
+| `src/main/agent/worktrees.ts` | Worker worktrees: create, finish (bring the changes back), park, clean-up |
 | `src/main/agent/checks.ts` | Verifier report format; see [agents-and-subagents](../agents-and-subagents/README.md) |
 | `src/main/agent/openspec.ts` | Bundled CLI discovery (`sidecars/openspec`), `runOpenSpec`, `openspecSection`, `pausesBeforeApply` |
-| `src/renderer/src/pages/chat/Workflow.tsx`, `SpecTab.tsx`, `OpenSpec.tsx` | Stage bar and cards, the side panel's Documents tab (Build mode view), the OpenSpec reader |
+| `src/renderer/src/pages/chat/Workflow.tsx`, `OpenSpec.tsx` | Stage cards, the OpenSpec progress and step cards. The documents are read in the [side panel's Plan tab](../side-panel/README.md#plan-tab) |
 | `src/renderer/src/lib/stageGate.ts`, `stages.ts`, `tickets.ts` | Gate card logic, stage records, ticket progress (shared with Boards) |
 
 ## Build mode
@@ -30,13 +30,13 @@ characters, and a small change uses no worker at all.
 
 ### State (`SpecWorkflow`, on the chat)
 
-`{ kind: 'spec-ship', stage, slug, autoContinue?, base?, refusals? }`
+`{ kind: 'spec-ship', stage, slug, autonomous?, base?, refusals? }`
 
 | Field | Meaning |
 |---|---|
 | `stage` | `grill → build → review → done` (`FLOW_STAGES`). `spec` and `tickets` survive only in older chats: they follow Grill's text and go on to Build |
 | `slug` | The feature's folder name under `docs/specs/`, set when Grill finishes (it must: Grill writes the spec) |
-| `autoContinue` | On unless switched off: Build goes on to Review, and a review with nothing left to fix to Done, without waiting. The spec always waits for the person |
+| `autonomous` | On when **Stop for approvals** is off: nothing waits for the person (below). A new Build takes it from the `buildAutonomous` setting, which remembers the last choice (off at first) |
 | `base` | The commit Build started from; Review and the Done gate diff against it |
 | `refusals` | How many times the Done gate refused `finish_stage` in this stage; cleared when the stage changes |
 
@@ -47,9 +47,9 @@ Older chats may still carry `route` or `approveSpec`; both are ignored.
 | Path | What |
 |---|---|
 | `GLOSSARY.md` | Project terms (bold term, definition, "_Avoid_:" synonyms) |
-| `docs/adr/NNNN-slug.md` + `docs/adr/README.md` | Decision records, only for hard-to-reverse, surprising, real trade-offs |
+| `docs/adr/NNNN-slug.md` + `docs/adr/README.md` | Decision records, only for hard-to-reverse, surprising, real trade-offs. Each ends with a `Spec:` line naming its spec |
 | `docs/specs/<slug>/mockup.html` | When the feature changes the UI: the main screens and states |
-| `docs/specs/<slug>/spec.md` | Problem, Solution, acceptance criteria `AC-n` as Given / When / Then, Changes to earlier specs, Decisions, Testing seam, Out of scope, and a `- [ ] AC-n` checklist ticked during Build |
+| `docs/specs/<slug>/spec.md` | Problem, Solution, acceptance criteria `AC-n` as Given / When / Then, a **State machine** (one `stateDiagram-v2`, with the states the change adds or alters outlined in red), Changes to earlier specs, Decisions, Testing seam, Out of scope, and a `- [ ] AC-n` checklist ticked during Build |
 | `docs/specs/<slug>/as-built.md` | Written at the end of Build from the code: how it works, the files, types and functions it added or changed, an `\| AC \| implemented in \| tested by \|` table, and where it differs from the spec. Review updates it when a fix changes it. Shown as the **As built** tab |
 | `docs/specs/<slug>/tickets/NN-slug.md` | Only when the work splits into parts that touch different files: What to build, Covers, Blocked by, checklist |
 | `docs/specs/<slug>/log.md` | Decision log: `\| stage \| decision \| why \| evidence \|`, real decisions only, append-only |
@@ -67,7 +67,7 @@ custom tools are also withheld.
 
 The texts are in `workflow.ts` (`COMMON` plus one of `STAGES`) and adapt Matt Pocock's and pstack's skills, credited
 in the file header. `COMMON` says: `finish_stage` ends a stage and Cloth starts the next; work alone and ask only for
-product calls or irreversible steps; **never push or open a PR unless asked in this chat**; trust the handover; keep
+product calls or irreversible steps; **never commit, push or open a PR**; trust the handover; keep
 command output small; where the documents live; and end every summary with "Assumed: …" and "Unverified: …".
 
 #### Grill
@@ -81,14 +81,16 @@ command output small; where the documents live; and end every summary with "Assu
 - Writes `spec.md`. Existing behaviour the change touches and that must keep working gets its own criteria, which
   Build pins with tests first (this replaces the old Preserve route). A bug is specified by its symptom.
 - Cuts tickets only when the work splits into independent parts.
-- Ends with `finish_stage({slug, summary, files})`; it's refused without a slug. The gate always waits for the person.
+- Ends with `finish_stage({slug, summary, files})`; it's refused without a slug, without the
+  spec file, or while the spec has no state diagram (`specGap`; up to `GIVE_WAY` times). The gate waits for the person
+  unless the Build is autonomous.
 
 #### Build
 
 - The main agent builds it, test first, one criterion at a time at the agreed seam; pinning criteria first.
 - With tickets: one todo item per ticket ("Ticket 01: …"), and a worker per ticket, each in its **own git worktree**
-  on a branch, merged back when it finishes, so independent tickets build in parallel. The documents are committed
-  first (`commitWorkflowDocs`). Without tickets, no workers.
+  that starts from the folder as it is, uncommitted files included. When it finishes, its changes land in the folder
+  uncommitted, so independent tickets build in parallel. Without tickets, no workers.
 - A bug fix starts from one failing command on the exact symptom, then likely causes tested one at a time, then the
   regression test, then the fix.
 - Runs the tests it touches as it goes and the full suite once; uses the change once through the real entry point.
@@ -121,16 +123,16 @@ unclear names, unrequested work and code/spec drift (the `standards` axis; judge
 #### Done
 
 Wrap-up from the handover (update earlier specs it changed, offer decision records, propose a fix for repeated
-findings, report), then Cloth's own commit (below).
+findings, report). Everything stays uncommitted in the folder.
 
 ### Moving between stages
 
 ```mermaid
 stateDiagram-v2
   [*] --> grill: startWorkflow
-  grill --> build: OK (the spec)
+  grill --> build: OK (the spec), or auto when autonomous
   build --> review: auto
-  review --> done: auto if nothing must be fixed, else OK
+  review --> done: auto if nothing must be fixed or when autonomous, else OK
   done --> grill: startWorkflow again (next feature)
 ```
 
@@ -160,8 +162,7 @@ When Build or Review finishes, `finish_stage` runs `runGate` on the whole change
    `.cloth/limits.json` as it was at `base` (`overLimits`). A file with no entry starts at its count at
    `base`; new files at 0, and at `maxLines` (default 1,000, 0 turns it off) for size. A rule's total may move
    between changed files, so splitting a file passes; size may not move. When the gate passes it writes the lowered
-   limits (`lowered`: never higher); when it refuses it puts back a limits file the agent changed. The wrap-up
-   commit at Done includes it.
+   limits (`lowered`: never higher); when it refuses it puts back a limits file the agent changed.
 3. **Checks.** The folder's configured formatters and linters run on the changed files without fixing
    (`checkProblems`), whatever Code checks' `when` says. A tool that reports problems refuses; a missing or
    timed-out tool is noted. Container chats skip this step.
@@ -173,8 +174,24 @@ with the problems instead, and `autoAdvances` stops. The person can ask for a fi
 #### Auto-advance
 
 After a run ends, `autoAdvances(gate, flow)` decides whether to go on: after Build, and after a Review with no
-must-fix findings left. Grill always waits, because its decisions and the spec are the person's. With
-`autoContinue !== false` and no error, `advanceWorkflow` runs at once.
+must-fix findings left. Grill waits, because its decisions and the spec are the person's.
+
+#### Stop for approvals
+
+The switch in the strip above the message box. **On** is the route above. **Off** (`autonomous`) runs from the request
+to Done without asking:
+- `autoAdvances` is always true, so the spec, open findings and the Done gate's problems don't wait. What is left is
+  listed on the cards, in `log.md` and in the last report.
+- `ask_user` and `ask_questions` are withheld (`StageHooks.unattended`); the agent takes its own recommendation and
+  lists it under Assumed.
+- Tools run as in Auto, risky ones too, whatever the chat's access. The chat's own access setting is kept.
+- Reaching the spending limit pauses the run and turns the switch back on for this chat.
+
+#### No commits
+
+Build leaves its work uncommitted for the person to look at and commit. While a stage runs, commands that commit, push
+or change GitHub are refused with `NO_COMMITS_REFUSAL` (`savesToGit` in `risk.ts`), for the chat and its agents, in
+every access mode. Once the Build is Done the person can ask for a commit as usual.
 
 #### `advanceWorkflow(id)`
 
@@ -190,13 +207,9 @@ must-fix findings left. Grill always waits, because its decisions and the spec a
 
 #### Wrap-up at Done
 
-In `run()`'s `finally`, when the stage is `done` and the chat is in `wrapping`:
-1. `cleanupWorkflow` removes the feature's worktrees and worker branches. Branches deleted with unmerged work are
-   noted in the log. Folders still in use are retried later.
-2. `commitWorkflowFinish(workspace, slug, files)` commits the wrap-up's edits and every file the chat and its
-   agents changed since Grill (`workflowFiles`, undone changes excluded).
-
-Nothing is pushed.
+In `run()`'s `finally`, when the stage is `done` and the chat is in `wrapping`, `tidyWorkflow` removes the
+feature's worktrees and worker branches. Branches deleted with unmerged work are noted in the log. Folders still in use
+are retried later. Nothing is committed or pushed.
 
 #### Reports
 
@@ -207,10 +220,9 @@ it as a desktop notification when Cloth isn't in front.
 
 | Function | Does |
 |---|---|
-| `createWorkerTree(workspace, dir, {slug, label, id, from?})` | `git worktree add` under `%TEMP%/cloth-worktrees` on a new branch from the current one. `from` continues a parked branch, merging the latest base in and reporting conflicts. Links `node_modules` so dependencies work |
-| `finishWorkerTree(t, message)` | Commit the worker's changes, merge into the base branch, remove the tree; returns `{merged, files, error}` |
+| `createWorkerTree(workspace, dir, {slug, label, id, from?, uncommitted?})` | `git worktree add` under `%TEMP%/cloth-worktrees` on a new branch from the current one. With `uncommitted` (Build mode, and verifiers) the branch starts at a snapshot of the folder with its uncommitted files, made with a copied index so the person's branch and staged files don't change. `from` continues a parked branch, merging the latest base in and reporting conflicts. Links `node_modules` so dependencies work |
+| `finishWorkerTree(t, message)` | Commit the worker's changes on its own branch, merge into the base branch and remove the tree; returns `{merged, files, error}`. With `uncommitted`, merge the folder's latest state in the tree, then write only the changed files to the folder, uncommitted |
 | `parkWorkerTree(t, message)` | On failure: commit what's there to its branch and keep it (`continueFrom`) |
-| `copyWorkingChanges(t)` | For verifiers: copy the base folder's uncommitted and untracked files into the tree |
 | `removeWorkerTree(t, dropBranch)` | Remove the tree (and its branch) |
 | `cleanupWorkflow(workspace, slug)` | At Done: remove leftover trees and branches for the slug |
 | `sweepLeftovers()` | Remove stray worktree folders from crashed runs |
@@ -222,18 +234,18 @@ and the tool result says so.
 
 People see this mode as **Build**, in three steps: Spec (internally `grill`), Build and Review.
 
-- **Steps card** (`BuildSteps.tsx`, `lib/buildSteps.ts`) where the Build starts in the transcript: the step it is on, whose turn it
-  is, and **Documents**, which opens the side panel.
 - **Strip** (`lib/strip.ts`) above the message box: Spec, You approve it, Build, Review, and You apply it when the chat runs in a
-  container. Its arrow opens the stages and the toggle for auto-continue (`WorkBarBody`). Picking another mode stops the
+  container. It also has the **Stop for approvals** switch (**Approvals** on phones); with it off, You approve it is left
+  out. Its arrow opens the stages (`WorkBarBody`). Picking another mode stops the
   Build (`stopWorkflow`).
 - **Cards:** question rounds (answer, accept recommendations), the spec card (title, summary, what is left
   out, **Open it all**, **See the screens**, **Approve and build**, **Ask for changes**), result cards, review
   findings with their proof, and the Done gate's problems left (Fix the problems / Finish anyway).
-- **Documents tab** in the side panel (`SpecTab.tsx`), Build view: whether Build and Review run by themselves, and the feature's documents (spec, as built, tickets, mockup, log), read live
-  from the folder.
-- **Boards:** a Build mode chat's tickets show as cards with progress (`lib/tickets.ts › ticketProgress`); see
-  [boards](../boards/README.md).
+- **Plan tab** in the side panel: this Build's progress and tickets, then its documents, read live from the folder; see
+  [side-panel](../side-panel/README.md#plan-tab). **Decisions** lists only the shown spec's records (`decisionsOf` in
+  `shared/spec-doc.ts`): those that name the spec, or that the spec or as-built names.
+- **Boards:** a board ticket runs these same stages without a chat (`main/boards/ship.ts`); see [boards](../boards/README.md).
+- **Tickets of a feature:** a Build mode chat's tickets show as cards with progress (`shared/tickets.ts › ticketProgress`).
 
 ### Squads (experimental)
 
@@ -294,9 +306,9 @@ Electron's own Node:
 With `waitAfterPropose`, reporting the `apply` step pauses the run (`pausesBeforeApply`). The person's next
 message sets `proposalApproved` (in `ChatService.send`).
 
-### OpenSpec reader
+### Reading changes and specs
 
-`OpenSpec.tsx` opens a change or spec as tabs: proposal, design, tasks, and each spec delta.
+The side panel's [Plan tab](../side-panel/README.md#plan-tab) lists the folder's changes and finished specs and opens them in the panel.
 
 ## Tests
 

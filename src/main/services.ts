@@ -4,9 +4,7 @@ import { PLANS_DIR } from './agent/plans'
 import { SwatchService } from './swatches/swatches'
 import { join } from 'node:path'
 import { BUILTIN_SKILLS, refreshDescriptions, seedBuiltinSkills } from './skills/builtin'
-import { packOfSkill } from './skills/packs'
 import { AgentPackService } from './export/agent-pack'
-import { packOn, TOOL_PACKS } from '@shared/tool-packs'
 import { openDb, Kv } from './core/db'
 import { type Ctx, type EventChannel, type Secrets } from './core/context'
 import { SentLog } from './core/sent-log'
@@ -258,10 +256,6 @@ ${files['components.css'] ?? ''}` }
 
   settings.sealAtRest()
   settings.raiseSubagentSteps()
-  skills.hidePacks((name) => {
-    const id = packOfSkill(name)
-    return id && !packOn(settings.get(), id) ? (TOOL_PACKS.find((p) => p.id === id)?.title ?? id) : null
-  })
   providers.sealAtRest()
 
   if (process.env.CLOTH_BUILTIN_SKILLS !== 'off')

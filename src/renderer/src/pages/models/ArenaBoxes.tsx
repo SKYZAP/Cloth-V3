@@ -269,7 +269,7 @@ export function ModelPickerDialog({
           ))}
           {groups.length === 0 && (
             <p className="m-0 px-2 py-8 text-center text-ui text-dim">
-              {models.length ? `No model matches “${query}”. Try a shorter name.` : 'No models yet. Add one with Add model.'}
+              {models.length ? `No model matches “${query}”. Try a shorter name.` : 'No models yet. Download one in Local, or add a provider.'}
             </p>
           )}
         </div>

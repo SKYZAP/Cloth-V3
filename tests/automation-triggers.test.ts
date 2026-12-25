@@ -241,14 +241,3 @@ describe('exporting an automation', () => {
     expect(plan.warnings.join(' ')).toMatch(/runs commands/)
   })
 })
-
-describe('trying built-in and MCP tools', () => {
-  it('runs read-only built-in tools outside a chat and refuses the rest', async () => {
-    const { services } = makeServices()
-    const folder = mkdtempSync(join(tmpdir(), 'cloth-try-'))
-    writeFileSync(join(folder, 'hello.txt'), 'hi there')
-    expect(await services.runtime.tryTool('read', { path: 'hello.txt' }, folder)).toContain('hi there')
-    await expect(services.runtime.tryTool('read', { path: 'hello.txt' }, null)).rejects.toThrow(/Pick a folder/)
-    await expect(services.runtime.tryTool('write', { path: 'x', content: 'y' }, folder)).rejects.toThrow(/can't be tried here/)
-  })
-})

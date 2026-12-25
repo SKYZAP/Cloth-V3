@@ -1,14 +1,14 @@
-import type { FeaturedLocalModel, LemonadeModel, Runner, RunnerStatus, SystemUsage } from '@shared/types'
+import type { FeaturedLocalModel, LemonadeModel, ModelRef, Runner, RunnerStatus, SystemUsage } from '@shared/types'
 import { lemonadeRole } from '@shared/lemonade'
 import { featuredNeedGB, lemonadeNeedGB, plainModelName } from '@shared/local-plan'
 import { active, live, progressKey, stopped, type Progress } from '../run/shared'
-import { gb } from './words'
+import { runnerRef } from './rows'
+import { lemonadeTags, only, type Tag } from './tags'
 
 export type LocalRow = {
   key: string
   name: string
   use: 'chat' | 'image' | 'other'
-  what: string
   gbUsed: number | null
   loaded: boolean
   starting: boolean
@@ -17,7 +17,7 @@ export type LocalRow = {
   error: string | null
 } & ({ kind: 'runner'; runner: Runner; status: RunnerStatus } | { kind: 'lemonade'; model: LemonadeModel })
 
-const OTHER_WHAT = { embedding: 'finds related text for Knowledge', reranking: 'sorts Knowledge results', other: 'not used by Cloth' }
+export const refOf = (r: LocalRow): ModelRef => (r.kind === 'runner' ? runnerRef(r.runner) : { providerId: 'run-lemonade', modelId: r.model.id })
 
 export function localRows(input: {
   runners: Runner[]
@@ -40,7 +40,6 @@ export function localRows(input: {
       kind: 'runner',
       name: runner.name,
       use: mode === 'chat' ? 'chat' : 'other',
-      what: mode === 'chat' ? ['chat', f && 'tools', runner.mmprojPath && 'reads images'].filter(Boolean).join(', ') : OTHER_WHAT[mode === 'embedding' ? 'embedding' : 'reranking'],
       gbUsed: measured?.aboutMiB ? measured.aboutMiB / 1024 : f ? featuredNeedGB(f, runner.contextSize) : null,
       loaded: status.state === 'running',
       starting: status.state === 'starting',
@@ -56,18 +55,11 @@ export function localRows(input: {
     const dl = active(pull)
     if (!model.downloaded && !model.loaded && !dl && pull?.state !== 'error') continue
     const role = lemonadeRole(model)
-    const labels = model.labels.map((l) => l.toLowerCase())
     out.push({
       key: `l:${model.id}`,
       kind: 'lemonade',
       name: plainModelName(model.id),
       use: role === 'chat' || role === 'image' ? role : 'other',
-      what:
-        role === 'chat'
-          ? ['chat', labels.includes('tool-calling') && 'tools', (labels.includes('vision') || model.mmproj) && 'reads images'].filter(Boolean).join(', ')
-          : role === 'image'
-            ? 'makes images'
-            : OTHER_WHAT[role],
       gbUsed: !model.sizeGB ? null : role === 'chat' ? lemonadeNeedGB(model) : model.sizeGB,
       loaded: model.loaded,
       starting: false,
@@ -89,14 +81,13 @@ export function groupRows(rows: LocalRow[]): { ready: LocalRow[]; other: LocalRo
   return { ready: shown.filter((r) => r.use !== 'other').sort(order), other: shown.filter((r) => r.use === 'other').sort(order) }
 }
 
-export const rowLine = (r: LocalRow) => [r.gbUsed ? gb(r.gbUsed) : null, r.what].filter(Boolean).join(', ')
-
-export function rowState(r: LocalRow): string {
-  if (r.dl) return r.dl.total ? `Downloading, ${Math.floor((r.dl.received / r.dl.total) * 100)}%` : 'Downloading'
-  if (r.starting) return 'Loading'
-  if (r.loaded) return 'In use'
-  if (r.error) return 'Error'
-  return r.onDisk ? 'On disk' : 'No model file'
-}
+export const percentOf = (p: Progress | null): number | null => (p?.total ? Math.floor((p.received / p.total) * 100) : null)
 
 export const isLive = (r: LocalRow) => (r.kind === 'runner' ? live(r.status) : r.loaded)
+
+export function localTags(row: LocalRow): Tag[] {
+  if (row.kind === 'lemonade') return lemonadeTags(row.model)
+  const r = row.runner
+  if ((r.mode ?? 'chat') !== 'chat') return ['search']
+  return only({ chat: true, tools: r.builtin, images: r.mmprojPath, thinking: r.builtin || (!!r.reasoning && r.reasoning !== 'off' && r.reasoning !== 'default') })
+}

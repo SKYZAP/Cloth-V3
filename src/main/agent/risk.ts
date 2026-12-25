@@ -14,6 +14,7 @@ export interface RiskContext {
   platform?: 'win32' | 'posix'
   home?: string
   unknownCwd?: boolean
+  commits?: boolean
 }
 
 type PathMod = typeof posix
@@ -328,10 +329,14 @@ function gitArgs(words: string[]): string[] {
   return words.slice(i)
 }
 
-function gitReason(words: string[]): string | null {
+function gitReason(words: string[], commits = false): string | null {
   const [sub, ...rest] = gitArgs(words)
   const lower = rest.map((w) => w.toLowerCase())
   switch (sub?.toLowerCase()) {
+    case 'commit':
+    case 'cherry-pick':
+    case 'revert':
+      return commits && !lower.includes('--no-commit') && !lower.includes('-n') ? RISK.commit : null
     case 'push':
       return lower.some((w) => /^(-f|--force|--force-with-lease(=.*)?|--force-if-includes|--mirror|--delete|-d)$/.test(w) || /^-[a-z]*f[a-z]*$/.test(w) || w.startsWith('+') || /^:[^\s]/.test(w)) ? RISK.forcePush : RISK.push
     case 'reset':
@@ -640,7 +645,7 @@ function* segmentReasons(seg: Segment, ctx: RiskContext, targets: Target[], dept
     return
   }
   if (p === 'git') {
-    const why = gitReason(words)
+    const why = gitReason(words, ctx.commits)
     if (why) yield why
     return
   }
@@ -695,6 +700,13 @@ function reasonsOf(found: Found): RiskReason[] {
     const key = `${riskId(r.why)}\n${r.part}`
     return !seen.has(key) && !!seen.add(key)
   })
+}
+
+const SAVES = new Set<string>([RISK.commit, RISK.push, RISK.forcePush, RISK.github])
+
+export function savesToGit(command: string, ctx: RiskContext): boolean {
+  if (/\bgit\s+init\b/.test(command)) return false
+  return analyze(command, { ...ctx, commits: true }).reasons.some((r) => SAVES.has(r.why))
 }
 
 export function commandRisk(command: string, ctx: RiskContext): string | null {

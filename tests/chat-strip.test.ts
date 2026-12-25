@@ -48,6 +48,7 @@ describe('the strip above the message box', () => {
     const strip = buildStrip(input({ mode: 'spec', running: true, workflow }))
     expect(strip.steps.map((s) => [s.text, s.status])).toEqual([['Spec', 'done'], ['You approve it', 'done'], ['Build', 'now'], ['Review', 'next']])
     expect(strip.oneStep).toBeFalsy()
+    expect(buildStrip(input({ mode: 'spec', running: true, workflow, autonomous: true })).steps.map((s) => s.text)).toEqual(['Spec', 'Build', 'Review'])
     expect(buildStrip(input({ mode: 'spec', running: true, workflow, container: { waiting: 0 } })).steps.at(-1)).toMatchObject({ text: 'You apply it', status: 'next', you: true })
   })
 

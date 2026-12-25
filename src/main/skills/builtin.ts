@@ -607,20 +607,27 @@ const SEEDED_KEY = 'builtin.skillsSeeded'
 
 const REPLACED_DESCRIPTIONS = new Set(['f775d1346cbaf6ca', 'c4f3388793fbd62d', 'dd91da79eae1930f', 'bc28adc077d64a9f', '3adc041c73a9a435', '68eac4e2b99e31d7', 'dbb954d5efb45192', 'a434fa75bafc8275'])
 
+const wasOurs = (description: string) => REPLACED_DESCRIPTIONS.has(createHash('sha256').update(description).digest('hex').slice(0, 16))
+
+export function isBuiltinSkill(name: string, description: string): boolean {
+  const ours = BUILTIN_SKILLS.find((s) => s.name === name)
+  return !!ours && (ours.description === description || wasOurs(description))
+}
+
 export async function refreshDescriptions(skills: Pick<SkillService, 'list' | 'update'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
   const changed: string[] = []
   for (const s of await skills.list()) {
     const now = builtins.find((b) => b.name === s.name)?.description
-    if (!now || !REPLACED_DESCRIPTIONS.has(createHash('sha256').update(s.description).digest('hex').slice(0, 16))) continue
+    if (!now || !wasOurs(s.description)) continue
     await skills.update(s.name, { name: s.name, description: now, body: s.body, frontmatter: s.frontmatter })
     changed.push(s.name)
   }
   return changed
 }
 
-export async function seedBuiltinSkills(skills: Pick<SkillService, 'list' | 'create'> & Partial<Pick<SkillService, 'listAll'>>, kv: Pick<Kv, 'get' | 'set'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
+export async function seedBuiltinSkills(skills: Pick<SkillService, 'list' | 'create'> , kv: Pick<Kv, 'get' | 'set'>, builtins = BUILTIN_SKILLS): Promise<string[]> {
   const seeded = kv.get<string[]>(SEEDED_KEY, [])
-  const have = new Set((await (skills.listAll?.() ?? skills.list())).map((s) => s.name))
+  const have = new Set((await skills.list()).map((s) => s.name))
   const added: string[] = []
   for (const s of builtins) {
     if (seeded.includes(s.name) || have.has(s.name)) continue

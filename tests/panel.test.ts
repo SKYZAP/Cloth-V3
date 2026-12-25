@@ -31,6 +31,30 @@ const hasGit = (() => {
 })()
 
 describe('chat side panel', () => {
+  it('lists the builds in docs/specs with their name and how far they are', async () => {
+    const { services } = makeServices()
+    const dir = mkdtempSync(join(tmpdir(), 'cloth-builds-'))
+    const chat = services.chat.create({ workspace: dir })
+    expect(await services.panel.builds(chat.id)).toEqual([])
+    const write = (path: string, text: string) => {
+      mkdirSync(join(dir, path, '..'), { recursive: true })
+      writeFileSync(join(dir, path), text)
+    }
+    write('docs/specs/README.md', '# Specs')
+    write('docs/specs/notes/log.md', '| stage |')
+    write('docs/specs/order-status/spec.md', '# Spec: Order status\n')
+    write('docs/specs/order-status/tickets/01-a.md', '# 01: A\n- [x] one\n')
+    write('docs/specs/order-status/tickets/02-b.md', '# 02: B\n- [x] one\n- [ ] two\n')
+    write('docs/specs/order-search/spec.md', 'No heading')
+    write('docs/specs/order-search/as-built.md', '# As built\n')
+    const found = (await services.panel.builds(chat.id)).sort((a, b) => a.slug.localeCompare(b.slug))
+    expect(found).toMatchObject([
+      { slug: 'order-search', title: null, built: true, done: 0, total: 0 },
+      { slug: 'order-status', title: 'Order status', built: false, done: 1, total: 2 }
+    ])
+    expect(await services.panel.builds(services.chat.create({}).id)).toEqual([])
+  })
+
   it.skipIf(!hasGit)('initialises a folder as a git repository without committing', async () => {
     const { services } = makeServices()
     const dir = mkdtempSync(join(tmpdir(), 'cloth-init-'))

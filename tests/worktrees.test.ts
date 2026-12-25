@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { git } from '../src/main/panel/git'
-import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowDocs, copyWorkingChanges, createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree } from '../src/main/agent/worktrees'
+import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, createWorkerTree, finishWorkerTree, parkWorkerTree } from '../src/main/agent/worktrees'
 
 async function repo() {
   const root = mkdtempSync(join(tmpdir(), 'cloth-wt-'))
@@ -53,19 +53,79 @@ describe('worker worktrees', () => {
     expect((await git(root, ['worktree', 'list'])).stdout.trim().split('\n')).toHaveLength(1)
   }, 60_000)
 
-  it("gives a verifier the chat's uncommitted changes, and throws its copy away without touching the chat's folder", async () => {
+  it("starts from the folder as it is, and brings the work back uncommitted, leaving what is staged alone", async () => {
+    const { root, g, trees } = await repo()
+    writeFileSync(join(root, 'app.txt'), 'one\nTWO\nthree\n')
+    writeFileSync(join(root, 'mine.txt'), 'staged\n')
+    writeFileSync(join(root, 'image.bin'), Buffer.from([0, 255, 13, 10, 0]))
+    await g('add', 'mine.txt')
+    const start = (n: string) => createWorkerTree(root, trees, { slug: 'feat', label: n, id: `u-${n}-000001`, uncommitted: true })
+    const a = (await start('a'))!
+    const b = (await start('b'))!
+    expect(readFileSync(join(a.workspace, 'app.txt'), 'utf8')).toBe('one\nTWO\nthree\n')
+    expect(readFileSync(join(a.workspace, 'image.bin'))).toEqual(Buffer.from([0, 255, 13, 10, 0]))
+    writeFileSync(join(a.workspace, 'app.txt'), 'ONE\nTWO\nthree\n')
+    mkdirSync(join(a.workspace, 'new folder'))
+    writeFileSync(join(a.workspace, 'new folder', 'é.txt'), 'a\n')
+    writeFileSync(join(b.workspace, 'app.txt'), 'one\nTWO\nTHREE\n')
+    rmSync(join(b.workspace, 'image.bin'))
+    writeFileSync(join(root, 'later.txt'), 'made meanwhile\n')
+    expect(await finishWorkerTree(a, 'a')).toEqual({ merged: true, files: ['app.txt', 'new folder/é.txt'] })
+    expect(await finishWorkerTree(b, 'b')).toEqual({ merged: true, files: ['app.txt', 'image.bin'] })
+    expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('ONE\nTWO\nTHREE\n')
+    expect(readFileSync(join(root, 'later.txt'), 'utf8')).toBe('made meanwhile\n')
+    expect(existsSync(join(root, 'image.bin'))).toBe(false)
+    expect(await log(root)).toEqual(['start'])
+    expect(await branches(root)).toEqual(['main'])
+    expect((await git(root, ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall'])).stdout.trimEnd().split('\n').sort()).toEqual([' M app.txt', '?? "new folder/é.txt"', '?? later.txt', 'A  mine.txt'])
+  }, 60_000)
+
+  it('keeps line endings when git changes them on checkout', async () => {
+    const { root, g, trees } = await repo()
+    await g('config', 'core.autocrlf', 'true')
+    writeFileSync(join(root, 'app.txt'), 'one\r\ntwo\r\nthree\r\n')
+    const t = (await createWorkerTree(root, trees, { slug: 'feat', label: 'crlf', id: 'crlf01', uncommitted: true }))!
+    expect(readFileSync(join(t.workspace, 'app.txt'), 'utf8')).toBe('one\r\ntwo\r\nthree\r\n')
+    writeFileSync(join(t.workspace, 'app.txt'), 'one\r\nTWO\r\nthree\r\n')
+    expect((await finishWorkerTree(t, 'crlf')).merged).toBe(true)
+    expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('one\r\nTWO\r\nthree\r\n')
+  }, 60_000)
+
+  it('keeps the branch when uncommitted work conflicts, and a later worker settles it', async () => {
+    const { root, trees } = await repo()
+    const start = (n: string, from?: string) => createWorkerTree(root, trees, { slug: 'feat', label: n, id: `c-${n}-000001`, uncommitted: true, from })
+    const a = (await start('a'))!
+    const b = (await start('b'))!
+    writeFileSync(join(a.workspace, 'app.txt'), 'one\nTWO by a\nthree\n')
+    writeFileSync(join(b.workspace, 'app.txt'), 'one\nTWO by b\nthree\n')
+    expect((await finishWorkerTree(a, 'a')).merged).toBe(true)
+    const r = await finishWorkerTree(b, 'b')
+    expect(r).toMatchObject({ merged: false, files: ['app.txt'], conflicts: ['app.txt'] })
+    expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('one\nTWO by a\nthree\n')
+    const next = (await start('fix', b.branch))!
+    expect(next.conflicts).toEqual(['app.txt'])
+    writeFileSync(join(next.workspace, 'app.txt'), 'one\nTWO by both\nthree\n')
+    expect((await finishWorkerTree(next, 'fix')).merged).toBe(true)
+    expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('one\nTWO by both\nthree\n')
+    expect(await log(root)).toEqual(['start'])
+    expect(await branches(root)).toEqual(['main'])
+  }, 60_000)
+
+  it('carries on from parked uncommitted work without repeating what the folder already has', async () => {
     const { root, trees } = await repo()
     writeFileSync(join(root, 'app.txt'), 'one\nTWO\nthree\n')
-    writeFileSync(join(root, 'new.txt'), 'fresh\n')
-    const t = (await createWorkerTree(root, trees, { slug: 'feat', label: 'check spec', id: 'call_check0000001' }))!
-    expect(await copyWorkingChanges(t)).toBe(2)
-    expect(readFileSync(join(t.workspace, 'app.txt'), 'utf8')).toBe('one\nTWO\nthree\n')
-    expect(readFileSync(join(t.workspace, 'new.txt'), 'utf8')).toBe('fresh\n')
-    writeFileSync(join(t.workspace, 'probe.txt'), 'scratch\n')
-    await removeWorkerTree(t, true)
-    expect(existsSync(t.dir)).toBe(false)
-    expect(existsSync(join(root, 'probe.txt'))).toBe(false)
-    expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('one\nTWO\nthree\n')
+    const start = (n: string, from?: string) => createWorkerTree(root, trees, { slug: 'feat', label: n, id: `p-${n}-000001`, uncommitted: true, from })
+    const idle = (await start('idle'))!
+    expect(await parkWorkerTree(idle, 'idle')).toBeNull()
+    const first = (await start('half'))!
+    writeFileSync(join(first.workspace, 'part1.txt'), 'one')
+    const parked = (await parkWorkerTree(first, 'half'))!
+    writeFileSync(join(root, 'app.txt'), 'one\nTWO again\nthree\n')
+    const next = (await start('rest', parked))!
+    expect(next.conflicts).toBeUndefined()
+    expect(readFileSync(join(next.workspace, 'app.txt'), 'utf8')).toBe('one\nTWO again\nthree\n')
+    expect(await finishWorkerTree(next, 'rest')).toEqual({ merged: true, files: ['part1.txt'] })
+    expect(await log(root)).toEqual(['start'])
     expect(await branches(root)).toEqual(['main'])
   }, 60_000)
 
@@ -82,22 +142,6 @@ describe('worker worktrees', () => {
     expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('one\nTWO by a\nthree\n')
     expect((await git(root, ['status', '--porcelain'])).stdout.trim()).toBe('')
     expect(await branches(root)).toContain(b.branch)
-  }, 60_000)
-
-  it('commits only the workflow documents first, leaving other changes alone', async () => {
-    const { root, trees } = await repo()
-    writeFileSync(join(root, 'GLOSSARY.md'), '# G\n')
-    mkdirSync(join(root, 'docs/specs/feat/tickets'), { recursive: true })
-    writeFileSync(join(root, 'docs/specs/feat/spec.md'), '# Spec\n')
-    writeFileSync(join(root, 'docs/specs/feat/tickets/01-x.md'), '# 01\n')
-    writeFileSync(join(root, 'app.txt'), 'my own unfinished edit\n')
-    const t = (await createWorkerTree(root, trees, { slug: 'feat', label: 'one', id: 'y1' }))!
-    expect(readFileSync(join(t.workspace, 'docs/specs/feat/spec.md'), 'utf8')).toBe('# Spec\n')
-    expect(readFileSync(join(t.workspace, 'app.txt'), 'utf8')).toBe('one\ntwo\nthree\n')
-    expect((await log(root))[0]).toBe('Spec: feat (glossary, decisions, spec and tickets)')
-    expect((await git(root, ['status', '--porcelain'])).stdout.trim()).toBe('M app.txt')
-    expect(await commitWorkflowDocs(root, root, 'feat')).toBe(false)
-    await parkWorkerTree(t, 'one')
   }, 60_000)
 
   it('parks an unfinished worker on its branch without merging', async () => {
@@ -190,7 +234,7 @@ describe('cleaning up when Spec → Ship is done', () => {
     const parked = (await createWorkerTree(root, trees, { slug: 'feat', label: 'Ticket 02', id: 'call_parked000002' }))!
     writeFileSync(join(parked.workspace, 'b.txt'), 'b\n')
     const kept = await parkWorkerTree(parked, 'Ticket 02')
-    const open = (await createWorkerTree(root, trees, { slug: 'feat', label: 'Check', id: 'call_open00000003' }))!
+    const open = (await createWorkerTree(root, trees, { slug: 'feat', label: 'Check', id: 'call_open00000003', uncommitted: true }))!
     const other = (await createWorkerTree(root, trees, { slug: 'other', label: 'Ticket 01', id: 'call_other0000004' }))!
     const stray = join(trees, 'stray-folder')
     mkdirSync(stray)

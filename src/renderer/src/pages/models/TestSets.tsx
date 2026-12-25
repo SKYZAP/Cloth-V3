@@ -132,7 +132,7 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
           </Button>
         )}
       </div>
-      {!models.length && <p className="text-ui text-muted">There is no model to test yet. Use Add model to get one.</p>}
+      {!models.length && <p className="text-ui text-muted">There is no model to test yet. Download one in Local, or add a provider.</p>}
       {needsJudge && !judge && <p className="text-caption text-warn">Some tests ask for a judge. Without one, that part is skipped.</p>}
       {error && <p role="alert" className="break-words text-ui text-danger-hi">The run stopped: {error}</p>}
       <p aria-live="polite" className="text-caption text-dim">

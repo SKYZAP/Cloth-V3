@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cardState, type TicketPipeline } from '../src/shared/boards'
 import { criteriaIn, detailsBrief, keywords, likelyFiles, linksIn, relatedSpecs, ticketDetails } from '../src/main/boards/details'
-import { reviewOf } from '../src/main/boards/boards'
+import { reviewOf } from '../src/main/boards/report'
 
 function project(): string {
   const dir = mkdtempSync(join(tmpdir(), 'cloth-bd-'))
@@ -42,7 +42,7 @@ describe('ticket details', () => {
     const base = { title: 'Invoice export', description: 'Let people download invoices.', folder: dir }
     const d = await ticketDetails({ ...base, pipeline: pipe({ goal: 'Let people download invoices.', requirements: ['A button on each invoice'] }) })
     expect(d.goal).toEqual({ value: 'Let people download invoices.', source: 'tracker' })
-    expect(d.acceptance).toMatchObject({ value: ['A button on each invoice'], source: 'inferred', from: 'the requirements agent' })
+    expect(d.acceptance).toMatchObject({ value: ['A button on each invoice'], source: 'inferred', from: 'the spec' })
     expect(d.files.source).toBe('inferred')
     const edited = await ticketDetails({ ...base, pipeline: null, edits: { files: ['src/billing/invoice.ts'], acceptance: [] } })
     expect(edited.files).toEqual({ value: ['src/billing/invoice.ts'], source: 'you' })

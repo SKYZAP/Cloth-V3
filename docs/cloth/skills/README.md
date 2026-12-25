@@ -12,7 +12,7 @@ other tools, installs from the skills.sh registry, and checks them for quality a
 | `src/main/skills/registry.ts` | `SkillRegistry`: skills.sh search, preview, install, update, link and unlink, security audits, repo groups |
 | `src/main/skills/insights.ts` | `SkillInsights`: usage stats, quality checks, safety scan, trigger checks |
 | `src/main/skills/builtin.ts`, `everyday.ts` | Skills Cloth ships, with their bundled files, seeded once |
-| `src/main/skills/packs.ts` | Which skills belong to an optional pack |
+| `src/main/skills/packs.ts` | Which built-in skills belong to a group |
 | `src/main/agent/tools.ts` | `skill_list`, `skill_use`, `skill_create` |
 | `src/main/agent/chat-text.ts` | `/skill` invocation blocks |
 | `src/main/agent/runtime.ts` | Always skills in the system prompt |
@@ -37,7 +37,7 @@ lists and runs, review marks, unlink flags) lives in `kv`.
 |---|---|
 | **Auto** (default) | Listed in the system prompt (`- name: description`). The agent loads one with `skill_use(name)` before a task it covers |
 | **Always** | Full instructions in the system prompt (`## Skill: X (always on)`) |
-| **Off** | Not listed and can't be loaded with `skill_use`, but `/name` still invokes it |
+| **Off** (not for built-in skills) | Not listed and can't be loaded with `skill_use`, but `/name` still invokes it |
 
 - **`skill_use(name, file?)`** returns `instructions(skill)`: the body with `${CLAUDE_SKILL_DIR}` /
   `${SKILL_DIR}` replaced by the folder path (so Claude Code skills' scripts run), plus a line naming the bundled
@@ -62,7 +62,21 @@ lists and runs, review marks, unlink flags) lives in `kv`.
 ### Shared skill switches
 
 `chat.setSharedSkills(names, mode)` sets Off, Auto or Always in the shared setup, which applies to every chat not
-set up from an agent. The Skills page's per-skill mode uses this.
+set up from an agent. The Skills page's switches use this.
+
+## The Skills page (renderer)
+
+`skillLibrary` (`pages/skills/shelves.ts`) sorts every skill into:
+- **Groups:** two or more skills that came together, a built-in group or one GitHub repository. A card lists its skills;
+  a downloaded group has one switch for all of them, and a ··· menu with Open on GitHub and Remove this group.
+- **Single skills:** the rest, one card each.
+
+Every card says where the skill came from: **Built in**, **Downloaded from** a repository (its registry source, or the
+skills CLI's lock file) or **Yours**. The filter by the search box narrows to one of these. **Check for updates** asks
+skills.sh about every downloaded skill when pressed, and adds an Update button to the cards that have one.
+
+A skill opens in a drawer on the right, with Overview, SKILL.md and Files. Agent pack files are imported from Add skills,
+Local folders.
 
 ## The skills.sh registry (`registry.ts`)
 
@@ -166,8 +180,13 @@ page says `{{name}}`, so each page is complete on its own.
 
 The everyday ones (`everyday.ts`): `code-review`, `write-tests`, `release-notes`, `summarise-documents`, `check-my-app`.
 
-The 3D skills are the **3D and games** pack (`PACK_SKILLS`). They are on. While `settings.toolPacks['3d']` is
-false they are hidden from chats and the Skills page, and stay on disk.
+The 3D skills are the **3D and games** group (`PACK_SKILLS`).
+
+Built-in skills are always on. `Skill.builtIn` marks them (`isBuiltinSkill`: a name Cloth ships, a description Cloth
+wrote and no registry source), and `allowedSkill` lets them through whatever `skillsOff` holds, so an Off saved
+earlier has no effect. Setup offers Auto and Always for them, and the Skills page has no switch or delete button for them.
+Having the 3D pack off (`settings.toolPacks`) leaves the 3D skills on; an automation lists them only when `toolPacks['3d']` is true.
+A built-in whose description the user rewrites is theirs, and can be turned off.
 
 `seedBuiltinSkills` adds each built-in once and remembers it in `kv` (`builtin.skillsSeeded`), so a skill the user
 deletes or edits stays that way. `refreshDescriptions` replaces only a description Cloth shipped before. `CLOTH_BUILTIN_SKILLS=off` skips seeding (tests).

@@ -245,6 +245,7 @@ const LOCATE = `function (role, name, exact, within, nth) {
     switch: '[role=switch], input[type=checkbox]',
     menuitem: '[role=menuitem], [role=option], button',
     menuitemradio: '[role=menuitemradio]',
+    radio: '[role=radio], input[type=radio]',
     option: '[role=option], option',
     dialog: '[role=dialog], [role=alertdialog]',
     text: '*',

@@ -922,7 +922,7 @@ function Library({ stats, go }: { stats: DashboardStats; go(p: Page): void }) {
     { icon: Books, label: 'documents', value: `${compact(inv.documents)}`, page: 'knowledge' },
     { icon: Stack, label: 'chunks', value: compact(inv.chunks), page: 'knowledge' },
     { icon: Sparkle, label: 'skills', value: `${inv.skills}`, page: 'skills' },
-    { icon: Wrench, label: 'custom tools', value: `${inv.customTools}`, page: 'tools' },
+    { icon: Wrench, label: 'custom tools', value: `${inv.customTools}`, page: 'mcp' },
     { icon: FlowArrow, label: 'flows', value: `${inv.workflows}`, page: 'workflows' },
     { icon: ChatCircleDots, label: 'chats', value: `${inv.chats}`, page: 'chat' },
     { icon: PlugsConnected, label: 'providers', value: `${inv.providers}`, page: 'providers' },

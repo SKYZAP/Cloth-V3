@@ -6,7 +6,7 @@ Tools the user (or an agent) defines, which agents can call next to the built-in
 - **command** (a program with templated arguments);
 - **prompt** (a one-shot model call).
 
-This is the Tools page, which also lists and tries the built-in tools.
+They are made and edited in Extensions.
 
 ## Code map
 
@@ -15,8 +15,8 @@ This is the Tools page, which also lists and tries the built-in tools.
 | `src/main/tools/custom.ts` | `CustomToolService`: CRUD, AI drafting, `execute` per kind, `test`, `toAgentTool`, `paramsSchema` |
 | `src/main/tools/sandbox.ts` | The JavaScript sandbox's `require` (only the bundled `pptxgenjs`, `docx`) and its confined `workspace` file API (`ToolEnv`) |
 | `src/main/agent/hub.ts` | `tool_create` (`createTool`): agent-made tools |
-| `src/main/agent/workspace.ts › describeWorkspaceTools`, `tools.ts` | Descriptions of the built-in tools for the Tools page |
-| `src/renderer/src/pages/Tools.tsx` | Tools page: built-ins (where each is offered: chats, flows, apps), custom tools, editor, test runner, usage |
+| `src/main/agent/workspace.ts › describeWorkspaceTools`, `tools.ts` | Descriptions of the built-in tools for an automation's tool list |
+| `src/renderer/src/pages/mcp/ToolMaker.tsx` | Making, editing, testing and deleting a tool |
 
 ## Storage
 
@@ -65,18 +65,14 @@ Each written file is reported (`onWrite`) so automations list it.
   replaces a tool that was approved, it waits again.
 - Replacing a tool is allowed only with `replace`, and **never for a tool the user made**.
 
-## The Tools page
+## In Extensions
 
-Extensions → Tools, under the shared Extensions header (Connections, Tools, Activity; see
-[mcp](../mcp/README.md)). It opens on **tool packs** (`pages/tools/ToolPacks.tsx`): what a new chat starts with, and
-each pack with its cost and switch (see [agent-runtime](../agent-runtime/README.md#tool-packs)). **See all tools** opens
-the full list, with search. Each group's tools run in up to three columns beside the open tool's details.
+There is no Tools page: chats load the built-in tools they need by themselves. Your own tools are cards under **Tools
+you made** in Extensions (see [mcp](../mcp/README.md)). Ones waiting for you are under **Waiting for your OK**.
 
-- **Built-ins:** each built-in with where it's available (chats, automations, exported apps), its description,
-  and **Try it** for the read-only ones (`runtime.tryTool`; see [agent-runtime](../agent-runtime/README.md)).
-- **Custom tools:** create (from a description with `draft(description)`, or by hand), edit, enable, test
-  (`test()`: JavaScript tools get a scratch folder so file-writing tools can be tried), delete.
-- **Usage per tool:** `dashboard.toolUsage()`.
+- **Make one:** Add extension › Make a tool, then a kind. `ToolMaker` drafts it from a description (`draft`) or takes it
+  by hand, tests it (`test()`: JavaScript tools get a scratch folder), and saves it on.
+- **Open one** to edit, test or delete it, and to see what uses it (`tools.usedBy`).
 
 ## Tests
 

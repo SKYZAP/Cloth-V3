@@ -22,15 +22,15 @@ export interface KvLike {
 
 export const LOCAL_STATES: TrackerState[] = [
   { id: 'new', name: 'Backlog', group: 'backlog', custom: false },
-  { id: 'req', name: 'Requirements', group: 'unstarted', custom: false },
-  { id: 'rev', name: 'Review', group: 'unstarted', custom: false },
+  { id: 'req', name: 'Spec', group: 'unstarted', custom: false },
   { id: 'build', name: 'Building', group: 'started', custom: false },
+  { id: 'rev', name: 'Checking', group: 'started', custom: false },
   { id: 'pr', name: 'Ready', group: 'started', custom: false },
   { id: 'merged', name: 'Done', group: 'completed', custom: false },
   { id: 'cancelled', name: 'Cancelled', group: 'cancelled', custom: false }
 ]
 
-export const LOCAL_STATE_MAP = { new: 'new', req: 'req', rev: 'rev', build: 'build', pr: 'pr', merged: 'merged' } as const
+export const LOCAL_STATE_MAP = { new: 'new', req: 'req', build: 'build', rev: 'rev', pr: 'pr', merged: 'merged' } as const
 
 const id = (prefix: string) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 

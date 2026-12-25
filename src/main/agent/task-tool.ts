@@ -1,4 +1,4 @@
-import { copyWorkingChanges, createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, WORKTREES_DIR, type MergeResult, type WorkerTree } from './worktrees'
+import { createWorkerTree, finishWorkerTree, parkWorkerTree, removeWorkerTree, WORKTREES_DIR, type MergeResult, type WorkerTree } from './worktrees'
 import { checkNote, parseCheckReport } from './checks'
 import type { ModelRef, SubagentRun } from '@shared/types'
 import { errorMessage } from '../core/context'
@@ -169,7 +169,7 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
       if ((inFlow || ownTree) && (role === 'worker' || role === 'verifier') && scope.workspace && !scope.container) {
         const label = role === 'verifier' ? `check ${p.description || ''}`.trim() : p.description || 'ticket'
         try {
-          tree = await createWorkerTree(scope.workspace, WORKTREES_DIR, { slug: inFlow ? flow!.slug : 'job', label, id, from: inFlow && role === 'worker' ? p.continueFrom?.trim() || undefined : undefined, commitDocs: inFlow })
+          tree = await createWorkerTree(scope.workspace, WORKTREES_DIR, { slug: inFlow ? flow!.slug : 'job', label, id, from: inFlow && role === 'worker' ? p.continueFrom?.trim() || undefined : undefined, uncommitted: inFlow || role === 'verifier' })
         } catch (err) {
           if (ownTree) {
             release()
@@ -184,10 +184,9 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
           throw new Error('The chat’s folder isn’t in a git repository on a branch, so the job can’t have a worktree. Run it without worktree.')
         }
         if (tree?.missingFrom) treeNote = `There is no branch ${tree.missingFrom} to carry on from (an earlier worker that changed nothing leaves none), so it started from ${tree.base} in its own copy.`
-        if (tree && role === 'verifier') await copyWorkingChanges(tree).catch((err) => (treeNote = `Its copy may miss uncommitted changes (${errorMessage(err)}).`))
         if (tree) {
           scope = { ...scope, workspace: tree.workspace, ...(role === 'verifier' ? { fileAccess: 'write' as const } : {}) }
-          if (inFlow && flow!.autoContinue !== false) scope = { ...scope, autoApprove: () => 'all' }
+          if (inFlow) scope = { ...scope, autoApprove: () => 'all' }
         }
       }
       const progress = throttle((run: SubagentRun) => onUpdate?.({ content: [{ type: 'text', text: 'Working…' }], details: { subagent: run } as unknown as ToolDetails }), 250)
@@ -202,9 +201,9 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
               ? `You are working in your own throwaway copy of the project (with the change as it stands, uncommitted files included). Change whatever your probes need: the copy is deleted when you finish and nothing in it is kept.`
               : tree
               ? [
-                  `You are working in your own git copy of the project, on branch ${tree.branch}. Don't commit, merge or switch branches: when you finish, Cloth commits your changes and merges them into ${tree.base} itself, and tells the agent that sent you whether that worked.`,
+                  `You are working in your own git copy of the project, on branch ${tree.branch}. Don't commit, merge or switch branches: when you finish, Cloth ${inFlow ? "adds your changes to the chat's folder, uncommitted," : `commits your changes and merges them into ${tree.base}`} itself, and tells the agent that sent you whether that worked.`,
                   tree.from
-                    ? `It carries on from earlier unfinished work (${tree.from}), with the latest ${tree.base} already merged in${tree.conflicts?.length ? `. These files have merge conflicts (<<<<<<< / ======= / >>>>>>> markers): resolve them first, keeping both sides' intent: ${tree.conflicts.join(', ')}` : ', cleanly'}.`
+                    ? `It carries on from earlier unfinished work (${tree.from}), with the latest ${inFlow ? "changes in the chat's folder" : tree.base} already merged in${tree.conflicts?.length ? `. These files have merge conflicts (<<<<<<< / ======= / >>>>>>> markers): resolve them first, keeping both sides' intent: ${tree.conflicts.join(', ')}` : ', cleanly'}.`
                     : ''
                 ]
                   .filter(Boolean)
@@ -263,7 +262,7 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
             )
           }
           if (cfg.autoResolveConflicts !== false && !signal?.aborted && parent.scope.workspace) {
-            const resolverTree = await createWorkerTree(parent.scope.workspace, WORKTREES_DIR, { slug: 'merge-fix', label: `resolve ${t.branch}`, id: `${id}_fix`, from: t.branch }).catch(warned('creating a worktree for the conflict resolver', null))
+            const resolverTree = await createWorkerTree(parent.scope.workspace, WORKTREES_DIR, { slug: 'merge-fix', label: `resolve ${t.branch}`, id: `${id}_fix`, from: t.branch, uncommitted: inFlow }).catch(warned('creating a worktree for the conflict resolver', null))
             if (resolverTree) {
               try {
                 await rt.run({
@@ -294,7 +293,7 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
             }
           }
         }
-        merged = m.merged ? (m.files.length ? `Worked in its own git copy; merged into ${t.base} (${m.files.length} file${m.files.length === 1 ? '' : 's'}).` : 'Worked in its own git copy; it changed nothing.') : (m.error ?? 'Not merged.')
+        merged = m.merged ? (m.files.length ? `Worked in its own git copy; ${inFlow ? "its changes are now in the chat's folder, uncommitted" : `merged into ${t.base}`} (${m.files.length} file${m.files.length === 1 ? '' : 's'}).` : 'Worked in its own git copy; it changed nothing.') : (m.error ?? 'Not merged.')
         files = m.files
       }
       const report = result.text || '(the subagent finished without a report)'

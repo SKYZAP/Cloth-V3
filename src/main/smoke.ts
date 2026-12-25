@@ -98,7 +98,7 @@ export async function runSmoke(win: BrowserWindow, s: Services, outDir: string):
           ],
           { stopReason: 'toolUse' }
         ),
-        fauxAssistantMessage('SQLite it is. I made a **db_size** tool (enable it on the Tools page after a look) and saved the decision to *Service notes*.'),
+        fauxAssistantMessage('SQLite it is. I made a **db_size** tool (enable it on the Extensions page after a look) and saved the decision to *Service notes*.'),
         fauxAssistantMessage('---\nname: sqlite-migrations\ndescription: Write safe SQLite schema migrations. Use when changing tables in an embedded SQLite database.\n---\n\n# SQLite migrations\n\n## When to use\n\n- Adding or changing tables\n\n## Steps\n\n1. Wrap each migration in a transaction.\n2. Bump `PRAGMA user_version`.\n3. Rebuild the table for column type changes (SQLite cannot alter them).')
       ])
       const chat = s.chat.create({ model, knowledgeEnabled: true, skillsEnabled: true, customTools: true })

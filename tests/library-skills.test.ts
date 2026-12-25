@@ -50,13 +50,35 @@ describe('everyday skills', () => {
   })
 })
 
-describe('the 3D pack', () => {
-  it('is on to begin with, and turning it off hides its skills', async () => {
+describe('built-in skills', () => {
+  const off = async (services: Awaited<ReturnType<typeof ready>>['services'], ...skillsOff: string[]) => {
+    const chat = services.chat.create({})
+    services.chat.update(chat.id, { skillsOff })
+    return Object.fromEntries((await services.chat.setup(chat.id)).skills.map((s) => [s.name, s.mode]))
+  }
+
+  it('stay on in a chat that had one turned off, while your own can be off', async () => {
     const { services } = await ready()
-    expect(await names(services.skills.list())).toEqual(expect.arrayContaining([...THREE_D]))
+    await services.skills.create({ name: 'house-style', description: 'Mine. Use when writing.', body: 'x' })
+    expect(await off(services, 'code-review', '3d-modeling', 'house-style')).toMatchObject({ 'code-review': 'auto', '3d-modeling': 'auto', 'house-style': 'off' })
+    await services.skills.remove('house-style')
+  })
+
+  it('are the ones Cloth wrote: a skill of yours with the same name is yours', async () => {
+    const { services } = await ready()
+    expect((await services.skills.get('code-review')).builtIn).toBe(true)
+    const mine = await services.skills.update('code-review', { name: 'code-review', description: 'How our team reviews. Use when reviewing.', body: 'x' })
+    expect(mine.builtIn).toBeUndefined()
+    expect(await off(services, 'code-review')).toMatchObject({ 'code-review': 'off' })
+  })
+})
+
+describe('the 3D pack', () => {
+  it('keeps its skills when the 3D tools are off', async () => {
+    const { services } = await ready()
     services.settings.update({ toolPacks: { '3d': false } })
-    expect(await names(services.skills.list())).not.toContain('3d-modeling')
-    await expect(services.skills.get('3d-modeling')).rejects.toThrow(/3D and games/)
+    expect(await names(services.skills.list())).toEqual(expect.arrayContaining([...THREE_D]))
+    expect((await services.skills.get('3d-modeling')).builtIn).toBe(true)
   })
 
   it('gets its shorter descriptions on an older install, and leaves one the user wrote', async () => {

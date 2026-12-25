@@ -32,8 +32,6 @@ import { validateCron } from './workflows/workflows'
 import { loginItemsAvailable } from './login-item'
 import { SampleBoards } from './boards/sample'
 import { describeBuiltins } from './agent/tools'
-import { toolPackReport } from './agent/pack-report'
-import { TRYABLE } from './agent/runtime'
 import { openPermissionPane } from './computer/host'
 import { globalRulesDir } from './agent/rules'
 import { languageServers, OnboardingService, scanFolder } from './onboarding'
@@ -191,13 +189,9 @@ export function createApi(s: Services): ClothApi {
       loadExamples: () => s.examples.load()
     },
     tools: {
-      usage: async () => s.dashboard.toolUsage(),
       draft: async (description) => s.custom.draft(description),
-      tryBuiltin: (name, args, folder) => timedRun(() => s.runtime.tryTool(name, args, folder)),
-      tryable: async () => TRYABLE,
       usedBy: async () => toolUsers(s),
       builtins: async () => describeBuiltins(),
-      packs: () => toolPackReport(s),
       list: async () => s.custom.list(),
       create: async (input) => s.custom.create(input),
       update: async (id, input) => s.custom.update(id, input),
@@ -221,7 +215,7 @@ export function createApi(s: Services): ClothApi {
     skills: {
       list: () => s.skills.list(),
       packs: async () => {
-        const all = await s.skills.listAll()
+        const all = await s.skills.list()
         return Object.entries(PACK_SKILLS).map(([id, names]) => ({ id, skills: all.filter((k) => names.includes(k.name)).map((k) => k.name) }))
       },
       get: (name) => s.skills.get(name),
@@ -281,6 +275,7 @@ export function createApi(s: Services): ClothApi {
       stopTerminal: async (id) => s.panel.terminals.stop(id),
       gitStatus: (id, repo) => s.panel.gitStatus(id, repo),
       gitRepos: (id) => s.panel.gitRepos(id),
+      builds: (id) => s.panel.builds(id),
       openspec: async (id) => {
         const folder = s.chat.get(id).workspace
         if (!folder) return { initialised: false, changes: null, specs: null, error: 'This chat has no folder.' }
@@ -384,7 +379,7 @@ export function createApi(s: Services): ClothApi {
       approvePlan: (id, mode) => s.chat.approvePlan(id, mode),
       startWorkflow: (id, idea, squadId) => s.chat.startWorkflow(id, idea, squadId),
       advanceWorkflow: (id) => s.chat.advanceWorkflow(id),
-      setWorkflowAutoContinue: async (id, on) => s.chat.setWorkflowAutoContinue(id, on),
+      setWorkflowAutonomous: async (id, on) => s.chat.setWorkflowAutonomous(id, on),
       stopWorkflow: async (id) => s.chat.stopWorkflow(id),
       searchSessions: async (query, opts) => s.sessionSearch.search(query, opts),
       blackboard: async (sessionId) => s.runtime.blackboard.read(sessionId)
@@ -461,7 +456,6 @@ export function createApi(s: Services): ClothApi {
       overview: async () => s.boards.overview(),
       sample: async () => sample.state(),
       playSample: async (action) => sample.play(action),
-      removeSample: async () => sample.remove(),
       restoreSample: async () => sample.restore(),
       connect: (input) => s.boards.connect(input),
       disconnect: () => s.boards.disconnect(),
@@ -476,6 +470,10 @@ export function createApi(s: Services): ClothApi {
       pause: async (id) => s.boards.pause(id),
       resume: async (id) => s.boards.resume(id),
       stopAgents: async (id) => s.boards.stopAgents(id),
+      docs: async (id) => s.boards.docs(id),
+      changes: (id) => s.boards.changes(id),
+      answer: async (id, answers) => s.boards.answer(id, answers),
+      sendBack: async (id, note) => s.boards.sendBack(id, note),
       fixChecks: async (id) => s.boards.fixChecks(id),
       answerFeedback: async (id) => s.boards.answerFeedback(id),
       details: async (id) => s.boards.details(id),

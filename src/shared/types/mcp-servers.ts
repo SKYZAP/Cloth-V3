@@ -1,3 +1,10 @@
+export type McpRule = 'allow' | 'ask' | 'off'
+
+export interface McpRules {
+  read: McpRule
+  change: McpRule
+}
+
 export interface McpClientConfig {
   id: string
   name: string
@@ -11,6 +18,7 @@ export interface McpClientConfig {
   enabled: boolean
   defaultOn: boolean
   approval: 'ask' | 'auto'
+  rules?: McpRules
 }
 
 export type McpPreset = Omit<McpClientConfig, 'id'> & {

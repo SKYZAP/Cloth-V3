@@ -78,7 +78,7 @@ export async function ticketDetails(input: { title: string; description: string;
     edits.goal !== undefined ? you(edits.goal) : p?.goal ? { value: p.goal, source: fromTracker && p.goal === fromTracker ? 'tracker' : 'you' } : fromTracker ? { value: fromTracker, source: 'tracker' } : { value: title, source: 'inferred', from: 'the title' }
   const written = criteriaIn(description)
   const acceptance: Detail<string[]> =
-    edits.acceptance !== undefined ? you(edits.acceptance) : written.length ? { value: written, source: 'tracker' } : p?.requirements.length ? { value: p.requirements, source: 'inferred', from: 'the requirements agent' } : { value: [], source: 'inferred' }
+    edits.acceptance !== undefined ? you(edits.acceptance) : p?.requirements.length ? { value: p.requirements, source: 'inferred', from: 'the spec' } : written.length ? { value: written, source: 'tracker' } : { value: [], source: 'inferred' }
   const words = keywords(`${title} ${edits.goal ?? ''}`)
   const specs: Detail<string[]> = edits.specs !== undefined ? you(edits.specs) : { value: folder ? relatedSpecs(folder, words) : [], source: 'inferred', from: 'earlier specs' }
   const files: Detail<string[]> = edits.files !== undefined ? you(edits.files) : { value: folder ? await likelyFiles(folder, words) : [], source: 'inferred', from: 'file names in the code folder' }

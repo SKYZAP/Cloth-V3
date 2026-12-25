@@ -1,10 +1,9 @@
-import { LIMITS_PATH } from '@shared/limits'
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { appendFile, copyFile, lstat, mkdir, rm, rmdir, symlink, unlink } from 'node:fs/promises'
+import { appendFile, copyFile, lstat, mkdir, mkdtemp, rm, rmdir, symlink, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { git, repoRoot } from '../panel/git'
-import { absent, isMissing, warn, warned } from '@shared/failures'
+import { absent, errorMessage, isMissing, warn, warned } from '@shared/failures'
 
 export const WORKTREES_DIR = join(tmpdir(), 'cloth-worktrees')
 
@@ -34,6 +33,7 @@ export interface WorkerTree {
   from?: string
   missingFrom?: string
   conflicts?: string[]
+  snap?: string
 }
 
 export interface MergeResult {
@@ -43,8 +43,8 @@ export interface MergeResult {
   conflicts?: string[]
 }
 
-const run = async (cwd: string, args: string[]) => {
-  const r = await git(cwd, args, { timeoutMs: 120_000 })
+const run = async (cwd: string, args: string[], env?: Record<string, string>) => {
+  const r = await git(cwd, args, { timeoutMs: 120_000, ...(env ? { env } : {}) })
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-3).join(' ') || `git ${args[0]} failed`)
   return r.stdout
 }
@@ -79,42 +79,39 @@ const slugPart = (s: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 40) || 'work'
 
-export async function commitWorkflowDocs(root: string, workspace: string, slug: string | null): Promise<boolean> {
-  const sub = subfolder(root, workspace).split(sep).join('/')
-  const at = (p: string) => (sub ? `${sub}/${p}` : p)
-  const paths = [at('GLOSSARY.md'), at('GLOSSARY-MAP.md'), at('docs/adr'), at('docs/verify'), ...(slug ? [at(`docs/specs/${slug}`)] : [])]
-  const existing = paths.filter((p) => existsSync(join(root, p)))
-  if (!existing.length) return false
-  const dirty = (await run(root, ['status', '--porcelain', '--untracked-files=all', '--', ...existing])).trim()
-  if (!dirty) return false
-  await run(root, ['add', '-A', '--', ...existing])
-  await run(root, ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost', 'commit', '-m', `Spec${slug ? `: ${slug}` : ''} (glossary, decisions, spec and tickets)`, '--', ...existing])
-  return true
+const CLOTH = ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost', '-c', 'commit.gpgsign=false']
+const SNAPSHOT = 'Cloth snapshot of the folder as it was'
+
+type IndexGit = (args: string[]) => Promise<string>
+
+async function withCopiedIndex<T>(root: string, job: (g: IndexGit) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'cloth-index-'))
+  const file = join(dir, 'index')
+  try {
+    const own = resolve(root, (await run(root, ['rev-parse', '--git-path', 'index'])).trim())
+    if (existsSync(own)) await copyFile(own, file)
+    return await job((args) => run(root, args, { GIT_INDEX_FILE: file }))
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(warned('removing a copied index'))
+  }
 }
 
-export async function commitWorkflowFinish(workspace: string, slug: string | null, files: string[]): Promise<string | null> {
-  const root = await repoRoot(workspace)
-  if (!root) return null
-  const sub = subfolder(root, workspace).split(sep).join('/')
-  const at = (p: string) => (sub ? `${sub}/${p}` : p)
-  const paths = [...new Set(['GLOSSARY.md', 'GLOSSARY-MAP.md', 'docs/adr', 'docs/verify', 'docs/specs/README.md', 'docs/specs/FINDINGS.md', LIMITS_PATH, ...(slug ? [`docs/specs/${slug}`] : []), ...files].map((p) => at(p.replace(/\\/g, '/').replace(/^\.\//, ''))))]
-  return serial(root, async () => {
-    const out = (await run(root, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', ...paths])).split('\0').filter(Boolean)
-    const dirty = out.map((l) => l.slice(3))
-    if (!dirty.length) return null
-    await run(root, ['add', '-A', '--', ...dirty])
-    await run(root, ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost', 'commit', '-m', `Spec → Ship${slug ? `: ${slug}` : ''} done (final changes)`, '--', ...dirty])
-    return (await run(root, ['rev-parse', '--short', 'HEAD'])).trim()
-  })
+async function snapshot(g: IndexGit, after: string | null): Promise<string> {
+  await g(['-c', 'core.safecrlf=false', 'add', '-A', '--', '.', ...DEPS.map((d) => `:(exclude,glob)**/${d}/**`)])
+  const tree = (await g(['write-tree'])).trim()
+  return (await g([...CLOTH, 'commit-tree', tree, '-p', 'HEAD', ...(after ? ['-p', after] : []), '-m', SNAPSHOT])).trim()
 }
 
-export async function createWorkerTree(workspace: string, dir: string, opts: { slug: string | null; label: string; id: string; from?: string; commitDocs?: boolean }): Promise<WorkerTree | null> {
+const lastSnapshot = async (root: string, ref: string) => (await git(root, ['rev-list', '-1', '--topo-order', `--grep=^${SNAPSHOT}$`, ref])).stdout.trim() || null
+
+const conflictsIn = async (dir: string) => (await git(dir, ['diff', '--name-only', '--diff-filter=U'])).stdout.split('\n').map((f) => f.trim()).filter(Boolean)
+
+export async function createWorkerTree(workspace: string, dir: string, opts: { slug: string | null; label: string; id: string; from?: string; uncommitted?: boolean }): Promise<WorkerTree | null> {
   const root = await repoRoot(workspace)
   if (!root) return null
   const base = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim()
-  if (!base || base === 'HEAD') return null
+  if (!base || (base === 'HEAD' && !opts.uncommitted) || (await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).code !== 0) return null
   await sweepLeftovers()
-  if (opts.commitDocs !== false) await serial(root, () => commitWorkflowDocs(root, workspace, opts.slug))
   const branch = `cloth/${slugPart(opts.slug ?? 'build')}/${slugPart(opts.label)}-${opts.id.slice(-6)}`
   const tree = join(dir, `${slugPart(opts.label)}-${opts.id.slice(-6)}`)
   await mkdir(dir, { recursive: true })
@@ -124,23 +121,68 @@ export async function createWorkerTree(workspace: string, dir: string, opts: { s
     missingFrom = from
     from = undefined
   }
-  const start = from ?? base
+  const after = from && opts.uncommitted ? await lastSnapshot(root, from) : null
+  const snap = opts.uncommitted ? await serial(root, () => withCopiedIndex(root, (g) => snapshot(g, after))) : undefined
+  const start = from ?? snap ?? base
   await serial(root, () => run(root, ['worktree', 'add', '-b', branch, tree, start]))
   const sub = subfolder(root, workspace)
-  const made: WorkerTree = { root, dir: tree, workspace: sub ? join(tree, sub) : tree, branch, base, ...(from ? { from } : {}), ...(missingFrom ? { missingFrom } : {}) }
+  const made: WorkerTree = { root, dir: tree, workspace: sub ? join(tree, sub) : tree, branch, base, ...(from ? { from } : {}), ...(missingFrom ? { missingFrom } : {}), ...(snap ? { snap } : {}) }
   if (from) {
-    const m = await git(tree, ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost', 'merge', '--no-ff', '--no-commit', base], { timeoutMs: 120_000 })
-    if (m.code !== 0) {
-      const conflicts = (await git(tree, ['diff', '--name-only', '--diff-filter=U'])).stdout.split('\n').map((f) => f.trim()).filter(Boolean)
-      if (conflicts.length) made.conflicts = conflicts
-    }
+    const m = await git(tree, [...CLOTH, 'merge', '--no-ff', '--no-commit', snap ?? base], { timeoutMs: 120_000 })
+    const conflicts = m.code === 0 ? [] : await conflictsIn(tree)
+    if (conflicts.length) made.conflicts = conflicts
   }
   await linkDeps(made)
   return made
 }
 
+async function commitTree(t: WorkerTree, message: string): Promise<void> {
+  await run(t.dir, ['add', '-A'])
+  const staged = (await run(t.dir, ['diff', '--cached', '--name-only'])).trim()
+  const merging = (await git(t.dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'])).code === 0
+  if (staged || merging) await run(t.dir, [...CLOTH, 'commit', '--no-verify', '-m', message])
+}
+
+const filesBetween = async (root: string, from: string, to: string) => (await run(root, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', from, to])).split('\n').map((f) => f.trim()).filter(Boolean)
+
+const aheadOf = async (t: WorkerTree) => Number((await git(t.root, ['rev-list', '--count', `${t.snap ?? t.base}..${t.branch}`])).stdout.trim()) || 0
+
+async function bringBack(t: WorkerTree, message: string): Promise<MergeResult> {
+  await commitTree(t, message)
+  if (!(await aheadOf(t))) return { merged: true, files: [] }
+  const files = await filesBetween(t.root, t.snap!, t.branch)
+  const kept = `The work is kept on branch ${t.branch}.`
+  return serial(t.root, async (): Promise<MergeResult> => {
+    const current = (await git(t.root, ['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim()
+    if (current !== t.base) return { merged: false, files, error: `The chat's folder is now on branch ${current}, not ${t.base}. ${kept}` }
+    return withCopiedIndex(t.root, async (g): Promise<MergeResult> => {
+      const now = await snapshot(g, await lastSnapshot(t.root, t.branch))
+      const m = await git(t.dir, [...CLOTH, 'merge', '--no-ff', '--no-commit', now], { timeoutMs: 120_000 })
+      if (m.code !== 0) {
+        const conflicts = await conflictsIn(t.dir)
+        await git(t.dir, ['merge', '--abort'])
+        const why = conflicts.length ? `it conflicts with changes already there in ${conflicts.join(', ')}` : (m.stderr || m.stdout).trim().split('\n').slice(-2).join(' ')
+        return { merged: false, files, conflicts, error: `Couldn't add its changes to the chat's folder: ${why}. ${kept}` }
+      }
+      await commitTree(t, `With the folder's latest changes: ${message}`)
+      const changed = await filesBetween(t.root, now, t.branch)
+      try {
+        await g(['read-tree', '-m', '-u', now, t.branch])
+      } catch (err) {
+        return { merged: false, files: changed, error: `Couldn't add its changes to the chat's folder: ${errorMessage(err)}. ${kept}` }
+      }
+      return { merged: true, files: changed }
+    })
+  })
+}
+
 export async function finishWorkerTree(t: WorkerTree, message: string): Promise<MergeResult> {
   await unlinkDeps(t)
+  if (t.snap) {
+    const back = await bringBack(t, message)
+    await removeWorkerTree(t, back.merged)
+    return back
+  }
   await run(t.dir, ['add', '-A'])
   const staged = (await run(t.dir, ['diff', '--cached', '--name-only'])).trim()
   if (staged) await run(t.dir, ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost', 'commit', '-m', message])
@@ -159,24 +201,6 @@ export async function finishWorkerTree(t: WorkerTree, message: string): Promise<
   })
   await removeWorkerTree(t, result.merged)
   return result
-}
-
-export async function copyWorkingChanges(t: WorkerTree): Promise<number> {
-  const out = (await run(t.root, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'])).split('\0').filter(Boolean)
-  let n = 0
-  for (const line of out) {
-    const rel = line.slice(3)
-    if (!rel || rel.endsWith('/')) continue
-    const from = join(t.root, rel)
-    const to = join(t.dir, rel)
-    if (line[0] === 'D' || line[1] === 'D' || !existsSync(from)) await rm(to, { force: true }).catch(warned('removing files'))
-    else {
-      await mkdir(dirname(to), { recursive: true })
-      await copyFile(from, to)
-    }
-    n++
-  }
-  return n
 }
 
 export async function removeWorkerTree(t: WorkerTree, dropBranch: boolean): Promise<void> {
@@ -245,9 +269,8 @@ async function unlinkDeps(t: WorkerTree): Promise<void> {
 
 export async function parkWorkerTree(t: WorkerTree, message: string): Promise<string | null> {
   await unlinkDeps(t)
-  await git(t.dir, ['add', '-A'])
-  await git(t.dir, ['-c', 'user.name=Cloth', '-c', 'user.email=cloth@localhost', 'commit', '-m', `Unfinished: ${message}`])
-  const kept = Number((await git(t.root, ['rev-list', '--count', `${t.base}..${t.branch}`])).stdout.trim()) > 0
+  await commitTree(t, `Unfinished: ${message}`)
+  const kept = (await aheadOf(t)) > 0
   await removeWorkerTree(t, !kept)
   return kept ? t.branch : null
 }
@@ -300,7 +323,8 @@ export async function cleanupWorkflow(workspace: string, slug: string | null, di
     const unmerged: { branch: string; commit: string }[] = []
     for (const line of refs) {
       const [branch, commit] = line.split(' ')
-      const isMerged = (await git(root, ['merge-base', '--is-ancestor', branch, 'HEAD'])).code === 0
+      const untouched = (await lastSnapshot(root, branch))?.startsWith(commit)
+      const isMerged = untouched || (await git(root, ['merge-base', '--is-ancestor', branch, 'HEAD'])).code === 0
       if ((await git(root, ['branch', '-D', branch])).code !== 0) continue
       if (isMerged) merged.push(branch)
       else unmerged.push({ branch, commit })
@@ -312,7 +336,7 @@ export async function cleanupWorkflow(workspace: string, slug: string | null, di
 export function cleanupLogLine(c: WorkflowCleanup): string | null {
   if (!c.unmerged.length) return null
   const list = c.unmerged.map((u) => `\`${u.branch}\` (${u.commit})`).join(', ')
-  return `| Done | Deleted worker branches whose work never merged: ${list} | The shipped change is on the chat's branch; these were superseded or abandoned during Build or Review | Restore one with \`git branch <name> <commit>\` |`
+  return `| Done | Deleted worker branches whose work never merged: ${list} | The change is in the chat's folder; these were superseded or abandoned during Build or Review | Restore one with \`git branch <name> <commit>\` |`
 }
 
 export async function appendFeatureLog(workspace: string, slug: string | null, line: string): Promise<void> {
@@ -320,4 +344,15 @@ export async function appendFeatureLog(workspace: string, slug: string | null, l
   const file = join(workspace, 'docs', 'specs', slug, 'log.md')
   if (!existsSync(file)) return
   await appendFile(file, `${readFileSync(file, 'utf8').endsWith('\n') ? '' : '\n'}${line}\n`)
+}
+
+export async function tidyWorkflow(workspace: string, slug: string | null, log: (what: string, detail: string) => void): Promise<void> {
+  try {
+    const cleanup = await cleanupWorkflow(workspace, slug)
+    const note = cleanup && cleanupLogLine(cleanup)
+    if (note) await appendFeatureLog(workspace, slug, note)
+    if (cleanup?.left.length) log(`workflow clean-up: ${cleanup.left.length} folder(s) still in use, retried later`, cleanup.left.join(', '))
+  } catch (err) {
+    log('workflow clean-up failed', errorMessage(err))
+  }
 }

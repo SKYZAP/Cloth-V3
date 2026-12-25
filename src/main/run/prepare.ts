@@ -1,3 +1,4 @@
+import { warned } from '@shared/failures'
 import type { ModelRef } from '@shared/types'
 import { PLAN_CONTEXT } from '@shared/local-plan'
 import { LEMONADE_PROVIDER_ID, type LemonadeService } from './lemonade'
@@ -26,5 +27,19 @@ export async function prepareLocalModel(s: { runs: RunService; lemonade: Lemonad
     if (st.state === 'running') return
     if (st.state !== 'starting') throw new Error(st.error ?? `${runner.name} did not start`)
     await new Promise((r) => setTimeout(r, POLL_MS))
+  }
+}
+
+async function loadStartModel(s: { runs: RunService; lemonade: LemonadeService }, ref: ModelRef): Promise<void> {
+  if (ref.providerId === LEMONADE_PROVIDER_ID) return prepareLocalModel(s, ref)
+  const runner = s.runs.list().find((r) => `run-${r.id}` === ref.providerId)
+  if (runner) await s.runs.ensureRunning(runner.id)
+}
+
+export async function loadStartModels(s: { runs: RunService; lemonade: LemonadeService }, keys: string[]): Promise<void> {
+  for (const key of keys) {
+    const cut = key.indexOf('::')
+    if (cut < 1) continue
+    await loadStartModel(s, { providerId: key.slice(0, cut), modelId: key.slice(cut + 2) }).catch(warned(`loading ${key.slice(cut + 2)} at start`))
   }
 }

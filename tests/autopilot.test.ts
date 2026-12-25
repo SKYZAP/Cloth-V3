@@ -8,7 +8,7 @@ const gate = (stage: StageGate['stage'], findings?: ReviewFinding[]): StageGate 
 const mustFix = (status?: 'open' | 'fixed'): ReviewFinding => ({ axis: 'break', fix: true, title: 'invalid date saved', ...(status ? { status } : {}) })
 
 describe('Spec → Ship on its own', () => {
-  it('goes on from the build and a review with nothing left to fix; the spec always waits', () => {
+  it('goes on from the build and a review with nothing left to fix; the spec waits', () => {
     expect(autoAdvances(gate('spec'), flow())).toBe(false)
     expect(autoAdvances(gate('tickets'), flow())).toBe(false)
     expect(autoAdvances(gate('build'), flow())).toBe(true)
@@ -16,11 +16,21 @@ describe('Spec → Ship on its own', () => {
     expect(autoAdvances(gate('grill'), flow())).toBe(false)
   })
 
-  it('stops for the person when a must-fix finding is still open, or when switched off', () => {
-    expect(autoAdvances(gate('review', [mustFix('open')]), flow())).toBe(false)
-    expect(autoAdvances(gate('review', [mustFix()]), flow())).toBe(false)
-    expect(autoAdvances(gate('build'), flow({ autoContinue: false }))).toBe(false)
-    expect(autoAdvances(undefined, flow())).toBe(false)
+  it('goes on from everything once stopping for approvals is off', () => {
+    const stuck = { ...gate('build'), problems: ['a rule is broken'] }
+    for (const g of [gate('review', [mustFix('open')]), gate('review', [mustFix()]), stuck, gate('grill')]) {
+      expect(autoAdvances(g, flow())).toBe(false)
+      expect(autoAdvances(g, flow({ autonomous: true }))).toBe(true)
+    }
+    expect(autoAdvances(undefined, flow({ autonomous: true }))).toBe(false)
+  })
+
+  it('is told to decide by itself, and never to commit', () => {
+    expect(workflowSection(flow({ autonomous: true }))).toContain('there is no `ask_user` and no `ask_questions`')
+    expect(workflowSection(flow())).not.toContain('Nobody stops to approve')
+    expect(workflowSection(flow())).toContain('Never commit, push or open a pull request')
+    expect(stageNote('done', 'x')).toContain('`ask_user`')
+    expect(stageNote('done', 'x', true)).not.toContain('`ask_user`')
   })
 
   it('reports back when it finishes, stops for the person, or fails, and stays quiet when it goes on', () => {

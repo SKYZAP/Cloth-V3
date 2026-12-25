@@ -109,7 +109,7 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
                 {models.length ? (
                   <ArenaBoxes slots={slotModels} results={results} judged={!!arena?.entries.some((e) => e.rank)} onChoose={setPicking} onRemove={removeSlot} onAdd={addModel} />
                 ) : (
-                  <p className="rounded-[12px] border border-line bg-panel p-4 text-ui text-muted">There is no model to compare yet. Use Add model to get one.</p>
+                  <p className="rounded-[12px] border border-line bg-panel p-4 text-ui text-muted">There is no model to compare yet. Download one in Local, or add a provider.</p>
                 )}
               </section>
             </>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeTickets, parseTicket, ticketProgress, ticketRefs, ticketStatus } from '../src/renderer/src/lib/tickets'
+import { activeTickets, parseTicket, ticketProgress, ticketRefs, ticketStatus } from '../src/shared/tickets'
 import type { TodoItem, UiMessage, WorkflowStage } from '../src/shared/types'
 
 const T = `# 03: Run a saved search in one click

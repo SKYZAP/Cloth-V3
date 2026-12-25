@@ -276,28 +276,6 @@ export class DashboardService {
     return { cost: r.stored_cost + late, priced: !!price || r.stored_cost > 0 }
   }
 
-  toolUsage(): Record<string, import('@shared/types').ToolUsage> {
-    const DAY = 86_400_000
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const start14 = today.getTime() - 13 * DAY
-    const out: Record<string, import('@shared/types').ToolUsage> = {}
-    for (const r of this.q<{ name: string; calls: number; errors: number; last: number }>(
-      `SELECT name, COUNT(*) AS calls, SUM(1 - ok) AS errors, MAX(at) AS last FROM usage_events WHERE kind = 'tool' AND at >= ? AND name IS NOT NULL GROUP BY name`,
-      Date.now() - 30 * DAY
-    ))
-      out[r.name] = { calls: r.calls, errors: r.errors, lastAt: r.last, daily: Array(14).fill(0) }
-    for (const r of this.q<{ name: string; d: number; n: number }>(
-      `SELECT name, CAST((at - ?) / ? AS INTEGER) AS d, COUNT(*) AS n FROM usage_events WHERE kind = 'tool' AND at >= ? AND name IS NOT NULL GROUP BY name, d`,
-      start14,
-      DAY,
-      start14
-    )) {
-      if (out[r.name] && r.d >= 0 && r.d < 14) out[r.name].daily[r.d] = r.n
-    }
-    return out
-  }
-
   private q<T>(sql: string, ...params: (string | number | null)[]): T[] {
     return this.ctx.db.prepare(sql).all(...params) as unknown as T[]
   }

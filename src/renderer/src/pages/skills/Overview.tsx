@@ -61,7 +61,7 @@ export function SkillOverview({
         <div className="sticky top-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 max-[1000px]:static">
           <UsageCard info={info} />
           <AuditsCard skill={skill} linked={linked} info={info} onChanged={load} />
-          <SourceCard skill={skill} linked={linked} status={status} updating={updating} onUpdate={onUpdate} onLinkChanged={onLinkChanged} />
+          {!skill.builtIn && <SourceCard skill={skill} linked={linked} status={status} updating={updating} onUpdate={onUpdate} onLinkChanged={onLinkChanged} />}
           <TryCard skill={skill} />
         </div>
       </div>

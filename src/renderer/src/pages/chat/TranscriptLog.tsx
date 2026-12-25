@@ -88,9 +88,6 @@ export function TranscriptLog({
 }: TranscriptLogProps) {
   const [denied, setDenied] = useState<{ kind: PendingApproval['kind']; after: string } | null>(null)
   const lastUser = live.findLast((m) => m.role === 'user')?.id ?? ''
-  const startedAt = live.findLastIndex((m) => m.workflowStage === 'grill')
-  const flow = session.workflow
-  const specReady = !!live.at(-1)?.blocks.some((b) => b.type === 'tool' && !!b.trace.stageGate)
   const settle = async (a: PendingApproval, d: ApprovalDecision, reason?: string) => {
     await decide(a, d, reason)
     setDenied(d === 'deny' ? { kind: a.kind, after: lastUser } : null)
@@ -141,7 +138,7 @@ export function TranscriptLog({
             <div key={m.id} style={offscreenOpt}>
               {m.summary !== undefined && !m.workflowStage && <SummaryDivider summary={m.summary} />}
               {m.workflowStage ? (
-                <StageDivider message={m} fresh={fresh} steps={flow && i === startedAt ? { flow, running, specReady } : undefined} />
+                <StageDivider message={m} fresh={fresh} />
               ) : m.jobReports ? (
                 <JobReportsLine message={m} fresh={fresh} />
               ) : m.planApproval ? (

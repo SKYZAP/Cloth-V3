@@ -25,11 +25,11 @@ import type { ApprovalDecision, AutoApprove, BuiltinToolInfo, ChatEvent, FileAcc
 import { newId } from '../core/context'
 import { Type } from 'typebox'
 import { astRewrite, astSearch, resolveLanguage, supportedLanguages } from './ast'
-import { commandRisk, commandRisksResolved, pathRiskResolved, type CommandRisks, type RiskContext } from './risk'
+import { commandRisk, commandRisksResolved, pathRiskResolved, savesToGit, type CommandRisks, type RiskContext } from './risk'
 import { describeRisks } from './risk-text'
 import { safePart } from './safe-part'
 import { BACKGROUND_FIRST_LOOK, CwdReportFilter, cwdMarker, gitBashPath, shellCwd, withCwdReport, type BackgroundShells, type ShellKind } from './shell'
-import { DOCS_ONLY_REFUSAL, isDocPath } from './workflow'
+import { DOCS_ONLY_REFUSAL, isDocPath, NO_COMMITS_REFUSAL } from './workflow'
 import { fileURLToPath } from 'node:url'
 import {
   applyEdits,
@@ -304,6 +304,7 @@ export interface WorkspaceOptions {
   asksBeforeRisky?(): boolean
   readOnly?(): boolean
   docsOnly?(): boolean
+  noCommits?(): boolean
 }
 
 export const NEEDS_PERSON = 'This needs approval and nobody is here to give it; report it instead.'
@@ -458,6 +459,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     let risk = found.text
     if (o.readOnly?.()) throw new Error(PLAN_REFUSAL)
     if (o.docsOnly?.() && input.kind === 'command') throw new Error(DOCS_ONLY_REFUSAL)
+    if (o.noCommits?.() && input.kind === 'command' && savesToGit(input.command ?? '', { root: o.root, shell: commandShell })) throw new Error(NO_COMMITS_REFUSAL)
     if (input.kind === 'command' && o.commandAllow?.length) {
       if (!commandAllowed(input.command ?? '', o.commandAllow)) {
         throw new Error(`This automation may only run these commands, one at a time: ${o.commandAllow.join(', ')}. Use one of them, or do without.`)

@@ -56,9 +56,12 @@ export interface Settings {
   chunkSize: number
   chunkOverlap: number
   autoCompact: boolean
+  buildAutonomous: boolean
   aiTitles: boolean
   titleModel: ModelRef | null
   starredModels: string[]
+  hiddenModels: string[]
+  startModels: string[]
   imageModel: ModelRef | null
   containerRuntime: ContainerRuntime
   remoteEnabled: boolean
@@ -105,7 +108,7 @@ export interface McpStatus {
   url: string
   port: number
   error: string | null
-  tools: { name: string; description: string }[]
+  tools: { name: string; description: string; needs: keyof AppAccess }[]
   recent: McpCallLog[]
   suggestedPort: number | null
   apps: McpApp[]

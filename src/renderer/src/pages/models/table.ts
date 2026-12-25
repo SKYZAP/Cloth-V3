@@ -1,5 +1,5 @@
 import { plainModelName, type LocalChoice, type LocalPlan } from '@shared/local-plan'
-import { contextIsGuess, type ModelInfo, type ModelRef, type Provider, type Runner } from '@shared/types'
+import type { ModelInfo, ModelRef, Provider, Runner } from '@shared/types'
 
 export type Cap = 'reasoning' | 'vision' | 'tools' | 'embedding' | 'image'
 
@@ -19,25 +19,6 @@ export interface Row {
   model?: ModelInfo
   runner?: Runner
   choice?: LocalChoice
-}
-
-export const runsOn = (row: Row, here: string): string => (row.kind === 'cloud' ? providerName(row) : row.kind === 'server' && row.provider && !row.provider.runnerId ? `${here}, ${row.provider.name}` : here)
-
-export interface RowStatus {
-  kind: 'use' | 'ready' | 'busy' | 'off' | 'download' | 'big' | 'none'
-  label: string
-}
-
-const STATUS_ORDER: RowStatus['kind'][] = ['use', 'busy', 'ready', 'off', 'download', 'none', 'big']
-
-export function rowStatus(row: Row, now: { inUse?: boolean; starting?: boolean; downloading?: number | null }): RowStatus {
-  if (now.downloading !== undefined) return { kind: 'busy', label: now.downloading === null ? 'Downloading' : `Downloading, ${now.downloading}%` }
-  if (now.starting) return { kind: 'busy', label: 'Loading' }
-  if (now.inUse) return { kind: 'use', label: 'In use' }
-  if (row.choice?.place === 'too-big') return { kind: 'big', label: 'Too big' }
-  if (row.kind === 'offer' || (row.runner && !row.runner.modelPath)) return row.choice?.downloadGB ? { kind: 'download', label: 'Download' } : { kind: 'none', label: 'No model file' }
-  if (row.provider && !row.provider.enabled) return { kind: 'off', label: 'Turned off' }
-  return { kind: 'ready', label: 'Ready' }
 }
 
 export function offerRows(plan: LocalPlan): Row[] {
@@ -77,50 +58,24 @@ export function priceCell(row: Row, side: 'input' | 'output'): string {
   return `$${n < 0.1 ? n.toFixed(3).replace(/0$/, '') : n.toFixed(2)}`
 }
 
-export function costCell(row: Row): string | null {
-  if (row.free || (row.price && !row.price.input && !row.price.output)) return 'Free'
-  return row.price ? `${priceCell(row, 'input')} in, ${priceCell(row, 'output')} out` : null
-}
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
-export type SortKey = 'id' | 'where' | 'caps' | 'ctx' | 'cost' | 'status'
-export interface ModelSort {
-  key: SortKey
-  dir: 1 | -1
-}
-export const SORT_START: Record<SortKey, 1 | -1> = { id: 1, where: 1, caps: -1, ctx: -1, cost: 1, status: 1 }
-
-function sortValue(row: Row, key: SortKey, status: (r: Row) => RowStatus): string | number | null {
-  switch (key) {
-    case 'id':
-      return row.name
-    case 'where':
-      return `${row.kind === 'cloud' ? 1 : 0}${providerName(row)}`
-    case 'caps':
-      return row.caps.length
-    case 'ctx':
-      return row.model && contextIsGuess(row.model) ? null : row.ctx
-    case 'cost':
-      return row.free ? 0 : row.price ? row.price.input + row.price.output : null
-    case 'status':
-      return STATUS_ORDER.indexOf(status(row).kind)
-  }
-}
-
-const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-export function sortRows(rows: Row[], { key, dir }: ModelSort, status: (r: Row) => RowStatus = (r) => rowStatus(r, {})): Row[] {
+export function cardOrder(rows: Row[], rank: (r: Row) => number): Row[] {
   return rows
-    .map((row) => ({ row, value: sortValue(row, key, status) }))
-    .sort((a, b) => {
-      if (a.value === null || b.value === null) {
-        if (a.value !== b.value) return a.value === null ? 1 : -1
-      } else {
-        const d = typeof a.value === 'string' ? names.compare(a.value, String(b.value)) : a.value - Number(b.value)
-        if (d) return d * dir
-      }
-      return names.compare(a.row.name, b.row.name) || names.compare(providerName(a.row), providerName(b.row))
-    })
-    .map((x) => x.row)
+    .map((r) => ({ r, n: rank(r) }))
+    .sort((a, b) => a.n - b.n || byName.compare(a.r.name, b.r.name) || a.r.source.localeCompare(b.r.source))
+    .map((x) => x.r)
+}
+
+export function byProvider(rows: Row[]): { id: string; name: string; rows: Row[] }[] {
+  const groups = new Map<string, { id: string; name: string; rows: Row[] }>()
+  for (const r of rows) {
+    if (r.kind !== 'cloud' || !r.provider) continue
+    const g = groups.get(r.provider.id) ?? { id: r.provider.id, name: r.provider.name, rows: [] }
+    g.rows.push(r)
+    groups.set(g.id, g)
+  }
+  return [...groups.values()].sort((a, b) => byName.compare(a.name, b.name))
 }
 
 const bareId = (id: string) => id.toLowerCase().split('/').pop()!

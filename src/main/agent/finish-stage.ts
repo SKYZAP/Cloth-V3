@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { ReviewFinding, SpecWorkflow, StageGate } from '@shared/types'
 import { runGate, type GateResult } from './gate'
 import type { Ctx, ToolDetails } from './tools'
-import { earlierSpec, openTickets } from './workflow'
+import { docsOnly, earlierSpec, openTickets, specGap } from './workflow'
 
 interface FinishParams {
   summary: string[]
@@ -33,7 +33,12 @@ export async function finishStage(p: FinishParams, ctx: Ctx): Promise<{ text: st
   if (slug && slug !== w.slug && ctx.scope.workspace && (await earlierSpec(ctx.scope.workspace, slug)))
     throw new Error(`docs/specs/${slug} is an earlier, finished spec. Give this feature its own new slug; if it changes that feature, name the earlier spec and its criteria under "Changes to earlier specs".`)
   if (slug) ctx.scope.setWorkflowSlug?.(slug)
-  if ((w.stage === 'grill' || w.stage === 'spec' || w.stage === 'tickets') && !(slug || w.slug)) throw new Error('Grill ends with the spec written: give its slug (the folder under docs/specs/)')
+  const named = slug || w.slug
+  if (docsOnly(w)) {
+    if (!named) throw new Error('Grill ends with the spec written: give its slug (the folder under docs/specs/)')
+    const gap = ctx.scope.workspace ? await specGap(ctx.scope.workspace, named) : null
+    if (gap && (ctx.scope.refused?.() ?? GIVE_WAY) < GIVE_WAY) throw new Error(gap)
+  }
   if (w.stage === 'build' && w.slug && ctx.scope.workspace) {
     const unfinished = new Set((p.unfinished ?? []).map((n) => String(n).replace(/\D/g, '').padStart(2, '0')))
     const open = (await openTickets(join(ctx.scope.workspace, 'docs', 'specs', w.slug, 'tickets'))).filter((n) => !unfinished.has(n))
@@ -76,7 +81,7 @@ export async function finishStage(p: FinishParams, ctx: Ctx): Promise<{ text: st
   }
   ctx.scope.stageFinished?.(gate)
   return {
-    text: 'Shown to the person. Stop here: they approve it (the next stage starts) or ask for changes.',
+    text: ctx.scope.unattended?.() ? 'Stage finished. Stop here: Cloth starts the next one.' : 'Shown to the person. Stop here: they approve it (the next stage starts) or ask for changes.',
     details: { stageGate: gate },
     terminate: true
   }

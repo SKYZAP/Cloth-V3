@@ -130,7 +130,8 @@ audio. A chat starts with **core** only; `ToolPacks` (`packs.ts`) opens the othe
   the chat's saved agent.
 - **Runs outside chats** (automations, exports) and runs given a list of tools get all of theirs from the start,
   except `3d` and `audio` (`chatsOnly`), which they get only when their tools are named or the user turned the pack on.
-- **Switches:** `settings.toolPacks`. Every pack is on until turned off. A
+- **Switches:** `settings.toolPacks`. Every pack is on. There is no page to turn one off; Extensions offers **Turn on**
+  for a pack that was turned off before. A
   tool an agent, automation or squad names is given to it either way.
 - **Cost:** `toolPackReport()` counts the real definitions and system prompt at 4 characters a token, the same as the
   context meter. `tests/tool-packs.test.ts` keeps a new chat with a folder open under 5,000 tokens.
@@ -255,12 +256,6 @@ Cloth itself:
 
 Hub tools run only in chats. Most are top level only (`session_list` and `session_read` are also open to
 subagents).
-
-## Trying tools
-
-`tryTool(name, args, folder)` powers the Tools page's **Try it**. Only read-only tools are allowed (`TRYABLE`:
-`web_search`, `web_fetch`, `rag_search`, `skill_list`, `read`, `ls`, `find`, `grep`, `ast_grep`), since nobody is
-there to approve anything.
 
 ## Setup cost
 

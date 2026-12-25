@@ -19,8 +19,8 @@ How agents search and read the web with the `web_search` and `web_fetch` tools, 
 ## When a chat can use it
 
 `webEnabled` is on for new chats, so the model can load the web tools when a task needs them. It is off in private
-chats, in chats made before with it off, and when the user turned it off in the chat's setup or turned the **Web** pack
-off in Extensions › Tools.
+chats, in chats made before with it off, and when the user turned it off in the chat's setup or has the **Web** pack
+off (`settings.toolPacks`).
 
 ## Settings
 

@@ -1,25 +1,16 @@
 import { warned } from '@shared/failures'
-import { useEffect, useState } from 'react'
-import clsx from 'clsx'
+import { useState } from 'react'
 import { ArrowSquareOut } from '@phosphor-icons/react'
 import type { EngineBackend, EngineBuild, EngineFlavour, EnginesState } from '@shared/types'
 import { api } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Input, Modal, Segmented, Switch } from '@/components/ui'
+import { Button, Input, Segmented, Select, Switch } from '@/components/ui'
 import { BACKEND, FLAVOUR, PLATFORM_BACKENDS, buildNumber, engineProgress, engineStatus, shortTag, tagLabel } from '../run/Engine'
 import { ProgressBar, fileSize, live, message } from '../run/shared'
 import { useLocal } from './local'
 import { updateEngine } from './engineUpdates'
 import { ago } from './rows'
-import { HERE } from './words'
-
-const HINT: Record<EngineBackend, (gpu: string | null, recommended: boolean) => string> = {
-  vulkan: (gpu, rec) => (rec && gpu ? `Recommended for your ${gpu}. Works without extra drivers.` : 'Works on most recent GPUs without extra drivers.'),
-  rocm: (gpu, rec) => (rec && gpu ? `Recommended for your ${gpu}.` : 'Often faster on Radeon RX 7000. Needs the AMD HIP SDK.'),
-  cuda: (gpu, rec) => (rec && gpu ? `Recommended for your ${gpu}.` : 'For NVIDIA GPUs.'),
-  cpu: () => 'Slowest. Use when the GPU is busy or unsupported.',
-  metal: () => 'Apple silicon and Mac GPUs.'
-}
 
 async function moveModels(path: string, flavour: EngineFlavour | null, engines: EnginesState): Promise<string[]> {
   const ours = new Set(engines.installed.map((b) => b.path))
@@ -41,7 +32,7 @@ async function moveModels(path: string, flavour: EngineFlavour | null, engines: 
   return restarted
 }
 
-export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void }) {
+export function LlamaPane() {
   const engines = useLocal((s) => s.engines)
   const hardware = useLocal((s) => s.hardware)
   const progress = useLocal((s) => s.progress)
@@ -52,15 +43,15 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
   const [checking, setChecking] = useState(false)
   const [own, setOwn] = useState('')
 
-  useEffect(() => {
-    if (!open || !engines) return
+  useSyncEffect(() => {
+    if (!engines) return
     setFlavour(engines.current?.flavour ?? 'prism')
     setBackend(engines.current?.backend ?? hardware?.recommendedBackend ?? PLATFORM_BACKENDS[0])
     const ours = new Set(engines.installed.map((b) => b.path))
     const custom = [...new Set((runners ?? []).filter((r) => r.serverPath && !ours.has(r.serverPath)).map((r) => r.serverPath!))]
     setOwn(custom.length === 1 ? custom[0] : '')
     if (!engines.latest) void check(false)
-  }, [open])
+  }, [!engines])
 
   const check = async (loud: boolean) => {
     setChecking(true)
@@ -73,7 +64,6 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
   const { cur, build, update } = engineStatus(engines)
   const latest = engines.latest?.[flavour]
   const offered = PLATFORM_BACKENDS.filter((b) => !latest || latest.sizes[b] !== undefined)
-  const gpu = hardware?.gpus[0]?.name ?? null
   const downloading = engineProgress(progress, flavour)
   const curDownload = cur ? engineProgress(progress, cur.flavour) : null
 
@@ -111,24 +101,7 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
   const serverFilters = window.cloth.platform === 'win32' ? [{ name: 'llama-server', extensions: ['exe'] }] : undefined
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      width={600}
-      title={
-        <span>
-          llama.cpp engine
-          <span className="mt-0.5 block text-caption font-normal text-dim">The program Cloth uses to run local models on {HERE}.</span>
-        </span>
-      }
-      footer={
-        <div className="flex w-full items-center justify-between gap-3">
-          <span className="text-caption text-dim">Switching restarts running models.</span>
-          <Button onClick={onClose}>Done</Button>
-        </div>
-      }
-    >
-      <div className="grid gap-4">
+    <div className="grid gap-4">
         {curDownload ? (
           <div className="rounded-card border border-line bg-elev px-3.5 py-3">
             <ProgressBar p={curDownload} label={`Updating llama.cpp${update ? ` to ${shortTag(update.tag)}` : ''}`} onCancel={() => void attempt(() => api.runs.cancelDownload(curDownload.id))} />
@@ -148,35 +121,23 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
         )}
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="text-ui font-semibold">Which llama.cpp</span>
+          <span className="flex-1 text-ui font-semibold">Edition</span>
           <Segmented value={flavour} onChange={setFlavour} items={(['prism', 'official'] as const).map((f) => ({ value: f, label: FLAVOUR[f].name, title: FLAVOUR[f].about }))} />
-          <span className="text-caption text-dim">{FLAVOUR[flavour].about}</span>
         </div>
 
-        <fieldset className="grid gap-1.5">
-          <legend className="mb-2 text-ui font-semibold">Build</legend>
-          {offered.map((b) => {
-            const on = backend === b
-            return (
-              <label
-                key={b}
-                className={clsx(
-                  'flex cursor-default items-start gap-2.5 rounded-card border px-3 py-2 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-crimson-line',
-                  on ? 'border-crimson-line bg-crimson-soft/40' : 'border-line hover:bg-elev'
-                )}
-              >
-                <input type="radio" name="engine-backend" checked={on} onChange={() => setBackend(b)} className="mt-1 accent-[var(--color-crimson)]" />
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2 text-ui">
-                    {BACKEND[b]}
-                    {cur?.flavour === flavour && cur.backend === b && <span className="text-caption font-medium text-ok">In use</span>}
-                  </span>
-                  <span className="mt-0.5 block text-caption text-dim">{HINT[b](gpu, hardware?.recommendedBackend === b)}</span>
-                </span>
-              </label>
-            )
-          })}
-        </fieldset>
+        <div className="flex items-center gap-3">
+          <label htmlFor="engine-backend" className="min-w-0 flex-1 text-ui font-semibold">
+            Runs on
+          </label>
+          <Select id="engine-backend" className="w-[190px]" value={backend} onChange={(e) => setBackend(PLATFORM_BACKENDS.find((b) => b === e.target.value) ?? backend)}>
+            {offered.map((b) => (
+              <option key={b} value={b}>
+                {BACKEND[b]}
+                {hardware?.recommendedBackend === b ? ', recommended' : ''}
+              </option>
+            ))}
+          </Select>
+        </div>
 
         <div className="grid gap-2">
           <div className="flex items-center gap-2">
@@ -235,16 +196,15 @@ export function EngineDialog({ open, onClose }: { open: boolean; onClose(): void
         <Switch checked={engines.autoCheck} onChange={(v) => void attempt(() => api.runs.setEngineAutoCheck(v)).then((e) => e && setEngines(e))} label="Check for new builds every week" />
 
         <label className="grid gap-1.5 text-caption text-dim">
-          Use your own llama-server (optional)
-          <div className="flex gap-2">
-            <Input className="min-w-0 flex-1 font-mono" placeholder="Path to llama-server" spellCheck={false} value={own} onChange={(e) => setOwn(e.target.value)} />
+          Use your own llama-server
+          <div className="flex flex-wrap gap-2">
+            <Input className="min-w-[180px] flex-1 font-mono" placeholder="Path to llama-server" spellCheck={false} value={own} onChange={(e) => setOwn(e.target.value)} />
             <Button onClick={() => void attempt(() => api.app.pickPaths({ title: 'Choose llama-server', filters: serverFilters })).then((p) => p?.[0] && setOwn(p[0]))}>Choose…</Button>
             <Button disabled={!own.trim()} onClick={() => void useOwn()}>
               Use for all models
             </Button>
           </div>
         </label>
-      </div>
-    </Modal>
+    </div>
   )
 }

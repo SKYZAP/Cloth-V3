@@ -18,22 +18,14 @@ export class SampleBoards {
     const hasOwn = !!this.ctx.kv.get<{ projects?: unknown[] }>(LOCAL, {}).projects?.length
     const saved = this.ctx.kv.get<SampleBoard | 'removed' | null>(KEY, null)
     const hadBoards = hasOwn || !!this.ctx.kv.get(CONNECTION, null) || Object.keys(this.ctx.kv.get<Record<string, unknown>>(SETTINGS, {})).length > 0
-    if (hadBoards) return { board: null, removed: false, hasOwn }
-    if (saved === 'removed') return { board: null, removed: true, hasOwn }
-    return { board: this.keep(saved ? moveSample(saved, this.now()) : newSample(this.now())), removed: false, hasOwn }
+    if (hadBoards) return { board: null, hasOwn }
+    return { board: this.keep(saved && saved !== 'removed' ? moveSample(saved, this.now()) : newSample(this.now())), hasOwn }
   }
 
   play(action: SampleAction): SampleState {
     const { board } = this.state()
     if (!board) throw new Error('The sample board is closed')
     this.keep(playSample(board, action, this.now()))
-    return this.state()
-  }
-
-  remove(): SampleState {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
-    this.ctx.kv.set(KEY, 'removed')
     return this.state()
   }
 

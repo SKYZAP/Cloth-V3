@@ -5,6 +5,7 @@ import { CaretDown, CaretUp, Check, Circle, CircleNotch, ShieldCheck, WarningCir
 import { isMobile } from '@/lib/platform'
 import { runningFor, stepWindow, type Strip as StripState, type StripAction, type StripStep } from '@/lib/strip'
 import { useNow } from '@/lib/visibility'
+import { Switch } from '@/components/ui'
 import { StripGlow, TONE_EDGE } from './StripGlow'
 
 const ACTION: Record<Exclude<StripAction, null>, string> = {
@@ -44,7 +45,7 @@ function Steps({ steps, live, one }: { steps: StripStep[]; live: boolean; one: b
   )
 }
 
-export function Strip({ strip, since, busy, onAction, details, open, onOpen }: { strip: StripState; since: number | null; busy: boolean; onAction(a: Exclude<StripAction, null>): void; details: ReactNode; open: boolean; onOpen(on: boolean): void }) {
+export function Strip({ strip, since, busy, approvals, onAction, details, open, onOpen }: { strip: StripState; since: number | null; busy: boolean; approvals: { on: boolean; onChange(on: boolean): void } | null; onAction(a: Exclude<StripAction, null>): void; details: ReactNode; open: boolean; onOpen(on: boolean): void }) {
   const now = useNow(since !== null)
   const { tone, steps, action } = strip
   const working = tone === 'work'
@@ -81,6 +82,12 @@ export function Strip({ strip, since, busy, onAction, details, open, onOpen }: {
           <button type="button" disabled={busy} onClick={() => onAction(action)} className="shrink-0 rounded-md px-1.5 py-1 font-medium text-fg underline decoration-tint/25 underline-offset-4 outline-none transition-colors hover:decoration-tint/70 focus-visible:ring-2 focus-visible:ring-crimson-line disabled:opacity-50">
             {ACTION[action]}
           </button>
+        )}
+        {approvals && (
+          <span title={approvals.on ? 'On: waits for you to approve the spec, and when something is left to fix' : 'Off: runs to the end without asking, risky commands included'} className="flex shrink-0 items-center gap-2 text-muted">
+            <span aria-hidden="true">{isMobile ? 'Approvals' : 'Stop for approvals'}</span>
+            <Switch checked={approvals.on} disabled={busy} onChange={approvals.onChange} ariaLabel="Stop for approvals" />
+          </span>
         )}
         {details && (
           <button type="button" onClick={() => onOpen(!open)} aria-expanded={open} aria-label={open ? 'Hide the steps' : 'Show the steps'} title={open ? 'Hide the steps' : 'Show the steps'} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim outline-none hover:bg-tint/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9 mobile:w-9">

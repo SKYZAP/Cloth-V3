@@ -7,9 +7,10 @@
 //   ... --only chat,skills        (feature ids from features/README.md)
 //
 // Evidence: .cloth-dev/verify/<run>/evidence/<label>/<feature>-*.png|.aria.txt, results.json, results.md
-import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { connect } from './control-cloth.mjs'
 import { sleep } from './cdp.mjs'
@@ -138,7 +139,7 @@ async function go(page) {
     await sleep(900)
     return 'Settings › Usage'
   }
-  const alias = { Chat: ['Chat', 'Chats'], Extensions: ['Extensions', 'MCP', 'Tools'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
+  const alias = { Chat: ['Chat', 'Chats'], Extensions: ['Extensions', 'MCP'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
   for (const name of alias) {
     if (await has('button', name, { exact: true, within: NAV })) { await click('button', name, { exact: true, within: NAV }); await sleep(900); return 'nav' }
   }
@@ -183,8 +184,8 @@ async function modelsTab(name) {
   }
   if (!phone) {
     const nav = 'nav[aria-label=Models]'
-    if (name === 'Local') return click('button', 'On this ', { within: nav })
-    await click('button', name === 'Library' ? 'All models' : 'Test models', { exact: true, within: nav })
+    if (name === 'Local') return click('button', 'Local', { exact: true, within: nav })
+    await click('button', name === 'Library' ? 'All' : 'Test', { exact: true, within: nav })
     return name === 'Library' ? undefined : test()
   }
   const top = '[role=group][aria-label=Models]'
@@ -199,17 +200,48 @@ async function modelsTab(name) {
   await test()
 }
 
-/** Opens Add local model or Add provider from the Models page. */
-async function modelsAdd(what) {
+/** Opens Add a provider from the Models page. */
+async function modelsAdd() {
   if (!phone) {
-    await click('button', 'Add model', { exact: true, within: 'main' })
-    await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the Add a model dialog' })
-    return click('button', what === 'Add provider' ? 'Connect an account or server' : 'Run one on ', { within: '[role=dialog]' })
+    await click('button', 'Add provider', { exact: true, within: 'main' })
+    return c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the Add a provider dialog' })
   }
   await click('button', 'Add a model', { exact: true })
   await sleep(700)
-  if (what === 'Add provider') return click('button', 'Connect an online service', { exact: true })
-  await click('button', 'Run one on your ')
+  await click('button', 'Connect an online service', { exact: true })
+}
+
+const installed = 'section[aria-label="Installed"]'
+const detailsOf = (name) => `section[aria-label=${JSON.stringify(`${name} details`)}]`
+
+/** Opens a model's load options on the Local tab, then every setting it has. */
+async function openLoadOptions(name) {
+  await c.waitFor(`!!document.querySelector('${installed} article')`, { what: 'installed models' })
+  if (await has('button', 'Show ', { within: installed })) await click('button', 'Show ', { within: installed })
+  await click('button', name, { exact: true, within: `${installed} article` })
+  await c.waitFor(`!!document.querySelector(${JSON.stringify(detailsOf(name))})`, { what: `${name} details` })
+}
+
+async function openAllOptions(name) {
+  await click('button', 'Fine-tuning', { exact: true, within: detailsOf(name) })
+  await click('button', 'All options', { exact: true, within: detailsOf(name) })
+}
+
+/** Types in the Local tab's search and waits for the joined results. */
+async function searchLocal(text) {
+  await fill('textbox', 'Search models', text, { within: 'main' })
+  await sleep(600)
+  await until(() => c.eval(`!document.querySelector('main [role=searchbox]')?.parentElement.querySelector('.animate-spin') || null`), 20000)
+}
+
+async function openConfigure(tab) {
+  if (phone && (await has('button', 'Close', { exact: true, within: 'main' }))) {
+    await click('button', 'Close', { exact: true, within: 'main' })
+    await sleep(400)
+  }
+  await click('button', 'Configure', { exact: true, within: 'main' })
+  await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'Configure' })
+  await click('button', tab, { exact: true, within: '[role=dialog]' })
 }
 
 /** Responsive/a11y health of the current page (recorded on phones, informational on desktop). */
@@ -461,21 +493,15 @@ const FEATURES = {
       await sleep(700)
     }
     const plain = (id) => id.replace(/^user\./, '').replace(/[-_.]GGUF$/i, '')
-    /** Chooses a model and opens its Advanced options. Models Cloth can't chat with are folded away. */
+    /** Chooses a model and opens all its options. */
     const select = async (id) => {
-      const list = 'section[aria-label="Local models"]'
-      await c.waitFor(`!!document.querySelector('${list} li button')`, { what: 'local models' })
-      const fold = await c.eval(`document.querySelector('${list} button[aria-expanded=false]')?.innerText ?? null`)
-      if (fold) await click('button', fold.trim(), { within: list })
-      await click('button', plain(id), { within: `${list} li` })
-      await c.waitFor(`!!document.querySelector(${JSON.stringify(`section[aria-label=${JSON.stringify(`${plain(id)} details`)}]`)})`, { what: `${id} details` })
-      await click('button', 'Advanced options', { exact: true, within: 'main' })
+      await openLoadOptions(plain(id))
+      await openAllOptions(plain(id))
       await c.waitFor(`!!document.querySelector(${JSON.stringify(panelSel(id))})`, { what: `${id} settings` })
     }
     const openLog = async () => {
       if (await c.eval(`!!document.querySelector('section[aria-label=Logs]')`)) return
-      if (await has('button', 'Back', { exact: true, within: 'main' })) await click('button', 'Back', { exact: true, within: 'main' })
-      await click('button', 'Server log', { exact: true, within: 'main' })
+      await openConfigure('Log')
       await c.waitFor(`!!document.querySelector('section[aria-label=Logs]')`, { what: 'log' })
     }
     /** The chat model picker's list, read from a new chat's composer. Returns its text. */
@@ -513,21 +539,16 @@ const FEATURES = {
       const info = await lemModel(m.id)
       if (!info) { skip(m.kind, `Lemonade ${m.kind} model`, `${m.id} is no longer in Lemonade's catalog`); continue }
       downloadedBefore[m.id] = !!info.downloaded
-      await check(`${m.kind}-download`, `${m.kind}: Add model › Lemonade catalog › Download (${m.id})`, async () => {
+      await check(`${m.kind}-download`, `${m.kind}: Local › Search models › Download (${m.id})`, async () => {
         await openLocal()
         if (info.downloaded) {
           await select(m.id)
           return 'already on this computer (download not exercised)'
         }
-        // The catalog lives in Add model; On this Mac lists only what's downloaded.
-        await modelsAdd('Add local model')
-        await click('button', 'Lemonade catalog', { exact: true, within: '[role=dialog]' })
-        await fill('textbox', 'Search Lemonade’s catalog', m.id)
-        await sleep(400)
-        await click('button', m.id, { within: '[role=dialog] ul[aria-label="Lemonade catalog"]' })
-        await click('button', 'Download ', { within: '[role=dialog]' })
-        // The dialog closes and the model shows in the list, its download under way.
-        await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'dialog closed', timeout: 15000 })
+        await searchLocal(m.id)
+        await click('button', `Download ${plain(m.id)}, `, { within: 'section[aria-label="Ready to download"]' })
+        await sleep(800)
+        await fill('textbox', 'Search models', '', { within: 'main' })
         await select(m.id)
         let sawProgress = false
         const done = await until(async () => { const p = (await pill(m.id)) ?? ''; if (/Downloading/.test(p)) sawProgress = true; return /On disk|Loaded/.test(p) ? p : null }, 20 * 60_000)
@@ -611,10 +632,10 @@ const FEATURES = {
         })
       }
       if (m.image) {
-        await check('image-generate', 'image: All models › Generate an image makes a picture with it', async () => {
+        await check('image-generate', 'image: All › Generate an image makes a picture with it', async () => {
           await go('Models')
           await modelsTab('Library')
-          await fill('textbox', 'Search models', m.id)
+          await fill('textbox', 'Find a model', m.id)
           await sleep(500)
           expect(await tapLabel(plain(m.id), 'main'), `no ${m.id} row`)
           await click('button', 'Generate an image', { exact: true })
@@ -667,13 +688,11 @@ const FEATURES = {
     if (arg('kinds') && !arg('kinds').split(',').includes('runner')) return
     const RUNNER_SEARCH = 'Qwen3-0.6B'
     let runnerName = null
-    await check('runner-engine', 'llama.cpp: install the engine from Manage › Settings › Manage builds', async () => {
+    await check('runner-engine', 'llama.cpp: install the engine from Configure › llama.cpp', async () => {
       await openLocal()
       const e = await c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value)`)
       if (e?.installed?.length) return 'already installed'
-      await click('button', 'Manage', { exact: true, within: 'main' })
-      await click('button', 'Settings', { exact: true, within: '[role=dialog]' })
-      await click('button', 'Manage builds', { within: '[role=dialog]' })
+      await openConfigure('llama.cpp')
       await c.waitLocate('button', 'Install', { exact: true, timeout: 20000 })
       await click('button', 'Install', { exact: true, within: '[role=dialog]' })
       const ok = await until(() => c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value?.installed?.length || null)`), 10 * 60_000)
@@ -681,16 +700,16 @@ const FEATURES = {
       await settle()
       expect(ok, 'no engine installed')
     })
-    await check('runner-add', 'llama.cpp: Add model › search Hugging Face › Q4_K_M › Download', async () => {
+    await check('runner-add', 'llama.cpp: Local › search Hugging Face › Q4_K_M › Download', async () => {
       await go('Models')
-      await modelsAdd('Add local model')
-      await click('button', 'Hugging Face', { exact: true, within: '[role=dialog]' })
-      await fill('textbox', 'Search Hugging Face', RUNNER_SEARCH)
-      await c.waitLocate('button', 'Qwen3 0.6B unsloth', { timeout: 20000 })
-      await click('button', 'Qwen3 0.6B unsloth')
-      await c.waitFor(`[...document.querySelectorAll('[role=dialog] input[type=radio]')].length > 3`, { timeout: 20000, what: 'sizes' })
-      await c.eval(`[...document.querySelectorAll('[role=dialog] label')].find((l) => l.innerText.split('\\n')[0] === 'Q4_K_M')?.click()`)
-      await click('button', 'Download ', { within: '[role=dialog]' })
+      await modelsTab('Local')
+      await searchLocal(RUNNER_SEARCH)
+      const card = await c.eval(`[...document.querySelectorAll('section[aria-label="Ready to download"] article')].find((a) => /Hugging Face/.test(a.innerText) && a.querySelector('button[aria-label^="Choose a version"]'))?.getAttribute('aria-label') ?? null`)
+      expect(card, 'no Hugging Face model in the results')
+      await click('button', `Choose a version of ${card}`, { exact: true, within: 'main' })
+      await c.waitFor(`document.querySelectorAll(${JSON.stringify('main input[type=radio]')}).length > 3`, { timeout: 20000, what: 'versions' })
+      await c.eval(`[...document.querySelectorAll('main fieldset label')].find((l) => l.innerText.split('\\n')[0] === 'Q4_K_M')?.click()`)
+      await click('button', 'Download ', { within: detailsOf(card) })
       runnerName = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => r.value.find((x) => !x.builtin)?.name ?? null)`), 30000)
       expect(runnerName, 'no runner added')
       const ready = await until(() => c.eval(`window.cloth.invoke('runs.list', []).then((r) => { const x = r.value.find((x) => !x.builtin); return x?.modelPath && x?.serverPath ? x : null })`), 10 * 60_000)
@@ -758,7 +777,7 @@ const FEATURES = {
     await sleep(900)
     await check('add-provider', 'Add provider → Custom (OpenAI-compatible) → Test and add connects the mock LLM', async () => {
       if (await c.eval(`document.querySelector('main').innerText.includes('mock-chat')`)) return 'already added'
-      await modelsAdd('Add provider')
+      await modelsAdd()
       await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'dialog' })
       await click('button', 'Custom (OpenAI-compatible)')
       await fill('textbox', 'Name', 'Mock LLM')
@@ -783,19 +802,21 @@ const FEATURES = {
       const d = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId ?? null)`)
       expect(d === 'mock-chat', `defaultModel ${d}`)
     })
-    await check('library', 'All models lists the Mock LLM provider and its models', async () => {
-      await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat')`, { what: 'mock-chat in the table' })
+    await check('library', 'All lists the Mock LLM provider and its models', async () => {
+      await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat')`, { what: 'mock-chat among the cards' })
       const t = await main()
       expect(t.includes('mock-embed'), 'mock-embed missing')
     })
-    await check('search', 'Search narrows the list', async () => {
+    const cards = () => c.eval(`[...document.querySelectorAll('main article')].map((a) => a.getAttribute('aria-label'))`)
+    await check('search', 'Find a model narrows the cards, by name and by what a model is good for', async () => {
       await settle()
-      await fill('textbox', 'Search', 'embed', { within: 'main' })
-      await sleep(500)
-      let chat, embed
-      await until(async () => { chat = await has('button', 'Favourite mock-chat', { exact: true }); embed = await has('button', 'Favourite mock-embed', { exact: true }); return embed && !chat })
-      expect(embed && !chat, `after "embed": mock-embed ${embed}, mock-chat ${chat}`)
-      await fill('textbox', 'Search', '')
+      await fill('textbox', 'Find a model', 'embed', { within: 'main' })
+      const named = await until(async () => { const l = await cards(); return l.includes('mock-embed') && !l.includes('mock-chat') ? l : null }, 5000)
+      expect(named, `after "embed": ${(await cards()).join(', ')}`)
+      await fill('textbox', 'Find a model', 'mock tools', { within: 'main' })
+      const tagged = await until(async () => { const l = await cards(); return l.includes('mock-chat') && !l.includes('mock-embed') ? l : null }, 5000)
+      expect(tagged, `after "mock tools": ${(await cards()).join(', ')}`)
+      await fill('textbox', 'Find a model', '', { within: 'main' })
       await sleep(300)
     })
     await check('details', 'Choosing a model opens its details', async () => {
@@ -806,42 +827,57 @@ const FEATURES = {
       await settle()
     })
     if (!phone) {
-      await check('sort', 'All models: a column heading sorts the table and flips on a second press', async () => {
-        const state = () => c.eval(`(() => { const t = document.querySelector('[role=table][aria-label=Models]'); return { sort: [...t.querySelectorAll('[role=columnheader]')].find((h) => h.innerText.trim().startsWith('Model'))?.getAttribute('aria-sort'), ids: [...t.querySelectorAll('[aria-label^="Favourite "]')].map((b) => b.getAttribute('aria-label').slice(10)) } })()`)
-        await click('button', 'Model', { exact: true, within: '[role=table][aria-label=Models]' })
-        await sleep(300)
-        const one = await state()
-        await click('button', 'Model', { exact: true, within: '[role=table][aria-label=Models]' })
-        await sleep(300)
-        const two = await state()
-        if (two.sort === 'descending') {
-          await click('button', 'Model', { exact: true, within: '[role=table][aria-label=Models]' })
+      await check('show', 'All has a group for each provider; Local and Favourites each show their part', async () => {
+        await c.eval(`(async () => {
+          const call = (name, ...args) => window.cloth.invoke(name, args).then((r) => r.value)
+          if ((await call('providers.list')).some((p) => p.name === 'Far Cloud')) return
+          for (const [name, n] of [['Far Cloud', 20], ['Other Cloud', 2]]) {
+            const p = await call('providers.create', { name, kind: 'openai-compatible', baseUrl: 'https://models.invalid/v1' })
+            await call('providers.setModels', p.id, Array.from({ length: n }, (_, i) => ({ id: name.split(' ')[0].toLowerCase() + '-' + (i + 1), name: name.split(' ')[0].toLowerCase() + '-' + (i + 1), contextWindow: 128000 })))
+          }
+        })()`)
+        await c.eval(`setTimeout(() => location.reload(), 50)`)
+        await sleep(400)
+        await c.waitFor(`!!document.querySelector('main section[aria-label="Other Cloud"]')`, { what: 'the two cloud providers' })
+        const groups = () => c.eval(`[...document.querySelectorAll('main section[aria-label] > h2')].map((h) => h.parentElement.getAttribute('aria-label'))`)
+        const seen = {}
+        for (const part of ['All', 'Local', 'Favourites']) {
+          await click('button', part, { exact: true, within: '[role=group][aria-label=Show]' })
           await sleep(300)
+          seen[part] = await groups()
         }
-        expect(one.sort !== two.sort && [one.sort, two.sort].every((s) => /^(a|de)scending$/.test(s)), `aria-sort ${one.sort}, then ${two.sort}`)
-        expect(one.ids.length > 1 && one.ids[0] !== two.ids[0], `first row stayed ${one.ids[0]}`)
-        return `${one.ids.length} rows; ${one.ids[0]} first, then ${two.ids[0]}`
+        await shot('favourites')
+        await click('button', 'All', { exact: true, within: '[role=group][aria-label=Show]' })
+        expect(seen.All.includes('Far Cloud') && seen.All.includes('Other Cloud') && !seen.All.includes('Cloud'), `groups: ${JSON.stringify(seen)}`)
+        expect(!seen.Local.includes('Far Cloud') && !seen.Favourites.includes('Ready to download'), JSON.stringify(seen))
+        expect(!(await c.eval(`!!document.querySelector('main select[aria-label=Provider]')`)), 'the provider menu is still there')
+        return JSON.stringify(seen)
       })
-      await check('provider-filter', 'All models: the Provider menu filters the table', async () => {
-        const pick = (label) => c.eval(`(() => { const s = document.querySelector('main select[aria-label=Provider]'); const o = [...s.options].find((o) => o.text.startsWith(${JSON.stringify(label)})) ?? s.options[0]; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
-        await pick('Mock LLM')
-        await sleep(300)
-        const ids = await c.eval(`[...document.querySelectorAll('[role=table][aria-label=Models] [aria-label^="Favourite "]')].map((b) => b.getAttribute('aria-label').slice(10))`)
-        await shot('provider-filter')
-        await pick('')
-        expect(ids.length > 0 && ids.every((id) => id.startsWith('mock-')), `Mock LLM shows ${ids.join(', ')}`)
-        return ids.join(', ')
+      await check('show-more', 'The Show more card adds the next cards to its group', async () => {
+        const at = `[...document.querySelectorAll('main section[aria-label]')].find((s) => s.getAttribute('aria-label') === 'Far Cloud')`
+        const before = await c.eval(`(() => { const s = ${at}; return s ? { group: s.getAttribute('aria-label'), n: s.querySelectorAll('article').length, last: !!s.querySelector('article')?.parentElement.lastElementChild.matches('button') } : null })()`)
+        expect(before?.last, 'the Show more card is not the last card of its group')
+        await c.eval(`(${at}).scrollIntoView({ block: 'start' })`)
+        await shot('show-more')
+        await click('button', `more from ${before.group}`, { within: 'main' })
+        await c.waitFor(`(${at}).querySelectorAll('article').length > ${before.n}`, { what: 'more cards' })
+        const after = await c.eval(`(${at}).querySelectorAll('article').length`)
+        await c.eval(`window.cloth.invoke('providers.list', []).then((r) => Promise.all(r.value.filter((p) => / Cloud$/.test(p.name)).map((p) => window.cloth.invoke('providers.remove', [p.id]))).then(() => { setTimeout(() => location.reload(), 50) }))`)
+        await sleep(400)
+        await c.waitFor(`document.querySelectorAll('main article').length > 0`, { what: 'the page after a reload' })
+        return `${before.group}: from ${before.n} to ${after}`
       })
-      await check('status', 'All models: every row says its status', async () => {
-        const words = await c.eval(`[...document.querySelectorAll('[role=table][aria-label=Models] [role=rowgroup]:last-child [role=row]')].map((r) => [...r.querySelectorAll('[role=cell]')].pop().textContent.trim())`)
-        expect(words.length && words.every(Boolean), `rows without a status: ${words.filter((w) => !w).length} of ${words.length}`)
-        return [...new Set(words)].slice(0, 8).join(', ')
+      await check('status', 'All: every card says its state or its provider, and has tags', async () => {
+        const all = await c.eval(`[...document.querySelectorAll('main article')].map((a) => ({ name: a.getAttribute('aria-label'), state: a.querySelector('[data-status]')?.innerText.trim() ?? '', on: a.innerText, tags: a.querySelectorAll('ul li').length }))`)
+        const bad = all.filter((x) => !x.state && !/Lemonade|Hugging Face/.test(x.on))
+        expect(all.length && !bad.length, `cards that say nothing: ${bad.map((x) => x.name).join(', ')}`)
+        return `${all.length} cards, ${all.filter((x) => x.tags).length} with tags`
       })
       await wideCheck('models')
     }
     await check('add-provider-dialog', 'Add provider dialog opens with kinds and cancels', async () => {
       await settle()
-      await modelsAdd('Add provider')
+      await modelsAdd()
       await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'dialog' })
       const t = await until(async () => { const x = await c.eval(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.innerText).join(' ')`); return /Anthropic/.test(x) && /Ollama/.test(x) ? x : null })
       expect(t, 'provider kinds missing')
@@ -860,44 +896,60 @@ const FEATURES = {
         await shot(`tab-${tab.toLowerCase()}`)
       })
     }
-    // On this Mac: read-only. Never press Download, Load, Start, Disconnect or Delete here: they fetch
-    // multi-GB weights or act on a Lemonade Server that may be the user's own (detected on port 13305).
+    // Local: read-only. Never press Download, Load, Unload or Delete here: they fetch multi-GB weights or act on a
+    // Lemonade Server that may be the user's own (detected on port 13305).
     await modelsTab('Local')
     await sleep(800)
     let localRow = null
-    await check('local-table', 'On this computer: lists the models here, chat models first', async () => {
-      localRow = await until(() => c.eval(`document.querySelector('section[aria-label="Local models"] li button [translate=no]')?.innerText.trim() ?? null`), 10000)
-      if (!localRow) return expect(/There are no models on/.test(await main()), 'no model rows and no empty message') ?? 'no local models here'
-      const n = await c.eval(`document.querySelectorAll('section[aria-label="Local models"] li button').length`)
-      return `${n} models; first ${localRow}`
+    await check('local-cards', 'Local: the memory bar, and a card for each installed model', async () => {
+      localRow = await until(() => c.eval(`document.querySelector('${installed} article')?.getAttribute('aria-label') ?? null`), 10000)
+      const memory = await until(() => c.eval(`[...document.querySelectorAll('main section[aria-label=Memory] [role=img]')].map((e) => e.getAttribute('aria-label')).find((l) => /free of/.test(l)) ?? null`), 8000)
+      expect(memory, 'no memory bar')
+      if (!localRow) return expect(/There are no models on/.test(await main()), 'no cards and no empty message') ?? `no local models here; ${memory}`
+      return `${await c.eval(`document.querySelectorAll('${installed} article').length`)} models; ${memory}`
+    })
+    await check('local-search', 'Local: one search covers Lemonade and Hugging Face, and each result says where it is from', async () => {
+      await searchLocal('qwen3')
+      const results = await until(() => c.eval(`(() => { const l = [...document.querySelectorAll('section[aria-label="Ready to download"] article')].map((a) => a.innerText); return l.length ? l : null })()`), 25000)
+      expect(results, 'no results')
+      expect(results.every((t) => /Lemonade|Hugging Face/.test(t)), 'a result does not say its source')
+      await shot('local-search')
+      await fill('textbox', 'Search models', '', { within: 'main' })
+      const from = (re) => results.filter((t) => re.test(t)).length
+      return `${results.length} cards: ${from(/Hugging Face/)} on Hugging Face, ${from(/Lemonade/)} on Lemonade`
     })
     if (!localRow) {
-      skip('local-settings', 'On this computer: Advanced options', 'no local model here')
-      skip('local-log', 'On this computer: the server log', 'no local model here')
+      skip('local-settings', 'Local: load options', 'no local model here')
     } else {
-      await check('local-settings', 'On this computer: a model opens its details; Advanced options has the settings', async () => {
-        await click('button', localRow, { within: 'section[aria-label="Local models"] li' })
-        await c.waitFor(`!!document.querySelector(${JSON.stringify(`section[aria-label=${JSON.stringify(`${localRow} details`)}]`)})`, { what: 'details' })
+      await check('local-settings', 'Local: a card opens its load options; All options has every setting', async () => {
+        await openLoadOptions(localRow)
+        await sleep(400)
         await shot('local-details')
-        await click('button', 'Advanced options', { exact: true, within: 'main' })
+        await openAllOptions(localRow)
         const tabs = await until(async () => { const t = await c.eval(`[...document.querySelectorAll('nav[aria-label="Settings sections"] a')].map((a) => a.innerText)`); return t.length ? t : null }, 5000)
         expect(tabs?.length >= 3, `only ${tabs?.length ?? 0} section tabs`)
-        const last = tabs[tabs.length - 1]
-        await click('link', last, { exact: true, within: 'nav[aria-label="Settings sections"]' })
-        const cur = await until(() => c.eval(`document.querySelector('nav[aria-label="Settings sections"] a[aria-current]')?.innerText === ${JSON.stringify(last)} || null`), 3000)
-        expect(cur, `${last} tab not current after jumping to it`)
         await shot('local-settings')
         await click('button', 'Back', { exact: true, within: 'main' })
+        await c.press('Escape')
         return tabs.join(', ')
       })
-      await check('local-log', 'On this computer: Server log opens and hides the log', async () => {
-        if (phone) { await modelsTab('Local'); await sleep(600); await click('button', localRow, { within: 'section[aria-label="Local models"] li' }); await sleep(600) }
-        await click('button', 'Server log', { exact: true, within: 'main' })
-        expect(await until(() => c.eval(`!!document.querySelector('section[aria-label=Logs]') || null`), 3000), 'no log')
-        await click('button', 'Hide server log', { exact: true, within: 'main' })
-        expect(await until(() => c.eval(`!document.querySelector('section[aria-label=Logs]') || null`), 3000), 'the log did not hide')
-      })
     }
+    await check('configure', 'Local: Configure has Lemonade, llama.cpp and the log', async () => {
+      await settle()
+      if (phone) await modelsTab('Local')
+      await openConfigure('Lemonade')
+      expect(await until(() => has('switch', 'Start with Cloth', { within: '[role=dialog]' }), 5000), 'no Start with Cloth')
+      await shot('configure-lemonade')
+      await click('button', 'llama.cpp', { exact: true, within: '[role=dialog]' })
+      expect(await until(() => c.eval(`!!document.querySelector('#engine-backend') || null`), 10000), 'no llama.cpp options')
+      await sleep(400)
+      await shot('configure-llama')
+      await click('button', 'Log', { exact: true, within: '[role=dialog]' })
+      expect(await until(() => c.eval(`!!document.querySelector('section[aria-label=Logs]') || null`), 5000), 'no log')
+      await sleep(400)
+      await shot('configure-log')
+      await settle()
+    })
     await layoutCheck('models')
   },
 
@@ -956,6 +1008,65 @@ const FEATURES = {
       if (!at.shown) return 'hidden on this narrow box'
       expect(/\$\d/.test(at.text) && at.left, `cost reads ${at.text}, left of the ring: ${at.left}`)
       return at.text.replace(/\s+/g, ' ')
+    })
+    await check('approvals-off', 'Build with Stop for approvals off runs to Done without asking, draws the states and commits nothing', async () => {
+      const root = mkdtempSync(join(tmpdir(), 'cloth-alone-'))
+      const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+      writeFileSync(join(root, 'orders.js'), 'export const orders = []\n')
+      mkdirSync(join(root, 'docs/adr'), { recursive: true })
+      writeFileSync(join(root, 'docs/adr/0001-search-in-memory.md'), '# Search in memory\nThe list is small.\n\nSpec: docs/specs/order-search/spec.md\n')
+      writeFileSync(join(root, 'docs/adr/0002-invoices.md'), '# Store invoices in SQLite\n\nSpec: docs/specs/invoices/spec.md\n')
+      git('init', '-q'); git('config', 'user.email', 'journey@example.com'); git('config', 'user.name', 'Journey'); git('add', '-A'); git('commit', '-qm', 'base')
+      const title = `Alone ${Date.now() % 10000}`
+      const id = await c.eval(`window.cloth.invoke('chat.create', [{ title: ${JSON.stringify(title)}, workspace: ${JSON.stringify(root)}, permissions: 'manual', knowledgeEnabled: false }]).then((r) => r.value.id)`)
+      await go('Chat')
+      const row = `[...document.querySelectorAll('[data-chat-row]')].find((e) => e.innerText.includes(${JSON.stringify(title)}))`
+      if (phone && (await has('button', 'Back'))) await click('button', 'Back')
+      if (await until(() => c.eval(`!!${row}`), 3000)) await c.eval(`${row}.click()`)
+      else {
+        await c.press('k', { meta: true })
+        await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
+        await c.send('Input.insertText', { text: title }); await sleep(500); await c.press('Enter')
+      }
+      await c.waitFor(`(document.querySelector('main')?.innerText ?? '').includes(${JSON.stringify(title)})`, { what: 'the chat opens' })
+      const flip = `document.querySelector('[role=switch][aria-label="Stop for approvals"]')`
+      expect(!(await c.eval(`!!${flip}`)), 'the switch shows outside Build')
+      await click('button', 'Mode:')
+      await sleep(300)
+      await c.eval(`[...document.querySelectorAll('[role=menuitemradio], [role=menuitem], [role=option], [role=radio]')].find((e) => /^Build/.test(e.innerText)).click()`)
+      await c.waitFor(`!!${flip}`, { what: 'the Stop for approvals switch' })
+      if (await c.eval(`${flip}.getAttribute('aria-checked') === 'false'`)) await click('switch', 'Stop for approvals')
+      await c.waitFor(`${flip}.getAttribute('aria-checked') === 'true'`, { what: 'the switch on' })
+      await shot('approvals-on')
+      await click('switch', 'Stop for approvals')
+      await c.waitFor(`${flip}.getAttribute('aria-checked') === 'false'`, { what: 'the switch off' })
+      await sleep(300)
+      await shot('approvals-off')
+      await fill('textbox', 'Ask anything', 'Make order-search')
+      await click('button', 'Send', { exact: true })
+      const flow = () => c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.find((s) => s.id === '${id}')?.workflow ?? null)`)
+      const done = await until(async () => ((await flow())?.stage === 'done' ? true : null), 60000)
+      expect(done, `it stopped at ${JSON.stringify(await flow())}`)
+      await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('Review done')`, { timeout: 15000, what: 'the review card' })
+      await sleep(1500)
+      await shot('approvals-done')
+      expect(await has('textbox', 'Ask anything'), 'something covers the message box')
+      const said = await c.text('[role=log]')
+      expect(/Build done/.test(said) && !/steps/i.test(said.slice(0, 200)), 'no Build card')
+      expect(git('log', '--format=%s') === 'base', `commits: ${git('log', '--format=%s')}`)
+      expect(existsSync(join(root, 'search.js')) && existsSync(join(root, 'docs/specs/order-search/spec.md')), 'the files are missing')
+      await c.eval(`window.cloth.invoke('settings.update', [{ buildAutonomous: false }])`)
+      if (!phone) {
+        if (await has('button', 'Open sidebar', { exact: true })) { await click('button', 'Open sidebar', { exact: true }); await sleep(500) }
+        const side = 'aside[aria-label="Side panel"]'
+        if (await c.eval(`!!document.querySelector('${side} [data-item="build:"]')`)) await c.eval(`document.querySelector('${side} [data-item="build:"]').click()`)
+        await c.waitFor(`(document.querySelector('${side}')?.innerText ?? '').includes('Decisions')`, { what: 'the documents of this Build' })
+        await click('button', 'Decisions', { within: side })
+        const listed = await until(async () => { const t = await c.eval('document.body.innerText'); return t.includes('Search in memory') ? t : null }, 10000)
+        await shot('decisions')
+        expect(listed && !listed.includes('Store invoices'), listed ? "another spec's decision is listed" : 'the decision of this spec is not listed')
+      }
+      return 'Spec, Build and Review ran alone; the only commit is the first one'
     })
     if (!phone) {
       await check('list-new-chat', 'The + beside the Chats title starts a chat, and chat rows are easy to hit', async () => {
@@ -1071,12 +1182,12 @@ const FEATURES = {
       return `${shownAfter.length} chats listed again after clearing`
     })
     if (!phone) {
-      const openNewChat = async (name, permissions) => {
+      const openNewChat = async (name, permissions, patch = {}) => {
         const root = join(tmpdir(), `cloth-${name.replace(/\W+/g, '-').toLowerCase()}-${Date.now()}`)
         mkdirSync(root, { recursive: true })
         const title = `${name} ${Date.now() % 10000}`
         const id = await c.eval(`window.cloth.invoke('chat.create', [{ workspace: ${JSON.stringify(root)}, permissions: '${permissions}', knowledgeEnabled: false }]).then((r) => r.value.id)`)
-        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { title: ${JSON.stringify(title)} }])`)
+        await c.eval(`window.cloth.invoke('chat.update', ['${id}', ${JSON.stringify({ title, ...patch })}])`)
         if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
         else await c.press('k', { meta: true })
         await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
@@ -1107,6 +1218,28 @@ const FEATURES = {
         await shot('folder-menu')
         await c.press('Escape')
         expect(t.includes('Run commands in') && t.includes('Container') && !/worktree/i.test(t), 'the folder menu has the wrong choices')
+      })
+      await check('overview', 'The overview lists changes, what was made, checks and sources, and no steps', async () => {
+        const { root } = await openNewChat('Overview', 'auto')
+        execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root })
+        writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: `node -e "console.log('Tests  3 passed (3)')"` } }))
+        await fill('textbox', 'Ask anything', 'Run this command: npm test')
+        await click('button', 'Send', { exact: true })
+        await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('(mock-chat response)')`, { timeout: 40000, what: 'the reply' })
+        if (await has('button', 'Close sidebar', { exact: true })) await click('button', 'Close sidebar', { exact: true })
+        await click('button', 'Chat actions', { exact: true })
+        await c.waitLocate('menuitem', 'Show overview')
+        await click('menuitem', 'Show overview')
+        const REGION = `document.querySelector('[role=region][aria-label="Chat overview"]')`
+        await c.waitFor(`/Tests[\\s\\S]*3 passed/.test(${REGION}?.innerText ?? '')`, { timeout: 8000, what: 'the test result under Checks' })
+        await shot('overview')
+        const titles = await c.eval(`[...${REGION}.querySelectorAll('h3')].map((h) => h.textContent)`)
+        const text = await c.eval(`${REGION}.innerText`)
+        expect(titles.includes('Checks') && titles.includes('Changes'), `sections: ${titles.join(', ')}`)
+        expect(titles.every((t) => ['Changes', 'Made in this chat', 'Checks', 'Sources'].includes(t)), `an extra section: ${titles.join(', ')}`)
+        expect(/Review 1 file/.test(text), 'no Review button for the new file')
+        await click('button', 'Close the overview')
+        await c.waitFor(`!${REGION}`, { what: 'the overview closed' })
       })
       await check('approval', 'A command with two risks lists both; the safe part runs alone, and Deny is one click', async () => {
         const { root } = await openNewChat('Approval', 'manual')
@@ -1174,6 +1307,74 @@ const FEATURES = {
         expect(mode === 'manual', `the chat is in ${mode} after approving`)
         return 'read, folded, approved'
       })
+      await check('plans', 'The Plan tab lists plans, builds and OpenSpec changes, and opens each inside the panel', async () => {
+        const { id, root } = await openNewChat('Plans list', 'manual', { workflow: { kind: 'spec-ship', stage: 'build', slug: 'order-status' } })
+        const files = {
+          'GLOSSARY.md': '# Glossary\n\n**Order**: What a customer bought in one checkout.\n_Avoid_: basket\n\n**Status**: Where an order is.\n',
+          'docs/adr/0001-work-it-out.md': '# 0001: Work the status out, don’t store it\n\nTwo dates already say where an order is.\n\nSpec: docs/specs/order-status/spec.md\n',
+          'docs/adr/0002-one-status.md': '# 0002: One status per order, not per line\n\nStaff ask about orders.\n\nSpec: docs/specs/order-status/spec.md\n',
+          'docs/specs/order-status/spec.md': '# Spec: Order status\n\nStaff can see where an order is without opening it.\n\n## What it does\n\n1. Every order has one status.\n2. The orders table shows it as a coloured label.\n',
+          'docs/specs/order-status/mockup.html': '<body style="font:15px sans-serif;margin:24px"><h1 style="font-size:20px">Orders</h1><p>1042 Rosa Lind, Sent</p></body>',
+          'docs/specs/order-status/tickets/01-work-out.md': '# 01: Work out the status from the dates\n\n**Blocked by:** none\n\n- [x] All four cases return the right status\n- [x] A part refund keeps Sent\n',
+          'docs/specs/order-status/tickets/02-show.md': '# 02: Show the status in the orders table\n\n**Blocked by:** 01\n\n- [x] Each status has its own colour\n- [ ] Reads well in the dark theme\n',
+          'docs/specs/order-status/tickets/03-filter.md': '# 03: Filter the table by status\n\n**Blocked by:** 02\n\n- [ ] Each filter shows a count\n',
+          'docs/specs/order-status/tickets/04-old.md': '# 04: Give old orders a status\n\n**Blocked by:** 01\n\n- [ ] Orders without dates show Paid\n',
+          'docs/specs/order-search/spec.md': '# Spec: Order search\n\nFind an order by its number.\n',
+          'docs/specs/order-search/as-built.md': '# As built\n\nBuilt as written.\n',
+          'openspec/changes/add-gift-cards/proposal.md': '# Proposal\n\n## Why\n\nCustomers ask for them at Christmas.\n\n## What Changes\n\n- Sell a gift card\n',
+          'openspec/changes/add-gift-cards/tasks.md': '# Tasks\n\n## 1. Store cards\n\n- [x] 1.1 Add the table\n- [x] 1.2 Add the balance\n\n## 2. Take a card at checkout\n\n- [ ] 2.1 Add the field\n',
+          'openspec/changes/add-gift-cards/specs/checkout/spec.md': '## ADDED Requirements\n\n### Requirement: Pay with a gift card\nThe checkout SHALL use the balance first.\n\n#### Scenario: Valid card\n- **WHEN** a customer enters a valid card\n- **THEN** its balance is used first\n',
+          'openspec/specs/paged-stock/spec.md': '# paged-stock Specification\n\n## Purpose\nLoad the stock page fast.\n\n## Requirements\n\n### Requirement: Paged stock\nThe page SHALL show 50 products.\n\n#### Scenario: Open\n- **WHEN** the page opens\n- **THEN** 50 products show\n'
+        }
+        for (const [rel, text] of Object.entries(files)) { mkdirSync(join(root, rel, '..'), { recursive: true }); writeFileSync(join(root, rel), text) }
+        const side = 'aside[aria-label="Side panel"]'
+        const text = () => c.eval(`document.querySelector('${side}')?.innerText ?? ''`)
+        const shows = (what, timeout = 20000) => c.waitFor(`(document.querySelector('${side}')?.innerText ?? '').includes(${JSON.stringify(what)})`, { timeout, what: `${what} in the panel` })
+        const open = (item) => c.eval(`document.querySelector('${side} [data-item="${item}"]').click()`)
+        if (await has('button', 'Open sidebar', { exact: true })) { await click('button', 'Open sidebar', { exact: true }); await sleep(500) }
+        if (!(await tapLabel('Plan', '[role=tablist][aria-label="Inspector views"]'))) {
+          await click('button', 'Open new tab', { exact: true }); await sleep(400)
+          expect(await tapLabel('Plan', side), 'no Plan in the new-tab list')
+        }
+        await shows('Paged stock', 40000)
+        const listed = await text()
+        expect(['Plans', 'Track orders from placed to delivered', 'Builds', 'Order status', 'Order search', 'OpenSpec', 'Add gift cards', '2/3', 'Specs'].every((x) => listed.includes(x)), `the list lacks something:\n${listed}`)
+        expect(!/docs\/|openspec\/|\.md/.test(listed), 'a file path shows in the list')
+        await c.waitFor(`(document.querySelector('${side} [data-item="build:"]')?.innerText ?? '').includes('1 of 4')`, { what: 'the card of this Build' })
+        await shot('plans')
+        await fill('textbox', 'Find a plan', 'gift')
+        await c.waitFor(`!document.querySelector('${side}').innerText.includes('Order search')`, { what: 'the search to narrow the list' })
+        expect((await text()).includes('Add gift cards'), 'the search lost its match')
+        await fill('textbox', 'Find a plan', '')
+        await open('build:')
+        await shows('Documents')
+        const waits = await c.eval(`document.querySelector('${side} [role=img][aria-label^="Waiting for"]')?.getAttribute('aria-label') ?? ''`)
+        expect(waits === 'Waiting for: Show the status in the orders table', `the waiting ticket says "${waits}"`)
+        await click('button', 'Show the status in the orders table', { within: side })
+        await shows('Reads well in the dark theme')
+        await shot('plans-build')
+        for (const [doc, inside] of [['Glossary', 'What a customer bought in one checkout.'], ['Decisions', 'One status per order, not per line'], ['Mockup', 'Open in browser'], ['Spec', 'What it does']]) {
+          await click('button', doc, { within: side })
+          await shows(inside)
+          await sleep(300)
+          await shot(`plans-${doc.toLowerCase()}`)
+          await click('button', 'Order status', { exact: true, within: side })
+          await shows('Documents')
+        }
+        await click('button', 'All plans', { exact: true, within: side })
+        await open('change:add-gift-cards')
+        await shows('Take a card at checkout')
+        await shot('plans-change')
+        await click('button', 'All plans', { exact: true, within: side })
+        await shows('Track orders')
+        await c.eval(`document.querySelector('${side} [data-item^="plan:"]').click()`)
+        await shows('src/orders/status.ts')
+        await sleep(600)
+        await shot('plans-plan')
+        expect(!(await c.eval(`!!document.querySelector('[role=dialog]')`)), 'a pop-up opened')
+        await c.eval(`window.cloth.invoke('chat.stopWorkflow', ['${id}'])`)
+        return 'four groups, a Build with its tickets and documents, a change and a plan, all in the panel'
+      })
       await check('model-failed', 'A failed model shows one plain message with the fix, and the raw error behind Technical details', async () => {
         await openNewChat('Failure', 'manual')
         await fill('textbox', 'Ask anything', 'Fail with 401: mock-key-refused')
@@ -1196,7 +1397,7 @@ const FEATURES = {
         writeFileSync(join(root, 'a.ts'), 'export const a = 1\nconsole.log(a)\n')
         const title = `Done gate ${Date.now() % 10000}`
         const id = await c.eval(`window.cloth.invoke('chat.create', [{ workspace: ${JSON.stringify(root)}, permissions: 'auto', knowledgeEnabled: false }]).then((r) => r.value.id)`)
-        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { title: ${JSON.stringify(title)}, workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', base: '${base}', autoContinue: false } }])`)
+        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { title: ${JSON.stringify(title)}, workflow: { kind: 'spec-ship', stage: 'build', slug: 'x', base: '${base}' } }])`)
         if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
         else await c.press('k', { meta: true })
         await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
@@ -1276,65 +1477,68 @@ const FEATURES = {
   },
 
   async skills() {
+    await c.eval(`(async () => { const has = (await window.cloth.invoke('skills.list', [])).value.some((s) => s.name === 'journey-style'); if (!has) await window.cloth.invoke('skills.create', [{ name: 'journey-style', description: 'How we name things. Use when writing for the journey.', body: '# House rules' }]) })()`)
     await go('Skills')
-    await check('list', 'Everyday work lists the five built-in skills, and the 3D pack is on', async () => {
-      const t = await until(async () => { const x = await main(); return x.includes('Everyday work') ? x : null }) ?? await main()
-      const missing = ['Code review', 'Write tests', 'Release notes', 'Summarise documents', 'Check my app'].filter((s) => !t.includes(s))
+    const cards = () => c.eval(`[...document.querySelectorAll('main article')].map((a) => a.getAttribute('aria-label'))`)
+    const inDrawer = (name, q) => c.eval(`!!document.querySelector('[role=dialog][aria-label="${name}"] ${q}')`)
+    await check('list', 'The five everyday skills and the 3D group are built in and have no switch', async () => {
+      const want = ['3D and games', 'Code review', 'Write tests', 'Release notes', 'Summarise documents', 'Check my app']
+      const seen = (await until(async () => { const x = await cards(); return want.every((w) => x.includes(w)) && x.includes('Journey style') ? x : null })) ?? (await cards())
+      const missing = want.filter((w) => !seen.includes(w))
       expect(!missing.length, `missing ${missing.join(', ')}`)
-      expect((await c.eval(`document.querySelector('[role=switch][aria-label^="Turn on the 3D"]')?.getAttribute('aria-checked')`)) === 'true', 'the 3D pack is missing or off')
+      const wrong = await c.eval(`${JSON.stringify(want)}.filter((n) => { const a = document.querySelector('main article[aria-label="' + n + '"]'); return !a.innerText.includes('Built in') || a.querySelector('[role=switch]') })`)
+      expect(!wrong.length, `not marked Built in, or with a switch: ${wrong.join(', ')}`)
+      await shot('list')
     })
-    await check('pack', 'The 3D pack shows its skills, hides them when turned off, and comes back on', async () => {
-      const sw = `document.querySelector('[role=switch][aria-label^="Turn on the 3D"]')`
-      await c.eval(`${sw}.scrollIntoView({ block: 'center' })`)
-      await until(() => has('button', 'Show skills'), 4000)
-      await click('button', 'Show skills')
-      await c.waitFor(`document.querySelector('main').innerText.includes('Threejs environments')`, { what: '3D skills' })
-      await shot('pack')
-      await c.eval(`${sw}.click()`)
-      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'false' && !document.querySelector('main').innerText.includes('Threejs environments')`, { what: 'the pack off and its skills gone' })
-      await c.eval(`${sw}.click()`)
-      await c.waitFor(`${sw}.getAttribute('aria-checked') === 'true'`, { what: 'the pack back on' })
-    })
-    await check('search', 'Search filters skills', async () => {
-      await fill('textbox', 'Search', 'release', { within: 'main' })
-      const t = await until(async () => { const x = await main(); return x.includes('Release notes') && !x.includes('Verify guide') ? x : null }) ?? await main()
-      await fill('textbox', 'Search', '', { within: 'main' })
+    await check('search', 'Search filters skills, and no match offers a way back', async () => {
+      await fill('textbox', 'Find a skill', 'release', { within: 'main' })
+      const t = (await until(async () => { const x = await cards(); return x.includes('Release notes') && !x.includes('Verify guide') ? x : null })) ?? (await cards())
       expect(t.includes('Release notes') && !t.includes('Verify guide'), 'search did not filter')
+      await fill('textbox', 'Find a skill', 'zzzz-no-match', { within: 'main' })
+      await until(() => has('button', 'Show every skill'), 3000)
+      await click('button', 'Show every skill')
+      await c.waitFor(`!!document.querySelector('main article[aria-label="Verify guide"]')`, { what: 'every skill back' })
     })
-    await check('usage-filter', 'Used / Never used filter', async () => {
-      await click('button', 'Never used')
-      await sleep(300)
-      const t = await main()
-      await click('button', 'All', { exact: true, within: '[role=group][aria-label="Filter skills"]' })
-      expect(t.includes('Verify guide'), 'never-used list missing an unused skill')
+    await check('source', 'The source filter shows built-in skills or yours', async () => {
+      const group = '[role=group][aria-label="Where skills come from"]'
+      await click('button', 'Built in', { within: group })
+      await sleep(250)
+      const built = await cards()
+      await click('button', 'Yours', { within: group })
+      await sleep(250)
+      const yours = await cards()
+      await shot('source')
+      await click('button', 'All', { within: group })
+      expect(built.includes('Verify guide') && !built.includes('Journey style'), `Built in shows ${built.join(', ')}`)
+      expect(yours.includes('Journey style') && !yours.includes('Verify guide'), `Yours shows ${yours.join(', ')}`)
     })
     await check('toggle', 'Turning a skill off for chats persists, then back on', async () => {
-      const sel = `[role=switch][aria-label="Use verify-guide in chats"]`
-      const before = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
-      await click('switch', 'Use verify-guide in chats')
+      const sel = `[role=switch][aria-label="Use journey-style in chats"]`
+      const state = () => c.eval(`document.querySelector('${sel}')?.getAttribute('aria-checked')`)
+      const before = await until(state, 4000)
+      await click('switch', 'Use journey-style in chats')
       await sleep(600)
-      const mid = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
+      const mid = await state()
       await go('Agents'); await go('Skills')
-      const after = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
-      await click('switch', 'Use verify-guide in chats')
+      const after = await until(state, 4000)
+      await click('switch', 'Use journey-style in chats')
       await sleep(500)
-      const restored = await c.eval(`document.querySelector('${sel}').getAttribute('aria-checked')`)
+      const restored = await state()
       expect(before !== mid && mid === after && restored === before, `before ${before} → ${mid} → after nav ${after} → ${restored}`)
       return `${before} → ${mid} (kept after navigation) → ${restored}`
     })
-    await check('open', 'Opening a skill shows its instructions', async () => {
+    await check('open', 'A skill opens in the drawer with its instructions; a built-in can’t be turned off or deleted', async () => {
       await click('button', 'Verify guide', { within: 'main' })
-      await c.waitFor(`/verification guide|docs\\/verify/i.test(document.body.innerText)`, { what: 'skill body' })
+      await c.waitFor(`/verification guide|docs\\/verify/i.test(document.querySelector('[role=dialog][aria-label="Verify guide"]')?.innerText ?? '')`, { what: 'the skill in the drawer' })
+      await sleep(500)
       await shot('detail')
-      await settle()
-      if (await has('button', 'Back')) await click('button', 'Back')
+      expect(!(await inDrawer('Verify guide', '[role=switch]')) && !(await inDrawer('Verify guide', '[aria-label="Delete this skill"]')), 'a built-in skill can be turned off or deleted')
+      await c.press('Escape')
+      await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'the drawer closed' })
     })
-    await check('write-one', 'Write one opens the skill editor', async () => {
-      // A skill opened on a phone covers the list until Back.
-      if (await has('button', 'Back', { exact: true })) { await click('button', 'Back', { exact: true }); await sleep(500) }
-      await go('Skills')
-      await until(() => has('button', 'Write one'), 4000)
-      await click('button', 'Write one')
+    await check('write-one', 'Write a skill opens the skill editor', async () => {
+      await until(() => has('button', 'Write a skill'), 4000)
+      await click('button', 'Write a skill')
       await sleep(700)
       const t = await body()
       await shot('write-one')
@@ -1444,63 +1648,153 @@ const FEATURES = {
   },
 
   async boards() {
+    const inColumn = (name) => c.eval(`document.querySelector('ul[aria-label="${name} tickets"]')?.innerText ?? ''`)
+    const drawer = () => c.text('[role=dialog]')
+    const open = async (name) => { await click('button', name, { exact: true, within: 'main' }); await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the drawer' }); await sleep(400) }
     await go('Boards')
-    if (/Sample board/.test(await main())) {
-      await check('sample', 'With no board, a sample opens and says it is one', async () => {
+    if (/Set up your board/.test(await main())) {
+      await check('setup', 'With no board, setup asks for the folder first', async () => {
         const t = await main()
-        await shot('sample')
-        const missing = ['This is a sample', 'To do', 'Working', 'Needs you', 'Done', 'Before your first real ticket'].filter((x) => !t.includes(x))
+        await shot('setup-code')
+        const missing = ['Where is your code?', 'Your code', 'Your agent', 'First ticket', 'My tickets are in Plane or Jira'].filter((x) => !t.includes(x))
         expect(!missing.length, `missing: ${missing}`)
       })
-      await check('sample-review', 'Reviewing and approving a sample ticket moves it to Done', async () => {
-        if (!/Update the date picker/.test(await main())) return 'already cleared (earlier run)'
-        await click('button', 'Update the date picker')
-        await sleep(500)
+      await check('sample', 'Look at a sample first opens a sample board', async () => {
+        await click('button', 'Look at a sample first')
+        await until(async () => /Sample board/.test(await main()))
+        await shot('sample')
+        const t = await main()
+        const missing = ['Sample board', 'To do', 'Working', 'Needs you', 'Done', 'Use my own code'].filter((x) => !t.includes(x))
+        expect(!missing.length, `missing: ${missing}`)
+      })
+      await check('sample-review', 'A sample ticket shows its changes and states, and Approve moves it to Done', async () => {
+        await open('Update the date picker')
+        await until(() => c.eval(`!!document.querySelector('[role=dialog] .diagram svg')`), 8000)
         await shot('sample-review')
-        if (!(await has('button', 'Approve', { exact: true }))) { await settle(); return 'already approved (earlier run)' }
+        const t = await drawer()
+        expect(/calendar\.ts/.test(t) && /States/.test(t), 'no changes or states')
         await click('button', 'Approve', { exact: true })
-        await until(async () => /Update the date picker/.test(await c.eval(`document.querySelector('[aria-label="Done tickets"]')?.innerText ?? ''`)), 4000)
-        const done = await c.eval(`document.querySelector('[aria-label="Done tickets"]')?.innerText ?? ''`)
-        expect(/Update the date picker/.test(done), 'not in Done')
+        expect(await until(async () => /Update the date picker/.test(await inColumn('Done')), 4000), 'not in Done')
       })
       await layoutCheck('boards-sample')
-      await check('sample-clear', 'Clear sample removes it, and it can be shown again', async () => {
-        await click('button', 'Clear sample')
-        await sleep(500)
-        expect(/No board yet/.test(await main()), 'sample still there')
-        await click('button', 'Show the sample')
-        await sleep(500)
-        expect(/Sample board/.test(await main()), 'sample did not come back')
+      const folder = mkdtempSync(join(tmpdir(), 'cloth-orders-'))
+      writeFileSync(join(folder, 'orders.js'), 'export const orders = []\n')
+      const chatId = await c.eval(`window.cloth.invoke('chat.create', [{ title: 'Orders', workspace: ${JSON.stringify(folder)} }]).then((r) => r.value?.id)`)
+      await check('own-code', 'Use my own code: pick the folder, name the agent, write the first ticket', async () => {
+        await click('button', 'Use my own code')
+        await until(async () => /Where is your code/.test(await main()))
+        await until(() => has('radio', folder.split(/[\\/]/).pop()))
+        await click('radio', folder.split(/[\\/]/).pop())
+        await click('button', 'Continue', { exact: true })
+        expect(await until(async () => /Who does the work/.test(await main())), 'no agent step')
+        await sleep(400)
+        await shot('setup-agent')
+        await click('button', 'Continue', { exact: true })
+        expect(await until(async () => /What should Cloth Agent do first/.test(await main())), 'no ticket step')
+        await fill('textbox', 'First ticket', 'Search the orders')
+        await sleep(400)
+        await shot('setup-ticket')
+        await click('button', 'Start work', { exact: true })
+        expect(await until(async () => /New ticket/.test(await main()), 15000), 'the board did not open')
       })
-      await check('own-board', 'Opening the Cloth board replaces the sample', async () => {
-        await click('button', 'Use Plane or Jira')
-        await sleep(500)
-        await click('button', 'Cloth board', { exact: true })
-        await click('button', 'Use the Cloth board')
-        await until(async () => { const x = await main(); return !/Sample board/.test(x) && /Choose a folder/.test(x) }, 5000)
-        const t = await main()
-        await shot('own-board')
-        expect(!/Sample board/.test(t) && /Choose a folder/.test(t), 'no own board with its setup line')
+      await check('on-its-own', 'A ticket runs from the request to finished changes without asking', async () => {
+        expect(await until(async () => /Search the orders/.test(await inColumn('Needs you')) && /change ready/.test(await inColumn('Needs you')), 60000), `needs you: ${await inColumn('Needs you')}`)
+        await open('Search the orders')
+        const t = await drawer()
+        await shot('on-its-own')
+        expect(/search\.js/.test(t) && !/You approve it/.test(t), t.slice(0, 200))
+        await click('button', 'Close', { exact: true, within: '[role=dialog]' })
+        await sleep(400)
       })
+      await check('stop-for-approvals', 'Stop for approvals in the board settings makes the next ticket wait for you', async () => {
+        await click('button', 'Board settings', { exact: true, within: 'main' })
+        await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'settings' })
+        await click('button', 'Show reviews and retries')
+        await sleep(300)
+        await click('switch', 'Stop for approvals')
+        expect(await until(() => c.eval(`document.querySelector('[role=switch][aria-label="Stop for approvals"]')?.getAttribute('aria-checked') === 'true'`), 3000), 'the switch stayed off')
+        await sleep(300)
+        await shot('stop-for-approvals')
+        await settle()
+        await click('button', 'New ticket', { exact: true })
+        await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the form' })
+        await fill('textbox', 'Title', 'Find an order')
+        if (await c.eval(`document.querySelector('[role=dialog] [role=switch]')?.getAttribute('aria-checked') === 'false'`)) await click('switch', 'Start now')
+        await c.eval(`[...document.querySelectorAll('[role=dialog] button')].find((b) => /^(Add ticket|Start work|Add and start)$/.test(b.innerText.trim())).click()`)
+        await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'the form closed' })
+      })
+      await check('question', 'The agent asks on the ticket; your answer sends it on to the spec', async () => {
+        expect(await until(async () => /Has a question/.test(await inColumn('Needs you')), 30000), `needs you: ${await inColumn('Needs you')}`)
+        await shot('question-card')
+        await open('Find an order')
+        await shot('question')
+        expect(/What should people search by/.test(await drawer()), 'no question')
+        await click('button', 'Send answer', { exact: true })
+        await until(async () => /Approve and build/.test(await drawer()), 30000)
+      })
+      await check('spec', 'The spec waits for you on the ticket with its state machine', async () => {
+        const drawn = await until(() => c.eval(`!!document.querySelector('[role=dialog] .diagram svg')`), 15000)
+        await sleep(500)
+        await shot('spec')
+        const t = await drawer()
+        expect(drawn && /States/.test(t) && /AC-1/.test(t), `diagram ${drawn}; ${t.slice(0, 200)}`)
+        await click('button', 'Approve and build', { exact: true })
+      })
+      await check('changes', 'Building and reviewing end with the changes, ready to approve', async () => {
+        expect(await until(async () => /search\.js/.test(await drawer()) && /Approve/.test(await drawer()), 45000), (await drawer()).slice(0, 200))
+        await sleep(400)
+        await shot('changes')
+        await click('tab', 'Review', { exact: true, within: '[role=tablist]' })
+        await sleep(300)
+        await shot('review')
+        expect(/A space before the name/.test(await drawer()), 'no finding')
+      })
+      await check('approve', 'Approve puts the change and its spec in the folder', async () => {
+        await click('button', 'Approve', { exact: true })
+        expect(await until(async () => /Find an order/.test(await inColumn('Done')), 10000), 'not in Done')
+        const specs = existsSync(join(folder, 'docs', 'specs')) ? readdirSync(join(folder, 'docs', 'specs')) : []
+        expect(existsSync(join(folder, 'search.js')) && specs.some((d) => existsSync(join(folder, 'docs', 'specs', d, 'spec.md'))), `folder has: ${readdirSync(folder)}; specs: ${specs}`)
+      })
+      await check('done', 'A done ticket still opens with its spec and state machine', async () => {
+        await click('button', 'Find an order')
+        expect(await until(async () => /Acceptance criteria/.test(await drawer()) && await c.eval(`!!document.querySelector('[role=dialog] .diagram svg')`), 15000), (await drawer()).slice(0, 200))
+        await shot('done')
+        await click('button', 'Close', { exact: true, within: '[role=dialog]' })
+        await sleep(400)
+      })
+      if (chatId) await c.eval(`window.cloth.invoke('chat.remove', [${JSON.stringify(chatId)}]).then((r) => r.ok)`)
     }
-    await check('board-view', 'A board shows its filters and views', async () => {
-      const t = await main()
-      expect(/All/.test(t) && /Needs you/.test(t) && /Columns/.test(t) && /List/.test(t), 'no board filters')
-    })
-    await check('new-ticket', 'New ticket opens the ticket form', async () => {
-      await click('button', 'New ticket')
-      await sleep(800)
+    await check('new-ticket', 'New ticket adds a ticket to To do', async () => {
+      const title = `Say hello ${Date.now() % 10000}`
+      await click('button', 'New ticket', { exact: true })
+      await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the form' })
+      await fill('textbox', 'Title', title)
+      if (await c.eval(`document.querySelector('[role=dialog] [role=switch]')?.getAttribute('aria-checked') === 'true'`)) await click('switch', 'Start now')
       await shot('new-ticket')
-      const t = await body()
-      expect(/title|describe|ticket/i.test(t), 'no ticket form')
-      await settle()
+      await click('button', 'Add ticket', { exact: true })
+      expect(await until(async () => (await inColumn('To do')).includes(title)), 'not in To do')
     })
-    await check('board-filter', 'Needs you filter toggles', async () => {
-      await click('button', 'Needs you')
-      await sleep(400)
-      const p = await c.eval(`[...document.querySelectorAll('main button[aria-pressed=true]')].map((b) => b.innerText.trim())`)
-      await click('button', 'All', { exact: true, within: 'main' })
-      expect(p.some((x) => /Needs you/.test(x)), `pressed: ${p}`)
+    await check('search', 'Search and the list view narrow and relayout the tickets', async () => {
+      await click('button', 'Search tickets', { exact: true, within: 'main' })
+      await fill('textbox', 'Search tickets', 'zzzz')
+      expect(await until(async () => !/Say hello/.test(await inColumn('To do')), 3000), 'the search did not filter')
+      await click('button', 'Close search')
+      await click('button', 'Show as a list')
+      expect(await until(() => c.eval(`document.querySelector('[aria-label="Show as a list"]')?.getAttribute('aria-pressed') === 'true'`), 3000), 'no list')
+      await sleep(300)
+      await shot('list')
+      await click('button', 'Show as a list')
+    })
+    await check('settings', 'Board settings open beside the board', async () => {
+      await click('button', 'Board settings', { exact: true, within: 'main' })
+      await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'settings' })
+      await click('button', 'Show reviews and retries')
+      await sleep(500)
+      await shot('settings')
+      const t = await drawer()
+      const missing = ['Folder', 'Open pull requests', 'Tickets from', 'Stop for approvals'].filter((x) => !t.includes(x))
+      expect(!missing.length, `missing: ${missing}`)
+      await settle()
     })
     await layoutCheck('boards')
   },
@@ -1538,10 +1832,20 @@ const FEATURES = {
 
   async extensions() {
     await go('Extensions')
-    await check('connections', 'Connections shows both directions and import options', async () => {
-      const t = await main()
-      expect(/Let Cloth use other apps/.test(t) && /Let other apps use Cloth/.test(t) && /Paste a config/.test(t), 'a connections section is missing')
-      await shot('connections')
+    await check('share', 'Use Cloth inside other apps comes first, with its state and the tools apps get', async () => {
+      await c.waitFor(`!!document.querySelector('section[aria-labelledby=mcp-share]')`, { what: 'the share bar' })
+      const state = () => c.eval(`document.querySelector('section[aria-labelledby=mcp-share] [role=status]').innerText.trim()`)
+      if (phone) await click('button', 'tools other apps get')
+      const t = await c.eval(`document.querySelector('section[aria-labelledby=mcp-share]').innerText`)
+      expect(/rag_search/.test(t) && /workflow_run/.test(t) && /skill_create/.test(t), 'the tools are missing')
+      expect(!(await has('button', 'Tools', { exact: true, within: 'main' })), 'the Tools tab is still there')
+      await until(async () => (await state()) === 'On', 8000)
+      expect((await state()) === 'On', `state is ${await state()}`)
+      await click('switch', 'Use Cloth inside other apps')
+      expect(await until(async () => (await state()) === 'Off', 5000), `after switching off: ${await state()}`)
+      await click('switch', 'Use Cloth inside other apps')
+      expect(await until(async () => (await state()) === 'On', 8000), `after switching on: ${await state()}`)
+      await shot('extensions')
     })
     if (phone) skip('connect-app', 'Connect an app', 'keys are made on the computer only')
     else
@@ -1555,28 +1859,61 @@ const FEATURES = {
         await click('button', 'I’ve added it', { within: '[role=dialog]' })
         await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'dialog closed' })
         expect(!/cloth_[\w-]{20}/.test(await main()), 'the key is still on the page')
+        await click('button', 'Manage Claude Code')
+        await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the app dialog' })
         await shot('connected-app')
-        await click('button', 'Disconnect Claude Code')
+        await click('button', 'Disconnect Claude Code', { within: '[role=dialog]' })
         await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
         await click('button', 'Disconnect', { exact: true, within: '[role=alertdialog]' })
-        await c.waitFor(`/None yet/.test(document.querySelector('main').innerText)`, { what: 'app removed' })
+        await c.waitFor(`!document.querySelector('[aria-label="Manage Claude Code"]')`, { what: 'app removed' })
       })
-    await check('paste-config', 'Paste a config opens and cancels', async () => {
-      await click('button', 'Paste a config')
-      await sleep(600)
-      await shot('paste-config')
+    const card = `[...document.querySelectorAll('main button[data-focus-key]')].find((b) => /^echo,/.test(b.getAttribute('aria-label') ?? ''))`
+    await check('paste-config', 'Add extension › Paste a config connects a server, and its card says so', async () => {
+      if (!(await c.eval(`!!(${card})`))) {
+        await click('button', 'Add extension')
+        await click('button', 'Paste a config', { within: '[role=dialog]' }).catch(() => click('tab', 'Paste a config', { within: '[role=dialog]' }))
+        const config = JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: [fileURLToPath(new URL('../../../../tests/fixtures/echo-mcp.mjs', import.meta.url))], env: { READ_TOOL: '1' } } } })
+        await fill('textbox', 'Paste a command', config, { within: '[role=dialog]' })
+        await shot('paste-config')
+        await click('button', 'Add echo', { within: '[role=dialog]' })
+        await c.waitFor(`/What Cloth may do/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the new connection' })
+        await settle()
+      }
+      await c.waitFor(`/Connected/.test((${card})?.getAttribute('aria-label') ?? '')`, { timeout: 20000, what: 'the card says Connected' })
+      await shot('connections')
+    })
+    await check('connection', 'A card opens what Cloth may do; turning changes off sticks', async () => {
+      await click('button', 'echo, Connected', { within: 'main' })
+      const group = `[role=dialog] [role=group][aria-label="Make changes"]`
+      await c.waitFor(`!!document.querySelector('${group}')`, { what: 'the permission groups' })
+      expect(await c.eval(`/look/.test(document.querySelector('[role=dialog] [role=group][aria-label="Look things up"]').innerText)`), 'the read-only tool is not under Look things up')
+      await click('button', 'Off', { exact: true, within: group })
+      const rules = () => c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.mcpClients.find((x) => x.name === 'echo').rules)`)
+      expect(await until(async () => (await rules())?.change === 'off', 5000), `rules: ${JSON.stringify(await rules())}`)
+      await sleep(300)
+      await shot('connection')
+      await click('button', 'Edit', { exact: true, within: '[role=dialog]' })
+      await click('button', 'Back to echo', { within: '[role=dialog]' })
+      await click('button', 'Ask first', { exact: true, within: group })
       await settle()
     })
-    await check('tool-packs', 'Tools shows what a new chat costs and the tool packs', async () => {
-      await click('button', 'Tools', { exact: true, within: 'main' })
-      await c.waitFor(`/A new chat starts with about [0-9.]+k? tokens/.test(document.querySelector('main').innerText)`, { what: 'measured start' })
-      expect(/3D and games/.test(await main()), 'packs missing')
-      await shot('tool-packs')
+    await check('make-tool', 'Add extension › Make a tool saves one, listed under Tools you made', async () => {
+      await click('button', 'Add extension')
+      await click('button', 'Make a tool', { within: '[role=dialog]' }).catch(() => click('tab', 'Make a tool', { within: '[role=dialog]' }))
+      await click('button', 'JavaScript', { within: '[role=dialog]' })
+      await c.waitFor(`/What should it do/.test(document.querySelector('main').innerText)`, { what: 'the tool maker' })
+      await fill('textbox', 'What the tool does', 'Give back what it is given', { within: 'main' })
+      await shot('make-tool')
+      await click('button', 'Save tool', { within: 'main' })
+      await c.waitFor(`!!document.querySelector('main section[aria-label="Tools you made"]')`, { what: 'the tool card' })
+      await shot('tools-you-made')
     })
-    await check('tools', 'See all tools lists Cloth tools', async () => {
-      await click('button', 'See all')
-      await c.waitFor(`/web_search/.test(document.querySelector('main').innerText)`, { what: 'the tool list' })
-      await shot('tools')
+    await check('remove-connection', 'Remove takes the connection off the list', async () => {
+      await click('button', 'echo, Connected', { within: 'main' })
+      await click('button', 'Remove', { exact: true, within: '[role=dialog]' })
+      await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
+      await click('button', 'Remove', { exact: true, within: '[role=alertdialog]' })
+      await c.waitFor(`!(${card})`, { what: 'the card gone' })
     })
     await check('activity', 'Activity tab renders', async () => {
       await click('button', 'Activity', { exact: true, within: 'main' })
@@ -1611,12 +1948,12 @@ const FEATURES = {
     await check('counts-link', 'Count tiles open their pages', async () => {
       await click('button', ' skills', { within: 'main' })
       await sleep(700)
-      expect(await has('textbox', 'Search skills'), 'did not open Skills')
+      expect(await has('textbox', 'Find a skill'), 'did not open Skills')
     })
     await check('here-first', 'Usage leads with how much ran on this computer', async () => {
       await go('Dashboard')
       const t = await main()
-      expect(/Work done on (this Mac|this computer|your computer)/.test(t) && /Spending limit/.test(t), 'the summary is missing')
+      expect(/Work done on (this device|your computer)/.test(t) && /Spending limit/.test(t), 'the summary is missing')
     })
     await check('continue-setup', 'A new chat offers to continue unfinished setup', async () => {
       if (phone) return 'desktop only'

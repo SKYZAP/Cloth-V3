@@ -135,7 +135,7 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
       {value.kind === 'mcp' && (
         <div className="grid gap-2.5">
           {!configs.length ? (
-            <p className="text-ui text-warn">Add an MCP server on the MCP page first.</p>
+            <p className="text-ui text-warn">Add an MCP server in Extensions first.</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               <Select aria-label="Server" value={value.serverId} onChange={(e) => onChange({ ...value, serverId: e.target.value, tool: '' })} className="w-48">

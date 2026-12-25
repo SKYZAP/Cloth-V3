@@ -80,7 +80,7 @@ export function Composer({
   const pad = chip ? 'pl-2 pr-3.5' : 'px-3.5'
   const typed = !!draft.trim() || box.attachments.length > 0
   return (
-    <div ref={outer} className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-b from-transparent via-bg/90 via-30% to-bg pb-3 pt-10 has-[[role=dialog]]:z-40 has-[[role=listbox]]:z-40 has-[[role=menu]]:z-40 mobile:pb-1.5 mobile:pt-8">
+    <div ref={outer} className="pointer-events-none absolute inset-x-0 bottom-0 z-20 pb-3 pt-10 has-[[role=dialog]]:z-40 has-[[role=listbox]]:z-40 has-[[role=menu]]:z-40 mobile:pb-1.5 mobile:pt-8">
       <div className="pointer-events-auto mx-auto w-[min(780px,var(--chat-col),calc(100%-48px))] mobile:w-[calc(100%-20px)]">
         {top}
         <div className={clsx('relative rounded-xl border bg-elev transition-colors duration-300', TONE_EDGE[tone], (tone === 'idle' || tone === 'done') && 'focus-within:border-tint/30')}>

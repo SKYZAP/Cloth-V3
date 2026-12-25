@@ -9,7 +9,7 @@ import { Button, Field, Input, Modal, Switch, Textarea, confirmAction } from '@/
 import { AgentCheckPanel } from './CheckPanel'
 import { ImagePlayground, PriceCell } from './extras'
 import { useLocal } from './local'
-import { CAPS, CAP_HINT, CAP_LABEL, ctxLabel, isRunning, priceLabel, type Row } from './rows'
+import { ctxLabel, isRunning, priceLabel, type Row } from './rows'
 import { priceCell, providerName, sameModel } from './table'
 import { useModelsUi } from './ui'
 import { HERE, ON_HERE } from './words'
@@ -33,14 +33,15 @@ export function Details({ row, rows, evals }: { row: Row; rows: Row[]; evals: Ev
     sameRef(settings?.imageModel, row.ref) && 'default for images'
   ].filter(Boolean)
   const offers = sameModel(rows, row)
-  const missing = CAPS.filter((c) => !row.caps.includes(c))
 
   return (
-    <div className="grid content-start gap-5 p-5">
+    <div className="grid content-start gap-5 px-5 pb-5 pt-1">
       <div className="min-w-0">
-        <div className="break-all font-mono text-ui text-muted" translate="no">
-          {row.id}
-        </div>
+        {row.id !== row.name && (
+          <div className="break-all font-mono text-ui text-muted" translate="no">
+            {row.id}
+          </div>
+        )}
         {role.length > 0 && <div className="mt-1 text-ui text-crimson-text">{role.join(', ').replace(/^./, (c) => c.toUpperCase())}</div>}
       </div>
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line">
@@ -53,19 +54,6 @@ export function Details({ row, rows, evals }: { row: Row; rows: Row[]; evals: Ev
           <dd className={clsx('mt-1 tabular-nums', row.price ? 'font-mono text-section' : 'text-ui')}>{row.kind === 'cloud' && row.provider && row.model ? <PriceEdit row={row} /> : priceLabel(row)}</dd>
         </div>
       </dl>
-      <div>
-        <h3 className="mb-1 text-ui font-medium text-muted">What it can do</h3>
-        <ul>
-          {row.caps.map((c) => (
-            <li key={c} className="flex items-center gap-2.5 border-b border-line/60 py-2.5">
-              <span className="shrink-0 rounded-md bg-elev-2 px-2 py-0.5 text-caption text-fg">{CAP_LABEL[c]}</span>
-              <span className="text-ui text-muted">{CAP_HINT[c]}</span>
-            </li>
-          ))}
-          {missing.length > 0 && <li className="py-2.5 text-ui text-dim">Not for: {missing.map((c) => CAP_LABEL[c].toLowerCase()).join(', ')}.</li>}
-        </ul>
-      </div>
-
       {offers.length > 1 && (
         <div>
           <h3 className="mb-1 text-ui font-medium text-muted">Available from</h3>
@@ -381,7 +369,6 @@ function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider
     if (!(await confirmAction(`Chats using ${provider.name} will need a new model.`, { title: `Remove ${provider.name}?`, confirmLabel: 'Remove', danger: true }))) return
     if (await attempt(() => api.providers.remove(provider.id).then(() => true))) {
       await loadProviders()
-      useModelsUi.getState().setSource({ kind: 'all' })
       onClose()
     }
   }

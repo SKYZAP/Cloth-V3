@@ -66,7 +66,7 @@ export interface CreateToolInput {
 }
 
 export const TOOL_CREATE_DESCRIPTION =
-  'Create a custom tool in Cloth. It is listed on the Tools page and becomes callable by Cloth chats and flows. Use it when the user asks for a new tool or capability. ' +
+  'Create a custom tool in Cloth. It is listed on the Extensions page and becomes callable by Cloth chats and flows. Use it when the user asks for a new tool or capability. ' +
   'name is snake_case; description tells a model when and how to use the tool; params are the arguments, referenced in templates as {{name}}. ' +
   'kind and config: "http" {url, method?, headers? (JSON object), body? (template; default the args as JSON)}; ' +
   '"javascript" {code: async function body with args, fetch, URL, console, JSON, Math, Date, Buffer in scope; return a value. workspace.write(path, data) / read / readBytes / list / exists work inside the run workspace folder; require("pptxgenjs") builds PowerPoint files and require("docx") Word files — write the result with workspace.write}; ' +
@@ -98,7 +98,7 @@ export function createTool(custom: CustomToolService, p: CreateToolInput, origin
   const existing = custom.findByName(input.name)
   let tool: CustomTool
   if (existing) {
-    const off = existing.enabled ? '' : ' It is switched off: the user can turn it on on the Tools page.'
+    const off = existing.enabled ? '' : ' It is switched off: the user can turn it on on the Extensions page.'
     if (!p.replace) throw new Error(`A tool named "${input.name}" already exists.${off} Pick another name${existing.createdBy !== 'user' ? ', or set replace to update it' : ''}.`)
     if (existing.createdBy === 'user') throw new Error(`"${input.name}" was made by the user and cannot be replaced; pick another name`)
     if (origin === 'chat' && existing.waitingFrom) throw new Error(`"${input.name}" was made by ${existing.waitingFrom} and is waiting for the user to check it; pick another name.`)
@@ -110,7 +110,7 @@ export function createTool(custom: CustomToolService, p: CreateToolInput, origin
   const text =
     origin === 'mcp'
       ? `${verb} the ${kind} tool "${tool.name}". It is off until the user checks it in Cloth, under Extensions.`
-      : `${verb} the ${kind} tool "${tool.name}". It is enabled and listed on the Tools page; it can be called from the next message on.`
+      : `${verb} the ${kind} tool "${tool.name}". It is enabled and listed on the Extensions page; it can be called from the next message on.`
   return { tool, text }
 }
 

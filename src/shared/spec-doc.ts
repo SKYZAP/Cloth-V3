@@ -20,3 +20,16 @@ export function specOutline(text: string): SpecOutline {
     }
   return { title: title || null, leftOut }
 }
+
+export function decisionsOf<T extends { path: string; text: string }>(slug: string | null, records: T[], docs: (string | null | undefined)[]): T[] {
+  if (!slug) return []
+  const written = docs.filter(Boolean).join('\n')
+  const named = new RegExp(`docs/specs/${slug}(?![\\w-])|^\\W*spec\\W+${slug}(?![\\w-])`, 'im')
+  return records.filter((r) => {
+    const name = (r.path.split('/').pop() ?? '').replace(/\.md$/i, '')
+    if (/^readme$/i.test(name)) return false
+    if (named.test(r.text) || (name && written.includes(name))) return true
+    const n = /^0*(\d+)/.exec(name)?.[1]
+    return !!n && new RegExp(`\\b(?:ADR|decision(?: record)?)s?[\\s#-]*0*${n}\\b`, 'i').test(written)
+  })
+}

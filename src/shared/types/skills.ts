@@ -63,6 +63,7 @@ export interface Skill {
   files: string[]
   updatedAt: number
   source: SkillSource | null
+  builtIn?: boolean
 }
 
 export interface SkillGroup {

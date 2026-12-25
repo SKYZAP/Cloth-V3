@@ -204,7 +204,7 @@ export class ToolPacks {
         description: [
           'Load more tools for this chat; you can call them on your next step. Load a pack as soon as the task needs it, without asking:',
           ...packs.map((p) => `- ${p.id}: ${p.use} (${p.names.join(', ')})`),
-          ...(off.length ? [`Switched off by the user in Extensions → Tools: ${off.join(', ')}. Ask them to turn one on if the task needs it.`] : [])
+          ...(off.length ? [`Switched off by the user: ${off.join(', ')}. Ask them to turn one on if the task needs it.`] : [])
         ].join('\n'),
         parameters: Type.Object({ packs: Type.Array(Type.String(), { description: 'Pack names from the list' }) }),
         execute: async (_id, params) => {
@@ -216,7 +216,7 @@ export class ToolPacks {
               return [`Loaded ${pack.id}: ${pack.names.join(', ')}. Call them directly.`, guide(pack.id)].filter(Boolean).join('\n')
             }
             if (id === 'core' || this.open(scope, id)) return `${id} is already loaded.`
-            if (off.some((x) => x === id)) return `${id} is switched off. The user can turn it on in Extensions → Tools.`
+            if (off.some((x) => x === id)) return `${id} is switched off. The user can turn it on in Extensions.`
             return `There is no pack "${id}" here. Packs: ${packs.map((p) => p.id).join(', ')}.`
           })
           scope.onToolsChanged?.()

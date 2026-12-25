@@ -107,7 +107,7 @@ export function useAccessItems(): { items: AccessItem[]; collections: Collection
         id: t.name,
         label: t.name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()),
         desc: t.description,
-        meta: t.enabled ? 'Made by you' : 'Waiting for your OK on the Tools page',
+        meta: t.enabled ? 'Made by you' : 'Waiting for your OK in Extensions',
         warn: runsCode ? 'Runs on your computer' : undefined,
         icon: CUSTOM_ICON[t.kind],
         runsCode
@@ -116,7 +116,7 @@ export function useAccessItems(): { items: AccessItem[]; collections: Collection
     for (const c of configs) {
       const st = status.find((x) => x.id === c.id)
       const tools = st?.state === 'ready' ? st.tools.map((t) => t.name) : undefined
-      out.push({ kind: 'mcp', id: c.id, label: c.name, desc: `Tools from the ${c.name} server.`, meta: tools ? `${tools.length} tools` : c.enabled ? 'Starts when it runs' : 'Turned off on the MCP page', icon: Plug, serverTools: tools })
+      out.push({ kind: 'mcp', id: c.id, label: c.name, desc: `Tools from the ${c.name} server.`, meta: tools ? `${tools.length} tools` : c.enabled ? 'Starts when it runs' : 'Turned off in Extensions', icon: Plug, serverTools: tools })
     }
     for (const k of collections) out.push({ kind: 'knowledge', id: k.id, label: k.name, desc: k.description || 'A Knowledge collection.', meta: `${k.docCount} document${k.docCount === 1 ? '' : 's'}`, icon: BookOpen })
     for (const sk of skills) out.push({ kind: 'skills', id: sk.name, label: sk.name, desc: sk.description, meta: 'Skill', icon: Sparkles })
@@ -326,7 +326,7 @@ export function AccessPicker({ items, value, onChange, folder, commands, title =
             })}
             {!visible.length && (
               <p className="px-1 py-4 text-ui text-dim">
-                {query ? `Nothing matches “${q.trim()}”.` : 'Nothing of this kind yet.'} Make tools on the Tools page and add servers on the MCP page.
+                {query ? `Nothing matches “${q.trim()}”.` : 'Nothing of this kind yet.'} Make tools and add connections on the Extensions page.
               </p>
             )}
           </div>

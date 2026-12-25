@@ -6,7 +6,7 @@ import { getCurrentSystemMessage, isContextOverflow, isRecoverableLength, isRetr
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ChatOrigin, ChatWorktree, ContainerSettings, Permissions, SharedSkills, SkillMode, SpecWorkflow, StageGate } from '@shared/types'
 import { finishedAnyway, stageGates, workflowSaid, handoverText, indexSpec, logFindings, nextFeatureNote, nextStage, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
-import { appendFeatureLog, cleanupLogLine, cleanupWorkflow, commitWorkflowFinish, createWorkerTree } from './worktrees'
+import { appendFeatureLog, createWorkerTree, tidyWorkflow } from './worktrees'
 import { maskStaleObservations, stripToolResults } from './strip'
 import type { MemoryScopeRef } from '@shared/memory'
 import { contextIsGuess } from '@shared/types'
@@ -38,7 +38,7 @@ import { type JobStart, latestTodos, AgentRuntime } from './runtime'
 import { type SessionConfig, type SessionInput, resolvePermissions, withoutCaps, type SessionRow, DEFAULT_CONFIG, SETUP_KEYS, type SharedSetup, SHARED_KV, EFFORT_KV, modelKey, pickShared, agentScope, configOf } from './session-config'
 import { warned } from '@shared/failures'
 import { needLocalModel, titleModelFor } from './private-chat'
-import { failedReply, filesSinceWorkflowStart, lastReplyText } from './chat-replies'
+import { failedReply, lastReplyText } from './chat-replies'
 import { StrongerOffers } from './stronger'
 import { watchAgent } from './stuck'
 
@@ -94,7 +94,7 @@ export class ChatService {
     let worktree: ChatWorktree | null = null
     if (i.worktree) {
       if (!parent.workspace) throw new Error('This chat has no folder, so the job can’t have a worktree. Run it without worktree.')
-      const t = await createWorkerTree(parent.workspace, join(this.ctx.dataDir, 'worktrees'), { slug: 'job', label: i.job, id: newId('j'), commitDocs: false })
+      const t = await createWorkerTree(parent.workspace, join(this.ctx.dataDir, 'worktrees'), { slug: 'job', label: i.job, id: newId('j') })
       if (!t) throw new Error('The chat’s folder isn’t in a git repository on a branch, so the job can’t have a worktree. Run it without worktree.')
       worktree = { root: t.root, dir: t.dir, branch: t.branch, base: t.base, origin: parent.workspace }
       workspace = t.workspace
@@ -377,7 +377,7 @@ export class ChatService {
           sessionId,
           type: 'report',
           title: 'Spend guardrail paused autonomous run',
-          body: `This chat reached $${runCost.toFixed(2)} (limit $${g.runLimitUsd.toFixed(2)}). Auto-continue was paused.`
+          body: `This chat reached $${runCost.toFixed(2)} (limit $${g.runLimitUsd.toFixed(2)}). The run was paused.`
         } satisfies ChatEvent)
       }
     }
@@ -889,7 +889,9 @@ export class ChatService {
       autoTiers: session.autoTiers,
       todos: () => latestTodos(this.active.get(id)?.state.messages ?? this.rawMessages(id)),
       depth: 0,
-      permissions: () => this.get(id).permissions,
+      permissions: () => this.permissionsOf(id),
+      unattended: () => this.unattended(id),
+      wrappingUp: () => this.wrapping.has(id),
       workflow: () => this.get(id).workflow ?? null,
       setWorkflowSlug: (slug: string) => {
         const w = this.get(id).workflow
@@ -909,7 +911,7 @@ export class ChatService {
         this.update(id, { openspec: { ...r, ...patch } })
         this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
       },
-      autoApprove: () => permissionCaps(this.get(id).permissions).autoApprove,
+      autoApprove: () => permissionCaps(this.permissionsOf(id)).autoApprove,
       onAlways: () => {
         if (this.get(id).permissions === 'manual') this.update(id, { permissions: 'auto' })
       }
@@ -929,6 +931,15 @@ export class ChatService {
     return session
   }
 
+  private unattended(id: string): boolean {
+    const w = this.get(id).workflow
+    return !!w?.autonomous && (w.stage !== 'done' || this.wrapping.has(id))
+  }
+
+  private permissionsOf(id: string): Permissions {
+    return this.unattended(id) ? 'auto' : this.get(id).permissions
+  }
+
   async startWorkflow(id: string, idea?: string, squadId?: string | null): Promise<ChatSession> {
     if (this.busy(id)) throw new Error('This chat is already running')
     const cur = this.get(id)
@@ -936,7 +947,7 @@ export class ChatService {
     const prev = cur.workflow
     if (prev?.stage === 'done') this.handOver(id, nextFeatureNote(prev.slug, this.saidSinceDone(id)))
     const squad = squadId ?? prev?.squadId ?? null
-    const workflow: SpecWorkflow = { kind: 'spec-ship', stage: 'grill', slug: null, ...(prev?.autoContinue === false ? { autoContinue: false } : {}), ...(squad ? { squadId: squad } : {}) }
+    const workflow: SpecWorkflow = { kind: 'spec-ship', stage: 'grill', slug: null, ...(this.settings.get().buildAutonomous ? { autonomous: true } : {}), ...(squad ? { squadId: squad } : {}) }
     const model = squad && this.agents ? squadModel(this.ctx.kv, this.agents, squad, 'grill') : null
     const session = this.update(id, { workflow, ...(cur.permissions === 'plan' ? { permissions: cur.access ?? 'manual' } : {}), ...(model ? { model } : {}) })
     const text = idea?.trim()
@@ -963,12 +974,12 @@ export class ChatService {
       await logFindings(workspace, w.slug, findings).catch((err) => this.ctx.log('chat', 'findings log failed', errorMessage(err)))
     }
     const anyway = gates.find((g) => g.stage === w.stage)?.problems ?? []
-    if (anyway.length && workspace) await appendFeatureLog(workspace, w.slug, finishedAnyway(w.stage, anyway)).catch(warned('writing the feature log'))
+    if (anyway.length && workspace) await appendFeatureLog(workspace, w.slug, finishedAnyway(w.stage, anyway, w.autonomous)).catch(warned('writing the feature log'))
     const model = w.squadId && this.agents ? squadModel(this.ctx.kv, this.agents, w.squadId, stage) : null
     const { refusals: _, ...kept } = w
     const session = this.update(id, { workflow: { ...kept, stage, ...(base ? { base } : {}) }, ...(model ? { model } : {}) })
     if (stage === 'done') this.wrapping.add(id)
-    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug) }, { type: 'text', text: stageText(stage) }], timestamp: Date.now() }, '')
+    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug, w.autonomous) }, { type: 'text', text: stageText(stage, w.autonomous) }], timestamp: Date.now() }, '')
     return session
   }
 
@@ -990,10 +1001,10 @@ export class ChatService {
       .filter(Boolean)
   }
 
-  setWorkflowAutoContinue(id: string, on: boolean): ChatSession {
-    const w = this.get(id).workflow
-    if (!w) throw new Error('This chat is not running a Build')
-    const next = this.update(id, { workflow: { ...w, autoContinue: on } })
+  setWorkflowAutonomous(id: string, on: boolean): ChatSession {
+    const { autonomous: _, ...w } = this.get(id).workflow ?? {}
+    if (!('kind' in w)) throw new Error('This chat is not running a Build')
+    const next = this.update(id, { workflow: { ...w, ...(on ? { autonomous: true } : {}) } })
     this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent)
     return next
   }
@@ -1106,7 +1117,7 @@ export class ChatService {
       if (text === (getCurrentSystemMessage(agent.state.messages)?.sections?.[section] ?? null)) return
       agent.state.messages = [...agent.state.messages, { role: 'system', content: '', sections: { [section]: text }, timestamp: Date.now() } satisfies SystemMessage]
     }
-    tell(PERMISSIONS_SECTION, permissionSection(session.permissions, { workspace: session.workspace, container: session.container }))
+    tell(PERMISSIONS_SECTION, permissionSection(this.permissionsOf(id), { workspace: session.workspace, container: session.container }))
     const squad = session.workflow?.squadId && this.agents ? squadPrompt(this.ctx.kv, this.agents, session.workflow.squadId, session.workflow.stage) : null
     tell(WORKFLOW_SECTION, [workflowSection(session.workflow), squad].filter(Boolean).join('\n\n') || null)
     tell(OPENSPEC_SECTION, openspecSection(session.openspec, session.workspace))
@@ -1352,27 +1363,16 @@ export class ChatService {
       this.finished.delete(id)
       const flow = this.get(id).workflow
       const spendPaused = this.checkSpendGuardrails(id)
-      if (spendPaused && flow?.autoContinue !== false) {
-        this.setWorkflowAutoContinue(id, false)
-      }
+      if (spendPaused && flow?.autonomous) this.setWorkflowAutonomous(id, false)
       const onward = !spendPaused && autoAdvances(finished, flow)
-      if (!error && finished && onward && flow?.stage === finished.stage && flow.autoContinue !== false) {
+      if (!error && finished && onward && flow?.stage === finished.stage) {
         await this.advanceWorkflow(id)
           .then(() => this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent))
           .catch((err) => this.ctx.log('chat', 'auto-continue failed', errorMessage(err)))
       }
       const wrapped = flow?.stage === 'done' && this.wrapping.delete(id)
       if (wrapped && this.get(id).workspace) {
-        const cleanup = await cleanupWorkflow(this.get(id).workspace!, flow.slug).catch((err) => {
-          this.ctx.log('chat', 'workflow clean-up failed', errorMessage(err))
-          return null
-        })
-        const note = cleanup && cleanupLogLine(cleanup)
-        if (note) await appendFeatureLog(this.get(id).workspace!, flow.slug, note).catch(warned('writing the feature log'))
-        if (cleanup?.left.length) this.ctx.log('chat', `workflow clean-up: ${cleanup.left.length} folder(s) still in use, retried later`, cleanup.left.join(', '))
-        await commitWorkflowFinish(this.get(id).workspace!, flow.slug, filesSinceWorkflowStart(this.messages(id)))
-          .then((hash) => hash && this.ctx.emit('chat', { sessionId: id, type: 'setup' } satisfies ChatEvent))
-          .catch((err) => this.ctx.log('chat', 'final workflow commit failed', errorMessage(err)))
+        await tidyWorkflow(this.get(id).workspace!, flow.slug, (what, detail) => this.ctx.log('chat', what, detail))
       }
       const report = workflowReport({ error, finished, onward, wrapped: !!wrapped, slug: flow?.slug ?? null, reply: lastReplyText(this.rawMessages(id)) })
       if (report) this.ctx.emit('chat', { sessionId: id, type: 'report', ...report } satisfies ChatEvent)

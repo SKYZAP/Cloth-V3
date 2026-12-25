@@ -8,7 +8,7 @@ interface SetupNav {
   pending: { section: SetupSection; seq: number } | null
   run: { id: string; seq: number } | null
   file: { path: string; seq: number } | null
-  plan: { file: string; seq: number } | null
+  plan: { file: string | null; seq: number } | null
 }
 
 export const useSetupNav = create<SetupNav>(() => ({ seq: 0, tab: 'setup', pending: null, run: null, file: null, plan: null }))
@@ -32,12 +32,17 @@ export function takeAgentRun(seq: number): void {
 }
 
 export function openSpecDocs(): void {
-  useSetupNav.setState({ seq: useSetupNav.getState().seq + 1, tab: 'spec' })
+  const seq = useSetupNav.getState().seq + 1
+  useSetupNav.setState({ seq, tab: 'spec', plan: { file: null, seq } })
 }
 
 export function openPlan(file: string): void {
   const seq = useSetupNav.getState().seq + 1
   useSetupNav.setState({ seq, tab: 'spec', plan: { file, seq } })
+}
+
+export function takePlan(seq: number): void {
+  if (useSetupNav.getState().plan?.seq === seq) useSetupNav.setState({ plan: null })
 }
 
 export function openWorkspaceFile(path: string): void {

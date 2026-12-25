@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { describeBuiltins } from '../src/main/agent/tools'
 import { TOOLS as SHARED } from '../src/main/mcp/server'
-import { makeServices } from './helpers'
 
 describe('where tools work', () => {
   it('marks every built-in, and "apps" matches what Cloth’s MCP server shares', () => {
@@ -14,17 +13,5 @@ describe('where tools work', () => {
     const by = Object.fromEntries(describeBuiltins().map((t) => [t.name, t.where]))
     for (const n of ['todo_write', 'ask_user', 'task']) expect(by[n]).toMatchObject({ subagents: false, flows: false })
     expect(by.lsp.flows).toBe(false)
-  })
-
-  it('counts calls per tool with a daily series', () => {
-    const { services } = makeServices()
-    services.providers.usage.tool('read', 'builtin', 12, true)
-    services.providers.usage.tool('read', 'builtin', 8, false)
-    services.providers.usage.tool('grep', 'builtin', 5, true)
-    const u = services.dashboard.toolUsage()
-    expect(u.read).toMatchObject({ calls: 2, errors: 1 })
-    expect(u.read.daily).toHaveLength(14)
-    expect(u.read.daily[13]).toBe(2)
-    expect(u.grep.calls).toBe(1)
   })
 })

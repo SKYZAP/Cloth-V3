@@ -5,7 +5,6 @@ import type { BoardTicket, Detail, TicketDetails, TicketDetailsEdit } from '@sha
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
 import { Button, IconButton, Spinner, Textarea, confirmAction } from '@/components/ui'
-import { ConfidenceMark } from './HoloCard'
 
 type ListKey = 'acceptance' | 'specs' | 'files'
 
@@ -45,7 +44,7 @@ export function TicketDetailsBox({ ticket: t, editable }: { ticket: BoardTicket;
     setEditing(null)
   }
   const rows: { key: ListKey; label: string; empty: string; mono?: boolean }[] = [
-    { key: 'acceptance', label: 'Acceptance criteria', empty: 'None yet: the requirements agent writes them.' },
+    { key: 'acceptance', label: 'Acceptance criteria', empty: 'None yet: the spec adds them.' },
     { key: 'specs', label: 'Earlier specs', empty: 'No earlier spec on the same subject.', mono: true },
     { key: 'files', label: 'Likely files', empty: 'No file names match the ticket.', mono: true }
   ]
@@ -133,19 +132,7 @@ export function LinkedPrBox({ ticket: t }: { ticket: BoardTicket }) {
         <span>· {pr.checks === 'fail' ? `Checks failed${pr.failing?.length ? `: ${pr.failing.slice(0, 3).join(', ')}` : ''}` : pr.checks === 'pending' ? 'Checks running' : pr.checks === 'pass' ? 'Checks pass' : 'No checks'}</span>
         <span>· {pr.review === 'approved' ? 'Approved' : pr.review === 'changes' ? 'Changes requested' : pr.review === 'pending' ? 'Review requested' : 'No review yet'}</span>
       </div>
-      <p className="text-caption text-dim">Linked because its title or branch names {t.key}. Hand the ticket to agents to have them build their own PR instead.</p>
-    </div>
-  )
-}
-
-export function ConfidenceRow({ ticket: t, onOpen }: { ticket: BoardTicket; onOpen?(): void }) {
-  const c = t.pipeline?.pr?.confidence
-  if (!c) return null
-  return (
-    <div className="flex items-center gap-2 rounded-[10px] border border-line bg-card px-3 py-2.5 text-caption text-muted">
-      <ConfidenceMark c={c} />
-      <span className="flex-1">Merge confidence {c.score}/100, {c.verdict}.</span>
-      {onOpen && c.signals && <Button size="sm" variant="ghost" onClick={onOpen}>See what cost points</Button>}
+      <p className="text-caption text-dim">Linked because its title or branch names {t.key}. Start the ticket to have an agent build its own instead.</p>
     </div>
   )
 }
