@@ -114,7 +114,7 @@ export function NetworkNotice({ check, fixed, onChecked, onLater }: { check: Net
       <div className="flex gap-2.5 rounded-lg border border-ok/35 bg-ok/[0.07] px-3 py-2.5 text-ui text-muted">
         <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-ok" />
         <span>
-          <b className="font-semibold text-fg">Cloth trusts your network now.</b> {check.issuer ? `Connections re-signed by ${check.issuer} work. ` : ''}Change it any time in Settings → Network.
+          <b className="font-semibold text-fg">Cloth trusts your network now.</b> {check.issuer ? `Connections re-signed by ${check.issuer} work. ` : ''}Change it any time in Settings › Web and network.
         </span>
       </div>
     )

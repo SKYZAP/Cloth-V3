@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import type { MissedRun } from '@shared/types'
 import { api } from '@/lib/api'
 import { isMobile } from '@/lib/platform'
+import { openSettings } from '@/lib/settings-place'
 import { attempt, useApp } from '@/lib/store'
 import { Button } from '@/components/ui'
 import { HERE } from '../models/words'
@@ -15,7 +16,6 @@ const place = window.cloth.platform === 'darwin' ? 'menu bar' : 'system tray'
 
 export function RunningCard() {
   const settings = useApp((s) => s.settings)
-  const setPage = useApp((s) => s.setPage)
   if (!settings || isMobile) return null
   const on = settings.keepRunning
   const Icon = on ? Moon : Power
@@ -31,7 +31,7 @@ export function RunningCard() {
           Keep running
         </Button>
       )}
-      <Button className={FOCUS} aria-label="Change how Cloth runs" onClick={() => setPage('settings')}>
+      <Button className={FOCUS} aria-label="Change how Cloth runs" onClick={() => openSettings('keepRunning')}>
         {on ? 'Change' : 'Settings'}
       </Button>
     </div>

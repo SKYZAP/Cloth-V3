@@ -39,7 +39,7 @@ running model available to chats as a free, local provider. In the UI, local mod
 - Models downloaded by Cloth go in `<data>/models`.
 - Engines go in `<data>/runtimes`.
 
-Settings › Reset can keep both, because they're gigabytes (`MODEL_DIRS`).
+Settings › Reset Cloth can keep both, because they're gigabytes (`MODEL_DIRS`).
 
 ## Running a runner
 

@@ -13,7 +13,7 @@ The page id is still `dashboard`.
 
 ## How to get to it (user POV)
 
-- Sidebar › Settings › Usage (phones: More › Settings › Usage).
+- Settings › Models and spending › Open Usage (phones: More › Settings first).
 
 ## Driving it with journeys.mjs
 

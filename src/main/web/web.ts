@@ -72,7 +72,7 @@ export class WebService {
     const s = this.settings.get()
     const u = new URL(url)
     if (!/^https?:$/.test(u.protocol)) throw new Error('Only http(s) URLs can be fetched')
-    if (!s.webAllowPrivate && isPrivateHost(u.hostname)) throw new Error('Fetching localhost / private network addresses is disabled (Settings → Web search)')
+    if (!s.webAllowPrivate && isPrivateHost(u.hostname)) throw new Error('Fetching localhost / private network addresses is disabled (Settings › Web and network)')
     if (s.webEngine === 'obscura' && this.obscura.path()) {
       const md = await this.sending(url, 'A page address', 'Reading a web page', url.length, () => this.obscura.fetchPage(url, { signal, allowPrivate: s.webAllowPrivate }), signal)
       const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() ?? u.hostname

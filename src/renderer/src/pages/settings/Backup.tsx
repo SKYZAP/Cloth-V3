@@ -1,79 +1,93 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { ClockCounterClockwise, FileArrowUp, LockSimple } from '@phosphor-icons/react'
 import { plural } from '@shared/text'
-import type { BackupPreview, BackupStatus } from '@shared/types'
+import type { BackupPreview } from '@shared/types'
 import { warned } from '@shared/failures'
 import { api, useAsync } from '@/lib/api'
 import { bytes } from '@/lib/format'
+import { useSyncEffect } from '@/lib/hooks'
+import { closeSettingsView, openSettingsView, useSettingsPlace } from '@/lib/settings-place'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Field, Input, Modal, Spinner, confirmAction } from '@/components/ui'
-import { Group, Row } from './parts'
+import { Button, Field, Input, Spinner, confirmAction } from '@/components/ui'
+import { Problem, Row } from './parts'
 import { whenText } from './when'
 
 const MIN_PASSWORD = 8
 
 const leftOutText = (files: string[]) => `${plural(files.length, 'file')} left out, because the name doesn’t work on every computer: ${files.slice(0, 3).map((f) => f.split('/').pop()).join(', ')}${files.length > 3 ? ' and more' : ''}`
 
-export function BackupSection() {
+export function BackupRow() {
   const { data: status, setData, error, reload } = useAsync(() => api.backup.status(), [])
   const [busy, setBusy] = useState(false)
-  const [restoring, setRestoring] = useState(false)
-  const [moving, setMoving] = useState(false)
-
   const backUp = async () => {
     setBusy(true)
-    const next = await attempt(() => api.backup.backUp(), 'Backed up')
+    const next = await attempt(() => api.backup.backUp())
     setBusy(false)
     if (next) setData(next)
   }
-
-  const undo = async () => {
-    if (!status?.previous) return
-    if (!(await confirmAction(`Cloth goes back to how it was before the restore on ${whenText(status.previous.at)}, then restarts. Anything done since is replaced.`, { title: 'Go back to before the restore?', confirmLabel: 'Go back and restart' }))) return
-    await attempt(() => api.backup.undo())
-  }
-
+  const left = status?.last?.leftOut ?? []
   return (
-    <>
-      {status?.failure && (
-        <div role="alert" className="mb-3 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
-          The last restore didn’t finish, so nothing was changed. {status.failure}
-        </div>
-      )}
+    <Row
+      id="backup"
+      hint={status && (status.last ? `Last backup ${whenText(status.last.at)}, in ${status.folder}` : 'Never backed up')}
+      below={
+        <>
+          {status?.failure && <Problem>The last restore didn’t finish, so nothing was changed. {status.failure}</Problem>}
+          {error && <Problem>{error}</Problem>}
+          {left.length > 0 && <p className="text-caption text-warn">{leftOutText(left)}</p>}
+        </>
+      }
+    >
       {error && (
-        <div role="alert" className="mb-3 flex items-center gap-3 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
-          <span className="min-w-0 flex-1">{error}</span>
-          <Button size="sm" onClick={() => void reload()}>
-            Try again
-          </Button>
-        </div>
+        <Button size="sm" onClick={() => void reload()}>
+          Try again
+        </Button>
       )}
-      {!!status?.last?.leftOut?.length && <p className="mb-3 rounded-lg border border-line bg-panel px-3 py-2 text-caption text-muted">Last backup: {leftOutText(status.last.leftOut)}. Rename and back up again to include them.</p>}
-      <Group note={status ? `Backups are saved in ${status.folder}. Downloaded models and your project folders aren’t included.` : undefined}>
-        <Row label="Back up Cloth" hint={`Chats, agents, skills, memories and automations. ${status?.last ? `Last backup ${whenText(status.last.at)}, ${bytes(status.last.bytes)}` : 'No backup yet'}`}>
-          <div className="flex gap-2">
-            <Button onClick={() => setRestoring(true)}>Restore</Button>
-            <Button loading={busy} onClick={() => void backUp()}>
-              Back up now
-            </Button>
-          </div>
-        </Row>
-        <Row label="Move to a new computer" hint="One file, locked with a password. API keys are left out">
-          <Button onClick={() => setMoving(true)}>Create file</Button>
-        </Row>
-        {status?.previous && (
-          <Row label="Go back to before the restore" hint={`Cloth kept a copy from ${whenText(status.previous.at)}`}>
-            <Button onClick={() => void undo()}>Go back</Button>
-          </Row>
-        )}
-      </Group>
-      {restoring && <RestoreDialog last={status?.last ?? null} onClose={() => setRestoring(false)} />}
-      {moving && <MoveDialog onClose={() => setMoving(false)} />}
-    </>
+      <Button size="sm" loading={busy} onClick={() => void backUp()}>
+        Back up now
+      </Button>
+    </Row>
   )
 }
 
-function MoveDialog({ onClose }: { onClose(): void }) {
+export function RestoreRow() {
+  return (
+    <Row id="restore">
+      <Button size="sm" onClick={() => openSettingsView('restore')}>
+        Restore
+      </Button>
+    </Row>
+  )
+}
+
+export function UndoRestoreRow() {
+  const { data: status } = useAsync(() => api.backup.status(), [])
+  const previous = status?.previous
+  if (!previous) return null
+  const undo = async () => {
+    if (!(await confirmAction(`Cloth goes back to how it was before the restore on ${whenText(previous.at)}, then restarts. Anything done since is replaced.`, { title: 'Go back to before the restore?', confirmLabel: 'Go back and restart' }))) return
+    await attempt(() => api.backup.undo())
+  }
+  return (
+    <Row id="undoRestore" hint={`Cloth kept a copy from ${whenText(previous.at)}`}>
+      <Button size="sm" onClick={() => void undo()}>
+        Go back
+      </Button>
+    </Row>
+  )
+}
+
+export function MoveRow() {
+  return (
+    <Row id="move">
+      <Button size="sm" onClick={() => openSettingsView('move')}>
+        Make a file
+      </Button>
+    </Row>
+  )
+}
+
+export function MoveView() {
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
   const [tried, setTried] = useState(false)
@@ -89,27 +103,12 @@ function MoveDialog({ onClose }: { onClose(): void }) {
     setBusy(false)
     if (!made) return
     useApp.getState().toast(made.leftOut.length ? `Saved ${made.path}. ${leftOutText(made.leftOut)}` : `Saved ${made.path}`, 'ok')
-    onClose()
+    closeSettingsView()
   }
 
   return (
-    <Modal
-      open
-      onClose={() => !busy && onClose()}
-      title="Move to a new computer"
-      footer={
-        <>
-          <Button disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={busy} onClick={() => void create()}>
-            Create file
-          </Button>
-        </>
-      }
-    >
       <form
-        className="grid gap-4"
+        className="grid max-w-md gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           void create()
@@ -125,13 +124,23 @@ function MoveDialog({ onClose }: { onClose(): void }) {
           <Input type="password" autoComplete="new-password" aria-label="Password again" value={again} onChange={(e) => setAgain(e.target.value)} />
         </Field>
         <p className="text-caption text-dim">API keys and sign-in tokens are left out. You add them again on the new computer. Anything you pasted into a chat goes with it.</p>
-        <button type="submit" hidden />
+        <div className="flex gap-2">
+          <Button disabled={busy} onClick={closeSettingsView}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" loading={busy}>
+            Create file
+          </Button>
+        </div>
       </form>
-    </Modal>
   )
 }
 
-function RestoreDialog({ last, onClose }: { last: BackupStatus['last']; onClose(): void }) {
+const restoreOpen = () => useApp.getState().settingsOpen && useSettingsPlace.getState().view === 'restore'
+
+export function RestoreView() {
+  const { data: status } = useAsync(() => api.backup.status(), [])
+  const last = status?.last
   const [file, setFile] = useState<{ path: string; locked: boolean } | null>(null)
   const [password, setPassword] = useState('')
   const [checked, setChecked] = useState<{ id: string; preview: BackupPreview } | null>(null)
@@ -158,38 +167,18 @@ function RestoreDialog({ last, onClose }: { last: BackupStatus['last']; onClose(
       setPassword('')
       if (!picked.locked) setChecked(await api.backup.check(picked.path))
     })
-  const close = () => {
-    if (busy) return
-    if (checked) void api.backup.cancel(checked.id).catch(warned('closing the backup'))
-    onClose()
-  }
+  const opened = useRef<string | null>(null)
+  opened.current = checked?.id ?? null
+  useSyncEffect(
+    () => () => {
+      if (opened.current && !restoreOpen()) void api.backup.cancel(opened.current).catch(warned('closing the backup'))
+    },
+    []
+  )
   const p = checked?.preview
 
   return (
-    <Modal
-      open
-      onClose={close}
-      title="Restore Cloth"
-      footer={
-        <>
-          <Button disabled={busy} onClick={close}>
-            Cancel
-          </Button>
-          {p ? (
-            <Button variant="primary" loading={busy} onClick={() => void run(() => api.backup.restore(checked.id))}>
-              Restore and restart
-            </Button>
-          ) : (
-            file?.locked && (
-              <Button variant="primary" loading={busy} disabled={!password} onClick={() => void check(file.path, password)}>
-                Check file
-              </Button>
-            )
-          )}
-        </>
-      }
-    >
-      <div className="grid gap-4">
+      <div className="grid max-w-md gap-4">
         {problem && (
           <div role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
             {problem} Nothing was changed.
@@ -235,8 +224,23 @@ function RestoreDialog({ last, onClose }: { last: BackupStatus['last']; onClose(
             )}
           </div>
         )}
+        <div className="flex gap-2">
+          <Button disabled={busy} onClick={closeSettingsView}>
+            Cancel
+          </Button>
+          {p ? (
+            <Button variant="primary" loading={busy} onClick={() => void run(() => api.backup.restore(checked.id))}>
+              Restore and restart
+            </Button>
+          ) : (
+            file?.locked && (
+              <Button variant="primary" loading={busy} disabled={!password} onClick={() => void check(file.path, password)}>
+                Check file
+              </Button>
+            )
+          )}
+        </div>
       </div>
-    </Modal>
   )
 }
 

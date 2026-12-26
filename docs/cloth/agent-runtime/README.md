@@ -205,7 +205,7 @@ Build mode worker trees link the chat's.
    - **Type check:** for up to 5 changed files in a language with a server, error diagnostics with a 12 s
      timeout. Skipped while jdtls is importing.
    - **Coding-rule violations** (ast-grep rules, `rules.ts`).
-   - **Formatter and linter output**, when Settings › Code checks is set to "Cloth runs them".
+   - **Formatter and linter output**, when Settings › Code is set to "Cloth runs them".
 
 `runAsCall` and `withCallState` keep a per-call `AsyncLocalStorage` with the tool call id, abort signal,
 checkpoint id, `changes` and `notes`. That's how deep helpers attach diffs and notes to the right trace.

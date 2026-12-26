@@ -365,7 +365,7 @@ export const TOOLKIT3D_SPECS: ToolkitBuiltinSpec[] = [
       seed: Type.Optional(Type.Number({ description: 'Generation seed (default 42).' }))
     }),
     description: () =>
-      'Generate an organic or detailed .glb 3D model from a reference image using a configured local endpoint (Settings → Models → 3D & audio toolkit) or free Hugging Face Spaces (TRELLIS.2 / Hunyuan3D-2.1). Falls back with guidance if offline or rate-limited.',
+      'Generate an organic or detailed .glb 3D model from a reference image using a configured local endpoint (Settings › Models and spending) or free Hugging Face Spaces (TRELLIS.2 / Hunyuan3D-2.1). Falls back with guidance if offline or rate-limited.',
     when: () => true,
     async run(p, ctx, signal) {
       const res = await gen3dFromImage(
@@ -396,7 +396,7 @@ export const TOOLKIT3D_SPECS: ToolkitBuiltinSpec[] = [
       backend: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('local'), Type.Literal('mmaudio'), Type.Literal('acestep')], { description: 'auto (default), local, mmaudio, or acestep.' }))
     }),
     description: () =>
-      'Generate AI sound effects, video-synced foley, or instrumental music using a configured local endpoint (Settings → Models → 3D & audio toolkit) or free Hugging Face Spaces (MMAudio / ACE-Step). Falls back with guidance to audio_synth if offline or rate-limited.',
+      'Generate AI sound effects, video-synced foley, or instrumental music using a configured local endpoint (Settings › Models and spending) or free Hugging Face Spaces (MMAudio / ACE-Step). Falls back with guidance to audio_synth if offline or rate-limited.',
     when: () => true,
     async run(p, ctx, signal) {
       const res = await genAudioAi(

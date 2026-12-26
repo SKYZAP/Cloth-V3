@@ -746,3 +746,15 @@ html.mobile .prose-cloth pre {
 .model-preview {
   background: repeating-linear-gradient(135deg, var(--color-info) 0 3px, transparent 3px 7px);
 }
+
+.setting-found {
+  animation: setting-found 1.8s ease-out;
+}
+@keyframes setting-found {
+  from {
+    background: var(--color-crimson-soft);
+  }
+  to {
+    background: transparent;
+  }
+}

@@ -16,7 +16,7 @@ The Cloth Android app drives the desktop over the home network or Tailscale.
 | `src/main/remote/cipher.ts` | `nodeSessionCipher`: the desktop side of the session key |
 | `src/renderer/src/mobile/*` | Phone entry: `install.ts` (installs the bridge first), `bridge.ts` (`window.cloth` over `RemoteClient`, pairing storage, desktop-only replacements), `compat.ts` (gaps between versions), `Connect.tsx` (scan or paste a pairing code), `Hosts.tsx`, `Shell.tsx` (phone layout), `Inbox.tsx`, `Changes.tsx`, `Models.tsx`, `MoreSheet.tsx`, `native.ts` (Capacitor plugins) |
 | `capacitor.config.ts`, `vite.mobile.config.ts`, `mobile/`, `scripts/mobile-apk.mjs` | Android project and build (`npm run mobile:apk`) |
-| `src/renderer/src/pages/PhoneSettings.tsx` | Settings › Phone: enable, port, pair (QR), devices, keep-awake |
+| `src/renderer/src/pages/settings/Phone.tsx` | Settings › Phone: enable, port, pair (QR), devices, keep-awake |
 
 ## Settings
 

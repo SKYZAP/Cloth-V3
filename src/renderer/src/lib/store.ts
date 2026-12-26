@@ -27,6 +27,9 @@ export interface DesignFocus {
 interface AppState {
   page: Page
   setPage(p: Page): void
+  settingsOpen: boolean
+  closeSettings(): void
+  settingsSavedAt: number
   designFocus: DesignFocus | null
   openDesign(focus?: DesignFocus | null): void
   providers: Provider[]
@@ -68,12 +71,18 @@ let toastSeq = 0
 
 const lastPage = localStorage.getItem('cloth.page')
 const savedPage = lastPage === 'tools' ? 'mcp' : lastPage
+const inWindow = (page: Page) => page === 'settings' && !window.cloth.remote
 
 export const useApp = create<AppState>((set, get) => ({
-  page: isPage(savedPage) ? savedPage : 'chat',
+  page: isPage(savedPage) && !inWindow(savedPage) ? savedPage : 'chat',
+  settingsOpen: false,
+  closeSettings: () => set({ settingsOpen: false }),
+  settingsSavedAt: 0,
   setPage: (page) => {
-    remember('cloth.page', page)
     preloadPage(page)
+    if (inWindow(page)) return set({ settingsOpen: true })
+    remember('cloth.page', page)
+    set({ settingsOpen: false })
     startTransition(() => {
       set({ page })
     })
@@ -84,7 +93,7 @@ export const useApp = create<AppState>((set, get) => ({
     get().setPage('design')
   },
   onboarding: { open: false, step: null },
-  openOnboarding: (step = null) => set({ onboarding: { open: true, step } }),
+  openOnboarding: (step = null) => set({ settingsOpen: false, onboarding: { open: true, step } }),
   closeOnboarding: () => set({ onboarding: { open: false, step: null } }),
   chatToOpen: null,
   openChatById: (id) => {
@@ -105,9 +114,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
   paletteOpen: false,
   paletteSeed: '',
-  setPaletteOpen: (paletteOpen, seed = '') => set({ paletteOpen, paletteSeed: paletteOpen ? seed : '' }),
+  setPaletteOpen: (paletteOpen, seed = '') => set({ paletteOpen, paletteSeed: paletteOpen ? seed : '', ...(paletteOpen ? { settingsOpen: false } : {}) }),
   shortcutsOpen: false,
-  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  setShortcutsOpen: (shortcutsOpen) => set(shortcutsOpen ? { shortcutsOpen, settingsOpen: false } : { shortcutsOpen }),
   notificationsOpen: false,
   setNotificationsOpen: (notificationsOpen) => set(notificationsOpen ? { notificationsOpen, unread: 0 } : { notificationsOpen }),
   notifications: [],
@@ -130,7 +139,7 @@ export const useApp = create<AppState>((set, get) => ({
   loadProviders: async () => set({ providers: await api.providers.list() }),
   loadCollections: async () => set({ collections: await api.rag.collections() }),
   loadSettings: async () => set({ settings: await api.settings.get() }),
-  updateSettings: async (patch) => set({ settings: await api.settings.update(patch) }),
+  updateSettings: async (patch) => set({ settings: await api.settings.update(patch), settingsSavedAt: Date.now() }),
   toasts: [],
   toast: (text, kind = 'info', action) => {
     const id = ++toastSeq

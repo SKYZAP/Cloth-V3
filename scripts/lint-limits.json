@@ -33,7 +33,6 @@
     "src/renderer/src/pages/mcp/AddServers.tsx": 3,
     "src/renderer/src/pages/mcp/GuidedServerForm.tsx": 3,
     "src/renderer/src/pages/models/engineUpdates.tsx": 3,
-    "src/renderer/src/pages/PhoneSettings.tsx": 3,
     "src/renderer/src/pages/Knowledge.tsx": 2,
     "src/renderer/src/components/AgentFace.tsx": 2,
     "src/renderer/src/components/ChatBackdrop.tsx": 2,
@@ -67,14 +66,12 @@
     "src/renderer/src/pages/chat/Projects.tsx": 1,
     "src/renderer/src/pages/chat/SquadRoom.tsx": 1,
     "src/renderer/src/pages/chat/Worktree.tsx": 1,
-    "src/renderer/src/pages/DependencySettings.tsx": 1,
     "src/renderer/src/pages/design/ProjectsSync.tsx": 1,
     "src/renderer/src/pages/design/Sample.tsx": 1,
     "src/renderer/src/pages/Mcp.tsx": 1,
     "src/renderer/src/pages/Memories.tsx": 1,
     "src/renderer/src/pages/models/extras.tsx": 1,
-    "src/renderer/src/pages/models/inspector.tsx": 1,
-    "src/renderer/src/pages/WebSearchSettings.tsx": 1
+    "src/renderer/src/pages/models/inspector.tsx": 1
   },
   "size/max-lines": {
     "src/main/run/run.ts": 1540,

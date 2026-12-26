@@ -1,7 +1,7 @@
 # Usage
 
 Every model call, embedding, tool call, skill load and agent run is logged to one append-only table, attributed
-to what started it. Settings › Usage turns that log into totals, timelines and leaderboards. The same log gives chat
+to what started it. The Usage page turns that log into totals, timelines and leaderboards. The same log gives chat
 costs and skill and tool usage elsewhere in the app.
 
 ## Code map

@@ -90,7 +90,7 @@ describe('subagent access levels', () => {
     faux = null
     const t = traces.find((x) => x.id === 't')!
     expect(t.status).toBe('error')
-    expect(t.result).toMatch(/at most a Writer \(Settings → Subagents/)
+    expect(t.result).toMatch(/at most a Writer \(Settings › Helper agents/)
     expect(t.result).toContain('Ask for "writer" or less')
     const writer = await childToolsFor(env, { access: 'writer' })
     expect(writer.run).toMatchObject({ access: 'writer' })
@@ -192,7 +192,7 @@ describe('subagents', () => {
     expect(traces.find((t) => t.id === 't')?.subagent?.role).toBe('scout')
   })
 
-  it('follows Settings → Subagents: model, workers, instructions and the default for new chats', async () => {
+  it('follows Settings › Helper agents: model, workers, instructions and the default for new chats', async () => {
     const env = setup({ fileAccess: 'write' })
     const provider = env.services.providers.list()[0]
     env.services.settings.update({
@@ -219,7 +219,7 @@ describe('subagents', () => {
     expect(env.services.chat.create({}).subagents).toBe(false)
   })
 
-  it('runs a plain job with no saved agent: the chat model, Settings → Subagents instructions, never an old Worker row', async () => {
+  it('runs a plain job with no saved agent: the chat model, Settings › Helper agents instructions, never an old Worker row', async () => {
     const env = setup({ fileAccess: 'write' })
     const provider = env.services.providers.list()[0]
     env.services.ctx.db

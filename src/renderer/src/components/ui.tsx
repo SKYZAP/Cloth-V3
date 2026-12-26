@@ -220,7 +220,7 @@ export function Segmented<T extends string>({ value, onChange, items, label }: {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
-export function Modal({ open, onClose, title, children, footer, width = 520 }: { open: boolean; onClose(): void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number | string }) {
+export function Modal({ open, onClose, title, children, footer, width = 520, bare }: { bare?: boolean; open: boolean; onClose(): void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number | string }) {
   useBackHandler(open, onClose)
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -269,13 +269,15 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="flex max-h-[85vh] flex-col rounded-[10px] border border-line-strong bg-panel shadow-2xl shadow-black/60 outline-none mobile:max-h-[92vh] mobile:w-full mobile:rounded-b-none mobile:rounded-t-[22px] mobile:border-x-0 mobile:border-b-0 mobile:pb-[var(--safe-bottom)]"
+        className={clsx('flex max-h-[85vh] flex-col border border-line-strong bg-panel shadow-2xl shadow-black/60 outline-none', bare ? 'max-w-[calc(100vw-48px)] overflow-hidden rounded-2xl' : 'rounded-[10px]', 'mobile:max-h-[92vh] mobile:w-full mobile:rounded-b-none mobile:rounded-t-[22px] mobile:border-x-0 mobile:border-b-0 mobile:pb-[var(--safe-bottom)]')}
         style={isMobile ? undefined : { width }}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={bare ? undefined : titleId}
+        aria-label={bare && typeof title === 'string' ? title : undefined}
       >
+        {bare ? children : <>
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <div id={titleId} className="text-body font-semibold">{title}</div>
           <IconButton onClick={onClose} aria-label="Close">
@@ -284,6 +286,7 @@ export function Modal({ open, onClose, title, children, footer, width = 520 }: {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
+        </>}
       </div>
     </div>,
     document.body

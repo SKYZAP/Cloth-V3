@@ -142,7 +142,7 @@ function command(id: ServerId, root: string, dataDir: string): { cmd: string; ar
     const servers = join(dataDir, 'servers')
     const managedJdtls = id === 'java' ? installedJdtls(servers) : null
     const cmd = id === 'java' ? (managedJdtls ? 'java' : findOnPath(program)) : (installedProgram(servers, id) ?? findOnPath(program))
-    if (!cmd) throw new Error(`${program} isn't installed. Install it from Settings → Languages to get code intelligence for this language.`)
+    if (!cmd) throw new Error(`${program} isn't installed. Install it from Settings › Code to get code intelligence for this language.`)
     if (id === 'java') {
       const java = findJava()
       if (!java) throw new Error(`jdtls needs Java ${JAVA_MIN} or newer, and no Java was found (install a JDK ${JAVA_MIN}+ and put it on PATH or set JAVA_HOME)`)
@@ -358,7 +358,7 @@ export class LspManager {
     if (lang.server !== 'typescript' && lang.server !== 'python') {
       const picked = this.languages()
       const { language } = PATH_SERVERS[lang.server]
-      if (picked.length && !picked.includes(language)) throw new Error(`Code intelligence for ${extname(file)} files is off: add the language in Settings → Languages`)
+      if (picked.length && !picked.includes(language)) throw new Error(`Code intelligence for ${extname(file)} files is off: add the language in Settings › Code`)
     }
     const key = `${lang.server}|${process.platform === 'win32' ? root.toLowerCase() : root}`
     let s = this.servers.get(key)

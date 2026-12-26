@@ -135,7 +135,9 @@ async function go(page) {
   }
   if (phone && page === 'Dashboard') {
     await go('Settings')
-    expect(await tapLabel('Usage', 'main') || await tapLabel('Usage & Cost', 'main'), 'Settings has no Usage page')
+    await click('button', 'Models and spending', { exact: true, within: 'nav[aria-label=Settings]' })
+    await sleep(400)
+    expect(await tapLabel('Open Usage', 'main'), 'Settings has no Usage page')
     await sleep(900)
     return 'Settings › Usage'
   }
@@ -153,9 +155,9 @@ async function go(page) {
   }
   if (!phone) {
     // Desktop buttons whose name carries a shortcut or a count (Settings ⌘,  Agents 3), and pages one level down.
-    const route = inLibrary ? ['Library', inLibrary] : { Dashboard: ['Settings', 'Usage'] }[page] ?? [page]
+    const route = inLibrary ? ['Library', inLibrary] : { Dashboard: ['Settings', 'Models and spending', 'Open Usage'] }[page] ?? [page]
     for (const [i, name] of route.entries()) {
-      const hit = await tapLabel(name, i === 0 ? NAV : 'main, header') || (name === 'Usage' && await tapLabel('Usage & Cost', 'main, header'))
+      const hit = await tapLabel(name, i === 0 ? NAV : 'main, header, [role=dialog][aria-label=Settings]')
       if (!hit) throw new Error(`no way to reach ${page} in this layout (no ${name})`)
       await sleep(900)
     }
@@ -343,6 +345,7 @@ const FEATURES = {
         return `via ${how}`
       })
     }
+    await settle()
     if (await has('button', 'Quick jump')) {
       await check('quick-jump', 'Quick jump palette opens (Ctrl/Cmd+K), finds and opens Skills', async () => {
         await go('Chat')
@@ -2011,152 +2014,149 @@ const FEATURES = {
 
   async settings() {
     await go('Settings')
-    if (phone && (await has('textbox', 'Search settings'))) return phoneSettings()
-    const sections = ['Look', 'Running', 'Backup', 'Models', 'Spending limits', 'Subagents', 'Privacy', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Languages', 'Web search', 'Network', 'Phone', 'Swatches', 'MCP server', 'Dependencies', 'Data & about']
-    await check('sections', 'Every settings section opens', async () => {
+    const box = phone ? 'main' : '[role=dialog][aria-label=Settings]'
+    const text = () => c.text(box)
+    const get = (js) => c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.${js})`)
+    const open = async (tab) => {
+      await click('button', tab, { exact: true, within: 'nav[aria-label=Settings]' })
+      await c.waitFor(`[...document.querySelectorAll('h2')].some((h) => h.innerText.trim() === ${JSON.stringify(tab)})`, { what: tab })
+      await sleep(250)
+    }
+    const press = (name) => click('button', name, { exact: true, within: box })
+    const has2 = (id) => c.eval(`!!document.querySelector('[data-setting=${id}]')`)
+    if (!phone) {
+      await check('window', 'Settings opens in a window over the page; Esc closes it and ⌘, or Ctrl , opens it again', async () => {
+        expect(await c.eval(`!!document.querySelector(${JSON.stringify(box)})`), 'no Settings window')
+        await c.press('Escape')
+        await c.waitFor(`!document.querySelector(${JSON.stringify(box)})`, { what: 'the window to close' })
+        await go('Settings')
+        expect((await c.eval(`document.querySelectorAll('[aria-modal=true]').length`)) === 1, 'more than one window is open')
+      })
+    }
+    await check('sections', 'Every group opens, with its settings', async () => {
+      const want = { General: 'theme', Chats: 'aiTitles', 'Models and spending': 'defaultModel', 'Helper agents': 'helpersOn', Privacy: 'askBeforeSending', ...(phone ? {} : { Phone: 'remoteEnabled' }), Code: 'codeWhen', 'Web and network': 'webEngine', ...(phone ? {} : { 'Programs Cloth uses': 'containers' }), 'Backup and updates': 'configDir' }
       const bad = []
-      for (const sec of sections) if (!(await openSection(sec))) bad.push(sec)
-      expect(!bad.length, `missing sections: ${bad.join(', ')}`)
-      return `${sections.length} sections`
+      for (const [tab, row] of Object.entries(want)) {
+        await open(tab)
+        if (!(await until(() => has2(row), 3000))) bad.push(tab)
+        await shot(`tab-${row}`)
+        if (await has('button', 'Show ', { within: box })) {
+          const n = await c.eval(`document.querySelectorAll('[data-setting]').length`)
+          await click('button', 'Show ', { within: box })
+          await sleep(200)
+          if ((await c.eval(`document.querySelectorAll('[data-setting]').length`)) <= n) bad.push(`${tab}: Show more adds nothing`)
+          await shot(`tab-${row}-more`)
+        }
+        const wide = await c.eval(`(() => { const e = document.querySelector('[data-setting]')?.parentElement; return e ? e.scrollWidth - e.clientWidth : 0 })()`)
+        if (wide > 1) bad.push(`${tab} scrolls sideways by ${wide}px`)
+      }
+      expect(!bad.length, bad.join(', '))
+      return `${Object.keys(want).length} groups`
     })
-    await check('find', 'Find a setting filters to matches', async () => {
-      const full = (await main()).length
-      await fill('textbox', 'Find a setting', 'parallel')
-      await sleep(500)
-      const t = await main()
+    await check('pages', 'Bigger settings open inside Settings and Back returns, with no second window', async () => {
+      const bad = []
+      const inside = { 'Helper agents': [['Edit', 'Reasoning levels']], Privacy: [['See the list', 'What left this computer']], Code: [['Choose', 'Formatters and linters']], 'Web and network': [['Try it', 'Try a search']], ...(phone ? {} : { 'Backup and updates': [['Restore', 'Restore Cloth'], ['Make a file', 'Move to a new computer']] }) }
+      for (const [tab, pages] of Object.entries(inside)) {
+        await open(tab)
+        for (const [button, title] of pages) {
+          await press(button)
+          await sleep(400)
+          if (!(await c.eval(`[...document.querySelectorAll('h2')].some((h) => h.innerText.trim() === ${JSON.stringify(title)})`))) { bad.push(title); continue }
+          if (!phone && (await c.eval(`document.querySelectorAll('[aria-modal=true]').length`)) !== 1) bad.push(`${title} opened a second window`)
+          await shot(`page-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`)
+          await press('Back')
+          await sleep(250)
+        }
+      }
+      expect(!bad.length, bad.join(', '))
+    })
+    await check('find', 'Find a setting shows only the settings that match', async () => {
+      await fill('textbox', 'Find a setting', 'port')
+      await sleep(400)
+      const ids = await c.eval(`[...document.querySelectorAll('[data-setting]')].map((e) => e.dataset.setting)`)
       await shot('find')
+      await fill('textbox', 'Find a setting', 'zzzz')
+      await sleep(300)
+      expect(/No setting matches/.test(await text()), 'no message when nothing matches')
       await fill('textbox', 'Find a setting', '')
-      // "parallel" lives in Subagents (max parallel jobs): the page narrows to that section.
-      expect(/Subagents/.test(t) && t.length < full * 0.6, `page did not narrow (${t.length} of ${full} chars)`)
-      return `${full} → ${t.length} chars`
+      expect(ids.includes('mcpPort') && ids.length <= 3, `found ${ids.join(', ')}`)
+      return ids.join(', ')
     })
+    await check('mcp-server', 'The port for other apps is this instance\'s', async () => {
+      await fill('textbox', 'Find a setting', 'mcp port')
+      await sleep(300)
+      const ports = await c.eval(`[...document.querySelectorAll('[data-setting=mcpPort] input')].map((i) => i.value)`)
+      await fill('textbox', 'Find a setting', '')
+      expect(ports.includes('7911'), `port inputs: ${ports.join(', ')}`)
+    })
+    await check('toggle-persist', 'A change saves, says so, shows as changed, and its arrow puts it back', async () => {
+      await open('Chats')
+      const before = await get('aiTitles')
+      await click('switch', 'Name chats with AI', { within: box })
+      await c.waitFor(`/Saved/.test(document.querySelector('${box} header [role=status]').innerText)`, { what: 'Saved' })
+      const mid = await get('aiTitles')
+      await click('button', ' changed', { within: box })
+      await sleep(300)
+      const only = await c.eval(`[...document.querySelectorAll('[data-setting]')].map((e) => e.dataset.setting)`)
+      await shot('changed')
+      await press('Reset Name chats with AI')
+      await sleep(500)
+      const after = await get('aiTitles')
+      expect(before !== mid && before === after, `${before} → ${mid} → ${after}`)
+      expect(only.includes('aiTitles'), `the changed list shows ${only.join(', ')}`)
+      return `${before} → ${mid} → ${after}; changed: ${only.join(', ')}`
+    })
+    if (phone) return layoutCheck('settings')
     await check('theme', 'Light and Dark change the whole window at once', async () => {
-      expect(await openSection('Look'), 'no Look section')
+      await open('General')
       const now = () => c.eval(`[document.documentElement.dataset.theme, getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim()].join(' ')`)
-      const was = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.theme)`)
-      await click('button', 'Dark', { exact: true, within: 'main' })
+      const was = await get('theme')
+      await press('Dark')
       await sleep(400)
       const dark = await now()
-      await click('button', 'Light', { exact: true, within: 'main' })
+      await press('Light')
       await sleep(400)
       const light = await now()
       await shot('light')
-      await click('button', { system: /Mac/.test(await main()) ? 'Match Mac' : 'Match system', light: 'Light', dark: 'Dark' }[was], { exact: true, within: 'main' })
+      await press({ system: 'System', light: 'Light', dark: 'Dark' }[was])
       await sleep(400)
       expect(dark.startsWith('dark ') && light.startsWith('light ') && dark.slice(5) !== light.slice(6), `${dark} → ${light}`)
       return `${dark} → ${light}`
     })
-    await check('backup', 'Back up now writes a backup and shows when', async () => {
-      expect(await openSection('Backup'), 'no Backup section')
-      await click('button', 'Back up now', { exact: true, within: 'main' })
-      await c.waitFor(`/Last backup today/.test(document.querySelector('main').innerText)`, { what: 'the backup to finish' })
-      await click('button', 'Restore', { exact: true, within: 'main' })
-      await c.waitFor(`/Use the last backup/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the Restore dialog' })
-      await click('button', 'Use the last backup', { within: '[role=dialog]' })
-      await c.waitFor(`/Backup from today/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the backup to be checked' })
+    await check('backup', 'Back up now writes a backup and shows when; Restore reads it', async () => {
+      await open('Backup and updates')
+      await press('Back up now')
+      await c.waitFor(`/Last backup today/.test(document.querySelector('${box}').innerText)`, { what: 'the backup to finish' })
+      await press('Restore')
+      await click('button', 'Use the last backup', { within: box })
+      await c.waitFor(`/Backup from today/.test(document.querySelector('${box}').innerText)`, { what: 'the backup to be checked' })
       await shot('restore')
-      await click('button', 'Cancel', { exact: true, within: '[role=dialog]' })
+      await press('Cancel')
       await sleep(300)
     })
-    await check('privacy', 'Privacy lists what was sent and when Cloth asks', async () => {
-      expect(await openSection('Privacy'), 'no Privacy section')
-      const t = await main()
-      await shot('privacy')
-      expect(/Before anything is sent out/.test(t) && /What left/.test(t), 'the page is incomplete')
-    })
-    await check('toggle-persist', 'A switch change is saved to settings and restored', async () => {
-      expect(await openSection('Chat'), 'no Chat section')
-      const get = `window.cloth.invoke('settings.get', []).then((r) => !r.value.codeChecks.off.includes('prettier'))`
-      const before = await c.eval(get)
-      await click('switch', 'Agents use Prettier')
-      await sleep(600)
-      const mid = await c.eval(get)
-      await click('switch', 'Agents use Prettier')
-      await sleep(600)
-      const after = await c.eval(get)
-      expect(before !== mid && before === after, `Prettier on: before ${before} → ${mid} → ${after}`)
-      return `Prettier on: ${before} → ${mid} → ${after} (saved each time)`
-    })
-    await check('phone-pairing', 'Phone section shows pairing and paired devices', async () => {
-      expect(await openSection('Phone'), 'no Phone section')
-      await sleep(200)
-      const t = await main()
+    await check('phone-pairing', 'Pair a phone shows a code inside Settings', async () => {
+      await open('Phone')
+      await press('Pair a phone')
+      await c.waitFor(`!!document.querySelector('${box} img[alt="Pairing QR code"]')`, { what: 'the pairing code' })
       await shot('phone')
-      expect(/Pair/i.test(t), 'no pairing control')
-      return /Headless|Chrome|Android|device/i.test(t) ? 'devices listed' : 'no devices yet'
+      expect(/Waiting for your phone/.test(await text()), 'no waiting line')
+      await press('Back')
+      await sleep(300)
     })
-    await check('mcp-server', 'MCP server section shows this instance\'s port', async () => {
-      expect(await openSection('MCP server'), 'no MCP server section')
-      const ports = await c.eval(`[...document.querySelectorAll('main input')].map((i) => i.value)`)
-      expect(ports.includes('7911'), `port inputs: ${ports.filter((v) => /^\d{4}$/.test(v)).join(', ')}`)
+    await check('programs', 'Programs Cloth uses lists each program with its state', async () => {
+      await open('Programs Cloth uses')
+      await c.waitFor(`/Git/.test(document.querySelector('${box}').innerText) && /Ready|Needs attention|Not installed/.test(document.querySelector('${box}').innerText)`, { what: 'the programs', timeout: 15000 })
+      await shot('programs')
+    })
+    await check('jump', 'A link from elsewhere opens Settings at that setting', async () => {
+      await c.press('Escape')
+      await sleep(400)
+      await click('button', 'On in background', { within: NAV }).catch(() => click('button', 'Stops when closed', { within: NAV }))
+      await until(() => has2('keepRunning'), 3000)
+      expect(await has2('keepRunning'), 'Keep running is not shown')
     })
     await layoutCheck('settings')
-    await wideCheck('settings')
   }
-}
-
-/** Desktop Settings: a section is a heading under one of the tabs. */
-async function openSection(title) {
-  const list = 'nav[aria-label="Settings"]'
-  const tab = { Look: 'General', Running: 'General', Backup: 'General', Models: 'Models', 'Spending limits': 'Models', Subagents: 'Models', Privacy: 'Privacy', Phone: 'Phone' }[title] ?? 'Advanced'
-  if (!(await tapLabel(tab, list))) return false
-  const heading = `[...document.querySelectorAll('main h2, main h3')].find((h) => h.innerText.trim() === ${JSON.stringify(title)})`
-  if (!(await until(() => c.eval(`!!${heading}`), 3000))) return false
-  await c.eval(`${heading}.scrollIntoView({ block: 'start' })`)
-  await sleep(300)
-  return true
-}
-
-/** Phone Settings: a list of sections, each opening as its own page with Back. */
-async function phoneSettings() {
-  const want = ['Look', 'Models', 'Spending limits', 'Subagents', 'Privacy', 'Chat', 'Knowledge', 'Design systems', 'Coding rules', 'Web search', 'Network', 'MCP server', 'Data & about']
-  await check('sections', 'Every phone settings section opens and returns with Back', async () => {
-    const bad = []
-    for (const s of want) {
-      if (!(await has('button', s, { exact: true, within: 'main' }))) { bad.push(`${s} (not listed)`); continue }
-      await click('button', s, { exact: true, within: 'main' })
-      await sleep(500)
-      if (!(await has('button', 'Back', { exact: true }))) bad.push(`${s} (no Back)`)
-      else { await click('button', 'Back', { exact: true }); await sleep(450) }
-    }
-    expect(!bad.length, bad.join(', '))
-    return `${want.length} sections; desktop-only here: Running, Backup, Languages, Phone, Swatches, Dependencies`
-  })
-  await check('find', 'Search settings narrows to matches', async () => {
-    await fill('textbox', 'Search settings', 'parallel')
-    await sleep(500)
-    const t = await main()
-    await shot('find')
-    await fill('textbox', 'Search settings', '')
-    expect(/Subagents|parallel/i.test(t), 'no match for "parallel"')
-  })
-  await check('toggle-persist', 'A switch change on the phone is saved on the PC and restored', async () => {
-    const get = `window.cloth.invoke('settings.get', []).then((r) => !r.value.codeChecks.off.includes('prettier'))`
-    for (const s of ['Coding rules', 'Chat']) {
-      await click('button', s, { exact: true, within: 'main' })
-      await sleep(500)
-      if (await has('switch', 'Agents use Prettier')) break
-      await click('button', 'Back', { exact: true }); await sleep(400)
-    }
-    const before = await c.eval(get)
-    await click('switch', 'Agents use Prettier'); await sleep(800)
-    const mid = await c.eval(get)
-    await click('switch', 'Agents use Prettier'); await sleep(800)
-    const after = await c.eval(get)
-    await shot('switch')
-    await click('button', 'Back', { exact: true }).catch(() => {})
-    expect(before !== mid && before === after, `Prettier on: ${before} → ${mid} → ${after}`)
-    return `Prettier on: ${before} → ${mid} → ${after} (saved on the PC each time)`
-  })
-  await check('mcp-server', 'MCP server section shows the PC\'s port', async () => {
-    await click('button', 'MCP server', { exact: true, within: 'main' })
-    await sleep(500)
-    const ports = await c.eval(`[...document.querySelectorAll('main input')].map((i) => i.value)`)
-    const t = await main()
-    await click('button', 'Back', { exact: true })
-    expect(ports.includes('7911') || t.includes('7911'), 'port 7911 not shown')
-  })
-  await layoutCheck('settings')
 }
 
 // `local` downloads real models (GBs): it runs only when named in --only.

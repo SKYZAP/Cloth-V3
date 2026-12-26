@@ -1,6 +1,6 @@
 # Onboarding, settings, dependencies and reset
 
-First-run setup, the Settings page and where its settings live, the Dependencies report, and resetting Cloth.
+First-run setup, the Settings window and where its settings live, the Dependencies report, and resetting Cloth.
 
 ## Code map
 
@@ -12,8 +12,8 @@ First-run setup, the Settings page and where its settings live, the Dependencies
 | `src/main/core/settings.ts`, `src/shared/settings-defaults.ts` | `SettingsService` and every default |
 | `src/main/core/reset.ts` | Reset: mark now, wipe on the next start |
 | `src/main/splash.ts` | The startup window for slow starts |
-| `src/renderer/src/pages/Settings.tsx`, `pages/settings/` (+ `DependencySettings`, `PhoneSettings`, `WebSearchSettings`) | Settings page |
-| `src/renderer/src/lib/settings-sections.ts`, `settings-changes.ts`, `settings-place.ts` | The list of sections and search words, which settings differ from the defaults, and opening a section from anywhere |
+| `src/renderer/src/pages/Settings.tsx`, `pages/settings/` | The Settings window (a page on phones), and one component for each setting |
+| `src/renderer/src/lib/settings-rows.ts`, `settings-changes.ts`, `settings-place.ts` | The list of settings with their groups and search words, which settings differ from the defaults, and opening a setting from anywhere |
 | `src/main/appearance.ts`, `src/shared/theme.ts`, `src/shared/text-size.ts` | Theme and text size on the window itself |
 | `src/main/core/backup.ts`, `backup-file.ts`, `backup-secrets.ts`, `restore-swap.ts` | Backup, restore and moving to a new computer |
 | `src/main/core/sent-log.ts` | What Cloth sent out, and asking first |
@@ -104,14 +104,25 @@ Hand edits apply at once. See the config folder in [architecture](../architectur
 | Design | `defaultDesignId` | [design-systems](../design-systems/README.md) |
 | Updates | update check settings | [updates-and-releases](../updates-and-releases/README.md) |
 
-The tabs are General, Models, Privacy, Phone, Usage and Advanced. Each section belongs to one tab. Find a setting
-(Cmd/Ctrl F) searches the names, descriptions and search words of all of them, and quick jump lists the same sections.
-The line at the bottom counts the settings that differ from the defaults; Review them lists each with a Reset. Models,
-instructions, reasoning levels and connections aren't counted.
+### The window
 
-On desktop (`SettingsDocument`) the page is one 780px column. From 1200px of page width each section's title and
-description move to a column on the left that stays in view, and from 1500px a section's groups flow in two columns.
-Phones list the sections and open one at a time (`SettingsSplit`).
+On a computer Settings is a window over the page you were on (`SettingsWindow`, `useApp.settingsOpen`): `setPage('settings')`
+opens it, and going to any page, Quick jump or setup closes it. Phones show the same panel as a page (`SettingsPage`).
+Below 700px the menu becomes a row across the top.
+
+- **Groups:** General, Chats, Models and spending, Helper agents, Privacy, Phone, Code, Web and network, Programs Cloth
+  uses, Backup and updates. Less-used settings in a group are behind **Show N more**.
+- **The list** is `SETTINGS_ROWS`: name, hint, search words, group, and whether it needs the computer (`desktopOnly`) or
+  another setting (`when`). `Settings.tsx` maps each id to its component, so a setting without one doesn't compile.
+- **Pages inside** (`SETTINGS_VIEWS`): anything bigger than one control, such as Archived chats, Reasoning levels, the
+  list of what was sent, Pair a phone, Languages and Restore. They replace the list, with Back. Nothing opens a second
+  window except a question before something is deleted. Leaving Pair or Restore cancels the code or closes the backup.
+- **Find a setting** (Cmd/Ctrl F) shows the single settings that match, and Quick jump lists the same ones.
+- **Saved** shows for two seconds after a change. **N changed** shows only the settings that differ from the defaults,
+  each with an arrow that puts it back, and Reset all. Models, instructions, reasoning levels and connections aren't counted.
+- An amber dot on Programs Cloth uses means one of them is missing or not ready.
+
+Usage is its own page, opened from Models and spending.
 
 `settings.update(patch)` saves and notifies listeners. `services.ts` restarts what depends on a changed key.
 
@@ -134,7 +145,7 @@ Cloth runs aren't seen, and the page says so.
 `askBeforeSending`: `never` (the default), `chat` (once per chat and place) or `each`. Only chats ask: automations,
 boards and buttons outside a chat have nobody to ask. The local network is never asked about.
 
-## Backup and restore (Settings › General)
+## Backup and restore (Settings › Backup and updates)
 
 - **Back up now** writes a `.clothbackup` file to `Documents/Cloth backups`. The database is copied with SQLite's
   own online backup, so it's safe while Cloth runs.
@@ -151,7 +162,7 @@ boards and buttons outside a chat have nobody to ask. The local network is never
 
 None of this can be called from a paired phone.
 
-## Dependencies (Settings › Dependencies)
+## Dependencies (Settings › Programs Cloth uses)
 
 `DependencyService.list()` / `refresh()`:
 - **Bundled** (`source: 'bundled'`): Obscura, SearXNG, OpenSpec. Versions come from the `VERSION` files the
@@ -165,7 +176,7 @@ Each entry has:
 
 The result is kept until checked again.
 
-## Reset (Settings › Reset Cloth)
+## Reset (Settings › Backup and updates › Reset Cloth)
 
 `scheduleReset(dataDir, {keepModels})` writes `reset-pending.json` and restarts. At the next start, **before
 anything opens the data folder**, `runPendingReset` deletes everything in it except:

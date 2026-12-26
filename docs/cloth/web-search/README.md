@@ -14,7 +14,7 @@ How agents search and read the web with the `web_search` and `web_fetch` tools, 
 | `src/main/web/transport.ts` | The list of trusted certificates (Node's roots + `NODE_EXTRA_CA_CERTS` + the system store), the CA bundle file, `fetchWithWebCa` |
 | `src/main/web/process.ts` | `run` with timeout and abort, `killTree` |
 | `scripts/stage-obscura.mjs`, `stage-searxng.mjs` | Build-time staging of the sidecars into `sidecars/` |
-| `src/renderer/src/pages/WebSearchSettings.tsx` | Settings › Web search and Network |
+| `src/renderer/src/pages/settings/Web.tsx` | Settings › Web and network |
 
 ## When a chat can use it
 
@@ -31,7 +31,7 @@ off (`settings.toolPacks`).
 | `obscuraPath` | `''` | Override the Obscura binary |
 | `webResults` | 6 | Results per search (1–20) |
 | `webAllowPrivate` | false | Allow fetching localhost and private network addresses |
-| `webCaCertPath` | `''` | Extra CA certificate (Settings › Network) |
+| `webCaCertPath` | `''` | Extra CA certificate (Settings › Web and network) |
 
 Changing the engine, the SearXNG URL, the Obscura path or the certificate restarts the web stack (`services.ts`).
 
@@ -82,7 +82,7 @@ Node ships its own root list, so without help every HTTPS call fails with `UNABL
 Node's roots, plus certificates in `NODE_EXTRA_CA_CERTS`, plus the **operating system's store** (Windows store or
 macOS Keychain, through `getCACertificates('system')`), read once at startup.
 
-### Settings › Network (`trust.ts › applyNetworkCertificate(path, dataDir)`)
+### Settings › Web and network (`trust.ts › applyNetworkCertificate(path, dataDir)`)
 
 Applied at startup and whenever the setting changes.
 1. Restore the four environment variables to their startup values: `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`,
@@ -115,7 +115,7 @@ Overall it reports `offline`, `untrusted`, `inspected` or `direct`, and the issu
 ### Errors
 
 `isCertificateError` and `providers.certificateHint` turn certificate failures into "set the certificate in
-Settings › Network" hints.
+Settings › Web and network" hints.
 
 `fetchWithWebCa(url, init, caCertPath)` is the undici-based fetch that the skills registry and others use when
 they need the extra certificate on a specific request.

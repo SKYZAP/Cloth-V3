@@ -9,7 +9,7 @@ import { useApp } from "@/lib/store";
 import { Button, Input, Segmented, Select } from "@/components/ui";
 import { PageBody } from "@/components/Page";
 import { SwatchesHeader } from "@/components/SwatchesHeader";
-import { openSettingsSection } from "../Settings";
+import { openSettings } from "@/lib/settings-place";
 import { SwatchExamples } from "./Examples";
 import { FORMAT, FORMAT_FILTERS, type FilterFormat, type SortOrder } from "./formats";
 import { ShareStatus } from "./Share";
@@ -89,9 +89,9 @@ export function SwatchLibrary({
         {status?.error && (
           <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi" role="alert">
             <WarningCircle size={15} aria-hidden="true" />
-            <span className="min-w-0 flex-1">{status.error.replace(/ Pick another in Settings › Swatches\.$/, "")}</span>
+            <span className="min-w-0 flex-1">{status.error.replace(/ Pick another in Settings › Web and network\.$/, "")}</span>
             {!compact && (
-              <Button size="sm" onClick={() => openSettingsSection("swatches")}>
+              <Button size="sm" onClick={() => openSettings("swatchPort")}>
                 Change the port
               </Button>
             )}

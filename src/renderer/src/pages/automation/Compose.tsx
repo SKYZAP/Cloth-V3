@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { Loader2 } from 'lucide-react'
 import type { AutomationDraft } from '@shared/types'
 import { api } from '@/lib/api'
+import { openSettings } from '@/lib/settings-place'
 import { useApp } from '@/lib/store'
 import { Button } from '@/components/ui'
 import { FOCUS } from './focus'
@@ -15,7 +16,6 @@ export function Compose({ initial = '', onCancel, onDraft, onScratch }: { initia
   const [empty, setEmpty] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const settings = useApp((s) => s.settings)
-  const setPage = useApp((s) => s.setPage)
   useEffect(() => {
     const el = ref.current
     el?.focus()
@@ -93,7 +93,7 @@ export function Compose({ initial = '', onCancel, onDraft, onScratch }: { initia
             <p className="text-muted">{settings?.defaultModel ? 'Try again, or fill in the steps yourself.' : 'Set a default model in Settings to draft automations.'}</p>
             <div className="flex flex-wrap gap-2">
               {!settings?.defaultModel && (
-                <Button className={FOCUS} onClick={() => setPage('settings')}>
+                <Button className={FOCUS} onClick={() => openSettings('defaultModel')}>
                   Open Settings
                 </Button>
               )}

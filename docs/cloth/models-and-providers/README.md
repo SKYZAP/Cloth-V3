@@ -154,7 +154,7 @@ come from here.
 ## Errors
 
 - **Certificates:** `certificateHint(err, url)` rewrites TLS errors (`UNABLE_TO_VERIFY_LEAF_SIGNATURE` and
-  similar) into a hint pointing at Settings › Network, which is common behind antivirus TLS inspection.
+  similar) into a hint pointing at Settings › Web and network, which is common behind antivirus TLS inspection.
 - **Missing provider:** `missingHint` explains a provider that's gone, such as a runner that stopped.
 - **Testing a provider:** `test(id)` lists models and reports success, the count, or the error.
 
@@ -182,7 +182,7 @@ One title, **Models**, with three tabs: **All** (page `providers`, opened by the
 
 **All** (`Library.tsx`):
 - **Filters:** Find a model (name, id, provider and tags); Show (All, Local, Favourites); a button that refreshes the providers' lists.
-- **Default models:** what chats, images and search use. Each opens Settings › Models.
+- **Default models:** what chats, images and search use. Each opens Settings › Models and spending.
 - **Lists,** one for each group: This Device, one for each provider (`byProvider`, by name) and Ready to download. A row has the name, its **tags** (Chat, Tools,
   Images, Thinking, Search, Speech), one line with its state, size or context, and what Cloth uses it for. Images
   means it reads or makes pictures. Models in use come first, then favourites, then loaded ones. A group shows 12

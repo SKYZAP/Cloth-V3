@@ -157,7 +157,7 @@ What people edit is in plain files outside the data folder, like `~/.claude`, `~
 | `AGENTS.md` | The user's own instructions, added to every chat's prompt (up to 12,000 characters) after the project notes |
 
 - **`ConfigFiles`** reads and writes the folder. Writes are atomic (a temporary file, then a rename). A file that
-  can't be read keeps its last good content in use and is listed in `configProblems` (Settings › Data & about).
+  can't be read keeps its last good content in use and is listed in `configProblems` (Settings › Backup and updates).
 - **Hand edits apply at once.** In the app (`watchConfig`), the folder and `agents/` are watched. A change Cloth
   didn't write itself reloads settings (`SettingsService.reload`, `settings` event) or agents (`AgentService.reload`,
   `agents` event). Tests read the files when asked instead.
@@ -171,7 +171,7 @@ What people edit is in plain files outside the data folder, like `~/.claude`, `~
   - `<data>/rules` and `<data>/skills` are copied over and renamed `.moved` (`move-to-config.ts`). A rule file
     already in the new folder wins. A skill already in `~/.agents/skills` with the same `SKILL.md` is left alone;
     one that differs comes over as `<name>-cloth`, and its run history follows.
-- **Reset** (Settings › Reset Cloth) also empties the config folder, but never the shared skills folder.
+- **Reset** (Settings › Backup and updates › Reset Cloth) also empties the config folder, but never the shared skills folder.
 
 ### SQLite
 
@@ -275,7 +275,7 @@ prints the summary.
    macOS and Linux, `loadLoginShellPath()` copies the login shell's `PATH`, so Homebrew, nvm and Docker are
    found when Cloth is opened from the Dock.
 8. `createServices(...)`. Then:
-   - Apply the network CA certificate (Settings › Network) app-wide; re-applied when it changes.
+   - Apply the network CA certificate (Settings › Web and network) app-wide; re-applied when it changes.
    - Attach computer use; approvals release the screen while a chat waits.
    - Resolve `dispatchReady` and `servicesReady`.
 9. Start the background parts:

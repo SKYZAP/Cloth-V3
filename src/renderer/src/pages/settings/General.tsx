@@ -1,18 +1,12 @@
-import type { MissedRuns, Settings, TextSize, Theme } from '@shared/types'
+import type { MissedRuns, TextSize, Theme } from '@shared/types'
 import { api, useAsync } from '@/lib/api'
-import { isMobile } from '@/lib/platform'
-import { useApp } from '@/lib/store'
 import { Segmented, Switch } from '@/components/ui'
-import { HERE } from '../models/words'
-import { Group, Row } from './parts'
-
-const mac = window.cloth.platform === 'darwin'
-const MATCH = mac ? 'Match Mac' : 'Match system'
+import { Row, useSettings } from './parts'
 
 const THEMES: { value: Theme; label: string }[] = [
-  { value: 'system', label: MATCH },
+  { value: 'dark', label: 'Dark' },
   { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' }
+  { value: 'system', label: 'System' }
 ]
 
 const SIZES: { value: TextSize; label: string }[] = [
@@ -28,38 +22,49 @@ const MISSED: { value: MissedRuns; label: string }[] = [
   { value: 'skip', label: 'Skip' }
 ]
 
-export function LookSection({ settings }: { settings: Settings }) {
-  const update = useApp((s) => s.updateSettings)
+export function ThemeRow() {
+  const [s, update] = useSettings()
   return (
-    <Group>
-      <Row label="Theme" track="theme" hint={`${MATCH} follows light and dark mode`}>
-        <Segmented value={settings.theme} onChange={(theme) => void update({ theme })} items={THEMES} />
-      </Row>
-      {!isMobile && (
-        <Row label="Text size" track="textSize" hint={mac ? 'Changes the whole app. ⌘+ and ⌘− work too' : 'Changes the whole app. Ctrl + and Ctrl − work too'}>
-          <Segmented value={settings.textSize} onChange={(textSize) => void update({ textSize })} items={SIZES} />
-        </Row>
-      )}
-    </Group>
+    <Row id="theme">
+      <Segmented label="Theme" value={s.theme} onChange={(theme) => update({ theme })} items={THEMES} />
+    </Row>
   )
 }
 
-export function RunningSection({ settings }: { settings: Settings }) {
-  const update = useApp((s) => s.updateSettings)
-  const { data: info } = useAsync(() => api.app.info(), [])
+export function TextSizeRow() {
+  const [s, update] = useSettings()
   return (
-    <Group>
-      <Row label="Keep running when I close the window" track="keepRunning" hint="Needed for automations and your phone. When this is off, closing the window quits Cloth.">
-        <Switch checked={settings.keepRunning} onChange={(keepRunning) => void update({ keepRunning })} />
-      </Row>
-      {info?.canOpenAtLogin && (
-        <Row label="Open Cloth when I log in" track="openAtLogin" hint={mac ? 'Starts quietly in the menu bar' : 'Starts quietly in the tray'}>
-          <Switch checked={settings.openAtLogin} onChange={(openAtLogin) => void update({ openAtLogin })} />
-        </Row>
-      )}
-      <Row label="Catch up on missed automations" track="missedRuns" hint={`If ${HERE} was asleep or Cloth was closed`}>
-        <Segmented value={settings.missedRuns} onChange={(missedRuns) => void update({ missedRuns })} items={MISSED} />
-      </Row>
-    </Group>
+    <Row id="textSize">
+      <Segmented label="Text size" value={s.textSize} onChange={(textSize) => update({ textSize })} items={SIZES} />
+    </Row>
+  )
+}
+
+export function KeepRunningRow() {
+  const [s, update] = useSettings()
+  return (
+    <Row id="keepRunning">
+      <Switch checked={s.keepRunning} onChange={(keepRunning) => update({ keepRunning })} />
+    </Row>
+  )
+}
+
+export function OpenAtLoginRow() {
+  const [s, update] = useSettings()
+  const { data: info } = useAsync(() => api.app.info(), [], 'app:info')
+  if (!info?.canOpenAtLogin) return null
+  return (
+    <Row id="openAtLogin">
+      <Switch checked={s.openAtLogin} onChange={(openAtLogin) => update({ openAtLogin })} />
+    </Row>
+  )
+}
+
+export function MissedRunsRow() {
+  const [s, update] = useSettings()
+  return (
+    <Row id="missedRuns">
+      <Segmented label="Catch up on missed automations" value={s.missedRuns} onChange={(missedRuns) => update({ missedRuns })} items={MISSED} />
+    </Row>
   )
 }

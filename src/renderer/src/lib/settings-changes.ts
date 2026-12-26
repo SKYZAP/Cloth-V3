@@ -1,56 +1,68 @@
 import { DEFAULT_SETTINGS as D } from '@shared/settings-defaults'
 import type { Settings, SubagentSettings } from '@shared/types'
-import type { SettingsSectionId } from './settings-sections'
+import type { CodeChecks } from '@shared/formatters'
 
 export interface TrackedSetting {
   key: string
-  name: string
-  section: SettingsSectionId
   changed(s: Settings): boolean
   reset(s: Settings): Partial<Settings>
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-const top = <K extends keyof Settings>(key: K, section: SettingsSectionId, name: string): TrackedSetting => ({
+const top = <K extends keyof Settings>(key: K): TrackedSetting => ({
   key,
-  name,
-  section,
   changed: (s) => !same(s[key] ?? D[key], D[key]),
   reset: () => ({ [key]: D[key] })
 })
 
-const sub = <K extends keyof SubagentSettings>(key: K, name: string): TrackedSetting => ({
+const sub = <K extends keyof SubagentSettings>(key: K): TrackedSetting => ({
   key: `subagents.${key}`,
-  name,
-  section: 'subagents',
   changed: (s) => !same(s.subagents[key] ?? D.subagents[key], D.subagents[key]),
   reset: (s) => ({ subagents: { ...s.subagents, [key]: D.subagents[key], ...(key === 'maxAccess' ? { allowWorkers: D.subagents.allowWorkers } : {}) } })
 })
 
+const code = <K extends keyof CodeChecks>(key: K): TrackedSetting => ({
+  key: `codeChecks.${key}`,
+  changed: (s) => !same(s.codeChecks[key], D.codeChecks[key]),
+  reset: (s) => ({ codeChecks: { ...s.codeChecks, [key]: D.codeChecks[key] } })
+})
+
+const NO_LIMITS = { dailyLimitUsd: null, runLimitUsd: null }
+
+const limit = (key: string, field: keyof typeof NO_LIMITS): TrackedSetting => ({
+  key,
+  changed: (s) => (s.spendGuardrails?.[field] ?? null) !== null,
+  reset: (s) => ({ spendGuardrails: { ...NO_LIMITS, ...s.spendGuardrails, [field]: null } })
+})
+
 export const TRACKED_SETTINGS: readonly TrackedSetting[] = [
-  top('theme', 'look', 'Theme'),
-  top('textSize', 'look', 'Text size'),
-  top('keepRunning', 'running', 'Keep running when I close the window'),
-  top('openAtLogin', 'running', 'Open Cloth when I log in'),
-  top('missedRuns', 'running', 'Catch up on missed automations'),
-  top('askBeforeSending', 'privacy', 'Before anything is sent out'),
-  top('spendGuardrails', 'spending', 'Spending limits'),
-  top('autoCompact', 'chat', 'Summarise long conversations'),
-  top('aiTitles', 'chat', 'Name chats with AI'),
-  top('chatTheme', 'chat', 'Chat background'),
-  top('chatThemeStrength', 'chat', 'Background strength'),
-  top('codeChecks', 'chat', 'Formatting and linting'),
-  top('chunkSize', 'knowledge', 'Chunk size'),
-  top('chunkOverlap', 'knowledge', 'Overlap'),
-  top('swatchPort', 'swatches', 'Swatch port'),
-  top('swatchNetwork', 'swatches', 'Share swatches on your network'),
-  top('mcpPort', 'mcp', 'MCP server port'),
-  sub('enabledByDefault', 'Subagents on for new chats'),
-  sub('thinking', 'Subagent thinking'),
-  sub('maxTurns', 'Steps per subagent'),
-  sub('maxParallel', 'Subagents running at once'),
-  sub('maxAccess', 'What subagents may do')
+  top('theme'),
+  top('textSize'),
+  top('keepRunning'),
+  top('openAtLogin'),
+  top('missedRuns'),
+  top('askBeforeSending'),
+  top('autoCompact'),
+  top('aiTitles'),
+  top('chatTheme'),
+  top('chatThemeStrength'),
+  top('chunkSize'),
+  top('chunkOverlap'),
+  top('swatchPort'),
+  top('swatchNetwork'),
+  top('mcpPort'),
+  limit('dailyLimit', 'dailyLimitUsd'),
+  limit('runLimit', 'runLimitUsd'),
+  code('when'),
+  code('fix'),
+  code('noSetup'),
+  code('off'),
+  sub('enabledByDefault'),
+  sub('thinking'),
+  sub('maxTurns'),
+  sub('maxParallel'),
+  sub('maxAccess')
 ]
 
 export const trackedSetting = (key: string): TrackedSetting | undefined => TRACKED_SETTINGS.find((t) => t.key === key)

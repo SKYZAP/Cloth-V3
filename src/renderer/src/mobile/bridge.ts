@@ -102,7 +102,7 @@ export async function pairWith(text: string): Promise<void> {
         } else {
           useConnection.setState({ state: 'unconfigured', pairing: null })
         }
-        reject(new Error(s.state === 'unpaired' ? 'Your PC refused this code — it may have expired. Make a new one in Settings → Phone.' : (s.info?.error ?? "Couldn't reach your PC")))
+        reject(new Error(s.state === 'unpaired' ? 'Your PC refused this code — it may have expired. Make a new one in Settings › Phone.' : (s.info?.error ?? "Couldn't reach your PC")))
       }
     })
   })

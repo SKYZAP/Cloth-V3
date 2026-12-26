@@ -77,7 +77,7 @@ const ensurePageLoaded = preloadMod.ensurePageLoaded as (p: string) => Promise<v
 const getLoadedPage = preloadMod.getLoadedPage as (p: string) => unknown
 const isPageLoaded = preloadMod.isPageLoaded as (p: string) => boolean
 const PAGE_LOADERS = preloadMod.PAGE_LOADERS as Record<string, () => Promise<unknown>>
-const originalSettingsLoader = PAGE_LOADERS.settings
+const originalModelsLoader = PAGE_LOADERS.models
 
 function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
   return {
@@ -182,7 +182,7 @@ describe('ephemeral empty chat cleanup', () => {
   let messagesBySession: Record<string, unknown[]> = {}
 
   beforeEach(() => {
-    PAGE_LOADERS.settings = async () => ({})
+    PAGE_LOADERS.models = async () => ({})
     storageMap.clear()
     createdSeq = 0
     removedIds = []
@@ -230,7 +230,7 @@ describe('ephemeral empty chat cleanup', () => {
   })
 
   afterEach(() => {
-    PAGE_LOADERS.settings = originalSettingsLoader
+    PAGE_LOADERS.models = originalModelsLoader
     vi.restoreAllMocks()
   })
 
@@ -260,7 +260,7 @@ describe('ephemeral empty chat cleanup', () => {
     const created = await useThreads.getState().create(null)
     expect(created?.id).toBe('ses_1')
 
-    useApp.getState().setPage('settings')
+    useApp.getState().setPage('models')
     await vi.waitFor(() => {
       expect(removedIds).toEqual(['ses_1'])
     })
@@ -273,7 +273,7 @@ describe('ephemeral empty chat cleanup', () => {
     expect(created?.id).toBe('ses_1')
 
     useThreads.getState().setDraftPresent('ses_1', true)
-    useApp.getState().setPage('settings')
+    useApp.getState().setPage('models')
     await Promise.resolve()
     await Promise.resolve()
 

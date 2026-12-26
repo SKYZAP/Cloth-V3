@@ -1,20 +1,42 @@
 import { create } from 'zustand'
 import { recall, remember } from './prefs'
-import { sectionById, type SettingsSectionId } from './settings-sections'
+import { isSettingsTab, SETTINGS_VIEWS, settingsRow, type SettingsRowId, type SettingsTab, type SettingsView } from './settings-rows'
 import { useApp } from './store'
 
-const LAST_SECTION = 'cloth.settingsSection'
+const LAST_TAB = 'cloth.settingsTab'
 
-export const useSettingsPlace = create<{ section: SettingsSectionId; asked: number }>(() => ({ section: sectionById(recall(LAST_SECTION)).id, asked: 0 }))
-
-export function noteSettingsSection(section: SettingsSectionId): void {
-  remember(LAST_SECTION, section)
-  useSettingsPlace.setState({ section })
+interface SettingsPlace {
+  tab: SettingsTab
+  view: SettingsView | null
+  row: SettingsRowId | null
+  asked: number
 }
 
-export function openSettingsSection(section: SettingsSectionId): void {
-  if (section === 'usage') return useApp.getState().setPage('dashboard')
-  remember(LAST_SECTION, section)
-  useSettingsPlace.setState((s) => ({ section, asked: s.asked + 1 }))
+const firstTab = (): SettingsTab => {
+  const last = recall(LAST_TAB)
+  return isSettingsTab(last) ? last : 'general'
+}
+
+export const useSettingsPlace = create<SettingsPlace>(() => ({ tab: firstTab(), view: null, row: null, asked: 0 }))
+
+export function showSettingsTab(tab: SettingsTab): void {
+  remember(LAST_TAB, tab)
+  useSettingsPlace.setState({ tab, view: null, row: null })
+}
+
+export function openSettingsView(view: SettingsView): void {
+  const { tab } = SETTINGS_VIEWS[view]
+  remember(LAST_TAB, tab)
+  useSettingsPlace.setState({ tab, view, row: null })
+}
+
+export const closeSettingsView = (): void => useSettingsPlace.setState({ view: null })
+
+export function openSettings(row?: SettingsRowId): void {
+  if (row) {
+    const { tab } = settingsRow(row)
+    remember(LAST_TAB, tab)
+    useSettingsPlace.setState((s) => ({ tab, view: null, row, asked: s.asked + 1 }))
+  }
   useApp.getState().setPage('settings')
 }

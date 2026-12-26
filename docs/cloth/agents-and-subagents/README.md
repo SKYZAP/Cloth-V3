@@ -129,7 +129,7 @@ The description adapts to what's allowed.
 
 1. **Who and how much.**
    - A named agent uses its own access level; otherwise the job's `access`. (Old `role` values map over.)
-   - The most a job may be is the lower of Settings › Subagents `maxAccess` and what the chat itself may do (Plan
+   - The most a job may be is the lower of Settings › Helper agents `maxAccess` and what the chat itself may do (Plan
      mode makes it a reader).
    - An explicit `access` above that is **refused** with the reason ("at most a Writer (Settings → Subagents limits
      what delegated jobs may do) … Ask for "writer" or less"), so the agent plans around it instead of being quietly
@@ -144,7 +144,7 @@ The description adapts to what's allowed.
    1. An explicit `tier` (with auto tiers on); an unknown tier adds a note and is ignored.
    2. The agent's own model and effort.
    3. The agent's tier.
-   4. Settings › Subagents (`model`, `thinking`, or "inherit").
+   4. Settings › Helper agents (`model`, `thinking`, or "inherit").
    5. The chat's.
 
    Verifiers use `reviewModel` when one is set, because a model from another family catches what the builder's
@@ -168,7 +168,7 @@ The description adapts to what's allowed.
      The report starts with `Result: done | partly done | blocked`, then findings or changed files, the
      verification run, and open questions, in under about 300 words.
    - Verifiers instead get `VERIFIER_INSTRUCTIONS` (below).
-   - Then the tier's rules, the worktree note, the agent's identity and instructions (or Settings › Subagents
+   - Then the tier's rules, the worktree note, the agent's identity and instructions (or Settings › Helper agents
      instructions).
 7. **Turn limit.** `maxTurns` = max(settings `maxTurns` (default 100), 80 in a worktree, 40 for verifiers). The
    run is told `OUT_OF_STEPS` when it runs out.
@@ -299,7 +299,7 @@ findings and each automation. Nothing runs on import. The agent asks before ever
 a skill you already have is never replaced. If one part can't be added, everything added so far is taken back. Phones
 don't show either button, because the file dialogs open on the computer.
 
-## Settings › Subagents (`SubagentSettings`)
+## Settings › Helper agents (`SubagentSettings`)
 
 `enabledByDefault`, `model`, `thinking`, `maxTurns` (100), `maxParallel` (4), `maxAccess`, `reviewModel` and
 `instructions`.

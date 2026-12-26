@@ -28,7 +28,7 @@ describe('the system certificate store', () => {
   })
 })
 
-describe('a certificate set in Settings → Network', () => {
+describe('a certificate set in Settings › Web and network', () => {
   const dir = tmp()
   const file = join(dir, 'corp.pem')
   writeFileSync(file, rootCertificates[0]!)
@@ -76,7 +76,7 @@ describe('certificate errors', () => {
   it('tell the person where to fix them when a provider fails to connect', () => {
     const hinted = certificateHint(refused, 'https://api.openai.com/v1') as Error
     expect(hinted.message).toMatch(/api\.openai\.com/)
-    expect(hinted.message).toMatch(/Settings → Network/)
+    expect(hinted.message).toMatch(/Settings › Web and network/)
     const other = new Error('401 Unauthorized')
     expect(certificateHint(other, 'https://api.openai.com/v1')).toBe(other)
   })

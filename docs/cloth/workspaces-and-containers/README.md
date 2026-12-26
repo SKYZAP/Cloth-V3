@@ -82,7 +82,7 @@ leftover worktrees and moves chats whose worktree folder is gone back to their f
 
 ### Container engine
 
-Container chats run on **Docker Desktop** or **Rancher Desktop**, picked in Settings › Dependencies
+Container chats run on **Docker Desktop** or **Rancher Desktop**, picked in Settings › Programs Cloth uses
 (`containerRuntime`: `auto`, `docker` or `rancher`). `runtimeCli` finds the program and remembers it until the
 setting changes (or, while nothing answers, for a minute):
 

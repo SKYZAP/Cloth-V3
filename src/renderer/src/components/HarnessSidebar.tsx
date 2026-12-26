@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { Bell, ChatCircleDots, FolderPlus, MagnifyingGlass, Plus, SidebarSimple, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import type { McpStatus } from '@shared/types'
-import { openSettingsSection } from '@/lib/settings-place'
+import { openSettings } from '@/lib/settings-place'
 import { useApp } from '@/lib/store'
 import { useHarness, type LibrarySubPage } from '@/lib/harness'
 import { useSyncEffect, useWindowKey } from '@/lib/hooks'
@@ -21,6 +21,7 @@ const ICON_BUTTON = 'flex items-center justify-center rounded-md text-dim transi
 export function HarnessSidebar({ mcp }: { mcp: McpStatus | null }) {
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
+  const settingsOpen = useApp((s) => s.settingsOpen)
   const folded = useApp((s) => s.sidebarFolded)
   const setFolded = useApp((s) => s.setSidebarFolded)
   const setPaletteOpen = useApp((s) => s.setPaletteOpen)
@@ -79,7 +80,7 @@ export function HarnessSidebar({ mcp }: { mcp: McpStatus | null }) {
   if (zenMode) return <ProjectDialogHost />
 
   const nav = (n: NavEntry) => {
-    const on = n.matches.includes(page)
+    const on = n.matches.includes(page) || (n.page === 'settings' && settingsOpen)
     const to = n.label === 'Library' ? lastLibraryPage : n.page
     return (
       <NavBtn
@@ -238,7 +239,7 @@ function BackgroundStatus({ folded }: { folded: boolean }) {
     <Tooltip content={folded ? `${label}. ${detail}` : detail} side={folded ? 'right' : 'top'}>
       <button
         type="button"
-        onClick={() => openSettingsSection('running')}
+        onClick={() => openSettings('keepRunning')}
         aria-label={`${label}. ${detail}. Open Settings`}
         className={clsx('flex h-8 min-w-0 items-center gap-2 rounded-md text-caption text-muted transition-colors hover:bg-tint/[0.05] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', folded ? 'w-10 justify-center' : 'px-3')}
       >

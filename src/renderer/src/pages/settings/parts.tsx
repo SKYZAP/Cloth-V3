@@ -1,59 +1,110 @@
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
+import { ArrowCounterClockwise } from '@phosphor-icons/react'
+import type { Settings } from '@shared/types'
 import { useSyncEffect } from '@/lib/hooks'
 import { trackedSetting } from '@/lib/settings-changes'
+import { useSettingsPlace } from '@/lib/settings-place'
+import { settingsRow, type SettingsRowId } from '@/lib/settings-rows'
 import { useApp } from '@/lib/store'
 import { Input, RowLabel } from '@/components/ui'
 
-export function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="mb-6">
-      {title && <div className="mb-2 px-1 text-caption font-medium text-dim">{title}</div>}
-      <div className="divide-y divide-line overflow-hidden rounded-[10px] border border-line bg-panel p-1">{children}</div>
-      {note && <div className="mt-1.5 px-1 text-caption text-dim">{note}</div>}
-    </section>
-  )
+export const WIDE = 'w-60 max-w-full'
+
+export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
+  const settings = useApp((s) => s.settings)!
+  const update = useApp((s) => s.updateSettings)
+  return [settings, (patch) => void update(patch)]
 }
 
-export function Row({ label, hint, children, stacked, track }: { label: string; hint?: ReactNode; children: ReactNode; stacked?: boolean; track?: string }) {
-  const settings = useApp((s) => s.settings)
-  const update = useApp((s) => s.updateSettings)
-  const t = track ? trackedSetting(track) : undefined
-  const changed = !!(t && settings && t.changed(settings))
+export function Line({ id, name, hint, onReset, below, children }: { id?: SettingsRowId; name: ReactNode; hint?: ReactNode; onReset?(): void; below?: ReactNode; children?: ReactNode }) {
+  const found = useSettingsPlace((s) => !!id && s.row === id)
   return (
-    <div className={clsx('relative gap-x-6 gap-y-2.5 rounded-[7px] px-3 py-3.5', changed && 'bg-info/[0.07]', stacked ? 'space-y-2.5' : 'flex items-center mobile:flex-col mobile:items-stretch')}>
-      {changed && <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -inset-y-px z-[1] rounded-[7px] ring-1 ring-inset ring-info/45" />}
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-ui font-medium">
-          {label}
-          {changed && (
-            <button type="button" className="rounded px-1.5 text-caption font-normal text-info hover:bg-info/15" onClick={() => void update(t!.reset(settings!))} aria-label={`Reset ${label} to the default`} title="Changed from the default">
-              Reset
-            </button>
-          )}
+    <div data-setting={id} className={clsx('border-t border-line py-2.5 first:border-t-0', found && 'setting-found')}>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-[180px] flex-1">
+          <div className="flex items-center gap-2 text-ui font-medium text-fg">
+            {name}
+            {onReset && (
+              <button type="button" onClick={onReset} aria-label={`Reset ${typeof name === 'string' ? name : 'this'}`} title="Put back the default" className="-my-1 flex h-6 w-6 items-center justify-center rounded-md text-info outline-none hover:bg-info/15 focus-visible:ring-2 focus-visible:ring-crimson-line">
+                <ArrowCounterClockwise size={14} />
+              </button>
+            )}
+          </div>
+          {hint && <div className="mt-0.5 text-caption leading-snug text-dim">{hint}</div>}
         </div>
-        {hint && <div className="mt-0.5 text-caption leading-snug text-dim">{hint}</div>}
+        {children && <div className="flex max-w-full flex-wrap items-center gap-2">{children}</div>}
       </div>
-      <div className={clsx(!stacked && 'shrink-0')}>
-        <RowLabel.Provider value={label}>{children}</RowLabel.Provider>
-      </div>
+      {below}
     </div>
   )
 }
 
-export function NumberInput({ value, min, max, step = 1, suffix, onCommit }: { value: number; min: number; max: number; step?: number; suffix?: string; onCommit(n: number): void }) {
+export function Row({ id, hint, below, children }: { id: SettingsRowId; hint?: ReactNode; below?: ReactNode; children?: ReactNode }) {
+  const [settings, update] = useSettings()
+  const row = settingsRow(id)
+  const tracked = row.track ? trackedSetting(row.track) : undefined
+  return (
+    <RowLabel.Provider value={row.name}>
+      <Line id={id} name={row.name} hint={hint ?? row.hint} below={below} onReset={tracked?.changed(settings) ? () => update(tracked.reset(settings)) : undefined}>
+        {children}
+      </Line>
+    </RowLabel.Provider>
+  )
+}
+
+export function Problem({ children }: { children: ReactNode }) {
+  return (
+    <div role="alert" className="my-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger-hi">
+      {children}
+    </div>
+  )
+}
+
+export function GroupName({ children }: { children: ReactNode }) {
+  return <h3 className="pb-1 pt-4 text-caption font-semibold text-muted first:pt-1">{children}</h3>
+}
+
+export function NumberInput({ value, min, max, step = 1, onCommit }: { value: number; min: number; max: number; step?: number; onCommit(n: number): void }) {
   const [text, setText] = useState(String(value))
+  const label = useContext(RowLabel)
   useSyncEffect(() => setText(String(value)), [value])
   const commit = () => {
     const n = Math.round(Math.max(min, Math.min(max, Number(text))))
-    if (!Number.isFinite(n)) return setText(String(value))
+    if (!text.trim() || !Number.isFinite(n)) return setText(String(value))
     setText(String(n))
     if (n !== value) onCommit(n)
   }
+  return <Input type="number" className="w-24" aria-label={label} min={min} max={max} step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+}
+
+export function TextInput({ value, placeholder, secret, onCommit }: { value: string; placeholder?: string; secret?: boolean; onCommit(text: string): void }) {
+  const [text, setText] = useState(value)
+  const label = useContext(RowLabel)
+  useSyncEffect(() => setText(value), [value])
+  const commit = () => {
+    const next = text.trim()
+    setText(next)
+    if (next !== value) onCommit(next)
+  }
+  return <Input type={secret ? 'password' : 'text'} autoComplete="off" spellCheck={false} className={WIDE} aria-label={label} placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+}
+
+export function MoneyInput({ value, onCommit }: { value: number | null; onCommit(usd: number | null): void }) {
+  const shown = value === null ? '' : String(value)
+  const [text, setText] = useState(shown)
+  const label = useContext(RowLabel)
+  useSyncEffect(() => setText(shown), [shown])
+  const commit = () => {
+    const n = Number(text)
+    const next = text.trim() && Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
+    setText(next === null ? '' : String(next))
+    if (next !== value) onCommit(next)
+  }
   return (
-    <div className="flex items-center gap-2">
-      <Input type="number" className="w-28" min={min} max={max} step={step} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-      {suffix && <span className="text-caption text-dim">{suffix}</span>}
-    </div>
+    <>
+      <span className="text-ui text-dim">$</span>
+      <Input type="number" min={0} step={0.5} className="w-24" placeholder="None" aria-label={`${label} (US dollars)`} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+    </>
   )
 }

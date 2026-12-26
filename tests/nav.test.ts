@@ -35,6 +35,20 @@ describe('where pages live', () => {
   })
 })
 
+describe('Settings on a computer', () => {
+  it('opens over the page you were on, and going anywhere closes it', async () => {
+    vi.resetModules()
+    vi.stubGlobal('window', { cloth: { platform: 'darwin', onEvent: () => () => undefined }, addEventListener: () => undefined })
+    vi.stubGlobal('localStorage', { getItem: () => 'boards', setItem: () => undefined, removeItem: () => undefined })
+    const { useApp } = await loadMod<{ useApp: { getState(): { page: string; settingsOpen: boolean; setPage(p: string): void } } }>('../src/renderer/src/lib/store')
+    useApp.getState().setPage('settings')
+    expect(useApp.getState()).toMatchObject({ page: 'boards', settingsOpen: true })
+    useApp.getState().setPage('chat')
+    expect(useApp.getState()).toMatchObject({ page: 'chat', settingsOpen: false })
+    vi.unstubAllGlobals()
+  })
+})
+
 describe('the page opened at start', () => {
   const startWith = async (saved: string | null) => {
     vi.resetModules()
@@ -51,6 +65,7 @@ describe('the page opened at start', () => {
   it('is the saved one, or Chat when that page is gone', async () => {
     expect(await startWith('dashboard')).toBe('dashboard')
     expect(await startWith('inbox')).toBe('chat')
+    expect(await startWith('settings')).toBe('chat')
     expect(await startWith('toString')).toBe('chat')
     expect(await startWith(null)).toBe('chat')
   })

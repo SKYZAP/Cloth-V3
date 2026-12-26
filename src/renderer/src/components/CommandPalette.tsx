@@ -10,8 +10,8 @@ import { useChatRuntime } from '@/lib/chatRuntime'
 import { useHarness } from '@/lib/harness'
 import { PAGE_PLACES, placeOf } from '@/lib/nav'
 import { dayOf, jumpResults, quoted, settingsJumps, type JumpItem } from '@/lib/quickJump'
-import { openSettingsSection } from '@/lib/settings-place'
-import { SETTINGS_SECTIONS } from '@/lib/settings-sections'
+import { openSettings } from '@/lib/settings-place'
+import { rowsHere } from '@/lib/settings-rows'
 import { isMobile } from '@/lib/platform'
 import { newChatAbout, openNewAutomation } from '@/lib/starters'
 import { attempt, useApp, type Page } from '@/lib/store'
@@ -62,11 +62,11 @@ function chatResults(chats: ChatSession[], projects: Map<string, string>, waitin
 }
 
 function placeResults(lists: Lists): Result[] {
-  const { collections } = useApp.getState()
+  const { collections, settings } = useApp.getState()
   const found = (id: string, label: string, page: Page, icon: Icon, words?: string): Result => ({ id, group: 'Go to', label, place: placeOf(page), words, icon, onlySearch: true, run: () => goTo(page) })
   return [
     ...PAGE_PLACES.map((p): Result => ({ id: `page:${p.page}`, group: 'Go to', label: p.label, place: p.place === p.label ? 'Page' : p.place, words: p.words, icon: p.icon, run: () => goTo(p.page) })),
-    ...settingsJumps(SETTINGS_SECTIONS.filter((s) => !(s.desktopOnly && isMobile))).map((j): Result => ({ ...j, icon: GearSix, run: () => openSettingsSection(j.section) })),
+    ...settingsJumps(settings ? rowsHere(settings, isMobile) : []).map((j): Result => ({ ...j, icon: GearSix, run: () => openSettings(j.row) })),
     ...lists.flows.filter((f) => f.automation).map((f) => found(`flow:${f.id}`, f.name, 'workflows', Lightning, f.description)),
     ...lists.skills.map((k) => found(`skill:${k.name}`, k.name, 'skills', Sparkle, k.description)),
     ...lists.agents.map((a) => found(`agent:${a.id}`, a.name, 'agents', Robot, a.purpose)),
@@ -110,7 +110,7 @@ function actionResults(): Result[] {
     act('sidebar', app.sidebarFolded ? 'Expand sidebar' : 'Collapse sidebar', key('B'), Sidebar, () => app.setSidebarFolded(!app.sidebarFolded)),
     act('notifications', 'Notifications', 'Sidebar', Bell, () => app.setNotificationsOpen(true), 'needs you approvals questions log inbox'),
     act('shortcuts', 'Keyboard shortcuts', key('/'), Keyboard, () => app.setShortcutsOpen(true)),
-    act('updates', 'Check for updates', 'Settings', ArrowsClockwise, () => void attempt(() => api.updates.check()).then(() => openSettingsSection('about')), 'version release channel'),
+    act('updates', 'Check for updates', 'Settings', ArrowsClockwise, () => void attempt(() => api.updates.check()).then(() => openSettings('updates')), 'version release channel'),
     ...models
   ]
 }

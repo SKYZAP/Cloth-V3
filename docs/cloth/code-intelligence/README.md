@@ -6,7 +6,7 @@ What helps the agent write correct code:
 - **formatters and linters**;
 - the built-in **coding rules** instructions.
 
-Configured in Settings › Chat (Languages, Formatting and linting, Coding rules: the rules folder) and per chat
+Configured in Settings › Code (Languages, Formatters and linters, Coding rules: the rules folder) and per chat
 with the Code intelligence switch in the Setup tab.
 
 ## Code map
@@ -51,7 +51,7 @@ their download URLs.
 5 minutes). Until `ready`, post-edit checks skip Java with a note. Each workspace gets its own jdtls data folder
 (`jdtlsDataDir`).
 
-Settings › Languages (`settings.languages`) lists which servers are on. The Languages page installs, uninstalls
+Settings › Code › Languages (`settings.languages`) lists which servers are on. The Languages page installs, uninstalls
 and shows sizes and status. Status changes go out on the `languageServers` event.
 
 ### The `lsp` tool

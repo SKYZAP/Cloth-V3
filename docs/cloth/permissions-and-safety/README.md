@@ -208,7 +208,7 @@ Commands *can* reach outside the folder, which is exactly what the risk check is
 | Links and navigation | `main/index.ts` | `will-navigate` is blocked; new windows denied; `http(s)` opens in the system browser |
 | Sandboxed renderer | `main/index.ts` | `sandbox: true`, `contextIsolation`, no Node; only `invoke`/`onEvent` cross the bridge, and `makeDispatch` checks `Object.hasOwn` on the namespace and the method |
 | Secrets | [architecture](../architecture/README.md) | Provider keys, MCP tokens and headers, tracker tokens encrypted with `safeStorage`; `sealAtRest` migrations; the agent never handles keys (`provider_add` leaves the key empty) |
-| Network trust | [web-search](../web-search/README.md) | Settings › Network certificate applied app-wide and to child processes; detects TLS inspection (antivirus, proxies) |
+| Network trust | [web-search](../web-search/README.md) | Settings › Web and network certificate applied app-wide and to child processes; detects TLS inspection (antivirus, proxies) |
 | MCP server trust | [mcp](../mcp/README.md) | Servers added by the agent or from presets need trusting before they start |
 | Skill safety | [skills](../skills/README.md) | Imported skills are scanned for network, shell, file and prompt-injection lines (`SkillSafetyFinding`) and need a review |
 | Custom tool sandbox | [custom-tools](../custom-tools/README.md) | Code tools run in a `vm` sandbox; they may write only where edits are already auto-approved |

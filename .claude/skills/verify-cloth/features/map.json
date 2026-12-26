@@ -22,9 +22,7 @@
   "settings": [
     "src/renderer/src/pages/Settings.tsx",
     "src/renderer/src/pages/settings/",
-    "src/renderer/src/pages/DependencySettings.tsx",
-    "src/renderer/src/pages/WebSearchSettings.tsx",
-    "src/renderer/src/pages/PhoneSettings.tsx"
+    "src/renderer/src/lib/settings-rows.ts"
   ],
   "phone": ["src/renderer/src/mobile/"]
 }

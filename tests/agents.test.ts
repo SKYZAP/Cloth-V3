@@ -43,7 +43,7 @@ describe('agents', () => {
     expect(edited.fileAccess).toBe('read')
   })
 
-  it('keeps old Scout and Worker rows out of every list and lookup, moving their instructions to Settings → Subagents once', () => {
+  it('keeps old Scout and Worker rows out of every list and lookup, moving their instructions to Settings › Helper agents once', () => {
     const { services } = oldInstall([
       { id: 'agt_scout', name: 'Scout', builtin: 'scout', config: { instructions: 'Cite files as path:line.', fileAccess: 'read' } },
       { id: 'agt_worker', name: 'Worker', builtin: 'worker', config: { instructions: 'Keep diffs small.', fileAccess: 'write' } }

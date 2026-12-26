@@ -1,4 +1,4 @@
-import { SETTINGS_SECTIONS, type SettingsSection, type SettingsSectionId } from './settings-sections'
+import { SETTINGS_ROWS, tabName, type SettingsRow, type SettingsRowId } from './settings-rows'
 
 export type JumpGroup = 'Chats' | 'Messages' | 'Go to' | 'Do'
 
@@ -12,10 +12,10 @@ export interface JumpItem {
   onlySearch?: boolean
 }
 
-export function settingsJumps(sections: readonly SettingsSection[] = SETTINGS_SECTIONS): (JumpItem & { section: SettingsSectionId })[] {
-  return sections
-    .filter((s) => s.id !== 'usage')
-    .map((s) => ({ id: `settings:${s.id}`, group: 'Go to', label: s.name, place: 'Settings', words: s.words, onlySearch: true, section: s.id }))
+export function settingsJumps(rows: readonly SettingsRow[] = SETTINGS_ROWS): (JumpItem & { row: SettingsRowId })[] {
+  return rows
+    .filter((r) => r.id !== 'usage')
+    .map((r) => ({ id: `settings:${r.id}`, group: 'Go to', label: r.name, place: `Settings › ${tabName(r.tab)}`, words: r.words, onlySearch: true, row: r.id }))
 }
 
 const ORDER: readonly JumpGroup[] = ['Chats', 'Messages', 'Go to', 'Do']

@@ -30,9 +30,8 @@ import { attempt, useApp, type Page } from '@/lib/store'
 import { compact, duration, timeAgo } from '@/lib/format'
 import { Badge, Button, IconButton, Segmented, Spinner, confirmAction, PageTitle } from '@/components/ui'
 import { Tooltip } from '@/components/Tooltip'
-import { openSettingsSection } from '@/lib/settings-place'
+import { openSettings } from '@/lib/settings-place'
 import { Here, HERE } from './models/words'
-import { SettingsHeader } from './settings/SettingsHeader'
 import { INPUT, OTHER, OUTPUT, SERIES, SOURCE, TOOL_KIND, VIA, assignModelSlots, heat, modelColor } from '@/lib/chart-colors'
 
 const RANGES: { value: UsageRange; label: string }[] = [
@@ -132,7 +131,10 @@ export function DashboardPage() {
           {controls}
         </header>
       ) : (
-        <SettingsHeader tab="usage" actions={controls} />
+        <header className="flex min-h-[53px] shrink-0 items-center justify-between gap-3 border-b border-line bg-bg px-5 py-2.5">
+          <h1 className="text-[15px] font-semibold tracking-tight">Usage</h1>
+          {controls}
+        </header>
       )}
 
       {!stats ? (
@@ -414,7 +416,7 @@ function Lead({ t, range, onPricing }: { t: DashboardTotals; range: UsageRange; 
       />
       <div className="flex items-center justify-between gap-3">
         <Figure label="Spending limit" value={daily !== null ? money(daily) : perChat !== null ? money(perChat) : 'Not set'} sub={limits ? limits.charAt(0).toUpperCase() + limits.slice(1) : 'Get a warning when models cost too much'} />
-        <Button onClick={() => openSettingsSection('spending')}>{limits ? 'Change limit' : 'Set a limit'}</Button>
+        <Button onClick={() => openSettings('dailyLimit')}>{limits ? 'Change limit' : 'Set a limit'}</Button>
       </div>
     </Panel>
   )

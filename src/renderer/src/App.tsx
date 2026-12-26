@@ -23,6 +23,7 @@ const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: 
 const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })))
 
 const ChatPage = lazy(() => PAGE_LOADERS.chat().then((m) => ({ default: m.ChatPage })))
+const SettingsWindow = lazy(() => PAGE_LOADERS.settings().then((m) => ({ default: m.SettingsWindow })))
 const EngineUpdateWatcher = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateWatcher })))
 const EngineUpdateToast = lazy(() => import('./pages/models/engineUpdates').then((m) => ({ default: m.EngineUpdateToast })))
 
@@ -85,6 +86,7 @@ function DesktopApp() {
   useChatRuntimeBridge()
   const page = useApp((s) => s.page)
   const setPage = useApp((s) => s.setPage)
+  const settingsOpen = useApp((s) => s.settingsOpen)
   const onboardingOpen = useApp((s) => s.onboarding.open)
   const setFolded = useApp((s) => s.setSidebarFolded)
   const setPaletteOpen = useApp((s) => s.setPaletteOpen)
@@ -172,7 +174,7 @@ function DesktopApp() {
   useEvent('computer', (n) => toast(n.text, 'error', { label: 'Open System Settings', run: () => void api.app.openPrivacySettings(n.kind) }))
   const announced = useRef<string | null>(null)
   useEvent('updates', (u) => {
-    if (u.state !== 'ready' || !u.version || announced.current === u.version || useApp.getState().page === 'settings') return
+    if (u.state !== 'ready' || !u.version || announced.current === u.version || useApp.getState().settingsOpen) return
     announced.current = u.version
     toast(`Cloth ${u.version} is ready to install`, 'info', { label: 'Restart now', run: () => void api.updates.install() })
   })
@@ -197,6 +199,11 @@ function DesktopApp() {
         <Suspense fallback={null}>
           <EngineUpdateWatcher />
         </Suspense>
+        {settingsOpen && (
+          <Suspense fallback={null}>
+            <SettingsWindow />
+          </Suspense>
+        )}
         {onboardingOpen && (
           <Suspense fallback={null}>
             <Onboarding />

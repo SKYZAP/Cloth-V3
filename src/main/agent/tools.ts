@@ -706,7 +706,7 @@ export const BUILTINS: BuiltinSpec[] = [
       approval: Type.Optional(Type.Union([Type.Literal('ask'), Type.Literal('auto')], { description: 'Ask before each call (default) or let calls run' })),
       defaultOn: Type.Optional(Type.Boolean({ description: 'Ignored: every switched-on server is available in all chats' }))
     }),
-    description: () => 'Add an external MCP server to Cloth (Settings → MCP): a program it starts over stdio, or a server at a web address. Do not put secrets in args or env unless the user gave them for this.',
+    description: () => 'Add an external MCP server to Cloth (Extensions): a program it starts over stdio, or a server at a web address. Do not put secrets in args or env unless the user gave them for this.',
     when: (ctx) => !!ctx.deps.hub && !!ctx.scope.sessionId && !ctx.scope.depth,
     async run(p, ctx, signal, id) {
       await confirmHub(ctx, signal, id, `add the MCP server ${p.name}`, p.transport === 'http' ? `http ${p.url ?? ''}` : [p.command, ...(p.args ?? [])].join(' '))

@@ -245,7 +245,7 @@ else {
     mark('services')
     const trust = (path: string) => {
       const error = applyNetworkCertificate(path, app.getPath('userData'))
-      if (error) services?.ctx.log('network', 'the certificate in Settings → Network was not applied', error)
+      if (error) services?.ctx.log('network', 'the certificate in Settings › Web and network was not applied', error)
     }
     trust(services.settings.get().webCaCertPath)
     services.settings.onChange((next, prev) => next.webCaCertPath !== prev.webCaCertPath && trust(next.webCaCertPath))

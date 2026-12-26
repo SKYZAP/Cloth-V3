@@ -574,7 +574,7 @@ export class SwatchService {
     const srv = createServer((req, res) => this.handle(req, res))
     await new Promise<void>((resolve) => {
       srv.once('error', (err: NodeJS.ErrnoException) => {
-        this.error = err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Pick another in Settings › Swatches.` : errorMessage(err)
+        this.error = err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Pick another in Settings › Web and network.` : errorMessage(err)
         resolve()
       })
       srv.listen(port, network ? '0.0.0.0' : '127.0.0.1', () => {

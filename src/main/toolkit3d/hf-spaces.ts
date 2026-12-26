@@ -177,7 +177,7 @@ export async function gen3dFromImage(
     base = opts.baseUrlOverride.replace(/\/+$/, '')
     label = base
   } else if (backend === 'local' || (backend === 'auto' && localUrl)) {
-    if (!localUrl) throw new Error('Local 3D endpoint is not configured in Settings → Models → 3D & audio toolkit.')
+    if (!localUrl) throw new Error('Local 3D endpoint is not configured in Settings › Models and spending.')
     base = localUrl
     label = 'local 3D server'
   } else if (backend === 'hunyuan') {
@@ -237,7 +237,7 @@ export async function genAudioAi(
     label = base
     apiName = args.mode === 'music' ? 'generate_music' : 'predict'
   } else if (backend === 'local' || (backend === 'auto' && localUrl)) {
-    if (!localUrl) throw new Error('Local audio endpoint is not configured in Settings → Models → 3D & audio toolkit.')
+    if (!localUrl) throw new Error('Local audio endpoint is not configured in Settings › Models and spending.')
     base = localUrl
     label = 'local audio server'
     apiName = args.mode === 'music' ? 'generate_music' : 'predict'

@@ -1079,5 +1079,5 @@ export function isReasoningModelId(id: string): boolean {
 export function certificateHint(err: unknown, url: string): unknown {
   if (!isCertificateError(err)) return err
   const host = URL.canParse(url) ? new URL(url).host : url
-  return new Error(`Couldn't connect to ${host}: its certificate isn't trusted. Your network may inspect HTTPS (a company proxy or antivirus). Add its certificate in Settings → Network.`, { cause: err })
+  return new Error(`Couldn't connect to ${host}: its certificate isn't trusted. Your network may inspect HTTPS (a company proxy or antivirus). Add its certificate in Settings › Web and network.`, { cause: err })
 }

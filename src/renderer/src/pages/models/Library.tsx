@@ -7,7 +7,7 @@ import { sameRef, useApp } from '@/lib/store'
 import { Button, Empty, IconButton, Input, Segmented } from '@/components/ui'
 import { Inspector } from '@/components/Inspector'
 import { active, progressKey } from '../run/shared'
-import { openSettingsSection } from '../Settings'
+import { openSettings } from '@/lib/settings-place'
 import { Details } from './Details'
 import { fromChoice } from './find'
 import { GetPanel } from './GetPanel'
@@ -247,7 +247,7 @@ function Defaults() {
         <button
           key={label}
           type="button"
-          onClick={() => openSettingsSection('models')}
+          onClick={() => openSettings('defaultModel')}
           title={`Change the model for ${label.toLowerCase()}`}
           className="flex min-w-0 items-center gap-3 bg-panel px-4 py-3 text-left text-ui outline-none transition-colors hover:bg-card focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
         >

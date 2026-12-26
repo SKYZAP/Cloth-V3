@@ -471,7 +471,7 @@ export class RagService {
       if (!chunks.length) {
         throw new Error(
           extracted.html
-            ? 'No readable text on this page — it is probably rendered by JavaScript. Obscura renders such pages automatically when it is bundled (Settings → Web search).'
+            ? 'No readable text on this page — it is probably rendered by JavaScript. Obscura renders such pages automatically when it is bundled (Settings › Web and network).'
             : 'The document contains no extractable text'
         )
       }

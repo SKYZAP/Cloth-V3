@@ -78,7 +78,7 @@ export function taskTool(rt: AgentRuntime, parent: Omit<AgentRunOptions, 'prompt
       const chatAccess: AgentAccess = parent.scope.fileAccess !== 'write' ? 'reader' : parent.scope.shell ? 'operator' : 'writer'
       const limit = capAccess(maxDelegatedAccess(cfg), chatAccess)
       const access = capAccess(asked, limit)
-      const why = limit === chatAccess && chatAccess !== maxDelegatedAccess(cfg) ? (chatAccess === 'reader' ? 'this chat can only read right now' : 'this chat can’t run commands') : 'Settings → Subagents limits what delegated jobs may do'
+      const why = limit === chatAccess && chatAccess !== maxDelegatedAccess(cfg) ? (chatAccess === 'reader' ? 'this chat can only read right now' : 'this chat can’t run commands') : 'Settings › Helper agents limits what delegated jobs may do'
       if (!named && p.access && access !== p.access) {
         throw new Error(`A job from this chat can be at most a ${accessLabel(limit)} (${why}), so access "${p.access}" isn’t allowed. Ask for "${limit}"${limit === 'reader' ? '' : ' or less'}, or tell the user what you’d need.`)
       }
