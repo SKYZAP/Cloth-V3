@@ -23,7 +23,7 @@ export const TOOL_PACKS: readonly ToolPack[] = [
   {
     id: 'code',
     title: 'Code',
-    description: 'Search by structure, check types, review changes. Loaded when a task needs it',
+    description: 'Search by structure, check types, review changes. Loaded when a chat has a folder',
     use: 'search and change code by structure, find symbols, check types, see git changes, read the terminal',
     asks: /\b(callers? of|(who|what) calls|(every|all|find) (the )?(callers?|usages?|references?)\b|where\b[^.\n]{0,40}\bis\b[^.\n]{0,40}\b(used|called|defined)|git diff|(uncommitted|unstaged|staged) (changes|work|files)|(since|in) (the|my) last commit|(what|which files) (have i|did i|has|have) changed|type ?errors?)\b/i,
     tools: ['ast_grep', 'ast_edit', 'code_search', 'lsp', 'git_diff', 'merge_confidence', 'terminal_read', 'run_script']

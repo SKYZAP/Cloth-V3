@@ -69,6 +69,10 @@ export class ToolPacks {
     return false
   }
 
+  private starts(scope: ToolScope, id: string): boolean {
+    return this.needed(scope, id) || (id === 'code' && !!scope.workspace && this.on(scope, id))
+  }
+
   on(scope: ToolScope, id: string): boolean {
     if (scope.everyPack || this.needed(scope, id)) return true
     const settings = this.from.settings()
@@ -83,7 +87,7 @@ export class ToolPacks {
 
   open(scope: ToolScope, id: string): boolean {
     if (id === 'core') return true
-    return this.on(scope, id) && (!this.onDemand(scope) || this.needed(scope, id) || this.loaded(scope).has(id))
+    return this.on(scope, id) && (!this.onDemand(scope) || this.starts(scope, id) || this.loaded(scope).has(id))
   }
 
   shows(scope: ToolScope, tool: string): boolean {
@@ -147,7 +151,7 @@ export class ToolPacks {
     if (!this.onDemand(scope)) return messages
     const heard = this.follow(scope, messages as Turn[])
     const later = { packs: new Set(heard.flatMap((h) => h.packs)), servers: new Set(heard.flatMap((h) => h.servers)) }
-    const packs = new Set<string>(TOOL_PACKS.filter((p) => p.always || this.needed(scope, p.id) || !later.packs.has(p.id)).map((p) => p.id))
+    const packs = new Set<string>(TOOL_PACKS.filter((p) => p.always || this.starts(scope, p.id) || !later.packs.has(p.id)).map((p) => p.id))
     const servers = new Set([...(scope.mcpLoaded ?? [])].filter((id) => !later.servers.has(id)))
     const reached = (name: string) => {
       if (!this.shows(scope, name)) return false
@@ -194,7 +198,7 @@ export class ToolPacks {
 
   loadTool(scope: ToolScope, tools: Named[], guide: (id: ToolPackId) => string): AgentTool<any, ToolDetails>[] {
     if (!this.onDemand(scope)) return []
-    const packs = TOOL_PACKS.map((p) => ({ ...p, names: tools.filter((t) => packOf(t.name) === p.id).map((t) => t.name) })).filter((p) => !p.always && p.names.length && !this.needed(scope, p.id))
+    const packs = TOOL_PACKS.map((p) => ({ ...p, names: tools.filter((t) => packOf(t.name) === p.id).map((t) => t.name) })).filter((p) => !p.always && p.names.length && !this.starts(scope, p.id))
     if (!packs.length) return []
     const off = TOOL_PACKS.filter((p) => !this.on(scope, p.id)).map((p) => p.id)
     return [

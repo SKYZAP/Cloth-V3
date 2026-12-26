@@ -77,11 +77,30 @@ describe('tool packs', () => {
     expect(sent(['read', 'grep'])).toBeGreaterThan(sent(['read']))
   })
 
+  it('starts a chat with a folder with the code tools, unless they are switched off or it has no folder', async () => {
+    const { services: s } = makeServices()
+    const code = ['ast_grep', 'ast_edit', 'lsp', 'git_diff']
+    const scope = chatScope(s)
+    expect(offered(s, scope)).toEqual(expect.arrayContaining(code))
+    expect(await s.runtime.systemPrompt(scope, '')).toContain('prefer ast_grep')
+    const load = s.runtime.toolset({ model: NO_MODEL, scope }).find((t) => t.name === 'load_tools')!
+    expect(load.description).not.toContain('- code:')
+    expect(offered(s, chatScope(s, { workspace: null })).filter((n) => packOf(n) !== 'core')).toEqual([])
+    s.settings.update({ toolPacks: { code: false } })
+    expect(offered(s, chatScope(s)).filter((n) => packOf(n) === 'code')).toEqual([])
+  })
+
+  it('tells agents that can write to keep the exact wording of the request, and no others', async () => {
+    const { services: s } = makeServices()
+    expect(await s.runtime.systemPrompt(chatScope(s), '')).toContain('exactly as written')
+    expect(await s.runtime.systemPrompt(chatScope(s, { fileAccess: 'read' }), '')).not.toContain('exactly as written')
+  })
+
   it('offers a new chat the core tools and leaves out what is switched off', () => {
     const { services: s } = makeServices()
     const scope = chatScope(s, { webEnabled: true })
     expect(offered(s, scope)).toEqual(expect.arrayContaining(['read', 'edit', 'grep', 'ask_user', 'skill_use', 'load_tools']))
-    expect(offered(s, scope).filter((n) => packOf(n) !== 'core')).toEqual([])
+    expect(offered(s, scope).filter((n) => !['core', 'code'].includes(packOf(n)!))).toEqual([])
     expect(usable(s, scope)).toContain('web_search')
     expect(usable(s, scope)).toContain('sculta_eval')
     expect(offered(s, scope)).not.toContain('sculta_eval')
@@ -148,6 +167,12 @@ describe('what is sent when tools load mid-chat', () => {
   it('keeps a loaded pack after Cloth restarts, in the same place', () => {
     const turns = [start, user, call('load_tools', { packs: ['web'] }), result('load_tools', 'Loaded web.'), { role: 'assistant', content: [], timestamp: 5 }]
     expect(tools(packs().declared(scope(), turns))).toEqual([['read'], [], [], [], ['web_search'], []])
+  })
+
+  it('keeps the code tools at the start of a chat with a folder when a message asks for them', () => {
+    const s = { ...scope(), workspace: '/repo' } as ToolScope
+    const first = { ...start, toolsAdded: [{ name: 'read' }, { name: 'git_diff' }] }
+    expect(tools(packs().declared(s, [first, user, { role: 'user', content: 'Show me my uncommitted changes', timestamp: 3 }]))).toEqual([['read', 'git_diff'], [], []])
   })
 
   it('puts a loaded pack at the start once the call that loaded it was summarised away', () => {
@@ -217,7 +242,7 @@ describe('packs in a running chat', () => {
 })
 
 describe('what a new chat costs', () => {
-  it('starts under 5,000 tokens with a folder open, where every tool at once took over 17,000', async () => {
+  it('starts under 7,000 tokens with a folder open, where every tool at once took over 17,000', async () => {
     const { services: s } = makeServices()
     await seedBuiltinSkills(s.skills, s.ctx.kv, BUILTIN_SKILLS)
     s.settings.update({ defaultWorkspace: repo() })
@@ -227,7 +252,7 @@ describe('what a new chat costs', () => {
     process.stdout.write(`new chat: ${start} tokens (tools ${report.start.tools}, instructions ${report.start.instructions}); every pack ${all}: ${report.packs.map((p) => `${p.id} ${p.tokens}`).join(', ')}\n`)
     expect(report.start.folder).toBeTruthy()
     expect(all).toBeGreaterThan(17_000)
-    expect(start).toBeLessThan(5_000)
+    expect(start).toBeLessThan(7_000)
     expect(report.packs.every((p) => p.tokens > 0)).toBe(true)
     const chat = s.chat.create({})
     const usage = await s.chat.contextUsage(chat.id)

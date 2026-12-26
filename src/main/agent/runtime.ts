@@ -388,7 +388,8 @@ export class AgentRuntime {
             : 'Access is read-only: you cannot create or modify files. If the user asks for changes, show them as code instead.',
         ...(writable
           ? [
-              'When you write tests, cover each rule and edge case the request spells out (one test or more per rule), not only the happy path.',
+              'Names, messages and formats the request spells out must reach the user exactly as written: check what the program finally prints or saves, not only the line that creates it.',
+              'When you write tests, cover each rule and edge case the request spells out (one test or more per rule), not only the happy path. Take expected values from the request, never from what the code happens to print.',
               ...this.formattingLines(scope.workspace, !!shell)
             ]
           : []),

@@ -77,7 +77,8 @@ tool with the conditions it's offered under.
       can undo each one); Manual only stops for risky actions, which the permissions section explains. The
       "the user reviews each change as a diff" wording is used only when the policy isn't `all` (older set-ups).
       Unattended runs are told "nobody is watching". Plan mode and read-only chats are told they can't change files.
-    - When writable: a note on tests, plus the formatting and linting behaviour (see
+    - When writable: texts and formats the request spells out reach the user exactly as written, tests take their
+      expected values from the request, plus the formatting and linting behaviour (see
       [code-intelligence](../code-intelligence/README.md)).
     - `lsp` usage when code intelligence is on.
     - **The shell:**
@@ -113,7 +114,8 @@ separate system messages when they change (see [chat](../chat/README.md), step 7
 ## Tool packs
 
 `src/shared/tool-packs.ts` puts every built-in tool in a pack: core, code, web, knowledge, plans, pages, setup, 3d and
-audio. A chat starts with **core** only; `ToolPacks` (`packs.ts`) opens the others when needed.
+audio. A chat starts with **core**, and with **code** too when it has a folder; `ToolPacks` (`packs.ts`) opens the
+others when needed.
 
 - **What the model sees and what can run are separate.** The agent holds every allowed tool. Before each request
   `declared()` leaves out the tools of packs that aren't open. A tool called by name before its pack is open still
@@ -124,8 +126,9 @@ audio. A chat starts with **core** only; `ToolPacks` (`packs.ts`) opens the othe
 - **Loaded tools join where they were loaded.** `declared()` replays the chat and puts a pack's tools in a system
   message at the point that opened it, so what was sent before stays the same and stays in the provider's cache. Models
   that can't take tools mid-chat get the full list at the start, as pi-ai does for them.
-- **Always open:** `plans` in Plan, Build and `/openspec` (even if switched off), `knowledge` when the chat has chosen
-  collections, `web` for a saved agent with web on, and any pack whose tools a saved agent's instructions name.
+- **Always open:** `code` in a chat with a folder (unless it is switched off), `plans` in Plan, Build and `/openspec`
+  (even if switched off), `knowledge` when the chat has chosen collections, `web` for a saved agent with web on, and
+  any pack whose tools a saved agent's instructions name.
 - **MCP tools** stay hidden until the server is loaded with `mcp_discover`, named in a message, called, or listed by
   the chat's saved agent.
 - **Runs outside chats** (automations, exports) and runs given a list of tools get all of theirs from the start,
@@ -134,7 +137,7 @@ audio. A chat starts with **core** only; `ToolPacks` (`packs.ts`) opens the othe
   for a pack that was turned off before. A
   tool an agent, automation or squad names is given to it either way.
 - **Cost:** `toolPackReport()` counts the real definitions and system prompt at 4 characters a token, the same as the
-  context meter. `tests/tool-packs.test.ts` keeps a new chat with a folder open under 5,000 tokens.
+  context meter. `tests/tool-packs.test.ts` keeps a new chat with a folder open under 7,000 tokens.
 
 ## Built-in tools
 
