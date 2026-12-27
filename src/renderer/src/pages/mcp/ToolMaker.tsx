@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, ArrowLeft, Code2, Link2, MessageSquareText, Play, Plus, ShieldAlert, Sparkles, SquareTerminal, Trash2 } from 'lucide-react'
+import { AlertTriangle, Code2, Link2, MessageSquareText, Play, Plus, ShieldAlert, Sparkles, SquareTerminal, Trash2 } from 'lucide-react'
 import type { CustomTool, CustomToolInput, CustomToolKind, ModelRef, ToolParam, ToolParamType, ToolRunResult } from '@shared/types'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
@@ -130,10 +130,6 @@ export function ToolMaker({ tool, kind = 'http', taken, usedBy, onClose }: { too
     setSaving(false)
     if (t) onClose()
   }
-  const back = async () => {
-    if (dirty && !(await confirmAction('Your changes to this tool will be lost.', { title: 'Leave without saving?', confirmLabel: 'Leave' }))) return
-    onClose()
-  }
   const draftIt = async () => {
     setDrafting(true)
     const d = await attempt(() => api.tools.draft(draft.description))
@@ -153,46 +149,38 @@ export function ToolMaker({ tool, kind = 'http', taken, usedBy, onClose }: { too
   })
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto grid w-[min(1180px,calc(100%-40px))] gap-5 py-5 mobile:w-[calc(100%-24px)]">
-        <div className="flex flex-wrap items-center gap-3">
-          <button onClick={() => void back()} className="flex h-9 items-center gap-1.5 rounded-lg px-1.5 text-ui text-muted hover:text-fg">
-            <ArrowLeft size={15} aria-hidden="true" />
-            Extensions
-          </button>
-          <span className="text-line-strong" aria-hidden="true">
-            /
-          </span>
-          <label className="min-w-[200px] flex-1">
-            <span className="sr-only">Tool name, as the AI calls it</span>
-            <input value={draft.name} onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]+/g, '_') })} spellCheck={false} autoComplete="off" className="w-full bg-transparent py-1 font-mono text-title font-semibold outline-none" />
-          </label>
-          {tool && (
-            <IconButton
-              title="Delete tool"
-              aria-label="Delete tool"
-              onClick={async () => {
-                if (!(await confirmAction(`Agents and automations that use “${tool.name}” will no longer be able to call it.`, { title: 'Delete tool?', confirmLabel: 'Delete', danger: true }))) return
-                if (await attempt(() => api.tools.remove(tool.id).then(() => true))) onClose()
-              }}
-            >
-              <Trash2 size={14} />
-            </IconButton>
-          )}
-          <Button variant="primary" loading={saving} disabled={!nameOk} onClick={() => void save()}>
-            Save tool
-          </Button>
-        </div>
-        {!nameOk && <p className="-mt-3 text-caption text-warn">Name it in lowercase with underscores, like weather_for_city.</p>}
-
-        {tool && waiting(tool) && (
-          <div className="flex items-start gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3 text-ui">
-            <ShieldAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
-            <span>A model made this tool. Read its settings and try it on the right; saving it allows agents to use it.</span>
-          </div>
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="min-w-[200px] flex-1">
+          <span className="sr-only">Tool name, as the AI calls it</span>
+          <input value={draft.name} onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/[^a-z0-9_]+/g, '_') })} spellCheck={false} autoComplete="off" className="w-full bg-transparent py-1 font-mono text-title font-semibold outline-none" />
+        </label>
+        {tool && (
+          <IconButton
+            title="Delete tool"
+            aria-label="Delete tool"
+            onClick={async () => {
+              if (!(await confirmAction(`Agents and automations that use “${tool.name}” will no longer be able to call it.`, { title: 'Delete tool?', confirmLabel: 'Delete', danger: true }))) return
+              if (await attempt(() => api.tools.remove(tool.id).then(() => true))) onClose()
+            }}
+          >
+            <Trash2 size={14} />
+          </IconButton>
         )}
+        <Button variant="primary" loading={saving} disabled={!nameOk} onClick={() => void save()}>
+          Save tool
+        </Button>
+      </div>
+      {!nameOk && <p className="-mt-3 text-caption text-warn">Name it in lowercase with underscores, like weather_for_city.</p>}
 
-        <div className="grid items-start gap-6 min-[1000px]:grid-cols-[minmax(0,1fr)_380px]">
+      {tool && waiting(tool) && (
+        <div className="flex items-start gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3 text-ui">
+          <ShieldAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
+          <span>A model made this tool. Read its settings and try it on the right; saving it allows agents to use it.</span>
+        </div>
+      )}
+
+      <div className="grid items-start gap-6">
           <ol className="grid min-w-0">
             <Step n={1} title="What should it do?">
               <Textarea rows={3} aria-label="What the tool does" value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="Get today’s weather for a city: temperature, rain chance and wind. Use it when I ask about the weather…" className="text-body" />
@@ -255,9 +243,8 @@ export function ToolMaker({ tool, kind = 'http', taken, usedBy, onClose }: { too
                 {[draft.name, draft.description || '(no description yet)', '', ...draft.params.map((p) => `${p.name}  ${PARAM_TYPES.find((x) => x.value === p.type)?.label.toLowerCase()}  ${p.required ? 'needed' : 'optional'}  ${p.description}`)].join('\n')}
               </pre>
             </details>
-            {usedBy.length > 0 && <p className="px-1 text-caption text-muted">Used by {usedBy.join(', ')}</p>}
-          </aside>
-        </div>
+          {usedBy.length > 0 && <p className="px-1 text-caption text-muted">Used by {usedBy.join(', ')}</p>}
+        </aside>
       </div>
     </div>
   )

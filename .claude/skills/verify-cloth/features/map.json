@@ -17,11 +17,11 @@
   "automations": ["src/renderer/src/pages/Workflows.tsx", "src/renderer/src/pages/automation/"],
   "boards": ["src/renderer/src/pages/Boards.tsx", "src/renderer/src/pages/boards/"],
   "swatches": ["src/renderer/src/pages/Swatches.tsx", "src/renderer/src/pages/swatches/", "src/renderer/src/pages/Design.tsx", "src/renderer/src/pages/design/", "src/renderer/src/components/SwatchesHeader.tsx"],
-  "extensions": ["src/renderer/src/pages/Mcp.tsx", "src/renderer/src/pages/mcp/", "src/renderer/src/components/ExtensionsHeader.tsx"],
   "dashboard": ["src/renderer/src/pages/Dashboard.tsx"],
   "settings": [
     "src/renderer/src/pages/Settings.tsx",
     "src/renderer/src/pages/settings/",
+    "src/renderer/src/pages/mcp/",
     "src/renderer/src/lib/settings-rows.ts"
   ],
   "phone": ["src/renderer/src/mobile/"]

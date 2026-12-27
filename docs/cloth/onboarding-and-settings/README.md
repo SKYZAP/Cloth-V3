@@ -116,7 +116,7 @@ Below 700px the menu becomes a row across the top.
 - **The list** is `SETTINGS_ROWS`: name, hint, section, search words, group, and whether it needs the computer (`desktopOnly`) or
   another setting (`when`). `Settings.tsx` maps each id to its component, so a setting without one doesn't compile.
 - **Pages inside** (`SETTINGS_VIEWS`): anything bigger than one control, such as Archived chats, Reasoning levels, the
-  list of what was sent, Pair a phone, Languages, MCP server/add/`mcp.json`/connect/app/exposed tools/activity/review, and Restore. They replace the list, with Back and a parent-tab breadcrumb.
+  list of what was sent, Pair a phone, Languages, MCP server/add/`mcp.json`/connect/app/exposed tools/activity/review/make a tool/tool editor, and Restore. They replace the list, with Back and a parent-tab breadcrumb.
   Nothing opens a second window except a question before something is deleted. Leaving Pair or Restore cancels the code or
   closes the backup. Pressing Esc steps back out of a sub-view or the Changed settings filter before closing Settings.
 - **Find a setting** (Cmd/Ctrl F) shows the single settings that match, and Quick jump lists the same ones. Rows that are

@@ -603,7 +603,7 @@ export class McpClientService {
         if (inPlanMode(scope) && !mcpReadOnly(server, tool)) throw new Error('This chat is in Plan mode, which is read-only: put this step in your plan (present_plan) instead.')
         await this.approve(server, tool, params, scope, toolCallId, signal)
         const client = this.conns.get(server.id)?.client
-        if (!client) throw new Error(`The ${server.name} server is not running — it may have exited. Try again, or check it in Extensions → Connections.`)
+        if (!client) throw new Error(`The ${server.name} server is not running — it may have exited. Try again, or check it in Settings › MCP.`)
         const send = () => client.callTool({ name: tool.name, arguments: (params ?? {}) as Record<string, unknown> }, undefined, { signal, timeout: CALL_TIMEOUT })
         if (server.url) this.ctx.sent?.record({ to: expandVars(server.url), kind: 'app', what: `A ${tool.name} request`, why: `Connected app ${server.name}`, bytes: JSON.stringify(params ?? {}).length })
         const call = server.url && this.ctx.sent ? this.ctx.sent.cover(send) : send()
@@ -642,7 +642,7 @@ export class McpClientService {
   private async approve(saved: McpClientConfig, { name: tool, annotations }: McpTool, params: unknown, scope: ToolScope, toolCallId: string, signal?: AbortSignal): Promise<void> {
     const server = this.configs().find((c) => c.id === saved.id) ?? saved
     const rule = ruleFor(server, annotations?.readOnlyHint)
-    if (rule === 'off') throw new Error(`The user turned this ${server.name} tool off in Extensions. Do not retry it; ask the user if the task needs it.`)
+    if (rule === 'off') throw new Error(`The user turned this ${server.name} tool off in Settings › MCP. Do not retry it; ask the user if the task needs it.`)
     if (rule === 'allow' || scope.unattended?.() || (!scope.permissions && scope.autoApprove?.() === 'all')) {
       if (server.url) await this.ctx.sent?.ask({ to: expandVars(server.url), kind: 'app', what: `A ${tool} request to ${server.name}` }, signal)
       return

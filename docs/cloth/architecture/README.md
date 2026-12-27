@@ -226,10 +226,10 @@ Losing them never loses data.
 ## App shell (renderer)
 
 - **Sidebar** (`components/HarnessSidebar.tsx`): New chat, Boards and Automations; the **Chats** list (see
-  [projects](../projects/README.md)); then Models, Library, Extensions and Settings. Library covers agents, skills,
+  [projects](../projects/README.md)); then Models, Library and Settings. Library covers agents, skills,
   knowledge, memories, swatches and design, and opens on the one used last. The dashboard is Usage, under Settings.
   The last line says whether Cloth keeps running after its window closes (`keepRunning`), next to the Notifications
-  bell. A red dot on Extensions means Cloth's own MCP server is on in Settings but isn't running. The pages, their
+  bell. A red dot on Settings means Cloth's own MCP server is on in Settings but isn't running. The pages, their
   names and where each lives are in `lib/nav.ts`, shared with the phone and Quick jump. A saved page that no longer
   exists opens Chat.
 - **Quick jump** (`components/CommandPalette.tsx`, ⌘K) groups results as **Chats**, **Messages**, **Go to** and
@@ -248,7 +248,7 @@ Losing them never loses data.
 - **Page width** (`components/Page.tsx`): `PageBody` is the scroll area under a page's header. It lines up with the
   header, fills the window up to 2400px, and is the container that column changes measure, so they follow the space
   the page has and not the window. `RowGrid` shows a directory of rows in 1, 2 or 3 columns (from 1080px and
-  1640px). Automations, Library, Extensions and Settings follow this width. Tables gain columns when there is room;
+  1640px). Automations, Library and Settings follow this width. Tables gain columns when there is room;
   text to read stays at about 100 characters a line.
 
 ## Startup

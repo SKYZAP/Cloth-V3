@@ -88,7 +88,7 @@ export function HarnessSidebar({ mcp }: { mcp: McpStatus | null }) {
         folded={folded}
         active={on}
         label={n.label}
-        alert={n.page === 'mcp' && mcpEnabled && mcp && !mcp.running ? 'Other apps can’t reach Cloth: its server isn’t running' : undefined}
+        alert={n.page === 'settings' && mcpEnabled && mcp && !mcp.running ? 'Other apps can’t reach Cloth: its server isn’t running' : undefined}
         icon={<n.icon size={16} weight={on ? 'fill' : 'regular'} />}
         onClick={() => setPage(to)}
         onPrefetch={() => preloadPage(to)}

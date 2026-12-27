@@ -4,7 +4,7 @@ import type { AppAccess, McpKey, McpStatus } from '@shared/types'
 import { SETUPS, appSetup, setupFor, type SetupFor } from '@shared/mcp-setup'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
-import { Button, Field, Input, Modal, Select, Switch } from '@/components/ui'
+import { Button, Field, Input, Select, Switch } from '@/components/ui'
 import { CopyIcon } from './CopyIcon'
 
 export type ConnectWhat = { name?: string; id?: string }
@@ -27,52 +27,6 @@ export function AccessSwitches({ can, onChange, disabled }: { can: AppAccess; on
         </li>
       ))}
     </ul>
-  )
-}
-
-export function ConnectApp({ what, url, onClose, onStatus }: { what: ConnectWhat; url: string; onClose(): void; onStatus(s: McpStatus): void }) {
-  const [made, setMade] = useState<McpKey | null>(null)
-  const [app, setApp] = useState<SetupFor>(() => (what.name ? setupFor(what.name) : 'claude-code'))
-  const [typed, setTyped] = useState(() => (what.name && setupFor(what.name) === 'other' ? what.name : ''))
-  const [can, setCan] = useState<AppAccess>(START)
-  const [busy, setBusy] = useState(false)
-  const setup = SETUPS.find((x) => x.id === app)!
-  const name = what.id ? (what.name ?? '') : app === 'other' ? typed.trim() : setup.name
-
-  const connect = async () => {
-    setBusy(true)
-    const key = await attempt(() => api.mcp.connectApp(what.id ? { name, id: what.id } : { name, can }))
-    setBusy(false)
-    if (!key) return
-    setMade(key)
-    onStatus(key.status)
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      width={600}
-      title={made ? `Set up ${name}` : what.id ? `Give ${name} a key` : 'Connect an app'}
-      footer={
-        made ? (
-          <Button variant="primary" onClick={onClose}>
-            I’ve added it
-          </Button>
-        ) : (
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button variant="primary" icon={<Plus size={13} />} loading={busy} disabled={!name} onClick={() => void connect()}>
-              Make its key
-            </Button>
-          </>
-        )
-      }
-    >
-      <ConnectAppFields what={what} url={url} app={app} setApp={setApp} typed={typed} setTyped={setTyped} can={can} setCan={setCan} made={made} where={setup.where} />
-    </Modal>
   )
 }
 

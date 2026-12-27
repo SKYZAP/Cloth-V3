@@ -11,6 +11,11 @@ All preferences. Desktop: a window over the page you were on, with a menu of ele
 - `pages` bigger settings open inside Settings with a breadcrumb; Back (or Esc on desktop) returns.
 - `find` "port" shows only the ports; "zzzz" says nothing matches.
 - `mcp-server` "mcp port" shows this instance's port under `Settings › MCP`, reunited with Share Cloth and external servers.
+- `mcp-share` Share Cloth locally toggles On/Off and `View list` shows the tools other apps get.
+- `mcp-connect` (desktop) Connect an app makes a key shown once, with this instance's port; managing the app disconnects it.
+- `mcp-paste-config` Add server › Paste or enter config connects a server and opens `MCP / <name>` with What Cloth may do.
+- `mcp-connection` Configure opens What Cloth may do; Allow, Ask first and Off persist; Edit goes and comes back; Remove deletes it.
+- `mcp-make-tool` Make a tool › JavaScript saves a tool, listed under Tools you made inside Settings › MCP.
 - `toggle-persist` Name chats with AI saves, shows Saved, is listed under "N changed", and its arrow puts it back.
 - `theme` Light and Dark change the window at once; the choice made before is put back.
 - `backup` Back up now, then Restore › Use the last backup shows what's in it; the journey cancels there, because restoring restarts Cloth.

@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut, Check, MagnifyingGlass } from '@phosphor-icons/react'
-import type { CustomToolKind, McpClientConfig, McpPreset } from '@shared/types'
+import type { McpClientConfig, McpPreset } from '@shared/types'
 import type { ImportSource, ImportSourceId } from '@shared/onboarding'
 import { fillWay, type McpRegistryServer } from '@shared/mcp-registry'
 import { detectServers } from '@shared/mcp-config'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Empty, Input, ListItem, Modal, Spinner, Tabs, Textarea } from '@/components/ui'
+import { Button, Empty, Input, ListItem, Spinner, Tabs, Textarea } from '@/components/ui'
 import type { ExternalServers } from './ExternalServers'
-import { KINDS } from './ToolMaker'
 import { GuidedServerForm } from './GuidedServerForm'
 
-export type AddTab = 'registry' | 'import' | 'new' | 'tool'
+export type AddTab = 'registry' | 'import' | 'new'
 
 type NewServer = Omit<McpClientConfig, 'id'>
 const fresh = (c: Pick<McpClientConfig, 'name' | 'transport' | 'command' | 'args' | 'env' | 'url' | 'headers' | 'oauth'>): NewServer => ({ ...c, enabled: true, defaultOn: false, approval: 'ask' })
@@ -23,15 +22,7 @@ function freeName(want: string, taken: string[]): string {
   for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
 }
 
-export function AddServers({ open, tab, onTab, onClose, servers, onAdded, onMakeTool }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; servers: ExternalServers; onAdded(id: string): void; onMakeTool(kind: CustomToolKind): void }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Add extension" width={900}>
-      <AddServersBody active={open} tab={tab} onTab={onTab} servers={servers} onAdded={onAdded} onMakeTool={onMakeTool} />
-    </Modal>
-  )
-}
-
-export function AddServersBody({ active, tab, onTab, servers, onAdded, onMakeTool, compact }: { active: boolean; tab: AddTab; onTab(t: AddTab): void; servers: ExternalServers; onAdded(id: string): void; onMakeTool?(kind: CustomToolKind): void; compact?: boolean }) {
+export function AddServersBody({ active, tab, onTab, servers, onAdded, compact }: { active: boolean; tab: AddTab; onTab(t: AddTab): void; servers: ExternalServers; onAdded(id: string): void; compact?: boolean }) {
   const [importable, setImportable] = useState<ImportItem[] | null>(null)
   useEffect(() => {
     if (active) void api.onboarding.importSources().then((s) => setImportable(importItems(s)), () => setImportable([]))
@@ -40,39 +31,15 @@ export function AddServersBody({ active, tab, onTab, servers, onAdded, onMakeToo
   const items: { value: AddTab; label: React.ReactNode }[] = [
     { value: 'registry', label: 'Find an app' },
     { value: 'import', label: <span className="flex items-center gap-1.5">Import{waiting > 0 && <span className="font-normal tabular-nums text-dim">{waiting}</span>}</span> },
-    { value: 'new', label: 'Paste a config' },
-    ...(onMakeTool ? [{ value: 'tool' as const, label: 'Make a tool' }] : [])
+    { value: 'new', label: 'Paste a config' }
   ]
-  const current = !onMakeTool && tab === 'tool' ? 'registry' : tab
   return (
     <>
-      <Tabs className={compact ? 'mb-4' : '-mx-4 -mt-4 mb-4 px-3'} value={current} onChange={onTab} items={items} />
-      {current === 'registry' && <Registry servers={servers} onAdded={onAdded} compact={compact} />}
-      {current === 'import' && <Import items={importable} servers={servers} onAdded={onAdded} compact={compact} />}
-      {current === 'new' && <NewServerTab servers={servers} onAdded={onAdded} compact={compact} />}
-      {current === 'tool' && onMakeTool && <ToolKinds onPick={onMakeTool} />}
+      <Tabs className={compact ? 'mb-4' : '-mx-4 -mt-4 mb-4 px-3'} value={tab} onChange={onTab} items={items} />
+      {tab === 'registry' && <Registry servers={servers} onAdded={onAdded} compact={compact} />}
+      {tab === 'import' && <Import items={importable} servers={servers} onAdded={onAdded} compact={compact} />}
+      {tab === 'new' && <NewServerTab servers={servers} onAdded={onAdded} compact={compact} />}
     </>
-  )
-}
-
-function ToolKinds({ onPick }: { onPick(kind: CustomToolKind): void }) {
-  return (
-    <div className="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1">
-      {(Object.keys(KINDS) as CustomToolKind[]).map((k) => {
-        const { icon: Glyph, label, blurb } = KINDS[k]
-        return (
-          <button key={k} type="button" onClick={() => onPick(k)} className="flex gap-3 rounded-[12px] border border-line bg-elev p-4 text-left outline-none hover:border-line-strong hover:bg-elev-2 focus-visible:ring-2 focus-visible:ring-crimson-line">
-            <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-elev-2 text-fg">
-              <Glyph size={18} />
-            </span>
-            <span className="grid content-start gap-0.5">
-              <span className="text-ui font-semibold">{label}</span>
-              <span className="text-caption text-muted">{blurb}</span>
-            </span>
-          </button>
-        )
-      })}
-    </div>
   )
 }
 

@@ -133,7 +133,7 @@ others when needed.
   the chat's saved agent.
 - **Runs outside chats** (automations, exports) and runs given a list of tools get all of theirs from the start,
   except `3d` and `audio` (`chatsOnly`), which they get only when their tools are named or the user turned the pack on.
-- **Switches:** `settings.toolPacks`. Every pack is on. There is no page to turn one off; Extensions offers **Turn on**
+- **Switches:** `settings.toolPacks`. Every pack is on. There is no page to turn one off; `Settings › MCP` offers **Turn on**
   for a pack that was turned off before. A
   tool an agent, automation or squad names is given to it either way.
 - **Cost:** `toolPackReport()` counts the real definitions and system prompt at 4 characters a token, the same as the

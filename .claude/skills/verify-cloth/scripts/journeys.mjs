@@ -141,7 +141,7 @@ async function go(page) {
     await sleep(900)
     return 'Settings › Usage'
   }
-  const alias = { Chat: ['Chat', 'Chats'], Extensions: ['Extensions', 'MCP'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
+  const alias = { Chat: ['Chat', 'Chats'], Automations: ['Automations', 'Workflows'] }[page] ?? [page]
   for (const name of alias) {
     if (await has('button', name, { exact: true, within: NAV })) { await click('button', name, { exact: true, within: NAV }); await sleep(900); return 'nav' }
   }
@@ -337,7 +337,7 @@ const FEATURES = {
   },
 
   async shell() {
-    for (const p of ['Chat', 'Boards', 'Automations', 'Agents', 'Knowledge', 'Skills', 'Swatches', 'Models', 'Extensions', 'Dashboard', 'Settings']) {
+    for (const p of ['Chat', 'Boards', 'Automations', 'Agents', 'Knowledge', 'Skills', 'Swatches', 'Models', 'Dashboard', 'Settings']) {
       await check(`reach-${p.toLowerCase()}`, `Reach ${p}`, async () => {
         const how = await go(p)
         const t = await until(async () => { const x = await main(); return (x.trim().length > 20 || (p === 'Chat' && await has('textbox', 'Filter chats'))) && (x || 'the chat list') })
@@ -428,8 +428,8 @@ const FEATURES = {
         let t = await sheet()
         if (!t) { await click('button', 'More', { exact: true }); t = (await sheet()) ?? '' }
         await shot('more')
-        const missing = ['Library', 'Models', 'Extensions', 'Automations', 'Settings'].filter((p) => !t.includes(p))
-        const stale = ['Tools', 'Run', 'MCP', 'Agents', 'Knowledge', 'Skills', 'Dashboard'].filter((p) => new RegExp(`(^|\\n)${p}(\\n|$)`).test(t))
+        const missing = ['Library', 'Models', 'Automations', 'Settings'].filter((p) => !t.includes(p))
+        const stale = ['Tools', 'Run', 'MCP', 'Extensions', 'Agents', 'Knowledge', 'Skills', 'Dashboard'].filter((p) => new RegExp(`(^|\\n)${p}(\\n|$)`).test(t))
         await settle()
         expect(!missing.length, `More sheet lacks ${missing.join(', ')}`)
         expect(!stale.length, `More sheet still lists old pages: ${stale.join(', ')}`)
@@ -1872,102 +1872,6 @@ const FEATURES = {
     await layoutCheck('swatches')
   },
 
-  async extensions() {
-    await go('Extensions')
-    await check('share', 'Use Cloth inside other apps comes first, with its state and the tools apps get', async () => {
-      await c.waitFor(`!!document.querySelector('section[aria-labelledby=mcp-share]')`, { what: 'the share bar' })
-      const state = () => c.eval(`document.querySelector('section[aria-labelledby=mcp-share] [role=status]').innerText.trim()`)
-      if (phone) await click('button', 'tools other apps get')
-      const t = await c.eval(`document.querySelector('section[aria-labelledby=mcp-share]').innerText`)
-      expect(/rag_search/.test(t) && /workflow_run/.test(t) && /skill_create/.test(t), 'the tools are missing')
-      expect(!(await has('button', 'Tools', { exact: true, within: 'main' })), 'the Tools tab is still there')
-      await until(async () => (await state()) === 'On', 8000)
-      expect((await state()) === 'On', `state is ${await state()}`)
-      await click('switch', 'Use Cloth inside other apps')
-      expect(await until(async () => (await state()) === 'Off', 5000), `after switching off: ${await state()}`)
-      await click('switch', 'Use Cloth inside other apps')
-      expect(await until(async () => (await state()) === 'On', 8000), `after switching on: ${await state()}`)
-      await shot('extensions')
-    })
-    if (phone) skip('connect-app', 'Connect an app', 'keys are made on the computer only')
-    else
-      await check('connect-app', 'Connect an app makes a key, shown once, and disconnecting removes it', async () => {
-        await click('button', 'Connect an app')
-        await c.waitFor(`/Make its key/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'connect dialog' })
-        await click('button', 'Make its key', { within: '[role=dialog]' })
-        await c.waitFor(`/Bearer cloth_/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the key' })
-        const t = await c.eval(`document.querySelector('[role=dialog]').innerText`)
-        expect(t.includes('7911'), 'setup does not mention port 7911')
-        await click('button', 'I’ve added it', { within: '[role=dialog]' })
-        await c.waitFor(`!document.querySelector('[role=dialog]')`, { what: 'dialog closed' })
-        expect(!/cloth_[\w-]{20}/.test(await main()), 'the key is still on the page')
-        await click('button', 'Manage Claude Code')
-        await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'the app dialog' })
-        await shot('connected-app')
-        await click('button', 'Disconnect Claude Code', { within: '[role=dialog]' })
-        await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
-        await click('button', 'Disconnect', { exact: true, within: '[role=alertdialog]' })
-        await c.waitFor(`!document.querySelector('[aria-label="Manage Claude Code"]')`, { what: 'app removed' })
-      })
-    const card = `[...document.querySelectorAll('main button[data-focus-key]')].find((b) => /^echo,/.test(b.getAttribute('aria-label') ?? ''))`
-    await check('paste-config', 'Add extension › Paste a config connects a server, and its card says so', async () => {
-      if (!(await c.eval(`!!(${card})`))) {
-        await click('button', 'Add extension')
-        await click('button', 'Paste a config', { within: '[role=dialog]' }).catch(() => click('tab', 'Paste a config', { within: '[role=dialog]' }))
-        const config = JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: [fileURLToPath(new URL('../../../../tests/fixtures/echo-mcp.mjs', import.meta.url))], env: { READ_TOOL: '1' } } } })
-        await fill('textbox', 'Paste a command', config, { within: '[role=dialog]' })
-        await shot('paste-config')
-        await click('button', 'Add echo', { within: '[role=dialog]' })
-        await c.waitFor(`/What Cloth may do/.test(document.querySelector('[role=dialog]')?.innerText ?? '')`, { what: 'the new connection' })
-        await settle()
-      }
-      await c.waitFor(`/Connected/.test((${card})?.getAttribute('aria-label') ?? '')`, { timeout: 20000, what: 'the card says Connected' })
-      await shot('connections')
-    })
-    await check('connection', 'A card opens what Cloth may do; turning changes off sticks', async () => {
-      await click('button', 'echo, Connected', { within: 'main' })
-      const group = `[role=dialog] [role=group][aria-label="Make changes"]`
-      await c.waitFor(`!!document.querySelector('${group}')`, { what: 'the permission groups' })
-      expect(await c.eval(`/look/.test(document.querySelector('[role=dialog] [role=group][aria-label="Look things up"]').innerText)`), 'the read-only tool is not under Look things up')
-      await click('button', 'Off', { exact: true, within: group })
-      const rules = () => c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.mcpClients.find((x) => x.name === 'echo').rules)`)
-      expect(await until(async () => (await rules())?.change === 'off', 5000), `rules: ${JSON.stringify(await rules())}`)
-      await sleep(300)
-      await shot('connection')
-      await click('button', 'Edit', { exact: true, within: '[role=dialog]' })
-      await click('button', 'Back to echo', { within: '[role=dialog]' })
-      await click('button', 'Ask first', { exact: true, within: group })
-      await settle()
-    })
-    await check('make-tool', 'Add extension › Make a tool saves one, listed under Tools you made', async () => {
-      await click('button', 'Add extension')
-      await click('button', 'Make a tool', { within: '[role=dialog]' }).catch(() => click('tab', 'Make a tool', { within: '[role=dialog]' }))
-      await click('button', 'JavaScript', { within: '[role=dialog]' })
-      await c.waitFor(`/What should it do/.test(document.querySelector('main').innerText)`, { what: 'the tool maker' })
-      await fill('textbox', 'What the tool does', 'Give back what it is given', { within: 'main' })
-      await shot('make-tool')
-      await click('button', 'Save tool', { within: 'main' })
-      await c.waitFor(`!!document.querySelector('main section[aria-label="Tools you made"]')`, { what: 'the tool card' })
-      await shot('tools-you-made')
-    })
-    await check('remove-connection', 'Remove takes the connection off the list', async () => {
-      await click('button', 'echo, Connected', { within: 'main' })
-      await click('button', 'Remove', { exact: true, within: '[role=dialog]' })
-      await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
-      await click('button', 'Remove', { exact: true, within: '[role=alertdialog]' })
-      await c.waitFor(`!(${card})`, { what: 'the card gone' })
-    })
-    await check('activity', 'Activity tab renders', async () => {
-      await click('button', 'Activity', { exact: true, within: 'main' })
-      await sleep(700)
-      await shot('activity')
-      await click('button', 'Connections', { exact: false, within: 'main' })
-    })
-    skip('registry-search', 'Search the MCP registry', 'reaches the public registry over the internet; left to a networked run')
-    await layoutCheck('extensions')
-    await wideCheck('extensions')
-  },
-
   async dashboard() {
     await go('Dashboard')
     await check('ranges', 'Range buttons switch (24h…All)', async () => {
@@ -2090,6 +1994,87 @@ const FEATURES = {
       await fill('textbox', 'Find a setting', '')
       expect(ports.includes('7911'), `port inputs: ${ports.join(', ')}`)
     })
+    await check('mcp-share', 'Share Cloth locally toggles On/Off and View list shows exposed tools', async () => {
+      await open('MCP')
+      const state = () => c.eval(`document.querySelector('[data-setting=mcpEnabled] [role=status]')?.innerText.trim() ?? ''`)
+      await until(async () => (await state()) === 'On', 8000)
+      expect((await state()) === 'On', `state is ${await state()}`)
+      await click('switch', 'Share Cloth locally', { within: box })
+      expect(await until(async () => (await state()) === 'Off', 5000), `after switching off: ${await state()}`)
+      await click('switch', 'Share Cloth locally', { within: box })
+      expect(await until(async () => (await state()) === 'On', 8000), `after switching on: ${await state()}`)
+      await press('View list')
+      await sleep(300)
+      const t = await text()
+      expect(/rag_search/.test(t) && /workflow_run/.test(t) && /skill_create/.test(t), 'exposed tools missing')
+      await press('Back')
+      await sleep(250)
+    })
+    if (phone) skip('mcp-connect', 'Connect an app', 'keys are made on the computer only')
+    else
+      await check('mcp-connect', 'Connect an app makes a key shown once, and disconnecting removes it', async () => {
+        await open('MCP')
+        await press('Connect an app')
+        await c.waitFor(`/Make its key/.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'connect view' })
+        await press('Make its key')
+        await c.waitFor(`/Bearer cloth_/.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'the key' })
+        expect((await text()).includes('7911'), 'setup does not mention port 7911')
+        await press('I’ve added it')
+        await c.waitFor(`[...document.querySelectorAll('h2')].some((h) => h.innerText.trim() === 'MCP')`, { what: 'back to MCP' })
+        expect(!/cloth_[\w-]{20}/.test(await text()), 'the key is still visible')
+        await click('button', 'Manage Claude Code', { within: box })
+        await c.waitFor(`/What Claude Code may do/i.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'app view' })
+        await press('Disconnect Claude Code')
+        await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm' })
+        await click('button', 'Disconnect', { exact: true, within: '[role=alertdialog]' })
+        await c.waitFor(`!document.querySelector('[aria-label="Manage Claude Code"]')`, { what: 'app removed' })
+      })
+    await check('mcp-paste-config', 'Add server › Paste or enter config connects a server inside Settings', async () => {
+      await open('MCP')
+      await press('Add server')
+      await c.waitFor(`!!document.querySelector('${box} [role=menu]')`, { what: 'add menu' })
+      await click('menuitem', 'Paste or enter config', { within: `${box} [role=menu]` })
+      await sleep(300)
+      await click('button', 'Paste a config', { within: box }).catch(() => click('tab', 'Paste a config', { within: box }))
+      const config = JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: [fileURLToPath(new URL('../../../../tests/fixtures/echo-mcp.mjs', import.meta.url))], env: { READ_TOOL: '1' } } } })
+      await fill('textbox', 'Paste a command', config, { within: box })
+      await press('Add echo')
+      await c.waitFor(`/What Cloth may do/i.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'echo server view' })
+      await press('Back')
+      await sleep(300)
+      await c.waitFor(`/echo/.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'echo listed' })
+      await c.waitFor(`/\\btool\\b/.test(document.querySelector('${box}')?.innerText ?? '')`, { timeout: 20000, what: 'echo connected' })
+    })
+    await check('mcp-connection', 'Configure opens What Cloth may do, saves rules, edits, and removes echo', async () => {
+      await open('MCP')
+      await press('Configure')
+      const group = `${box} [role=group][aria-label="Make changes"]`
+      await c.waitFor(`!!document.querySelector('${group}')`, { what: 'permission groups' })
+      await click('button', 'Off', { exact: true, within: group })
+      const rules = () => c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.mcpClients.find((x) => x.name === 'echo').rules)`)
+      expect(await until(async () => (await rules())?.change === 'off', 5000), `rules: ${JSON.stringify(await rules())}`)
+      await shot('mcp-connection')
+      await press('Edit')
+      await sleep(250)
+      await press('Back to details')
+      await click('button', 'Ask first', { exact: true, within: group })
+      await press('Remove server')
+      await c.waitFor(`!!document.querySelector('[role=alertdialog]')`, { what: 'confirm remove' })
+      await click('button', 'Remove', { exact: true, within: '[role=alertdialog]' })
+      await c.waitFor(`!/\\becho\\b/.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'echo removed' })
+    })
+    await check('mcp-make-tool', 'Make a tool saves one listed under Tools you made inside Settings', async () => {
+      await open('MCP')
+      await press('Make a tool')
+      await sleep(250)
+      await click('button', 'JavaScript', { within: box })
+      await c.waitFor(`/What should it do/.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'tool maker' })
+      await fill('textbox', 'What the tool does', 'Give back what it is given', { within: box })
+      await shot('mcp-make-tool')
+      await press('Save tool')
+      await c.waitFor(`/new_tool/.test(document.querySelector('${box}')?.innerText ?? '')`, { what: 'saved tool listed' })
+      await shot('tab-mcp')
+    })
     await check('toggle-persist', 'A change saves, says so, shows as changed, and its arrow puts it back', async () => {
       await open('Chats')
       const before = await get('aiTitles')
@@ -2161,7 +2146,7 @@ const FEATURES = {
 }
 
 // `local` downloads real models (GBs): it runs only when named in --only.
-const order = ['onboarding', 'shell', 'models', 'chat', 'knowledge', 'skills', 'agents', 'automations', 'boards', 'swatches', 'extensions', 'dashboard', 'settings', 'local']
+const order = ['onboarding', 'shell', 'models', 'chat', 'knowledge', 'skills', 'agents', 'automations', 'boards', 'swatches', 'dashboard', 'settings', 'local']
 for (const f of order) {
   if (only ? !only.includes(f) : f === 'local') continue
   feature = f

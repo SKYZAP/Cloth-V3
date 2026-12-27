@@ -130,6 +130,8 @@ const VIEWS: Record<SettingsView, ComponentType> = {
   mcpExposed: McpSettings.McpExposedView,
   mcpActivity: McpSettings.McpActivityView,
   mcpWaiting: McpSettings.McpWaitingView,
+  mcpToolNew: McpSettings.McpToolNewView,
+  mcpToolMaker: McpSettings.McpToolMakerView,
   restore: RestoreView,
   move: MoveView
 }

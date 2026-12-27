@@ -19,8 +19,7 @@ Cloth works with MCP in both directions:
 | `src/shared/mcp-config.ts` | Read and write the standard JSON config (Claude Desktop, Cursor, VS Code, Claude Code shapes); `detectServers` reads whatever was pasted |
 | `src/shared/mcp-registry.ts`, `src/main/mcp/registry.ts` | The official MCP Registry: search it, turn an entry into ways to run it and what each needs (`fromRegistryEntry`, `fillWay`) |
 | `src/shared/mcp-select.ts` | `pickedServers`: which servers a chat uses |
-| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | The Extensions page (see [The Extensions page](#the-extensions-page)) |
-| `src/renderer/src/pages/settings/Mcp.tsx` | `Settings › MCP`: external servers, `mcp.json`, Share Cloth (including `mcpPort`), connected apps, exposed tools, waiting tool review and activity as in-Settings rows and sub-views |
+| `src/renderer/src/pages/settings/Mcp.tsx`, `pages/mcp/*` | `Settings › MCP`: external servers, `mcp.json`, Share Cloth (including `mcpPort`), connected apps, exposed tools, custom tools (`ToolMaker`), waiting tool review and activity as in-Settings rows and sub-views |
 
 ## Cloth as a client
 
@@ -47,7 +46,7 @@ Cloth works with MCP in both directions:
 
 Secret values (env, headers, OAuth client secret and tokens) are encrypted at rest (`secret-fields.ts`).
 
-**Adding servers** (the Extensions page's Add extension dialog, below, or the agent with `mcp_server_add`):
+**Adding servers** (`Settings › MCP › Add server`, below, or the agent with `mcp_server_add`):
 - **Presets** (`MCP_PRESETS`): Playwright (`@playwright/mcp`, with file access so it can open pages built in a
   chat folder; calls ask) and Context7 (library docs; auto).
 - **The MCP Registry** (`registry.modelcontextprotocol.io`, `mcp.registrySearch`). It matches anywhere in the name
@@ -122,21 +121,13 @@ the `mcpCalls` event. The Activity view shows it.
 
 `call(id, tool, args)` runs one tool directly.
 
-## The Extensions page
+## Settings › MCP
 
-- **Header** (`components/ExtensionsHeader.tsx`): Connections (with the count) and Activity, and **Add extension**. Which
-  one is open lives in the `useMcpSection` store.
-- **Use Cloth inside other apps** (`ShareBar`), at the top: On, Off, Starting… or Not running, the switch, **Connect an
-  app**, the connected apps (each opens what it may do and **Disconnect**), and the tools other apps get, grouped by
-  what an app must be allowed to do (`needs`), with the address and Restart.
-- **Waiting for your OK** (`WaitingTools`): tools made by outside apps that you haven't checked. **Check it** shows
-  everything the tool would do before **Turn on**. See [custom-tools](../custom-tools/README.md).
-- **Connected to Cloth** (`ServerBoard`): a card for each server with its state, ones that need you first. With more than
-  six cards there is a search. **Tools you made** follow. Nothing that isn't connected is listed.
-- **A card** opens `ConnectionDialog`: the switch, Sign in, the error in full, **What Cloth may do**, Restart, Edit
-  (fields or JSON) and Remove.
-- **Add extension** (`AddServers`): Find an app (presets and the MCP registry), Import, Paste a config, Make a tool.
-- **Activity**: every tool call either way, filterable.
+The standalone Extensions page was retired; MCP and custom tools live under `Settings › Workspace & tools › MCP`:
+- **Connected servers:** compact rows sorted by attention, `Edit mcp.json`, split **Add server** menu (`Find an app`, `Paste or enter config`, `Import from other apps`), inline `Sign in` / `Retry`, toggle, and **Configure** sub-view (connection details, `What Cloth may do`, filterable tools, `Edit`, `Remove server`).
+- **Waiting for your OK:** tools made by outside apps that you haven't checked. **Check it** opens the review sub-view before **Turn on**. See [custom-tools](../custom-tools/README.md).
+- **Share Cloth with other apps:** live status (`On`, `Off`, `Starting…`, `Not running`), switch, copyable endpoint + `Restart`, `Local port` (`mcpPort`), `Connected apps` (`Connect an app` and per-app access / disconnect sub-views), and `Exposed Cloth tools` › `View list`.
+- **Custom tools & activity:** **Tools you made** with inline `Make a tool` / `Edit` sub-views (`ToolMaker`), and **Tool call activity** filterable by direction.
 - **On a phone** the apps are listed, but connecting, disconnecting, changing what an app can do and approving its
   tools are left out. `remoteAllowed` refuses those calls from a phone as well.
 

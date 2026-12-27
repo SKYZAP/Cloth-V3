@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import clsx from 'clsx'
-import { ArrowClockwise, ArrowUpRight, CaretDown, CaretRight, Code, FolderOpen, PencilSimple, Plus, Trash, Warning } from '@phosphor-icons/react'
+import { ArrowClockwise, CaretDown, CaretRight, Code, FolderOpen, PencilSimple, Plus, Trash, Warning } from '@phosphor-icons/react'
 import { mcpAllServersJson, mergeMcpJsonConfigs, parseMcpConfigDocument } from '@shared/mcp-config'
 import { rulesOf, withRule } from '@shared/mcp-rules'
 import { appName } from '@shared/mcp-setup'
@@ -23,6 +23,7 @@ import { ServerForm, aboutOf, commandLine, useExternalServers } from '@/pages/mc
 import { GuidedServerForm } from '@/pages/mcp/GuidedServerForm'
 import { OffPacks } from '@/pages/mcp/OffPacks'
 import { TONE, stateOf, toolsOf } from '@/pages/mcp/ServerBoard'
+import { KINDS, ToolMaker } from '@/pages/mcp/ToolMaker'
 import { GroupName, Line, NumberInput, Problem, Row, useSettings } from './parts'
 
 type ActivityFilter = 'all' | 'out' | 'in'
@@ -63,6 +64,8 @@ interface McpSettingsState {
   connectWhat: ConnectWhat
   appId: string | null
   waitingToolId: string | null
+  toolId: string | null
+  toolKind: CustomToolKind
 }
 
 const useMcpSettings = create<McpSettingsState>(() => ({
@@ -70,7 +73,9 @@ const useMcpSettings = create<McpSettingsState>(() => ({
   addTab: 'registry',
   connectWhat: {},
   appId: null,
-  waitingToolId: null
+  waitingToolId: null,
+  toolId: null,
+  toolKind: 'http'
 }))
 
 function openMcpServer(serverId: string): void {
@@ -96,6 +101,15 @@ function openMcpApp(appId: string): void {
 function openMcpWaiting(waitingToolId: string): void {
   useMcpSettings.setState({ waitingToolId })
   openSettingsView('mcpWaiting')
+}
+
+function openMcpToolNew(): void {
+  openSettingsView('mcpToolNew')
+}
+
+function openMcpToolMaker(opts: { id?: string | null; kind?: CustomToolKind }): void {
+  useMcpSettings.setState({ toolId: opts.id ?? null, toolKind: opts.kind ?? 'http' })
+  openSettingsView('mcpToolMaker')
 }
 
 function useMcpStatus() {
@@ -135,7 +149,7 @@ export function useMcpNeedsAttention(): boolean {
 }
 
 export function useMcpViewTitle(view: SettingsView | null): string | undefined {
-  const { serverId, appId, waitingToolId } = useMcpSettings()
+  const { serverId, appId, waitingToolId, toolId } = useMcpSettings()
   const configs = useApp((s) => s.settings?.mcpClients ?? [])
   const { status } = useMcpStatus()
   const { tools } = useCustomTools()
@@ -147,6 +161,9 @@ export function useMcpViewTitle(view: SettingsView | null): string | undefined {
   if (view === 'mcpWaiting') {
     const tool = tools.find((t) => t.id === waitingToolId)
     return tool ? `Check “${tool.name}”` : undefined
+  }
+  if (view === 'mcpToolMaker') {
+    return tools.find((t) => t.id === toolId)?.name ?? 'New tool'
   }
   return undefined
 }
@@ -409,11 +426,74 @@ export function McpCustomToolsRow() {
   const { tools } = useCustomTools()
   const mine = tools.filter((t) => !t.waitingFrom)
   return (
-    <Row id="mcpCustomTools" hint={mine.length ? plural(mine.length, 'custom tool') : 'None made yet'}>
-      <Button size="sm" trailingIcon={<ArrowUpRight size={13} aria-hidden="true" />} onClick={() => useApp.getState().setPage('mcp')}>
-        Open Tool Maker
-      </Button>
-    </Row>
+    <>
+      <Row id="mcpCustomTools" hint={mine.length ? plural(mine.length, 'custom tool') : 'None made yet'}>
+        <Button size="sm" icon={<Plus size={13} aria-hidden="true" />} trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={openMcpToolNew}>
+          Make a tool
+        </Button>
+      </Row>
+      {mine.map((t) => (
+        <Line
+          key={t.id}
+          name={
+            <>
+              <span className={clsx('h-2 w-2 shrink-0 rounded-full', t.enabled ? 'bg-ok' : 'bg-line-strong')} aria-hidden="true" />
+              <span className="min-w-0 truncate font-mono" translate="no">
+                {t.name}
+              </span>
+              <Badge>{KINDS[t.kind].label}</Badge>
+            </>
+          }
+          hint={t.description || KINDS[t.kind].blurb}
+        >
+          <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openMcpToolMaker({ id: t.id })}>
+            Edit
+          </Button>
+        </Line>
+      ))}
+    </>
+  )
+}
+
+export function McpToolNewView() {
+  return (
+    <div className="grid grid-cols-1 gap-3 @min-[520px]:grid-cols-2">
+      {(Object.keys(KINDS) as CustomToolKind[]).map((k) => {
+        const { icon: Glyph, label, blurb } = KINDS[k]
+        return (
+          <button key={k} type="button" onClick={() => openMcpToolMaker({ id: null, kind: k })} className="flex gap-3 rounded-xl border border-line bg-card p-4 text-left outline-none hover:border-line-strong hover:bg-elev-2 focus-visible:ring-2 focus-visible:ring-crimson-line">
+            <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-elev-2 text-fg">
+              <Glyph size={18} />
+            </span>
+            <span className="grid content-start gap-0.5">
+              <span className="text-ui font-semibold">{label}</span>
+              <span className="text-caption text-muted">{blurb}</span>
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function McpToolMakerView() {
+  const toolId = useMcpSettings((s) => s.toolId)
+  const toolKind = useMcpSettings((s) => s.toolKind)
+  const { tools, reload } = useCustomTools()
+  const { data: usedBy } = useAsync(() => api.tools.usedBy(), [], 'tools:usedBy')
+  const tool = tools.find((t) => t.id === toolId) ?? null
+  return (
+    <ToolMaker
+      key={toolId ?? `new:${toolKind}`}
+      tool={tool}
+      kind={toolKind}
+      taken={tools.filter((t) => t.id !== toolId).map((t) => t.name)}
+      usedBy={(tool && usedBy?.[tool.name]) || []}
+      onClose={() => {
+        void reload()
+        closeSettingsView()
+      }}
+    />
   )
 }
 

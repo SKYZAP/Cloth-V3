@@ -3,7 +3,7 @@ import { activeTheme, NO_THEME } from '@shared/chat-themes'
 
 export type SettingsTab = 'general' | 'chats' | 'models' | 'helpers' | 'privacy' | 'phone' | 'code' | 'web' | 'mcp' | 'programs' | 'data'
 
-export type SettingsView = 'archived' | 'levels' | 'helperRules' | 'sent' | 'pair' | 'languages' | 'formatters' | 'trySearch' | 'mcpServer' | 'mcpAdd' | 'mcpJson' | 'mcpConnect' | 'mcpApp' | 'mcpExposed' | 'mcpActivity' | 'mcpWaiting' | 'restore' | 'move'
+export type SettingsView = 'archived' | 'levels' | 'helperRules' | 'sent' | 'pair' | 'languages' | 'formatters' | 'trySearch' | 'mcpServer' | 'mcpAdd' | 'mcpJson' | 'mcpConnect' | 'mcpApp' | 'mcpExposed' | 'mcpActivity' | 'mcpWaiting' | 'mcpToolNew' | 'mcpToolMaker' | 'restore' | 'move'
 
 export const SETTINGS_TABS: readonly { id: SettingsTab; name: string }[] = [
   { id: 'general', name: 'General' },
@@ -42,6 +42,8 @@ export const SETTINGS_VIEWS: Record<SettingsView, { tab: SettingsTab; name: stri
   mcpExposed: { tab: 'mcp', name: 'Exposed tools' },
   mcpActivity: { tab: 'mcp', name: 'Tool call activity' },
   mcpWaiting: { tab: 'mcp', name: 'Check tool' },
+  mcpToolNew: { tab: 'mcp', name: 'Make a tool' },
+  mcpToolMaker: { tab: 'mcp', name: 'Tool editor' },
   restore: { tab: 'data', name: 'Restore Cloth' },
   move: { tab: 'data', name: 'Move to a new computer' }
 }

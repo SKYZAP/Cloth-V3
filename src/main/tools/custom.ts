@@ -110,7 +110,7 @@ export class CustomToolService {
   }
 
   setEnabled(id: string, enabled: boolean): CustomTool {
-    if (enabled && this.toCheck()[id]) throw new Error('Another app made this tool. Check it in Cloth on your computer, under Extensions, before turning it on.')
+    if (enabled && this.toCheck()[id]) throw new Error('Another app made this tool. Check it in Cloth on your computer, under Settings › MCP, before turning it on.')
     this.ctx.db.prepare('UPDATE tools SET enabled = ?, updated_at = ? WHERE id = ?').run(enabled ? 1 : 0, Date.now(), id)
     this.changed(id)
     return this.get(id)

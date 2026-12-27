@@ -31,7 +31,7 @@ export const TOOLS = [
   { name: 'rag_collections', description: 'List the knowledge collections available to rag_search.' },
   { name: 'web_search', description: 'Search the web through Cloth’s bundled engine (SearXNG or Obscura, set in Cloth’s settings).' },
   { name: 'rag_index', description: 'Index text, web pages or local files into a knowledge collection (created if needed).' },
-  { name: 'tool_create', description: 'Create a custom tool in Cloth. It stays off until the user checks it on Cloth’s Extensions page.' },
+  { name: 'tool_create', description: 'Create a custom tool in Cloth. It stays off until the user checks it in Cloth’s Settings › MCP.' },
   { name: 'skill_create', description: 'Create a skill (SKILL.md plus optional files) in the Cloth skill hub.' },
   { name: 'code_search', description: 'Fast AST-indexed symbol and signature search in an absolute local workspace folder.' },
   { name: 'list_agents', description: 'List the agents saved in Cloth (id, name, purpose, model, access, version), or give one agent to get its full definition, instructions included.' },
@@ -225,7 +225,7 @@ export class McpHost {
     this.apps.refuse(typeof named === 'string' ? named : String(req.headers['user-agent'] ?? '').split(/[\s/]/)[0], !!req.headers.authorization)
     this.changed()
     const error = req.headers.authorization ? 'Cloth does not know this key. It may have been disconnected.' : 'Cloth needs a key for each app.'
-    res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' }).end(JSON.stringify({ error: `${error} In Cloth, open Extensions, then Connect an app.` }))
+    res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' }).end(JSON.stringify({ error: `${error} In Cloth, open Settings › MCP, then Connect an app.` }))
   }
 
   private buildServer(app: McpApp): McpServer {
@@ -366,7 +366,7 @@ export class McpHost {
       'tool_create',
       {
         title: 'Create tool',
-        description: `${TOOL_CREATE_DESCRIPTION} The tool stays off until the user checks it on Cloth’s Extensions page.`,
+        description: `${TOOL_CREATE_DESCRIPTION} The tool stays off until the user checks it in Cloth’s Settings › MCP.`,
         inputSchema: {
           name: z.string().describe('snake_case tool name'),
           description: z.string().describe('What the tool does and when to call it'),

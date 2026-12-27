@@ -919,12 +919,12 @@ function Flows({ stats, onOpen }: { stats: DashboardStats; onOpen(): void }) {
 
 function Library({ stats, go }: { stats: DashboardStats; go(p: Page): void }) {
   const inv = stats.inventory
-  const items: { icon: Icon; label: string; value: string; page: Page }[] = [
+  const items: { icon: Icon; label: string; value: string; page?: Page; onClick?(): void }[] = [
     { icon: Cpu, label: 'models', value: `${inv.models}`, page: 'providers' },
     { icon: Books, label: 'documents', value: `${compact(inv.documents)}`, page: 'knowledge' },
     { icon: Stack, label: 'chunks', value: compact(inv.chunks), page: 'knowledge' },
     { icon: Sparkle, label: 'skills', value: `${inv.skills}`, page: 'skills' },
-    { icon: Wrench, label: 'custom tools', value: `${inv.customTools}`, page: 'mcp' },
+    { icon: Wrench, label: 'custom tools', value: `${inv.customTools}`, onClick: () => openSettings('mcpCustomTools') },
     { icon: FlowArrow, label: 'flows', value: `${inv.workflows}`, page: 'workflows' },
     { icon: ChatCircleDots, label: 'chats', value: `${inv.chats}`, page: 'chat' },
     { icon: PlugsConnected, label: 'providers', value: `${inv.providers}`, page: 'providers' },
@@ -935,7 +935,7 @@ function Library({ stats, go }: { stats: DashboardStats; go(p: Page): void }) {
       <Heading icon={Books} title="Library" />
       <div className="grid grid-cols-3 gap-1.5 px-3">
         {items.map((it) => (
-          <button key={it.label} onClick={() => go(it.page)} className="group rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors hover:border-line hover:bg-elev">
+          <button key={it.label} onClick={() => (it.onClick ? it.onClick() : it.page && go(it.page))} className="group rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors hover:border-line hover:bg-elev">
             <div className="font-mono text-section font-semibold tabular-nums text-fg">{it.value}</div>
             <div className="flex items-center gap-1 text-micro text-dim group-hover:text-muted">
               <it.icon size={11} />

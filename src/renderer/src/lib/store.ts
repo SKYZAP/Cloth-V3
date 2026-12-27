@@ -7,7 +7,7 @@ import { api, onEvent } from './api'
 import { isPage, preloadPage } from './preload'
 import type { OnboardingStep } from '@shared/onboarding'
 
-export type Page = 'dashboard' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'workflows' | 'providers' | 'run' | 'arena' | 'evals' | 'mcp' | 'design' | 'settings' | 'swatches'
+export type Page = 'dashboard' | 'chat' | 'boards' | 'knowledge' | 'memories' | 'skills' | 'agents' | 'workflows' | 'providers' | 'run' | 'arena' | 'evals' | 'design' | 'settings' | 'swatches'
 
 export interface Toast {
   id: number
@@ -71,11 +71,10 @@ interface AppState {
 let toastSeq = 0
 
 const lastPage = localStorage.getItem('cloth.page')
-const savedPage = lastPage === 'tools' ? 'mcp' : lastPage
 const inWindow = (page: Page) => page === 'settings' && !window.cloth.remote
 
 export const useApp = create<AppState>((set, get) => ({
-  page: isPage(savedPage) && !inWindow(savedPage) ? savedPage : 'chat',
+  page: isPage(lastPage) && !inWindow(lastPage) ? lastPage : 'chat',
   settingsOpen: false,
   closeSettings: () => set({ settingsOpen: false }),
   settingsSavedAt: 0,

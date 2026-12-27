@@ -220,7 +220,7 @@ export class ToolPacks {
               return [`Loaded ${pack.id}: ${pack.names.join(', ')}. Call them directly.`, guide(pack.id)].filter(Boolean).join('\n')
             }
             if (id === 'core' || this.open(scope, id)) return `${id} is already loaded.`
-            if (off.some((x) => x === id)) return `${id} is switched off. The user can turn it on in Extensions.`
+            if (off.some((x) => x === id)) return `${id} is switched off. The user can turn it on in Settings › MCP.`
             return `There is no pack "${id}" here. Packs: ${packs.map((p) => p.id).join(', ')}.`
           })
           scope.onToolsChanged?.()

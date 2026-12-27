@@ -1,4 +1,4 @@
-import { Books, ChartLineUp, ChatCircleDots, Cpu, GearSix, Kanban, Lightning, PlugsConnected, type Icon } from '@phosphor-icons/react'
+import { Books, ChartLineUp, ChatCircleDots, Cpu, GearSix, Kanban, Lightning, type Icon } from '@phosphor-icons/react'
 import type { Page } from './store'
 
 export interface NavEntry {
@@ -10,7 +10,6 @@ export interface NavEntry {
 
 export const LIBRARY_PAGES: readonly Page[] = ['agents', 'skills', 'knowledge', 'memories', 'swatches', 'design']
 export const MODEL_PAGES: readonly Page[] = ['run', 'providers', 'arena', 'evals']
-export const EXTENSION_PAGES: readonly Page[] = ['mcp']
 export const SETTINGS_PAGES: readonly Page[] = ['settings', 'dashboard']
 
 export const WORK_NAV: readonly NavEntry[] = [
@@ -21,7 +20,6 @@ export const WORK_NAV: readonly NavEntry[] = [
 export const SYSTEM_NAV: readonly NavEntry[] = [
   { page: 'providers', label: 'Models', icon: Cpu, matches: MODEL_PAGES },
   { page: 'agents', label: 'Library', icon: Books, matches: LIBRARY_PAGES },
-  { page: 'mcp', label: 'Extensions', icon: PlugsConnected, matches: EXTENSION_PAGES },
   { page: 'settings', label: 'Settings', icon: GearSix, matches: SETTINGS_PAGES }
 ]
 
@@ -51,8 +49,7 @@ export const PAGE_PLACES: readonly PagePlace[] = [
   place('memories', 'Memories', 'Library', 'remember facts'),
   place('swatches', 'Swatches', 'Library', 'pages mockups published share'),
   place('design', 'Design', 'Library', 'design systems colours fonts tokens themes'),
-  place('mcp', 'Extensions', 'Extensions', 'connections mcp servers outside apps activity custom tools http script command'),
-  place('settings', 'Settings', 'Settings', 'preferences theme light dark text size privacy spending phone web search mcp server languages coding rules dependencies data backup updates about setup'),
+  place('settings', 'Settings', 'Settings', 'preferences theme light dark text size privacy spending phone web search mcp server extensions connections custom tools http script command languages coding rules dependencies data backup updates about setup'),
   place('dashboard', 'Usage', 'Settings', 'dashboard cost spend tokens stats')
 ]
 
