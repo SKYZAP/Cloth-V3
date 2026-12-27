@@ -293,10 +293,12 @@ Electron's own Node:
 `openspecSection` sends a system section, replaced when the step changes, with the 7 numbered steps:
 1. `init --tools none` if needed.
 2. Read existing specs; map the code; `new change`; fetch every artifact's instructions in parallel; write the
-   proposal, design, spec deltas and `tasks.md`.
+   proposal, design, spec deltas and `tasks.md`. Scenarios quote exact texts and formats from the request.
 3. `validate --strict`, at most two fix rounds.
 4. Apply `tasks.md` with agents, ticking only checked tasks and reporting `tasks` progress.
-5. Tests, build and a breaking check.
+5. Tests, build and a breaking check. The agent also triggers every exact text or format the request or the spec
+   gives through the real entry point and compares the output with the request; a difference counts as a failure
+   even when the tests pass.
 6. `archive -y`.
 7. Ship: commit on branch `openspec/<name>`. **No push or PR** unless the person asked in this chat; then
    `gh pr create`, never merge.

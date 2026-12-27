@@ -22,6 +22,15 @@ describe('OpenSpec mode', () => {
     expect(openspecSection({ ...newOpenSpecRun(), step: 'done' }, null)).toBeNull()
   })
 
+  it('has Verify compare real output with the exact wording of the request', () => {
+    const lines = (openspecSection(newOpenSpecRun(), null) ?? '').split('\n')
+    const verify = lines.find((l) => l.startsWith('5. Verify')) ?? ''
+    expect(verify).toContain('through the real entry point')
+    expect(verify).toContain('with the wording in the request')
+    expect(verify).toContain('even when the tests pass')
+    expect(lines.find((l) => l.startsWith('2. Propose'))).toContain('word for word')
+  })
+
   it('pauses before Apply only when asked, until the person has read the proposal', () => {
     expect(pausesBeforeApply(newOpenSpecRun(false))).toBe(false)
     expect(pausesBeforeApply(newOpenSpecRun(true))).toBe(true)
