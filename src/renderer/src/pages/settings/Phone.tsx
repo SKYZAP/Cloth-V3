@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { create } from 'zustand'
 import clsx from 'clsx'
-import { CheckCircle, DeviceMobile, PencilSimple } from '@phosphor-icons/react'
+import { CaretRight, CheckCircle, DeviceMobile, PencilSimple } from '@phosphor-icons/react'
 import type { RemoteDevice, RemoteHostAddress, RemotePairing } from '@shared/types'
 import { api, useAsync, useEvent } from '@/lib/api'
 import { timeAgo } from '@/lib/format'
@@ -64,7 +64,7 @@ export function PhonesRow() {
     <>
       <Row id="phones">
         {!devices.length && <span className="text-ui text-muted">None</span>}
-        <Button size="sm" onClick={() => void startPairing()}>
+        <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => void startPairing()}>
           Pair a phone
         </Button>
       </Row>
@@ -110,7 +110,7 @@ function Device({ device: d, onUnpair, onRename }: { device: RemoteDevice; onUnp
       <IconButton aria-label={`Rename ${d.name}`} title="Rename" onClick={() => setEditing(true)}>
         <PencilSimple size={15} />
       </IconButton>
-      <Button size="sm" onClick={onUnpair}>
+      <Button size="sm" variant="danger" onClick={onUnpair}>
         Unpair
       </Button>
     </Line>

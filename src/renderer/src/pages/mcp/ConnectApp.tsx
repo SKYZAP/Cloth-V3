@@ -31,10 +31,10 @@ export function AccessSwitches({ can, onChange, disabled }: { can: AppAccess; on
 }
 
 export function ConnectApp({ what, url, onClose, onStatus }: { what: ConnectWhat; url: string; onClose(): void; onStatus(s: McpStatus): void }) {
+  const [made, setMade] = useState<McpKey | null>(null)
   const [app, setApp] = useState<SetupFor>(() => (what.name ? setupFor(what.name) : 'claude-code'))
   const [typed, setTyped] = useState(() => (what.name && setupFor(what.name) === 'other' ? what.name : ''))
   const [can, setCan] = useState<AppAccess>(START)
-  const [made, setMade] = useState<McpKey | null>(null)
   const [busy, setBusy] = useState(false)
   const setup = SETUPS.find((x) => x.id === app)!
   const name = what.id ? (what.name ?? '') : app === 'other' ? typed.trim() : setup.name
@@ -71,45 +71,116 @@ export function ConnectApp({ what, url, onClose, onStatus }: { what: ConnectWhat
         )
       }
     >
-      <div className="grid gap-4">
-        <Field label="App">
-          <Select value={app} onChange={(e) => setApp(SETUPS.find((x) => x.id === e.target.value)?.id ?? 'other')}>
-            {SETUPS.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {!made && !what.id && app === 'other' && (
-          <Field label="Name">
-            <Input value={typed} maxLength={60} onChange={(e) => setTyped(e.target.value)} placeholder="My script" />
-          </Field>
-        )}
-        {!made && !what.id && (
-          <div className="grid gap-2.5">
-            <h3 className="text-ui font-semibold">What it can do</h3>
-            <AccessSwitches can={can} onChange={setCan} />
-          </div>
-        )}
-        {!made && what.id && <p className="text-ui text-muted">It keeps working as it does now until it first uses the key. After that, it always needs the key.</p>}
-        {made && (
+      <ConnectAppFields what={what} url={url} app={app} setApp={setApp} typed={typed} setTyped={setTyped} can={can} setCan={setCan} made={made} where={setup.where} />
+    </Modal>
+  )
+}
+
+export function ConnectAppBody({ what, url, onDone, onStatus }: { what: ConnectWhat; url: string; onDone(): void; onStatus(s: McpStatus): void }) {
+  const [app, setApp] = useState<SetupFor>(() => (what.name ? setupFor(what.name) : 'claude-code'))
+  const [typed, setTyped] = useState(() => (what.name && setupFor(what.name) === 'other' ? what.name : ''))
+  const [can, setCan] = useState<AppAccess>(START)
+  const [made, setMade] = useState<McpKey | null>(null)
+  const [busy, setBusy] = useState(false)
+  const setup = SETUPS.find((x) => x.id === app)!
+  const name = what.id ? (what.name ?? '') : app === 'other' ? typed.trim() : setup.name
+
+  const connect = async () => {
+    setBusy(true)
+    const key = await attempt(() => api.mcp.connectApp(what.id ? { name, id: what.id } : { name, can }))
+    setBusy(false)
+    if (!key) return
+    setMade(key)
+    onStatus(key.status)
+  }
+
+  return (
+    <div className="grid gap-4">
+      <div className="rounded-xl border border-line bg-card p-4">
+        <ConnectAppFields what={what} url={url} app={app} setApp={setApp} typed={typed} setTyped={setTyped} can={can} setCan={setCan} made={made} where={setup.where} />
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        {made ? (
+          <Button variant="primary" onClick={onDone}>
+            I’ve added it
+          </Button>
+        ) : (
           <>
-            <p role="status" className="rounded-card border border-warn/35 bg-warn/5 px-3 py-2 text-ui">
-              Copy this now. Cloth shows the key once and keeps only a fingerprint of it.
-            </p>
-            <div className="grid gap-1.5">
-              <p className="text-ui text-muted">{setup.where}</p>
-              <Copyable text={appSetup(app, url, made.key)} label="Copy setup" />
-            </div>
-            <div className="grid gap-1.5">
-              <h3 className="text-ui font-semibold">Only the key</h3>
-              <Copyable text={made.key} label="Copy key" />
-            </div>
+            <Button variant="ghost" onClick={onDone}>
+              Cancel
+            </Button>
+            <Button variant="primary" icon={<Plus size={13} />} loading={busy} disabled={!name} onClick={() => void connect()}>
+              Make its key
+            </Button>
           </>
         )}
       </div>
-    </Modal>
+    </div>
+  )
+}
+
+function ConnectAppFields({
+  what,
+  url,
+  app,
+  setApp,
+  typed,
+  setTyped,
+  can,
+  setCan,
+  made,
+  where
+}: {
+  what: ConnectWhat
+  url: string
+  app: SetupFor
+  setApp(a: SetupFor): void
+  typed: string
+  setTyped(t: string): void
+  can: AppAccess
+  setCan(c: AppAccess): void
+  made: McpKey | null
+  where: string
+}) {
+  return (
+    <div className="grid gap-4">
+      <Field label="App">
+        <Select value={app} onChange={(e) => setApp(SETUPS.find((x) => x.id === e.target.value)?.id ?? 'other')}>
+          {SETUPS.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {!made && !what.id && app === 'other' && (
+        <Field label="Name">
+          <Input value={typed} maxLength={60} onChange={(e) => setTyped(e.target.value)} placeholder="My script" />
+        </Field>
+      )}
+      {!made && !what.id && (
+        <div className="grid gap-2.5">
+          <h3 className="text-ui font-semibold">What it can do</h3>
+          <AccessSwitches can={can} onChange={setCan} />
+        </div>
+      )}
+      {!made && what.id && <p className="text-ui text-muted">It keeps working as it does now until it first uses the key. After that, it always needs the key.</p>}
+      {made && (
+        <>
+          <p role="status" className="rounded-card border border-warn/35 bg-warn/5 px-3 py-2 text-ui">
+            Copy this now. Cloth shows the key once and keeps only a fingerprint of it.
+          </p>
+          <div className="grid gap-1.5">
+            <p className="text-ui text-muted">{where}</p>
+            <Copyable text={appSetup(app, url, made.key)} label="Copy setup" />
+          </div>
+          <div className="grid gap-1.5">
+            <h3 className="text-ui font-semibold">Only the key</h3>
+            <Copyable text={made.key} label="Copy key" />
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 

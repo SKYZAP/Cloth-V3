@@ -1,3 +1,4 @@
+import { ArrowUpRight } from '@phosphor-icons/react'
 import type { Settings } from '@shared/types'
 import { useApp } from '@/lib/store'
 import { ModelPicker } from '@/components/ModelPicker'
@@ -54,7 +55,7 @@ export function RunLimitRow() {
 export function UsageRow() {
   return (
     <Row id="usage">
-      <Button size="sm" onClick={() => useApp.getState().setPage('dashboard')}>
+      <Button size="sm" trailingIcon={<ArrowUpRight size={13} aria-hidden="true" />} onClick={() => useApp.getState().setPage('dashboard')}>
         Open Usage
       </Button>
     </Row>

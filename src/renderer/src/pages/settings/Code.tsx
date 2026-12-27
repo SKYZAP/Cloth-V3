@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowSquareOut, CheckCircle, DownloadSimple, Warning } from '@phosphor-icons/react'
+import { ArrowSquareOut, ArrowUpRight, CaretRight, CheckCircle, DownloadSimple, FolderOpen, Warning } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import { FORMAT_TOOLS, type CodeChecks, type FormatToolId, type FormatToolStatus } from '@shared/formatters'
 import { LANGUAGES, type LanguageId } from '@shared/onboarding'
@@ -60,9 +60,11 @@ export function CodeNoSetupRow() {
 }
 
 export function FormattersRow() {
+  const [checks] = useChecks()
+  const enabled = FORMAT_TOOLS.filter((t) => !checks.off.includes(t.id)).length
   return (
-    <Row id="formatters">
-      <Button size="sm" onClick={() => openSettingsView('formatters')}>
+    <Row id="formatters" hint={`${enabled} of ${FORMAT_TOOLS.length} enabled`}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('formatters')}>
         Choose
       </Button>
     </Row>
@@ -74,7 +76,7 @@ export function LanguagesRow() {
   const names = LANGUAGES.filter((l) => s.languages?.includes(l.id)).map((l) => l.name)
   return (
     <Row id="languages" hint={names.join(', ')}>
-      <Button size="sm" onClick={() => openSettingsView('languages')}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('languages')}>
         Choose
       </Button>
     </Row>
@@ -85,7 +87,7 @@ export function CodeRulesRow() {
   const { data: info } = useAsync(() => api.app.info(), [], 'app:info')
   return (
     <Row id="codeRules">
-      <Button size="sm" disabled={!info} onClick={() => info && void api.app.openPath(info.rulesDir)}>
+      <Button size="sm" icon={<FolderOpen size={13} aria-hidden="true" />} disabled={!info} onClick={() => info && void api.app.openPath(info.rulesDir)}>
         Open folder
       </Button>
     </Row>
@@ -95,7 +97,7 @@ export function CodeRulesRow() {
 export function DesignRow() {
   return (
     <Row id="design">
-      <Button size="sm" onClick={() => useApp.getState().openDesign(null)}>
+      <Button size="sm" trailingIcon={<ArrowUpRight size={13} aria-hidden="true" />} onClick={() => useApp.getState().openDesign(null)}>
         Open in Library
       </Button>
     </Row>
@@ -117,25 +119,27 @@ export function FormattersView() {
   const chosen = s.languages ?? []
   const shown = FORMAT_GROUPS.filter((g) => !chosen.length || g.langs.some((l) => chosen.includes(l)))
   return (
-    <>
+    <div className="space-y-6">
       {shown.map((g) => (
         <section key={g.name}>
           <GroupName>{g.name}</GroupName>
-          {FORMAT_TOOLS.filter((t) => t.languages.some((l) => g.langs.includes(l))).map((t) => (
-            <Line key={t.id} name={t.name} hint={t.hint}>
-              <FormatToolState
-                info={tools?.find((x) => x.id === t.id)}
-                name={t.name}
-                progress={busy[t.id]}
-                onInstall={() => void run(t.id, () => api.onboarding.installFormatter(t.id), `${t.name} installed`)}
-                onRemove={() => void run(t.id, () => api.onboarding.removeFormatter(t.id), `Removed Cloth’s copy of ${t.name}`)}
-              />
-              <Switch checked={!checks.off.includes(t.id)} onChange={(v) => set({ off: v ? checks.off.filter((x) => x !== t.id) : [...checks.off, t.id] })} ariaLabel={`Agents use ${t.name}`} />
-            </Line>
-          ))}
+          <div className="rounded-xl border border-line bg-card px-4">
+            {FORMAT_TOOLS.filter((t) => t.languages.some((l) => g.langs.includes(l))).map((t) => (
+              <Line key={t.id} name={t.name} hint={t.hint}>
+                <FormatToolState
+                  info={tools?.find((x) => x.id === t.id)}
+                  name={t.name}
+                  progress={busy[t.id]}
+                  onInstall={() => void run(t.id, () => api.onboarding.installFormatter(t.id), `${t.name} installed`)}
+                  onRemove={() => void run(t.id, () => api.onboarding.removeFormatter(t.id), `Removed Cloth’s copy of ${t.name}`)}
+                />
+                <Switch checked={!checks.off.includes(t.id)} onChange={(v) => set({ off: v ? checks.off.filter((x) => x !== t.id) : [...checks.off, t.id] })} ariaLabel={`Agents use ${t.name}`} />
+              </Line>
+            ))}
+          </div>
         </section>
       ))}
-    </>
+    </div>
   )
 }
 
@@ -181,7 +185,7 @@ function FormatToolState({ info, name, progress, onInstall, onRemove }: { info: 
           <Button size="sm" variant="ghost" onClick={onInstall}>
             Update
           </Button>
-          <Button size="sm" variant="ghost" onClick={onRemove}>
+          <Button size="sm" variant="ghost" className="text-danger-hi hover:bg-danger-soft hover:text-danger-hi" onClick={onRemove}>
             Remove
           </Button>
         </>

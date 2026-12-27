@@ -12,6 +12,65 @@ export function mcpServerJson(c: McpServerEntry): string {
   return JSON.stringify({ [c.name]: body }, null, 2)
 }
 
+export type McpConfigDocEntry = McpServerEntry & { disabled?: boolean }
+
+export function mcpAllServersJson(configs: readonly McpClientConfig[]): string {
+  const mcpServers: Record<string, Record<string, unknown>> = {}
+  for (const c of configs) {
+    const body: Record<string, unknown> =
+      c.transport === 'http'
+        ? { type: 'http', url: c.url ?? '', ...(c.headers && Object.keys(c.headers).length ? { headers: c.headers } : {}), ...(c.oauth && Object.keys(c.oauth).length ? { oauth: c.oauth } : {}) }
+        : { type: 'stdio', command: c.command, args: c.args, ...(Object.keys(c.env ?? {}).length ? { env: c.env } : {}) }
+    if (!c.enabled) body.disabled = true
+    mcpServers[c.name] = body
+  }
+  return JSON.stringify({ mcpServers }, null, 2)
+}
+
+export function parseMcpConfigDocument(text: string): { entries: McpConfigDocEntry[]; error: null } | { entries: []; error: string } {
+  const fail = (error: string) => ({ entries: [] as [], error })
+  const src = text.trim()
+  if (!src) return fail('Write a JSON object, like { "mcpServers": {} }.')
+  let data: unknown
+  try {
+    data = JSON.parse(src)
+  } catch (err) {
+    return fail(`That isn’t valid JSON: ${err instanceof Error ? err.message.replace(/^JSON\.parse: /, '') : String(err)}`)
+  }
+  if (!isObject(data)) return fail('Write the config as an object, like { "mcpServers": {} }.')
+  const hasWrapper = isObject(data.mcpServers) || isObject(data.servers)
+  const root = isObject(data.mcpServers) ? data.mcpServers : isObject(data.servers) ? data.servers : data
+  if (hasWrapper && Object.keys(root).length === 0) return { entries: [], error: null }
+  const parsed = parseMcpServers(src)
+  if (parsed.error) return fail(parsed.error)
+  const entries = parsed.servers.map((s) => {
+    const raw = root[s.name]
+    const disabled = isObject(raw) && raw.disabled === true
+    return disabled ? { ...s, disabled: true } : s
+  })
+  return { entries, error: null }
+}
+
+export function mergeMcpJsonConfigs(existing: readonly McpClientConfig[], entries: readonly McpConfigDocEntry[], makeId: () => string): McpClientConfig[] {
+  return entries.map((e) => {
+    const prev = existing.find((x) => x.name === e.name)
+    return {
+      id: prev?.id ?? makeId(),
+      name: e.name,
+      transport: e.transport,
+      command: e.command,
+      args: e.args,
+      env: e.env,
+      ...(e.transport === 'http' ? { url: e.url, headers: e.headers } : {}),
+      ...(e.oauth ? { oauth: e.oauth } : {}),
+      enabled: e.disabled !== true,
+      defaultOn: prev?.defaultOn ?? false,
+      approval: prev?.approval ?? 'ask',
+      ...(prev?.rules ? { rules: prev.rules } : {})
+    }
+  })
+}
+
 export function parseMcpServers(text: string): { servers: McpServerEntry[]; error: null } | { servers: []; error: string } {
   const fail = (error: string) => ({ servers: [] as [], error })
   let src = text.trim()

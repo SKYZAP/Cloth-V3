@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CaretRight } from '@phosphor-icons/react'
 import { plural } from '@shared/text'
 import type { AskBeforeSending, SentFilter } from '@shared/types'
 import { api, useAsync, useEvent } from '@/lib/api'
@@ -44,7 +45,7 @@ export function SentRow() {
   const { data } = useAsync(() => api.privacy.summary(), [])
   return (
     <Row id="sent" hint={data && (data.chats ? `${plural(data.chats, 'chat')} used a cloud model this week` : 'No chats used a cloud model this week')}>
-      <Button size="sm" onClick={() => openSettingsView('sent')}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('sent')}>
         See the list
       </Button>
     </Row>
@@ -79,7 +80,7 @@ export function SentView() {
             <Button size="sm" onClick={() => void save()}>
               Save the list
             </Button>
-            <Button size="sm" onClick={() => void clear()}>
+            <Button size="sm" variant="danger" onClick={() => void clear()}>
               Clear list
             </Button>
           </>

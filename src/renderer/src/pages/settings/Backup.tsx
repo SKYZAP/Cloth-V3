@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ClockCounterClockwise, FileArrowUp, LockSimple } from '@phosphor-icons/react'
+import { CaretRight, ClockCounterClockwise, FileArrowUp, LockSimple } from '@phosphor-icons/react'
 import { plural } from '@shared/text'
 import type { BackupPreview } from '@shared/types'
 import { warned } from '@shared/failures'
@@ -8,8 +8,8 @@ import { bytes } from '@/lib/format'
 import { useSyncEffect } from '@/lib/hooks'
 import { closeSettingsView, openSettingsView, useSettingsPlace } from '@/lib/settings-place'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Field, Input, Spinner, confirmAction } from '@/components/ui'
-import { Problem, Row } from './parts'
+import { Button, Field, Spinner, confirmAction } from '@/components/ui'
+import { PasswordInput, Problem, Row } from './parts'
 import { whenText } from './when'
 
 const MIN_PASSWORD = 8
@@ -53,7 +53,7 @@ export function BackupRow() {
 export function RestoreRow() {
   return (
     <Row id="restore">
-      <Button size="sm" onClick={() => openSettingsView('restore')}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('restore')}>
         Restore
       </Button>
     </Row>
@@ -80,7 +80,7 @@ export function UndoRestoreRow() {
 export function MoveRow() {
   return (
     <Row id="move">
-      <Button size="sm" onClick={() => openSettingsView('move')}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('move')}>
         Make a file
       </Button>
     </Row>
@@ -118,10 +118,10 @@ export function MoveView() {
           Cloth puts your chats, agents, skills, memories, automations and settings in one file. On the new computer, choose Restore in Settings and pick this file.
         </p>
         <Field label="Password" hint={tried && short ? <span className="text-danger-hi">Use at least {MIN_PASSWORD} characters.</span> : 'Cloth can’t recover it, so keep it somewhere safe.'}>
-          <Input type="password" autoComplete="new-password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordInput autoComplete="new-password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        <Field label="Password again" hint={tried && !short && differs ? <span className="text-danger-hi">The two passwords are different.</span> : undefined}>
-          <Input type="password" autoComplete="new-password" aria-label="Password again" value={again} onChange={(e) => setAgain(e.target.value)} />
+        <Field label="Password again" hint={(tried || !!again) && !short && differs ? <span className="text-danger-hi">The two passwords are different.</span> : undefined}>
+          <PasswordInput autoComplete="new-password" aria-label="Password again" value={again} onChange={(e) => setAgain(e.target.value)} />
         </Field>
         <p className="text-caption text-dim">API keys and sign-in tokens are left out. You add them again on the new computer. Anything you pasted into a chat goes with it.</p>
         <div className="flex gap-2">
@@ -206,7 +206,7 @@ export function RestoreView() {
             }}
           >
             <Field label="Password" hint="The one you chose when you made this file.">
-              <Input type="password" autoFocus autoComplete="off" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <PasswordInput autoFocus autoComplete="off" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
             </Field>
             <p className="mt-2 flex items-center gap-1.5 text-caption text-dim">
               <LockSimple size={13} aria-hidden="true" className="shrink-0" />

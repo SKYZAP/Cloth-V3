@@ -110,16 +110,22 @@ On a computer Settings is a window over the page you were on (`SettingsWindow`, 
 opens it, and going to any page, Quick jump or setup closes it. Phones show the same panel as a page (`SettingsPage`).
 Below 700px the menu becomes a row across the top.
 
-- **Groups:** General, Chats, Models and spending, Helper agents, Privacy, Phone, Code, Web and network, Programs Cloth
-  uses, Backup and updates. Less-used settings in a group are behind **Show N more**.
-- **The list** is `SETTINGS_ROWS`: name, hint, search words, group, and whether it needs the computer (`desktopOnly`) or
+- **Groups:** organized into three sections in the sidebar — **Core** (General, Chats, Models and spending, Helper agents),
+  **Workspace & tools** (Code, Web and network, MCP, Phone), and **System** (Privacy, Programs Cloth uses, Data and updates).
+  Multi-topic tabs show section headers, and every setting is visible by default.
+- **The list** is `SETTINGS_ROWS`: name, hint, section, search words, group, and whether it needs the computer (`desktopOnly`) or
   another setting (`when`). `Settings.tsx` maps each id to its component, so a setting without one doesn't compile.
 - **Pages inside** (`SETTINGS_VIEWS`): anything bigger than one control, such as Archived chats, Reasoning levels, the
-  list of what was sent, Pair a phone, Languages and Restore. They replace the list, with Back. Nothing opens a second
-  window except a question before something is deleted. Leaving Pair or Restore cancels the code or closes the backup.
-- **Find a setting** (Cmd/Ctrl F) shows the single settings that match, and Quick jump lists the same ones.
-- **Saved** shows for two seconds after a change. **N changed** shows only the settings that differ from the defaults,
-  each with an arrow that puts it back, and Reset all. Models, instructions, reasoning levels and connections aren't counted.
+  list of what was sent, Pair a phone, Languages, MCP server/add/`mcp.json`/connect/app/exposed tools/activity/review, and Restore. They replace the list, with Back and a parent-tab breadcrumb.
+  Nothing opens a second window except a question before something is deleted. Leaving Pair or Restore cancels the code or
+  closes the backup. Pressing Esc steps back out of a sub-view or the Changed settings filter before closing Settings.
+- **Find a setting** (Cmd/Ctrl F) shows the single settings that match, and Quick jump lists the same ones. Rows that are
+  unavailable on this computer right now (such as Open at login or Go back to before the restore) are filtered out of search.
+- **Saved** shows for two seconds after a change. **N changed** shows only the settings that differ from the defaults
+  (including phone, web engine and container choices), each with an arrow that puts it back, and **Reset all** asks before reverting them.
+  Models, instructions, reasoning levels and connections aren't counted.
+- **Inputs** normalize formatting (such as `$` and commas in money or number fields), show inline messages instead of
+  silently clearing invalid values, and flush pending edits when leaving. Secret fields have a show/hide toggle.
 - An amber dot on Programs Cloth uses means one of them is missing or not ready.
 
 Usage is its own page, opened from Models and spending.
@@ -145,7 +151,7 @@ Cloth runs aren't seen, and the page says so.
 `askBeforeSending`: `never` (the default), `chat` (once per chat and place) or `each`. Only chats ask: automations,
 boards and buttons outside a chat have nobody to ask. The local network is never asked about.
 
-## Backup and restore (Settings › Backup and updates)
+## Backup and restore (Settings › Data and updates)
 
 - **Back up now** writes a `.clothbackup` file to `Documents/Cloth backups`. The database is copied with SQLite's
   own online backup, so it's safe while Cloth runs.
@@ -176,7 +182,7 @@ Each entry has:
 
 The result is kept until checked again.
 
-## Reset (Settings › Backup and updates › Reset Cloth)
+## Reset (Settings › Data and updates › Reset Cloth)
 
 `scheduleReset(dataDir, {keepModels})` writes `reset-pending.json` and restarts. At the next start, **before
 anything opens the data folder**, `runPendingReset` deletes everything in it except:

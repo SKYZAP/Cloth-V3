@@ -30,6 +30,7 @@ interface AppState {
   settingsOpen: boolean
   closeSettings(): void
   settingsSavedAt: number
+  markSettingsSaved(): void
   designFocus: DesignFocus | null
   openDesign(focus?: DesignFocus | null): void
   providers: Provider[]
@@ -78,6 +79,7 @@ export const useApp = create<AppState>((set, get) => ({
   settingsOpen: false,
   closeSettings: () => set({ settingsOpen: false }),
   settingsSavedAt: 0,
+  markSettingsSaved: () => set({ settingsSavedAt: Date.now() }),
   setPage: (page) => {
     preloadPage(page)
     if (inWindow(page)) return set({ settingsOpen: true })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { mcpServerJson, parseMcpServers, serverProblem, splitCommandLine, suggestName } from '../src/shared/mcp-config'
+import { mcpAllServersJson, mcpServerJson, mergeMcpJsonConfigs, parseMcpConfigDocument, parseMcpServers, serverProblem, splitCommandLine, suggestName } from '../src/shared/mcp-config'
+import type { McpClientConfig } from '../src/shared/types'
 
 describe('MCP server JSON', () => {
   it('reads the usual shapes, including a pasted "mcpServers" fragment', () => {
@@ -65,5 +66,36 @@ describe('MCP server JSON', () => {
     expect(serverProblem(stdio, [])).toBeNull()
     expect(serverProblem({ ...stdio, command: 'npx -y pkg' }, [])).toMatch(/own box/)
     expect(serverProblem({ ...stdio, env: { '1BAD': 'x' } }, [])).toMatch(/Variable names/)
+  })
+
+  it('serializes, parses, and merges a full mcp.json document', () => {
+    const existing: McpClientConfig[] = [
+      { id: 'id_fs', name: 'fs', transport: 'stdio', command: 'npx', args: ['-y', 'fs-server'], env: {}, enabled: true, defaultOn: false, approval: 'auto', rules: { read: 'allow', change: 'off' } },
+      { id: 'id_old', name: 'old', transport: 'http', command: '', args: [], env: {}, url: 'https://old.example/mcp', headers: {}, enabled: false, defaultOn: false, approval: 'ask' }
+    ]
+    const doc = mcpAllServersJson(existing)
+    expect(JSON.parse(doc)).toEqual({
+      mcpServers: {
+        fs: { type: 'stdio', command: 'npx', args: ['-y', 'fs-server'] },
+        old: { type: 'http', url: 'https://old.example/mcp', disabled: true }
+      }
+    })
+    const empty = parseMcpConfigDocument('{ "mcpServers": {} }')
+    expect(empty).toEqual({ entries: [], error: null })
+    expect(parseMcpConfigDocument('{ bad').error).toMatch(/isn’t valid JSON/)
+    const edited = JSON.stringify({
+      mcpServers: {
+        fs: { type: 'stdio', command: 'npx', args: ['-y', 'fs-server'], disabled: true },
+        gh: { type: 'http', url: 'https://gh.example/mcp' }
+      }
+    })
+    const parsed = parseMcpConfigDocument(edited)
+    expect(parsed.error).toBeNull()
+    let seq = 0
+    const merged = mergeMcpJsonConfigs(existing, parsed.entries, () => `new_${++seq}`)
+    expect(merged).toEqual([
+      { id: 'id_fs', name: 'fs', transport: 'stdio', command: 'npx', args: ['-y', 'fs-server'], env: {}, enabled: false, defaultOn: false, approval: 'auto', rules: { read: 'allow', change: 'off' } },
+      { id: 'new_1', name: 'gh', transport: 'http', command: '', args: [], env: {}, url: 'https://gh.example/mcp', headers: {}, enabled: true, defaultOn: false, approval: 'ask' }
+    ])
   })
 })

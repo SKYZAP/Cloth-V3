@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FolderOpen } from '@phosphor-icons/react'
 import type { AppInfo } from '@shared/types'
 import { api, useAsync, useEvent } from '@/lib/api'
 import { isMobile } from '@/lib/platform'
@@ -59,7 +60,7 @@ function FolderRow({ id, path, children }: { id: SettingsRowId; path?: string; c
       {isMobile ? (
         <span className="selectable break-all text-caption text-muted">{path}</span>
       ) : (
-        <Button size="sm" disabled={!path} title={path} onClick={() => path && void api.app.openPath(path)}>
+        <Button size="sm" icon={<FolderOpen size={13} aria-hidden="true" />} disabled={!path} title={path} onClick={() => path && void api.app.openPath(path)}>
           Open folder
         </Button>
       )}

@@ -21,11 +21,12 @@ export function Button({
   size = 'md',
   loading,
   icon,
+  trailingIcon,
   className,
   children,
   disabled,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md'; loading?: boolean; icon?: ReactNode }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md'; loading?: boolean; icon?: ReactNode; trailingIcon?: ReactNode }) {
   return (
     <button
       {...rest}
@@ -39,6 +40,7 @@ export function Button({
     >
       {loading ? <Loader2 size={13} className="animate-spin" /> : icon}
       {children}
+      {!loading && trailingIcon}
     </button>
   )
 }
@@ -95,7 +97,7 @@ export function Switch({ checked, onChange, label, ariaLabel, disabled }: { chec
   const rowLabel = useContext(RowLabel)
   ariaLabel ??= label ? undefined : rowLabel
   return (
-    <label className={clsx('inline-flex items-center gap-2 select-none', disabled ? 'opacity-50' : 'cursor-pointer')}>
+    <label className={clsx('inline-flex min-h-8 items-center gap-2 select-none mobile:min-h-11', disabled ? 'opacity-50' : 'cursor-pointer')}>
       <button
         type="button"
         role="switch"
@@ -103,7 +105,7 @@ export function Switch({ checked, onChange, label, ariaLabel, disabled }: { chec
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={clsx('relative h-[18px] w-8 rounded-full transition-colors', checked ? 'bg-crimson' : 'bg-line-strong')}
+        className={clsx("relative h-[18px] w-8 rounded-full transition-colors before:absolute before:-inset-y-2 before:-left-2 before:right-0 before:content-['']", checked ? 'bg-crimson' : 'bg-line-strong')}
       >
         <span className={clsx('absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all', checked ? 'left-[16px]' : 'left-[2px]')} />
       </button>
@@ -238,6 +240,7 @@ export function Modal({ open, onClose, title, children, footer, width = 520, bar
       const dialogs = document.querySelectorAll('[aria-modal="true"]')
       if (panel && dialogs.length > 1 && dialogs[dialogs.length - 1] !== panel) return
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return
         onCloseRef.current()
         return
       }
@@ -269,7 +272,7 @@ export function Modal({ open, onClose, title, children, footer, width = 520, bar
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={clsx('flex max-h-[85vh] flex-col border border-line-strong bg-panel shadow-2xl shadow-black/60 outline-none', bare ? 'max-w-[calc(100vw-48px)] overflow-hidden rounded-2xl' : 'rounded-[10px]', 'mobile:max-h-[92vh] mobile:w-full mobile:rounded-b-none mobile:rounded-t-[22px] mobile:border-x-0 mobile:border-b-0 mobile:pb-[var(--safe-bottom)]')}
+        className={clsx('modal-in flex max-h-[85vh] flex-col border border-line-strong bg-panel shadow-2xl shadow-black/60 outline-none', bare ? 'max-w-[calc(100vw-48px)] overflow-hidden rounded-2xl' : 'rounded-[10px]', 'mobile:max-h-[92vh] mobile:w-full mobile:rounded-b-none mobile:rounded-t-[22px] mobile:border-x-0 mobile:border-b-0 mobile:pb-[var(--safe-bottom)]')}
         style={isMobile ? undefined : { width }}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
@@ -365,8 +368,8 @@ export function ListItem({ active, onClick, children, className }: { active?: bo
   )
 }
 
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded border border-line bg-elev px-1 font-mono text-micro text-dim">{children}</kbd>
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return <kbd className={clsx('rounded border border-line bg-elev px-1 font-mono text-micro text-dim', className)}>{children}</kbd>
 }
 
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {

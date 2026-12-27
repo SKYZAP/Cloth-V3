@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { CaretRight } from '@phosphor-icons/react'
 import type { NetworkCheck, WebEngine, WebSearchResult } from '@shared/types'
 import { api, useAsync, useEvent } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
@@ -41,7 +42,7 @@ export function WebResultsRow() {
   const [s, update] = useSettings()
   return (
     <Row id="webResults">
-      <NumberInput value={s.webResults} min={1} max={20} onCommit={(webResults) => update({ webResults })} />
+      <NumberInput value={s.webResults} min={1} max={20} unit="results" showRange onCommit={(webResults) => update({ webResults })} />
     </Row>
   )
 }
@@ -49,7 +50,7 @@ export function WebResultsRow() {
 export function TrySearchRow() {
   return (
     <Row id="trySearch">
-      <Button size="sm" onClick={() => openSettingsView('trySearch')}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('trySearch')}>
         Try it
       </Button>
     </Row>
@@ -129,15 +130,6 @@ export function SwatchPortRow() {
   return (
     <Row id="swatchPort" hint={problem && bad(problem.replace(PORT_ELSEWHERE, ' Pick another.'))}>
       <NumberInput value={s.swatchPort} min={1024} max={65535} onCommit={(swatchPort) => update({ swatchPort })} />
-    </Row>
-  )
-}
-
-export function McpPortRow() {
-  const [s, update] = useSettings()
-  return (
-    <Row id="mcpPort">
-      <NumberInput value={s.mcpPort} min={1024} max={65535} onCommit={(mcpPort) => update({ mcpPort })} />
     </Row>
   )
 }

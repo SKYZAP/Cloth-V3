@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import clsx from 'clsx'
-import { CaretDown, Plus } from '@phosphor-icons/react'
+import { ArrowUpRight, CaretDown, CaretRight, Plus } from '@phosphor-icons/react'
 import { maxDelegatedAccess, type AgentAccess } from '@shared/access'
 import { EFFORT_OPTIONS, normalizeEffort, normalizeEffortOrNull } from '@shared/effort'
+import { plural } from '@shared/text'
 import { DEFAULT_TIER_INSTRUCTIONS, type AgentTier, type SubagentSettings, type ThinkingLevel } from '@shared/types'
 import { useSyncEffect } from '@/lib/hooks'
 import { openSettingsView } from '@/lib/settings-place'
@@ -45,7 +46,7 @@ export function HelperAccessRow() {
   const pick = (maxAccess: AgentAccess) => set({ maxAccess, allowWorkers: maxAccess !== 'reader' })
   return (
     <Row id="helperAccess">
-      <Select className={WIDE} aria-label="They may" value={maxDelegatedAccess(h)} onChange={(e) => pick(e.target.value as AgentAccess)}>
+      <Select className={WIDE} aria-label="Helper permissions" value={maxDelegatedAccess(h)} onChange={(e) => pick(e.target.value as AgentAccess)}>
         {MAY.map((l) => (
           <option key={l.value} value={l.value}>
             {l.label}
@@ -60,7 +61,7 @@ export function HelperThinkingRow() {
   const [h, set] = useHelpers()
   return (
     <Row id="helperThinking">
-      <Select className={WIDE} aria-label="Thinking" value={h.thinking === 'inherit' ? 'inherit' : normalizeEffort(h.thinking)} onChange={(e) => set({ thinking: e.target.value as SubagentSettings['thinking'] })}>
+      <Select className={WIDE} aria-label="Helper thinking" value={h.thinking === 'inherit' ? 'inherit' : normalizeEffort(h.thinking)} onChange={(e) => set({ thinking: e.target.value as SubagentSettings['thinking'] })}>
         <option value="inherit">Same as the chat</option>
         {EFFORT_OPTIONS.map((e) => (
           <option key={e.value} value={e.value}>
@@ -75,7 +76,7 @@ export function HelperThinkingRow() {
 export function SavedAgentsRow() {
   return (
     <Row id="savedAgents">
-      <Button size="sm" onClick={() => useApp.getState().setPage('agents')}>
+      <Button size="sm" trailingIcon={<ArrowUpRight size={13} aria-hidden="true" />} onClick={() => useApp.getState().setPage('agents')}>
         Open Agents
       </Button>
     </Row>
@@ -95,7 +96,7 @@ export function HelperStepsRow() {
   const [h, set] = useHelpers()
   return (
     <Row id="helperSteps">
-      <NumberInput value={h.maxTurns} min={1} max={100} onCommit={(maxTurns) => set({ maxTurns })} />
+      <NumberInput value={h.maxTurns} min={1} max={100} unit="steps" showRange onCommit={(maxTurns) => set({ maxTurns })} />
     </Row>
   )
 }
@@ -104,15 +105,16 @@ export function HelperParallelRow() {
   const [h, set] = useHelpers()
   return (
     <Row id="helperParallel">
-      <NumberInput value={h.maxParallel} min={1} max={16} onCommit={(maxParallel) => set({ maxParallel })} />
+      <NumberInput value={h.maxParallel} min={1} max={16} unit="helpers" showRange onCommit={(maxParallel) => set({ maxParallel })} />
     </Row>
   )
 }
 
 export function LevelsRow() {
+  const [s] = useSettings()
   return (
-    <Row id="levels">
-      <Button size="sm" onClick={() => openSettingsView('levels')}>
+    <Row id="levels" hint={plural(s.agentTiers.length, 'level')}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('levels')}>
         Edit
       </Button>
     </Row>
@@ -121,10 +123,11 @@ export function LevelsRow() {
 
 export function HelperRulesRow() {
   const [h] = useHelpers()
+  const hasRules = !!h.instructions.trim()
   return (
-    <Row id="helperRules">
-      <Button size="sm" onClick={() => openSettingsView('helperRules')}>
-        {h.instructions.trim() ? 'Edit' : 'Add'}
+    <Row id="helperRules" hint={hasRules ? 'Custom rules set' : 'No custom rules'}>
+      <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('helperRules')}>
+        {hasRules ? 'Edit' : 'Add'}
       </Button>
     </Row>
   )
@@ -133,8 +136,34 @@ export function HelperRulesRow() {
 export function HelperRulesView() {
   const [h, set] = useHelpers()
   const [text, setText] = useState(h.instructions)
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const latestRef = useRef({ text, saved: h.instructions, set })
+  latestRef.current = { text, saved: h.instructions, set }
   useSyncEffect(() => setText(h.instructions), [h.instructions])
-  return <Textarea rows={14} value={text} aria-label="Rules helpers follow" placeholder="Write the rules every helper follows…" onChange={(e) => setText(e.target.value)} onBlur={() => text !== h.instructions && set({ instructions: text })} />
+  useSyncEffect(() => {
+    if (text === h.instructions) return
+    setStatus('saving')
+    const t = setTimeout(() => {
+      set({ instructions: text })
+      setStatus('saved')
+    }, 500)
+    return () => clearTimeout(t)
+  }, [text, h.instructions])
+  useSyncEffect(
+    () => () => {
+      const cur = latestRef.current
+      if (cur.text !== cur.saved) cur.set({ instructions: cur.text })
+    },
+    []
+  )
+  return (
+    <div className="space-y-2">
+      <Textarea rows={14} value={text} aria-label="Rules helpers follow" placeholder="Write the rules every helper follows…" onChange={(e) => setText(e.target.value)} onBlur={() => text !== h.instructions && (set({ instructions: text }), setStatus('saved'))} />
+      <p role="status" className="text-caption text-dim">
+        {status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved automatically' : 'Saves automatically'}
+      </p>
+    </div>
+  )
 }
 
 export function LevelsView() {
@@ -182,7 +211,17 @@ function LevelForm({ tier: t, onChange, onRemove }: { tier: AgentTier; onChange(
   const [name, setName] = useState(t.name)
   const [purpose, setPurpose] = useState(t.purpose)
   const [instructions, setInstructions] = useState(t.instructions)
+  const flushRef = useRef<() => void>(() => undefined)
   useSyncEffect(() => setInstructions(t.instructions), [t.instructions])
+  flushRef.current = () => {
+    const patch: Partial<AgentTier> = {}
+    const nextName = name.trim()
+    if (nextName && nextName !== t.name) patch.name = nextName
+    if (purpose !== t.purpose) patch.purpose = purpose
+    if (instructions !== t.instructions) patch.instructions = instructions
+    if (Object.keys(patch).length) onChange(patch)
+  }
+  useSyncEffect(() => () => flushRef.current(), [])
   const preset = DEFAULT_TIER_INSTRUCTIONS[t.id]
   return (
     <div className="grid gap-3 pb-4">

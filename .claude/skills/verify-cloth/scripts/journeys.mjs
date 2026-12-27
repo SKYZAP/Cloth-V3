@@ -2034,28 +2034,22 @@ const FEATURES = {
       })
     }
     await check('sections', 'Every group opens, with its settings', async () => {
-      const want = { General: 'theme', Chats: 'aiTitles', 'Models and spending': 'defaultModel', 'Helper agents': 'helpersOn', Privacy: 'askBeforeSending', ...(phone ? {} : { Phone: 'remoteEnabled' }), Code: 'codeWhen', 'Web and network': 'webEngine', ...(phone ? {} : { 'Programs Cloth uses': 'containers' }), 'Backup and updates': 'configDir' }
+      const want = { General: 'theme', Chats: 'mainFolder', 'Models and spending': 'chunkSize', 'Helper agents': 'helperSteps', Privacy: 'askBeforeSending', ...(phone ? {} : { Phone: 'remotePort' }), Code: 'codeWhen', 'Web and network': 'webEngine', MCP: 'mcpPort', ...(phone ? {} : { 'Programs Cloth uses': 'containers' }), 'Data and updates': 'reset' }
       const bad = []
       for (const [tab, row] of Object.entries(want)) {
         await open(tab)
         if (!(await until(() => has2(row), 3000))) bad.push(tab)
-        await shot(`tab-${row}`)
-        if (await has('button', 'Show ', { within: box })) {
-          const n = await c.eval(`document.querySelectorAll('[data-setting]').length`)
-          await click('button', 'Show ', { within: box })
-          await sleep(200)
-          if ((await c.eval(`document.querySelectorAll('[data-setting]').length`)) <= n) bad.push(`${tab}: Show more adds nothing`)
-          await shot(`tab-${row}-more`)
-        }
+        await shot(`tab-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}`)
         const wide = await c.eval(`(() => { const e = document.querySelector('[data-setting]')?.parentElement; return e ? e.scrollWidth - e.clientWidth : 0 })()`)
         if (wide > 1) bad.push(`${tab} scrolls sideways by ${wide}px`)
       }
       expect(!bad.length, bad.join(', '))
       return `${Object.keys(want).length} groups`
     })
-    await check('pages', 'Bigger settings open inside Settings and Back returns, with no second window', async () => {
+    await check('pages', 'Bigger settings open inside Settings and Back or Esc returns, with no second window', async () => {
       const bad = []
-      const inside = { 'Helper agents': [['Edit', 'Reasoning levels']], Privacy: [['See the list', 'What left this computer']], Code: [['Choose', 'Formatters and linters']], 'Web and network': [['Try it', 'Try a search']], ...(phone ? {} : { 'Backup and updates': [['Restore', 'Restore Cloth'], ['Make a file', 'Move to a new computer']] }) }
+      const inside = { 'Helper agents': [['Edit', 'Reasoning levels']], Privacy: [['See the list', 'What left this computer']], Code: [['Choose', 'Formatters and linters']], 'Web and network': [['Try it', 'Try a search']], MCP: [['Edit mcp.json', 'mcp.json'], ['View list', 'Exposed tools'], ['View', 'Tool call activity'], ...(phone ? [] : [['Connect an app', 'Connect an app']])], ...(phone ? {} : { 'Data and updates': [['Restore', 'Restore Cloth'], ['Make a file', 'Move to a new computer']] }) }
+      let testedEsc = false
       for (const [tab, pages] of Object.entries(inside)) {
         await open(tab)
         for (const [button, title] of pages) {
@@ -2064,8 +2058,15 @@ const FEATURES = {
           if (!(await c.eval(`[...document.querySelectorAll('h2')].some((h) => h.innerText.trim() === ${JSON.stringify(title)})`))) { bad.push(title); continue }
           if (!phone && (await c.eval(`document.querySelectorAll('[aria-modal=true]').length`)) !== 1) bad.push(`${title} opened a second window`)
           await shot(`page-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`)
-          await press('Back')
-          await sleep(250)
+          if (!phone && !testedEsc) {
+            testedEsc = true
+            await c.press('Escape')
+            await sleep(250)
+            if (!(await c.eval(`!!document.querySelector(${JSON.stringify(box)}) && [...document.querySelectorAll('h2')].some((h) => h.innerText.trim() === ${JSON.stringify(tab)})`))) bad.push(`Esc left ${tab} instead of returning from ${title}`)
+          } else {
+            await press('Back')
+            await sleep(250)
+          }
         }
       }
       expect(!bad.length, bad.join(', '))
@@ -2124,7 +2125,7 @@ const FEATURES = {
       return `${dark} → ${light}`
     })
     await check('backup', 'Back up now writes a backup and shows when; Restore reads it', async () => {
-      await open('Backup and updates')
+      await open('Data and updates')
       await press('Back up now')
       await c.waitFor(`/Last backup today/.test(document.querySelector('${box}').innerText)`, { what: 'the backup to finish' })
       await press('Restore')

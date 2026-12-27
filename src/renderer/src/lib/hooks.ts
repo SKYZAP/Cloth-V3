@@ -5,15 +5,15 @@ export function useSyncEffect(fn: () => void | (() => void), deps: DependencyLis
   useEffect(fn, deps)
 }
 
-export function useWindowKey(handler: (e: KeyboardEvent) => void, deps: DependencyList = []): void {
+export function useWindowKey(handler: (e: KeyboardEvent) => void, deps: DependencyList = [], capture = false): void {
   const ref = useRef(handler)
   ref.current = handler
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => ref.current(e)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, capture)
+    return () => window.removeEventListener('keydown', onKey, capture)
     // lint-allow react-hooks/exhaustive-deps: caller provides extra trigger dependencies
-  }, deps)
+  }, [capture, ...deps])
 }
 
 export function useFocusOnOpen(open: boolean, target: RefObject<HTMLElement | null>, deps: DependencyList = []): void {

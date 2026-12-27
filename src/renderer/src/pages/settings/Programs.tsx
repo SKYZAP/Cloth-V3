@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import clsx from 'clsx'
+import { ArrowSquareOut } from '@phosphor-icons/react'
 import { create } from 'zustand'
 import type { Dependency, DependencyReport } from '@shared/deps'
 import { warned } from '@shared/failures'
@@ -8,7 +9,7 @@ import { api } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Segmented, Spinner } from '@/components/ui'
-import { GroupName, Line, Row, useSettings } from './parts'
+import { Line, Row, useSettings } from './parts'
 
 const RUNTIMES: { value: ContainerRuntime; label: string }[] = [
   { value: 'auto', label: 'Whichever is running' },
@@ -43,7 +44,7 @@ function ProgramLine({ program: d }: { program: Dependency }) {
         {word}
       </span>
       {d.url && d.status !== 'ok' && (
-        <Button size="sm" aria-label={`${d.status === 'missing' ? 'Get' : 'Help with'} ${d.name}`} onClick={() => void api.app.openExternal(d.url!)}>
+        <Button size="sm" trailingIcon={<ArrowSquareOut size={13} aria-hidden="true" />} aria-label={`${d.status === 'missing' ? 'Get' : 'Help with'} ${d.name}`} onClick={() => void api.app.openExternal(d.url!)}>
           {d.status === 'missing' ? 'Get it' : 'Help'}
         </Button>
       )}
@@ -71,8 +72,7 @@ export function ProgramsRow() {
 export function BundledRow() {
   const report = useReport((s) => s.report)
   return (
-    <div data-setting="bundled" className="border-t border-line">
-      <GroupName>Comes with Cloth</GroupName>
+    <div data-setting="bundled">
       {report?.items.filter((d) => d.source === 'bundled').map((d) => <ProgramLine key={d.id} program={d} />)}
     </div>
   )

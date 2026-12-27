@@ -24,29 +24,34 @@ function freeName(want: string, taken: string[]): string {
 }
 
 export function AddServers({ open, tab, onTab, onClose, servers, onAdded, onMakeTool }: { open: boolean; tab: AddTab; onTab(t: AddTab): void; onClose(): void; servers: ExternalServers; onAdded(id: string): void; onMakeTool(kind: CustomToolKind): void }) {
-  const [importable, setImportable] = useState<ImportItem[] | null>(null)
-  useEffect(() => {
-    if (open) void api.onboarding.importSources().then((s) => setImportable(importItems(s)), () => setImportable([]))
-  }, [open])
-  const waiting = importable?.filter((i) => !i.imported).length ?? 0
   return (
     <Modal open={open} onClose={onClose} title="Add extension" width={900}>
-      <Tabs
-        className="-mx-4 -mt-4 mb-4 px-3"
-        value={tab}
-        onChange={onTab}
-        items={[
-          { value: 'registry', label: 'Find an app' },
-          { value: 'import', label: <span className="flex items-center gap-1.5">Import{waiting > 0 && <span className="font-normal tabular-nums text-dim">{waiting}</span>}</span> },
-          { value: 'new', label: 'Paste a config' },
-          { value: 'tool', label: 'Make a tool' }
-        ]}
-      />
-      {tab === 'registry' && <Registry servers={servers} onAdded={onAdded} />}
-      {tab === 'import' && <Import items={importable} servers={servers} onAdded={onAdded} />}
-      {tab === 'new' && <NewServerTab servers={servers} onAdded={onAdded} />}
-      {tab === 'tool' && <ToolKinds onPick={onMakeTool} />}
+      <AddServersBody active={open} tab={tab} onTab={onTab} servers={servers} onAdded={onAdded} onMakeTool={onMakeTool} />
     </Modal>
+  )
+}
+
+export function AddServersBody({ active, tab, onTab, servers, onAdded, onMakeTool, compact }: { active: boolean; tab: AddTab; onTab(t: AddTab): void; servers: ExternalServers; onAdded(id: string): void; onMakeTool?(kind: CustomToolKind): void; compact?: boolean }) {
+  const [importable, setImportable] = useState<ImportItem[] | null>(null)
+  useEffect(() => {
+    if (active) void api.onboarding.importSources().then((s) => setImportable(importItems(s)), () => setImportable([]))
+  }, [active])
+  const waiting = importable?.filter((i) => !i.imported).length ?? 0
+  const items: { value: AddTab; label: React.ReactNode }[] = [
+    { value: 'registry', label: 'Find an app' },
+    { value: 'import', label: <span className="flex items-center gap-1.5">Import{waiting > 0 && <span className="font-normal tabular-nums text-dim">{waiting}</span>}</span> },
+    { value: 'new', label: 'Paste a config' },
+    ...(onMakeTool ? [{ value: 'tool' as const, label: 'Make a tool' }] : [])
+  ]
+  const current = !onMakeTool && tab === 'tool' ? 'registry' : tab
+  return (
+    <>
+      <Tabs className={compact ? 'mb-4' : '-mx-4 -mt-4 mb-4 px-3'} value={current} onChange={onTab} items={items} />
+      {current === 'registry' && <Registry servers={servers} onAdded={onAdded} compact={compact} />}
+      {current === 'import' && <Import items={importable} servers={servers} onAdded={onAdded} compact={compact} />}
+      {current === 'new' && <NewServerTab servers={servers} onAdded={onAdded} compact={compact} />}
+      {current === 'tool' && onMakeTool && <ToolKinds onPick={onMakeTool} />}
+    </>
   )
 }
 
@@ -75,7 +80,7 @@ const TOPICS = ['github', 'postgres', 'browser', 'filesystem', 'sentry', 'notion
 
 type Chosen = { kind: 'preset'; name: string } | { kind: 'registry'; id: string }
 
-function Registry({ servers, onAdded }: { servers: ExternalServers; onAdded(id: string): void }) {
+function Registry({ servers, onAdded, compact }: { servers: ExternalServers; onAdded(id: string): void; compact?: boolean }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<McpRegistryServer[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -115,7 +120,7 @@ function Registry({ servers, onAdded }: { servers: ExternalServers; onAdded(id: 
   const added = (r: McpRegistryServer) => servers.configs.some((c) => r.ways.some((w) => (w.config.url && c.url === w.config.url) || (w.config.transport === 'stdio' && c.command === w.config.command && c.args.join(' ') === (w.config.args ?? []).filter((a) => !a.includes('{')).join(' '))))
 
   return (
-    <div className="grid h-[min(540px,62vh)] grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-4 max-[760px]:grid-cols-1">
+    <div className={clsx('grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-4 max-[760px]:grid-cols-1', compact ? 'min-h-[340px]' : 'h-[min(540px,62vh)]')}>
       <div className="flex min-h-0 flex-col gap-2">
         <div className="relative">
           <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
@@ -351,7 +356,7 @@ function importItems(sources: ImportSource[]): ImportItem[] {
   return sources.flatMap((s) => s.mcp.map((m) => ({ key: `${s.id}:${m.name}`, source: s.id, sourceName: s.name, name: m.name, summary: m.summary, imported: m.imported })))
 }
 
-function Import({ items, servers, onAdded }: { items: ImportItem[] | null; servers: ExternalServers; onAdded(id: string): void }) {
+function Import({ items, servers, onAdded, compact }: { items: ImportItem[] | null; servers: ExternalServers; onAdded(id: string): void; compact?: boolean }) {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const list = useMemo(() => {
@@ -361,7 +366,7 @@ function Import({ items, servers, onAdded }: { items: ImportItem[] | null; serve
   useEffect(() => setPicked(new Set(list.filter((i) => !i.imported).map((i) => i.key))), [list])
   if (!items)
     return (
-      <div className="flex h-[min(540px,62vh)] items-center justify-center">
+      <div className={clsx('flex items-center justify-center', compact ? 'min-h-[340px]' : 'h-[min(540px,62vh)]')}>
         <Spinner />
       </div>
     )
@@ -380,7 +385,7 @@ function Import({ items, servers, onAdded }: { items: ImportItem[] | null; serve
   }
   const count = picked.size
   return (
-    <div className="flex h-[min(540px,62vh)] flex-col gap-3">
+    <div className={clsx('flex flex-col gap-3', compact ? 'min-h-[340px]' : 'h-[min(540px,62vh)]')}>
       <p className="text-ui text-muted">Servers set up in Claude Code, Claude Desktop, Cursor, Codex and GitHub Copilot on this computer.</p>
       {list.length ? (
         <ul className="min-h-0 flex-1 overflow-y-auto rounded-card border border-line p-1">
@@ -425,7 +430,7 @@ function Import({ items, servers, onAdded }: { items: ImportItem[] | null; serve
   )
 }
 
-function NewServerTab({ servers, onAdded }: { servers: ExternalServers; onAdded(id: string): void }) {
+function NewServerTab({ servers, onAdded, compact }: { servers: ExternalServers; onAdded(id: string): void; compact?: boolean }) {
   const [fields, setFields] = useState(false)
   const [text, setText] = useState('')
   const [rename, setRename] = useState<string | null>(null)
@@ -451,7 +456,7 @@ function NewServerTab({ servers, onAdded }: { servers: ExternalServers; onAdded(
 
   if (fields)
     return (
-      <div className="grid h-[min(540px,62vh)] content-start gap-3 overflow-y-auto">
+      <div className={clsx('grid content-start gap-3 overflow-y-auto', compact ? 'min-h-[340px]' : 'h-[min(540px,62vh)]')}>
         <button onClick={() => setFields(false)} className="justify-self-start text-caption text-muted underline-offset-2 hover:text-fg hover:underline">
           Paste a command, an address or a config instead
         </button>
@@ -460,7 +465,7 @@ function NewServerTab({ servers, onAdded }: { servers: ExternalServers; onAdded(
     )
 
   return (
-    <div className="flex h-[min(540px,62vh)] flex-col gap-2.5">
+    <div className={clsx('flex flex-col gap-2.5', compact ? 'min-h-[340px]' : 'h-[min(540px,62vh)]')}>
       <label htmlFor="mcp-paste" className="text-ui font-semibold">
         Paste a command, an address or a config
       </label>

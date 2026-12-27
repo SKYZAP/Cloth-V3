@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowCounterClockwise, Trash, X } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, CaretRight, Trash, X } from '@phosphor-icons/react'
 import { activeTheme, allThemes, clampStrength, DEFAULT_CHAT_THEME, NO_THEME, STRENGTH_RANGE } from '@shared/chat-themes'
 import { warned } from '@shared/failures'
 import { timeAgo } from '@/lib/format'
@@ -44,9 +44,13 @@ export function AutoCompactRow() {
 export function DensityRow() {
   const density = useHarness((s) => s.density)
   const setDensity = useHarness((s) => s.setDensity)
+  const save = (next: (typeof DENSITIES)[number]) => {
+    setDensity(next)
+    useApp.getState().markSettingsSaved()
+  }
   return (
-    <Row id="density">
-      <Segmented label="Detail shown for each step" value={density} onChange={setDensity} items={DENSITIES.map((value) => ({ value, label: DENSITY_NAMES[value] }))} />
+    <Row id="density" onReset={density !== 'normal' ? () => save('normal') : undefined}>
+      <Segmented label="Detail shown for each step" value={density} onChange={save} items={DENSITIES.map((value) => ({ value, label: DENSITY_NAMES[value] }))} />
     </Row>
   )
 }
@@ -56,7 +60,7 @@ export function ChatThemeRow() {
   const active = s.chatTheme === NO_THEME ? NO_THEME : (activeTheme(s.chatTheme, s.chatThemes)?.id ?? NO_THEME)
   return (
     <Row id="chatTheme">
-      <Select className={WIDE} aria-label="Background" value={active} onChange={(e) => update({ chatTheme: e.target.value })}>
+      <Select className={WIDE} aria-label="Chat background" value={active} onChange={(e) => update({ chatTheme: e.target.value })}>
         <option value={NO_THEME}>None</option>
         {allThemes(s.chatThemes).map((t) => (
           <option key={t.id} value={t.id}>
@@ -78,7 +82,7 @@ export function ChatThemeStrengthRow() {
     <Row id="chatThemeStrength">
       <input
         type="range"
-        aria-label="Background strength"
+        aria-label="Chat background strength"
         min={STRENGTH_RANGE[0] * 100}
         max={STRENGTH_RANGE[1] * 100}
         step={5}
@@ -103,14 +107,14 @@ export function OwnThemesRow() {
   return (
     <Row id="ownThemes">
       {s.chatThemes.map((t) => (
-        <span key={t.id} className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-elev pl-2 pr-1 text-caption">
+        <span key={t.id} className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-elev pl-2 pr-1 text-caption">
           <span className="flex overflow-hidden rounded-full" aria-hidden="true">
             {t.colors.map((c) => (
               <span key={c} className="h-3 w-2" style={{ background: c }} />
             ))}
           </span>
           {t.name}
-          <button type="button" aria-label={`Delete ${t.name}`} title="Delete" onClick={() => void remove(t.id, t.name)} className="flex h-6 w-6 items-center justify-center rounded text-dim hover:text-fg">
+          <button type="button" aria-label={`Delete ${t.name}`} title="Delete" onClick={() => void remove(t.id, t.name)} className="flex h-7 w-7 items-center justify-center rounded text-dim hover:bg-danger-soft hover:text-danger-hi">
             <X size={12} />
           </button>
         </span>
@@ -134,8 +138,7 @@ export function ChunkSizeRow() {
   const [s, update] = useSettings()
   return (
     <Row id="chunkSize">
-      <NumberInput value={s.chunkSize} min={300} max={8000} step={100} onCommit={(chunkSize) => update({ chunkSize })} />
-      <span className="text-caption text-dim">characters</span>
+      <NumberInput value={s.chunkSize} min={300} max={8000} unit="characters" showRange onCommit={(chunkSize) => update({ chunkSize })} />
     </Row>
   )
 }
@@ -144,8 +147,7 @@ export function ChunkOverlapRow() {
   const [s, update] = useSettings()
   return (
     <Row id="chunkOverlap">
-      <NumberInput value={s.chunkOverlap} min={0} max={2000} step={50} onCommit={(chunkOverlap) => update({ chunkOverlap })} />
-      <span className="text-caption text-dim">characters</span>
+      <NumberInput value={s.chunkOverlap} min={0} max={2000} unit="characters" showRange onCommit={(chunkOverlap) => update({ chunkOverlap })} />
     </Row>
   )
 }
@@ -169,7 +171,7 @@ export function ArchivedRow() {
     <Row id="archived">
       <span className="text-ui tabular-nums text-muted">{archived.length || 'None'}</span>
       {archived.length > 0 && (
-        <Button size="sm" onClick={() => openSettingsView('archived')}>
+        <Button size="sm" trailingIcon={<CaretRight size={13} aria-hidden="true" />} onClick={() => openSettingsView('archived')}>
           See them
         </Button>
       )}
@@ -204,7 +206,7 @@ export function ArchivedView() {
           <Button size="sm" icon={<ArrowCounterClockwise size={13} />} onClick={() => void useThreads.getState().archive(s.id, false)}>
             Bring back
           </Button>
-          <IconButton aria-label={`Delete ${s.title}`} title="Delete" onClick={() => void remove(s.id, s.title)}>
+          <IconButton aria-label={`Delete ${s.title}`} title="Delete" className="hover:bg-danger-soft hover:text-danger-hi" onClick={() => void remove(s.id, s.title)}>
             <Trash size={15} />
           </IconButton>
         </Line>

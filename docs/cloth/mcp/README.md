@@ -19,7 +19,8 @@ Cloth works with MCP in both directions:
 | `src/shared/mcp-config.ts` | Read and write the standard JSON config (Claude Desktop, Cursor, VS Code, Claude Code shapes); `detectServers` reads whatever was pasted |
 | `src/shared/mcp-registry.ts`, `src/main/mcp/registry.ts` | The official MCP Registry: search it, turn an entry into ways to run it and what each needs (`fromRegistryEntry`, `fillWay`) |
 | `src/shared/mcp-select.ts` | `pickedServers`: which servers a chat uses |
-| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | The page (see [The Extensions page](#the-extensions-page)) |
+| `src/renderer/src/pages/Mcp.tsx`, `pages/mcp/*` | The Extensions page (see [The Extensions page](#the-extensions-page)) |
+| `src/renderer/src/pages/settings/Mcp.tsx` | `Settings › MCP`: external servers, `mcp.json`, Share Cloth (including `mcpPort`), connected apps, exposed tools, waiting tool review and activity as in-Settings rows and sub-views |
 
 ## Cloth as a client
 
