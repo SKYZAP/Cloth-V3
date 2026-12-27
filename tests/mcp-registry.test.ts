@@ -75,9 +75,60 @@ describe('MCP registry entries', () => {
     expect(fromRegistryEntry({ ...GITHUB, _meta: { 'io.modelcontextprotocol.registry/official': { status: 'deleted' } } })).toBeNull()
   })
 
-  it('puts a server named like the query first', () => {
-    const mk = (id: string, title?: string) => fromRegistryEntry({ server: { name: id, title, remotes: [{ type: 'streamable-http', url: 'https://x.dev/mcp' }] } })!
-    const ranked = rankRegistry([mk('ai.foo/github-trending-search'), mk('com.acme/tools'), mk('io.github.github/github-mcp-server', 'GitHub')], 'github')
-    expect(ranked.map((s) => s.title)).toEqual(['GitHub', 'github-trending-search', 'tools'])
+  it('puts a server named like the query first and prioritizes official servers', () => {
+    const mk = (id: string, title?: string, extra?: { isInOrganization?: boolean; stargazerCount?: number }) =>
+      fromRegistryEntry({
+        server: {
+          name: id,
+          title,
+          remotes: [{ type: 'streamable-http', url: 'https://x.dev/mcp' }],
+          ...(extra ? { _meta: { 'io.modelcontextprotocol.registry/publisher-provided': { github: extra } } } : {})
+        }
+      })!
+    const officialGh = mk('io.github.github/github-mcp-server', 'GitHub', { isInOrganization: true, stargazerCount: 35000 })
+    const communityGh = mk('io.github.someone/github', 'GitHub', { isInOrganization: false, stargazerCount: 90000 })
+    const orgNetdata = mk('io.github.netdata/mcp-server', 'Netdata', { isInOrganization: true, stargazerCount: 82000 })
+    const trending = mk('io.github.foo/github-trending-search', undefined, { isInOrganization: false, stargazerCount: 500 })
+    const other = mk('com.acme/tools', 'Tools', { isInOrganization: true, stargazerCount: 100 })
+    expect(officialGh.official).toBe(true)
+    expect(communityGh.official).toBe(false)
+    expect(fromRegistryEntry({ server: { name: 'microsoft/playwright-mcp', remotes: [{ type: 'streamable-http', url: 'https://x.dev/mcp' }] } })?.official).toBe(true)
+    expect(fromRegistryEntry({ server: { name: 'com.stripe/mcp', remotes: [{ type: 'streamable-http', url: 'https://x.dev/mcp' }] } })?.official).toBe(true)
+    expect(rankRegistry([communityGh, orgNetdata, officialGh, trending, other], 'github').map((s) => s.id)).toEqual([
+      officialGh.id,
+      communityGh.id,
+      orgNetdata.id,
+      other.id,
+      trending.id
+    ])
+    expect(rankRegistry([communityGh, other, orgNetdata, officialGh], '').map((s) => s.id)).toEqual([
+      orgNetdata.id,
+      officialGh.id,
+      other.id,
+      communityGh.id
+    ])
+  })
+
+  it('reads GitHub publisher metadata from the GitHub MCP Registry format', () => {
+    const s = fromRegistryEntry({
+      server: {
+        name: 'io.github.upstash/context7',
+        description: 'Up-to-date docs',
+        version: '4.9.20',
+        remotes: [{ type: 'streamable-http', url: 'https://mcp.context7.com/mcp' }],
+        _meta: {
+          'io.modelcontextprotocol.registry/publisher-provided': {
+            github: {
+              displayName: 'Context7',
+              nameWithOwner: 'upstash/context7',
+              homepageUrl: 'https://context7.com',
+              isInOrganization: true,
+              stargazerCount: 67021
+            }
+          }
+        }
+      }
+    })!
+    expect(s).toMatchObject({ title: 'Context7', publisher: 'upstash', website: 'https://context7.com', official: true, stars: 67021 })
   })
 })

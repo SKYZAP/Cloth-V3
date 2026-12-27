@@ -22,6 +22,9 @@ export interface McpRegistryServer {
   title: string
   description: string
   version: string
+  official: boolean
+  publisher?: string
+  stars?: number
   repo?: string
   website?: string
   suggestedName: string
@@ -43,15 +46,31 @@ export function fromRegistryEntry(entry: unknown): McpRegistryServer | null {
   const ways = [...list(server.remotes).map(remoteWay), ...list(server.packages).map(packageWay)].filter((w): w is McpRegistryWay => !!w)
   if (!ways.length) return null
   const last = id.split('/').pop() ?? id
+  const serverMeta = isObj(server._meta) ? server._meta['io.modelcontextprotocol.registry/publisher-provided'] : undefined
+  const gh = isObj(serverMeta) && isObj(serverMeta.github) ? serverMeta.github : undefined
   const repo = isObj(server.repository) ? str(server.repository.url) : ''
+  const website = str(server.websiteUrl) || str(gh?.homepageUrl)
+  const nameWithOwner = str(gh?.nameWithOwner)
+  const ghMatch = /^io\.github\.([^/]+)\//i.exec(id)
+  const publisher = nameWithOwner.includes('/') ? nameWithOwner.split('/')[0] : ghMatch ? ghMatch[1] : id.includes('/') ? id.split('/')[0] : undefined
+  const stars = typeof gh?.stargazerCount === 'number' ? gh.stargazerCount : undefined
+  const suggestedName = nameFrom(last)
+  const inOrg = typeof gh?.isInOrganization === 'boolean' ? gh.isInOrganization : undefined
+  const isGithubUserNs = /^io\.github\./i.test(id)
+  const isDomainVerified = id.includes('.') && !isGithubUserNs
+  const isCuratedPartner = !id.includes('.') && id.includes('/')
+  const official = inOrg === false ? false : isCuratedPartner || isDomainVerified || inOrg === true || /^io\.github\.modelcontextprotocol\//i.test(id) || (!!publisher && publisher.toLowerCase() === suggestedName)
   return {
     id,
-    title: str(server.title) || last,
+    title: str(server.title) || str(gh?.displayName) || last,
     description: str(server.description),
     version: str(server.version),
+    official,
+    ...(publisher ? { publisher } : {}),
+    ...(stars !== undefined ? { stars } : {}),
     ...(repo ? { repo } : {}),
-    ...(str(server.websiteUrl) ? { website: str(server.websiteUrl) } : {}),
-    suggestedName: nameFrom(last),
+    ...(website ? { website } : {}),
+    suggestedName,
     ways
   }
 }
@@ -202,13 +221,24 @@ export function fillWay(way: McpRegistryWay, values: Record<string, string>): { 
 
 export function rankRegistry(servers: McpRegistryServer[], query: string): McpRegistryServer[] {
   const q = query.trim().toLowerCase()
+  if (!q) {
+    return servers
+      .map((s, i) => ({ s, i }))
+      .sort((a, b) => Number(b.s.official) - Number(a.s.official) || (b.s.stars ?? -1) - (a.s.stars ?? -1) || a.i - b.i)
+      .map((x) => x.s)
+  }
   const score = (s: McpRegistryServer) => {
     const t = s.title.toLowerCase()
     const last = (s.id.split('/').pop() ?? '').toLowerCase()
-    if (t === q || s.suggestedName === q) return 0
-    if (t.startsWith(q) || last.startsWith(q) || s.suggestedName.startsWith(q)) return 1
-    if (t.includes(q) || last.includes(q)) return 2
-    return 3
+    const pub = (s.publisher ?? '').toLowerCase()
+    let k = 3
+    if (t === q || s.suggestedName === q || pub === q) k = 0
+    else if (t.startsWith(q) || last.startsWith(q) || s.suggestedName.startsWith(q) || pub.startsWith(q)) k = 1
+    else if (t.includes(q) || last.includes(q) || pub.includes(q)) k = 2
+    return k === 0 ? (s.official ? 0 : 1) : s.official ? 2 + k : 6 + k
   }
-  return servers.map((s, i) => ({ s, i, k: score(s) })).sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.s)
+  return servers
+    .map((s, i) => ({ s, i, k: score(s) }))
+    .sort((a, b) => a.k - b.k || (b.s.stars ?? -1) - (a.s.stars ?? -1) || a.i - b.i)
+    .map((x) => x.s)
 }

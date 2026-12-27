@@ -252,7 +252,7 @@ export function McpServersRow() {
           </Button>
           {menuOpen && (
             <div role="menu" className="absolute right-0 top-9 z-30 w-56 rounded-xl border border-line-strong bg-elev-2 p-1.5 shadow-xl shadow-black/30">
-              <MenuOption title="Find an app" hint="Search the MCP registry" onClick={() => pickAdd('registry')} />
+              <MenuOption title="Browse GitHub MCP Registry" hint="Official and community servers" onClick={() => pickAdd('registry')} />
               <MenuOption title="Paste or enter config" hint="Command, URL, JSON or fields" onClick={() => pickAdd('new')} />
               <MenuOption title="Import from other apps" hint="Claude, Cursor, Codex, Copilot" onClick={() => pickAdd('import')} />
             </div>

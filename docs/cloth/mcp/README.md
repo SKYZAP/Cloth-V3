@@ -17,7 +17,7 @@ Cloth works with MCP in both directions:
 | `src/shared/mcp-setup.ts` | The setup text for each app (`appSetup`) and app names |
 | `src/main/mcp/http.ts` | `serveMcp`: stateless Streamable HTTP with **chunked** replies (works around Windows security software that breaks `Content-Length` MCP replies) |
 | `src/shared/mcp-config.ts` | Read and write the standard JSON config (Claude Desktop, Cursor, VS Code, Claude Code shapes); `detectServers` reads whatever was pasted |
-| `src/shared/mcp-registry.ts`, `src/main/mcp/registry.ts` | The official MCP Registry: search it, turn an entry into ways to run it and what each needs (`fromRegistryEntry`, `fillWay`) |
+| `src/shared/mcp-registry.ts`, `src/main/mcp/registry.ts` | The GitHub MCP Registry (`https://github.com/mcp`, `https://api.mcp.github.com/v0.1/servers`): browse and search it, parse official/org/star metadata, prioritize official servers first, and turn an entry into ways to run it (`fromRegistryEntry`, `fillWay`, `rankRegistry`) |
 | `src/shared/mcp-select.ts` | `pickedServers`: which servers a chat uses |
 | `src/renderer/src/pages/settings/Mcp.tsx`, `pages/mcp/*` | `Settings › MCP`: external servers, `mcp.json`, Share Cloth (including `mcpPort`), connected apps, exposed tools, custom tools (`ToolMaker`), waiting tool review and activity as in-Settings rows and sub-views |
 
@@ -49,13 +49,13 @@ Secret values (env, headers, OAuth client secret and tokens) are encrypted at re
 **Adding servers** (`Settings › MCP › Add server`, below, or the agent with `mcp_server_add`):
 - **Presets** (`MCP_PRESETS`): Playwright (`@playwright/mcp`, with file access so it can open pages built in a
   chat folder; calls ask) and Context7 (library docs; auto).
-- **The MCP Registry** (`registry.modelcontextprotocol.io`, `mcp.registrySearch`). It matches anywhere in the name
-  and lists alphabetically, so a search runs three queries at once: the publisher (`.github/`, which finds GitHub's
-  own server first), names starting with the word (`/github`), and the word. An entry's `remotes` become "On the
-  web" (`streamable-http` or `sse`), and its `packages` become "On this computer" with `npx` (npm), `uvx` (PyPI),
-  `docker run -i --rm` (OCI, each variable passed with `-e NAME`) or `dnx` (NuGet). Environment variables, headers,
-  arguments and `{variables}` the entry asks for become fields; an optional one left empty drops what it belongs
-  to. Retired entries and ones with no way to run are left out.
+- **GitHub MCP Registry** (`https://github.com/mcp`, via `https://api.mcp.github.com/v0.1/servers` in `mcp.registrySearch`).
+  Browsing loads and caches the latest catalog; searching queries organization and domain publisher prefixes alongside the keyword.
+  Entries marked official (curated partners, domain-verified namespaces, and GitHub organizations) are ranked first and tagged
+  **Official**, with an **Official only** filter chip. `remotes` become "On the web" (`streamable-http` or `sse`), and `packages`
+  become "On this computer" with `npx` (npm), `uvx` (PyPI), `docker run -i --rm` (OCI, each variable passed with `-e NAME`) or
+  `dnx` (NuGet). Environment variables, headers, arguments and `{variables}` become fields (secrets include a show/hide toggle);
+  optional ones left empty drop what they belong to. Retired entries and ones with no way to run are left out.
 - **Import** from Claude Code, Claude Desktop, Cursor, Codex and GitHub Copilot (`onboarding.importSources` and
   `importItems`, the same as onboarding).
 - **Pasting** a command line, a web address, a `claude mcp add …` command, or JSON in any usual shape (`{name: {…}}`,
@@ -124,7 +124,7 @@ the `mcpCalls` event. The Activity view shows it.
 ## Settings › MCP
 
 The standalone Extensions page was retired; MCP and custom tools live under `Settings › Workspace & tools › MCP`:
-- **Connected servers:** compact rows sorted by attention, `Edit mcp.json`, split **Add server** menu (`Find an app`, `Paste or enter config`, `Import from other apps`), inline `Sign in` / `Retry`, toggle, and **Configure** sub-view (connection details, `What Cloth may do`, filterable tools, `Edit`, `Remove server`).
+- **Connected servers:** compact rows sorted by attention, `Edit mcp.json`, split **Add server** menu (`Browse GitHub MCP Registry`, `Paste or enter config`, `Import from other apps`), inline `Sign in` / `Retry`, toggle, and **Configure** sub-view (connection details, `What Cloth may do`, filterable tools, `Edit`, `Remove server`).
 - **Waiting for your OK:** tools made by outside apps that you haven't checked. **Check it** opens the review sub-view before **Turn on**. See [custom-tools](../custom-tools/README.md).
 - **Share Cloth with other apps:** live status (`On`, `Off`, `Starting…`, `Not running`), switch, copyable endpoint + `Restart`, `Local port` (`mcpPort`), `Connected apps` (`Connect an app` and per-app access / disconnect sub-views), and `Exposed Cloth tools` › `View list`.
 - **Custom tools & activity:** **Tools you made** with inline `Make a tool` / `Edit` sub-views (`ToolMaker`), and **Tool call activity** filterable by direction.
