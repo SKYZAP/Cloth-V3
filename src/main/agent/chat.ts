@@ -26,7 +26,7 @@ import type { SkillService } from '../skills/skills'
 import { type ToolDetails, type ToolScope } from './tools'
 import { scultaManager } from './sculta'
 import { pruneScreenshots } from '../computer/prune'
-import { budget, compactedHistory, cutOffEmpty, datedSummaries, fitToolResults, latestResults, planCompaction, silentEmptyReply, splitSummary, summarize, SUMMARY_OPEN, withSummary } from './compaction'
+import { budget, compactedHistory, datedSummaries, fitToolResults, latestResults, planCompaction, silentEmptyReply, splitSummary, summarize, SUMMARY_OPEN, withSummary } from './compaction'
 import { estimateTokens } from '@earendil-works/pi-coding-agent'
 import type { UsageService } from '../core/usage'
 import { OPENSPEC_SECTION, openspecSection } from './openspec'
@@ -41,6 +41,7 @@ import { needLocalModel, titleModelFor } from './private-chat'
 import { failedReply, lastReplyText } from './chat-replies'
 import { StrongerOffers } from './stronger'
 import { watchAgent } from './stuck'
+import { finishTurns } from './finish-turn'
 
 interface HeldNudge {
   id: string
@@ -1140,25 +1141,7 @@ export class ChatService {
       return { context: { ...turn.context, tools: nextTools } }
     }
     let retryAbove = 0
-    let emptyRetries = 0
-    agent.finishTurn = ({ message }) => {
-      const isCutOff = cutOffEmpty(message)
-      const isSilent = !isCutOff && silentEmptyReply(message)
-      if (!isCutOff && !isSilent) return
-      const limit = isCutOff ? 1 : 2
-      if (emptyRetries >= limit) return
-      emptyRetries += 1
-      this.ctx.log('chat', `empty assistant stop (${message.stopReason}); continuing (${emptyRetries}/${limit})`, id)
-      if (isSilent && emptyRetries >= 2) {
-        const wrapMsg: UserMessage = {
-          role: 'user',
-          content: [{ type: 'text', text: 'Your previous step ended without a visible reply. Summarize concisely what you completed and what (if anything) remains, or finish the remaining step.' }],
-          timestamp: Date.now()
-        }
-        agent.steer(wrapMsg)
-      }
-      return { action: 'continue' }
-    }
+    agent.finishTurn = finishTurns(agent, message, scope, (what) => this.ctx.log('chat', what, id))
     agent.prepareRequest = async ({ context }, signal) => {
       let messages = context.messages
       let changed = false

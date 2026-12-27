@@ -77,6 +77,8 @@ export const PLAN_APPROVED_TEXT = 'Approved the plan'
 export const JOB_BRIEF_OPEN = '<job-brief from="'
 export const JOB_BRIEF_CLOSE = '</job-brief>'
 export const JOBS_OPEN = '<job-reports jobs="'
+export const CHECK_OPEN = '<output-check>'
+export const CHECK_CLOSE = '</output-check>'
 const JOBS_CLOSE = '</job-reports>'
 const JOB_REPORTS_CHARS = 24_000
 
@@ -106,7 +108,10 @@ export function parseJobReports(text: string): JobReport[] {
   }
 }
 
-export const hidden = (text: string) => text.startsWith(SKILL_OPEN) || text.startsWith(AGENT_OPEN) || text.startsWith(FILE_OPEN) || text.startsWith(PLAN_OPEN) || text.startsWith(STAGE_OPEN) || text.startsWith(JOB_BRIEF_OPEN) || text.startsWith(JOBS_OPEN)
+export const hidden = (text: string) => text.startsWith(SKILL_OPEN) || text.startsWith(AGENT_OPEN) || text.startsWith(FILE_OPEN) || text.startsWith(PLAN_OPEN) || text.startsWith(STAGE_OPEN) || text.startsWith(JOB_BRIEF_OPEN) || text.startsWith(JOBS_OPEN) || text.startsWith(CHECK_OPEN)
+
+export const isOutputCheck = (m: { role: string; content?: unknown }): boolean =>
+  m.role === 'user' && Array.isArray(m.content) && m.content.some((c) => c?.type === 'text' && String(c.text).startsWith(CHECK_OPEN))
 
 export const PERMISSIONS_SECTION = 'permissions'
 

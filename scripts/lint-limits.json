@@ -74,7 +74,7 @@
   },
   "size/max-lines": {
     "src/main/run/run.ts": 1540,
-    "src/main/agent/chat.ts": 1448,
+    "src/main/agent/chat.ts": 1431,
     "src/main/boards/boards.ts": 1387,
     "src/main/agent/tools.ts": 1315,
     "src/renderer/src/pages/models/LocalModelInspector.tsx": 1299,

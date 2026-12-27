@@ -13,7 +13,7 @@ import { type ToolDetails } from './tools'
 import { splitSummary, SUMMARY_OPEN } from './compaction'
 import type { OpenSpecStepReport } from '@shared/types'
 import type { MergeConfidence } from '@shared/merge'
-import { SKILL_OPEN, AGENT_OPEN, PLAN_OPEN, JOB_BRIEF_OPEN, JOBS_OPEN, parseJobReports, hidden } from './chat-text'
+import { SKILL_OPEN, AGENT_OPEN, PLAN_OPEN, JOB_BRIEF_OPEN, JOBS_OPEN, parseJobReports, hidden, isOutputCheck } from './chat-text'
 import { type SessionConfig, type SessionInput, withoutCaps, type SessionRow, DEFAULT_CONFIG } from './session-config'
 
 export function toSession(row: SessionRow): ChatSession {
@@ -67,6 +67,7 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
 
   let turn: UiMessage | null = null
   for (const m of messages) {
+    if (isOutputCheck(m)) continue
     if (m.role === 'user') {
       turn = null
       const skills: string[] = []

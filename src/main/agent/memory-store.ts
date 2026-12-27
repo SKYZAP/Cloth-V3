@@ -3,6 +3,7 @@ import { newId, type Ctx } from '../core/context'
 import { json, tx } from '../core/db'
 import type { MemoryRecord, MemoryScopeKind, MemoryScopeRef } from '@shared/memory'
 import { warn } from '@shared/failures'
+import { isOutputCheck } from './chat-text'
 
 export interface SessionSearchHit {
   sessionId: string
@@ -239,7 +240,7 @@ export class MemoryStore {
   distillFromMessages(sessionId: string, messages: AgentMessage[], target: MemoryScopeRef): MemoryRecord[] {
     let lastUserIdx = -1
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === 'user') {
+      if (messages[i].role === 'user' && !isOutputCheck(messages[i])) {
         lastUserIdx = i
         break
       }

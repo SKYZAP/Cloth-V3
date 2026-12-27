@@ -202,7 +202,7 @@ sequenceDiagram
    rewriting earlier history.
 8. **`prepareRequest`** runs before every model call:
    - **Cut-off recovery.** A previous reply cut off by the output limit before saying or doing anything
-     (`cutOffEmpty`) is dropped, and `finishTurn` allows one automatic continue.
+     (`cutOffEmpty`) is dropped, and `finishTurns` (`agent/finish-turn.ts`) allows one automatic continue.
    - **Mid-turn compaction.** If the last message is a tool result and the estimated history exceeds the
      threshold, summarise. The latest step stays whole (`splitTurns`). `retryAbove` stops it summarising again
      until the history grows by another tenth of the window.
@@ -231,6 +231,19 @@ sequenceDiagram
     - `retitle`.
 
 Usage made by the run is attributed with `usage.run({source: 'chat', ref: id})`.
+
+### Comparing the output with the request
+
+`finishTurns` (`agent/finish-turn.ts`) also asks the model to check exact wording, because tests it wrote can expect the
+same wrong text. When the model is about to end its reply, Cloth sends it one hidden message with the exact texts from the
+request and asks it to run the program, trigger each one, compare what comes out and fix any difference.
+
+- **When:** files changed in this run, the chat can write and run any command, and `exactTexts` finds something. That means
+  text in backticks or quotes that reads like a message or a format; commands, code, names and fenced blocks don't count. An
+  approved plan uses the requests made before it.
+- **Not when:** Build or OpenSpec is running (they have their own checks), a nudge is waiting, or it already ran in this run.
+- The message is `<output-check>`. The UI, titles, side questions and memories skip it, so the reply stays one turn, and
+  `lastReplyText` keeps the summary that came before it.
 
 ### When the model fails or is stuck
 
