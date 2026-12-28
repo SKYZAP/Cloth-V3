@@ -1008,6 +1008,13 @@ const FEATURES = {
       await shot('new-chat')
       expect(!missing.length, `missing: ${missing.join(', ')}`)
     })
+    await check('default-background', 'The chat background shows at its default theme and strength', async () => {
+      const at = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.chatTheme + ' at ' + Math.round(r.value.chatThemeStrength * 100) + '%')`)
+      expect(at === 'crimson-flow at 20%', `the background is not at its defaults: ${at}`)
+      await c.waitFor(`[...document.querySelectorAll('main canvas')].some((e) => e.offsetWidth > 0)`, { what: 'the chat background' })
+      await shot('default-background')
+      return at
+    })
     await check('send', 'Send a message; the reply streams in with sources', async () => {
       expect(!/Pick a model to start|Set up a model/.test(await main()), 'no model is set: run the models journey on the desktop first')
       await fill('textbox', 'Ask anything', q)

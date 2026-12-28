@@ -96,6 +96,8 @@ Rendering uses an offscreen `BrowserWindow` with the same sandboxing.
 `src/main/agent/themes.ts › ChatThemes` keeps chat background themes in Settings (`chatTheme`, `chatThemes`,
 `chatThemeStrength`).
 - Built-in themes plus the user's own.
+- The default is Crimson flow at 20%, and it is drawn like any other choice. Only **None** gives a plain background.
+- The built-in themes are near-black, so light mode flips their brightness and keeps their hue. The user's own themes keep their exact colours.
 - The `chat_theme` tool lets the agent create or switch a theme from a chat.
 - A change emits `themes` so every window repaints.
 

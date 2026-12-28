@@ -7,6 +7,7 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 
 - `new-chat` New chat opens an empty composer.
 - `starting-points` it asks "What would you like done?" with four starting points.
+- `default-background` the chat background (Crimson flow at 20%) shows without changing any setting.
 - `project-group` (desktop) the sidebar shows one project at a time, with its branch; the switcher changes it.
 - `folder-branch` (desktop) the folder and the branch or worktree are separate buttons under the message box.
 - `send` a message streams a reply; with knowledge on it searches and cites sources.
