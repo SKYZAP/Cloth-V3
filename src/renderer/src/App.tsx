@@ -16,7 +16,7 @@ import { ConfirmHost } from './components/ConfirmDialog'
 import { CommandPalette, ShortcutsModal } from './components/CommandPalette'
 import { NotificationsModal } from './components/Notifications'
 import { HarnessSidebar } from './components/HarnessSidebar'
-import { isMobile } from './lib/platform'
+import { buttonsTopRight, isMobile } from './lib/platform'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
 const MobileShell = lazy(() => import('./mobile/Shell').then((m) => ({ default: m.MobileShell })))
@@ -179,15 +179,13 @@ function DesktopApp() {
     toast(`Cloth ${u.version} is ready to install`, 'info', { label: 'Restart now', run: () => void api.updates.install() })
   })
 
-  const isMac = window.cloth.platform === 'darwin'
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative flex h-full gap-2 bg-shell p-2">
+        {buttonsTopRight && <div aria-hidden="true" className="drag pointer-events-none absolute inset-x-0 top-0 h-14" />}
         <HarnessSidebar mcp={mcp} />
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-shell">
-          {!isMac && <div aria-hidden="true" className="drag mb-2 h-8 shrink-0 rounded-[12px] border border-line bg-panel" />}
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden bg-shell">
             <PageContent page={page} />
           </main>

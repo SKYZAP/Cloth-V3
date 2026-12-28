@@ -11,10 +11,12 @@ import { DEFAULT_SETTINGS } from '@shared/settings-defaults'
 
 type Look = Pick<Settings, 'theme' | 'textSize'>
 
+const WINDOW_BUTTONS_HEIGHT = 64
+
 function look({ theme, textSize }: Look) {
   nativeTheme.themeSource = theme
   const { background, symbol } = WINDOW_COLORS[shownTheme(theme, !nativeTheme.shouldUseDarkColors)]
-  return { backgroundColor: background, titleBarOverlay: process.platform === 'darwin' ? undefined : { color: background, symbolColor: symbol, height: Math.round(36 * zoomFor(textSize)) }, zoomFactor: zoomFor(textSize) }
+  return { backgroundColor: background, titleBarOverlay: process.platform === 'darwin' ? undefined : { color: '#00000000', symbolColor: symbol, height: Math.round(WINDOW_BUTTONS_HEIGHT * zoomFor(textSize)) }, zoomFactor: zoomFor(textSize) }
 }
 
 export function startLook(configDir: string): ReturnType<typeof look> {

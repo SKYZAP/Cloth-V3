@@ -205,7 +205,7 @@ export function LocalPage() {
           </div>
         </div>
         {wide && panel && (
-          <aside aria-label="Load options" className="flex w-[350px] shrink-0 flex-col border-l border-line bg-panel">
+          <aside aria-label="Load options" className="flex w-[350px] shrink-0 flex-col border-l border-line bg-panel [--window-controls:0px]">
             {panel}
           </aside>
         )}

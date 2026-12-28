@@ -116,7 +116,7 @@ export function LibraryHeader({
   ]
 
   return (
-    <header className="shrink-0 border-b border-line bg-bg px-5 py-2 mobile:px-3">
+    <header className="shrink-0 border-b border-line bg-bg py-2 pl-5 pr-[max(20px,var(--window-controls))] mobile:px-3">
       <SectionHeader title="Library" tabs={tabs} current={page} actions={actions} />
     </header>
   )

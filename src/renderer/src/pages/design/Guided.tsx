@@ -111,7 +111,7 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
   }
 
   const header = (back: () => void, label: string) => (
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line pl-3 pr-[max(12px,var(--window-controls))]">
       <button onClick={back} className="flex h-8 items-center gap-1 rounded-lg pl-1 pr-2 text-ui text-dim hover:bg-elev-2 hover:text-fg">
         <CaretLeft size={14} /> Back
       </button>

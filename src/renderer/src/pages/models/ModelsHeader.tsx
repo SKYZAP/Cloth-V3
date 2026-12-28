@@ -56,7 +56,7 @@ export function ModelsHeader() {
     return preloadPages(['providers', 'run', 'arena', 'evals'])
   }, [])
   return (
-    <header className="shrink-0 border-b border-line bg-bg px-5 py-2 mobile:px-3 mobile:py-2.5">
+    <header className="shrink-0 border-b border-line bg-bg py-2 pl-5 pr-[max(20px,var(--window-controls))] mobile:px-3 mobile:py-2.5">
       <SectionHeader
         title="Models"
         current={page === 'evals' ? 'arena' : (TABS.find((t) => t.page === page)?.page ?? 'run')}

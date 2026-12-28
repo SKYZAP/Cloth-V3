@@ -626,7 +626,7 @@ export const SidePanel = memo(function SidePanel({
         />
       )}
 
-      <div className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-line px-2">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-line pl-2 pr-[max(8px,var(--window-controls))]">
         <div role="tablist" aria-label="Inspector views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {openTabs.map((tabId) => {
             const t = TAB_META[tabId]

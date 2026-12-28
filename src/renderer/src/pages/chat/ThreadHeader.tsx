@@ -68,7 +68,7 @@ export function ThreadHeader({
   const where = isMobile && computer ? (folder ? `${folder} on your ${computer}` : `On your ${computer}`) : null
   const keys = isMac ? '⌘⇧D' : 'Ctrl+Shift+D'
   return (
-    <header className={clsx('@container z-10 flex h-12 shrink-0 items-center justify-between gap-2 px-4 mobile:h-14 mobile:border-b mobile:border-line mobile:bg-bg/95 mobile:px-3', isMac && 'drag', isMac && zenMode && !isMobile && 'pl-[76px]')}>
+    <header className={clsx('@container z-10 flex h-12 shrink-0 items-center justify-between gap-2 px-4 mobile:h-14 mobile:border-b mobile:border-line mobile:bg-bg/95 mobile:px-3', !panelOpen && 'pr-[max(16px,var(--window-controls))]', isMac && 'drag', isMac && zenMode && !isMobile && 'pl-[76px]')}>
       <div className="no-drag flex min-w-0 flex-1 items-center gap-2">
         <SplitBack />
         {renamingTitle ? (

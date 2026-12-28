@@ -86,7 +86,7 @@ export function refocus(key: string | null): void {
 
 export function InspectorHead({ title, sub, actions, onClose }: { title: React.ReactNode; sub?: React.ReactNode; actions?: React.ReactNode; onClose(): void }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3">
+    <div className="flex shrink-0 items-center gap-2 border-b border-line py-3 pl-5 pr-[max(20px,var(--window-controls))]">
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-section font-semibold">{title}</h2>
         {sub && <div className="truncate text-caption text-dim">{sub}</div>}

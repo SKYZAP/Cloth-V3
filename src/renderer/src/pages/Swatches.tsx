@@ -620,7 +620,7 @@ function SwatchDetail({
 
   return (
     <main className="flex h-full min-h-0 flex-col bg-bg">
-      <header className="shrink-0 border-b border-line px-4 py-3 sm:px-5 lg:px-8">
+      <header className="shrink-0 border-b border-line py-3 pl-4 pr-[max(16px,var(--window-controls))] sm:pl-5 lg:pl-8">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
