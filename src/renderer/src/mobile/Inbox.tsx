@@ -136,20 +136,22 @@ export function PhoneInbox({ onOpenPage }: { onOpenPage(page: Page): void }) {
             </div>
           )}
           {tickets.length > 0 && (
-            <section className="space-y-1 pt-1">
+            <section className="space-y-2 pt-2">
               <PhoneHeading>Boards</PhoneHeading>
-              {tickets.map((t) => {
-                const failing = cardState(t) === 'failing'
-                return (
-                  <PhoneRow
-                    key={t.id}
-                    icon={<WarningCircle size={16} className={failing ? 'text-danger-hi' : 'text-warn'} />}
-                    title={`${t.key} ${t.title}`}
-                    sub={failing ? 'Checks are failing' : 'Waiting for your review'}
-                    onClick={() => onOpenPage('boards')}
-                  />
-                )
-              })}
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
+                {tickets.map((t) => {
+                  const failing = cardState(t) === 'failing'
+                  return (
+                    <PhoneRow
+                      key={t.id}
+                      icon={<WarningCircle size={16} className={failing ? 'text-danger-hi' : 'text-warn'} />}
+                      title={`${t.key} ${t.title}`}
+                      sub={failing ? 'Checks are failing' : 'Waiting for your review'}
+                      onClick={() => onOpenPage('boards')}
+                    />
+                  )
+                })}
+              </div>
             </section>
           )}
           {missed.length > 0 && (
@@ -161,27 +163,29 @@ export function PhoneInbox({ onOpenPage }: { onOpenPage(page: Page): void }) {
             </section>
           )}
           {runs.running.length > 0 && (
-            <section className="space-y-1 pt-1">
+            <section className="space-y-2 pt-2">
               <PhoneHeading>Now</PhoneHeading>
-              {runs.running.map(runRow)}
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">{runs.running.map(runRow)}</div>
             </section>
           )}
           {runs.today.length > 0 && (
-            <section className="space-y-1 pt-1">
+            <section className="space-y-2 pt-2">
               <PhoneHeading>Earlier today</PhoneHeading>
-              {runs.today.map(runRow)}
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">{runs.today.map(runRow)}</div>
             </section>
           )}
           {runs.failed.length > 0 && (
-            <section className="space-y-1 pt-1">
+            <section className="space-y-2 pt-2">
               <PhoneHeading>Did not finish</PhoneHeading>
-              {runs.failed.map(runRow)}
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">{runs.failed.map(runRow)}</div>
             </section>
           )}
           {desktopChat && (
-            <section className="space-y-1 pt-1">
+            <section className="space-y-2 pt-2">
               <PhoneHeading>Open on your {word}</PhoneHeading>
-              <PhoneRow icon={<Desktop size={16} className="text-muted" />} title={desktopChat.title} sub="Continue here" onClick={() => openChat(desktopChat.id)} />
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel">
+                <PhoneRow icon={<Desktop size={16} className="text-muted" />} title={desktopChat.title} sub="Continue here" onClick={() => openChat(desktopChat.id)} />
+              </div>
             </section>
           )}
           <p role="status" className="mt-auto flex items-center justify-center gap-2 pt-4 text-ui text-muted">
@@ -212,7 +216,7 @@ function MissedItem({ missed, line, online, onDone }: { missed: MissedRun; line:
         </div>
       </div>
       <div className="flex gap-2">
-        <PhoneButton className="flex-1" busy={busy === 'run'} disabled={!online || !!busy} onClick={() => void act('run')}>
+        <PhoneButton tone="primary" className="flex-1" busy={busy === 'run'} disabled={!online || !!busy} onClick={() => void act('run')}>
           Run now
         </PhoneButton>
         <PhoneButton className="flex-1" busy={busy === 'skip'} disabled={!online || !!busy} onClick={() => void act('skip')}>
@@ -339,7 +343,7 @@ function ApprovalItem({
         <PhoneButton className="grow basis-[104px] px-3" aria-expanded={details} onClick={() => setDetails(!details)}>
           {details ? 'Hide details' : 'See details'}
         </PhoneButton>
-        <PhoneButton className="grow basis-[72px] px-3" busy={busy === 'deny'} disabled={locked} onClick={() => void decide('deny')}>
+        <PhoneButton tone="danger" className="grow basis-[72px] px-3" busy={busy === 'deny'} disabled={locked} onClick={() => void decide('deny')}>
           Deny
         </PhoneButton>
       </div>

@@ -1,6 +1,6 @@
 {
   "react/no-use-effect": {
-    "src/renderer/src/pages/Skills.tsx": 10,
+    "src/renderer/src/pages/Skills.tsx": 9,
     "src/renderer/src/pages/chat/Files.tsx": 8,
     "src/renderer/src/pages/chat/Setup.tsx": 8,
     "src/renderer/src/pages/automation/AutomationDetail.tsx": 7,

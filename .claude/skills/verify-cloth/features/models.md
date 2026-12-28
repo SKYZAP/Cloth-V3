@@ -20,7 +20,7 @@ Configure), Test, and Add provider.
 - `local-find` Find an installed model narrows that list, and says so when nothing matches.
 - `local-search` Search models opens a window that covers Lemonade and Hugging Face, or one of them; every result says
   its source (uses the network).
-- `local-settings` a row opens its load options; Fine-tuning › All options has every setting in sections.
+- `local-settings` a row opens its load options; Runtime & sampling › All options has every setting in sections.
 - `configure` Configure opens with Lemonade, llama.cpp and Log.
 
 ## How to get to it (user POV)
@@ -43,7 +43,7 @@ Preconditions:
 - **Tabs.** In `nav[aria-label=Models]`: `All`, `Local`, `Test`. The two test modes are in
   `[role=group][aria-label="How to test"]`: `Compare answers`, `Run a test set`.
 - **Local (read-only).** Rows are `section[aria-label="Installed"] article`; the load options are
-  `section[aria-label="<name> details"]`; `Fine-tuning` › `All options` shows `section[aria-label="<id> settings"]`.
+  `section[aria-label="<name> details"]`; `Runtime & sampling` › `All options` shows `section[aria-label="<id> settings"]`.
   With no local model that check is SKIPPED.
 - **Search models.** `Search models` in `main`; results are `[role=dialog] section[aria-label="Results"] article`, the
   source buttons `[role=group][aria-label=Source]`. The arrow button on a row downloads it at once: never press it.

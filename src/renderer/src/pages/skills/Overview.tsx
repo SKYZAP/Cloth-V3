@@ -1,10 +1,11 @@
 import { warned } from '@shared/failures'
 import { remember } from '@/lib/prefs'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowClockwise, ChatCircleDots, CheckCircle, Info, Plus, ShieldCheck, Sparkle, Warning, X } from '@phosphor-icons/react'
 import type { ModelRef, Skill, SkillAuditStatus, SkillAudits, SkillInsight, SkillLinkCandidate, SkillRegistryStatus, SkillSafetyFinding, SkillSource, SkillTrigger } from '@shared/types'
 import { api } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
 import { Button, IconButton, Spinner, confirmAction } from '@/components/ui'
@@ -84,12 +85,35 @@ function Card({ title, meta, children, className }: { title: string; meta?: Reac
 function TriggerCheck({ skill, info, model, onModel, onChanged }: { skill: Skill; info: SkillInsight; model: ModelRef | null; onModel(m: ModelRef | null): void; onChanged(): void }) {
   const [rows, setRows] = useState<SkillTrigger[]>(info.triggers)
   const [busy, setBusy] = useState<'run' | 'draft' | null>(null)
-  useEffect(() => setRows(info.triggers), [info.triggers])
+  const rowsRef = useRef(rows)
+  const savedJsonRef = useRef(JSON.stringify(info.triggers))
+  rowsRef.current = rows
+  useEffect(() => {
+    setRows(info.triggers)
+    savedJsonRef.current = JSON.stringify(info.triggers)
+  }, [info.triggers])
   const run = info.lastTrigger
   const save = async (next: SkillTrigger[]) => {
     setRows(next)
+    savedJsonRef.current = JSON.stringify(next)
     await attempt(() => api.skills.saveTriggers(skill.name, next))
   }
+  useSyncEffect(() => {
+    if (JSON.stringify(rows) === savedJsonRef.current) return
+    const t = setTimeout(() => {
+      savedJsonRef.current = JSON.stringify(rowsRef.current)
+      void api.skills.saveTriggers(skill.name, rowsRef.current).catch(warned('saving the triggers'))
+    }, 500)
+    return () => clearTimeout(t)
+  }, [rows, skill.name])
+  useSyncEffect(
+    () => () => {
+      if (JSON.stringify(rowsRef.current) !== savedJsonRef.current) {
+        void api.skills.saveTriggers(skill.name, rowsRef.current).catch(warned('saving the triggers'))
+      }
+    },
+    [skill.name]
+  )
   const draft = async () => {
     if (!model) return
     setBusy('draft')
@@ -124,7 +148,7 @@ function TriggerCheck({ skill, info, model, onModel, onChanged }: { skill: Skill
               <button
                 onClick={() => void save(rows.map((x, j) => (j === i ? { ...x, should: !x.should } : x)))}
                 title="Whether this request should load the skill"
-                className={clsx('shrink-0 rounded-md px-1.5 py-0.5 text-caption', r.should ? 'text-muted hover:bg-elev-2' : 'text-dim hover:bg-elev-2')}
+                className={clsx('shrink-0 rounded-full border px-2 py-0.5 text-caption transition-colors', r.should ? 'border-line-strong bg-elev text-fg hover:bg-elev-2' : 'border-line text-dim hover:border-line-strong hover:text-muted')}
               >
                 {r.should ? 'should load' : 'should not'}
               </button>
@@ -136,9 +160,9 @@ function TriggerCheck({ skill, info, model, onModel, onChanged }: { skill: Skill
                   {res.error ? 'error' : res.picked === skill.name ? 'loads' : res.picked ? res.picked : 'skipped'}
                 </span>
               )}
-              <button onClick={() => void save(rows.filter((_, j) => j !== i))} aria-label="Remove request" className="shrink-0 text-dim hover:text-fg">
-                <X size={12} />
-              </button>
+              <IconButton onClick={() => void save(rows.filter((_, j) => j !== i))} aria-label="Remove request" className="shrink-0 hover:bg-danger-soft hover:text-danger-hi">
+                <X size={13} />
+              </IconButton>
             </div>
           )
         })}
@@ -159,6 +183,7 @@ function TriggerCheck({ skill, info, model, onModel, onChanged }: { skill: Skill
           Run check
         </Button>
       </div>
+      {!model && <p className="text-caption text-dim">Set a model first to suggest or run checks.</p>}
     </Card>
   )
 }

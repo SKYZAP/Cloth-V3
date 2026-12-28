@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { X } from '@phosphor-icons/react'
 import type { MemoryRecord } from '@shared/memory'
 import { timeAgo } from '@/lib/format'
 import { useApp } from '@/lib/store'
-import { Button, IconButton } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { MemoryForm, type MemoryDraft } from './MemoryForm'
 
 const DISTILLED = 'auto-distilled'
@@ -59,15 +58,9 @@ export function MemoryRow({ memory: m, names, hideScope, onSave, onForget }: { m
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
         Edit
       </Button>
-      {hideScope ? (
-        <Button size="sm" onClick={onForget}>
-          Forget
-        </Button>
-      ) : (
-        <IconButton title="Forget" aria-label="Forget this memory" onClick={onForget}>
-          <X size={14} />
-        </IconButton>
-      )}
+      <Button size="sm" variant="ghost" className="text-muted hover:bg-danger-soft hover:text-danger-hi" aria-label="Forget this memory" onClick={onForget}>
+        Forget
+      </Button>
     </li>
   )
 }

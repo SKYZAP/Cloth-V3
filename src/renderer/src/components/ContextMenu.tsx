@@ -95,7 +95,7 @@ export function ContextMenu({ at, entries, onClose, label }: { at: { x: number; 
             <button role="menuitem" className="h-7 rounded-lg border border-line-strong px-2.5 text-caption font-medium text-fg hover:bg-elev-2 focus-visible:bg-elev-2 focus-visible:outline-none" onClick={() => setStack((s) => s.slice(0, -1))}>
               Cancel
             </button>
-            <button role="menuitem" className="h-7 rounded-lg bg-crimson px-2.5 text-caption font-semibold text-white hover:bg-crimson-hi focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line" onClick={run(view.confirm.run)}>
+            <button role="menuitem" className="h-7 rounded-lg bg-danger px-2.5 text-caption font-semibold text-white hover:bg-danger/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-line" onClick={run(view.confirm.run)}>
               {view.confirm.confirmLabel}
             </button>
           </div>

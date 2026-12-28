@@ -1,14 +1,14 @@
 import { remember } from '@/lib/prefs'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Bell, BookOpen, Bot, Box, CircleAlert, CircleCheck, CircleMinus, FolderOpen, Loader2, Play, RefreshCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
+import { ArrowUpRight, Bell, BookOpen, Bot, Box, CircleAlert, CircleCheck, CircleMinus, FolderOpen, Loader2, Play, RefreshCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
 import type { Agent, Automation, AutomationCommands, AutomationWatch, ContainerStatus, Workflow, WorkflowRun } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { effortLabel } from '@shared/effort'
 import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
 import { Button, Input, Select, Switch, confirmAction } from '@/components/ui'
-import { SplitBack } from '@/components/SplitView'
 import { AccessPicker, isOnIn, none, toggleIn, useAccessItems, type AccessItem, type Picked } from './Access'
 import { ExportModal } from './ExportModal'
 import { CommandsPicker, PromptBox } from './Pickers'
@@ -79,8 +79,9 @@ export function AutomationDetail({
 
   const [agents, setAgents] = useState<Agent[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
-  const [approvalNote, setApprovalNote] = useState('')
+  const [approvalNotes, setApprovalNotes] = useState<Record<string, string>>({})
   const [resumingId, setResumingId] = useState<string | null>(null)
+  const [copiedHook, setCopiedHook] = useState(false)
   const [starting, setStarting] = useState(false)
   const [checked, setChecked] = useState<{ checkedAt: number | null; error: string | null } | null>(null)
   const [docker, setDocker] = useState<ContainerStatus | null>(null)
@@ -172,6 +173,21 @@ export function AutomationDetail({
   }, [snapshot])
   useEffect(() => () => void flushRef.current(), [])
 
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || open === null || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(null)
+    },
+    [open],
+    true
+  )
+  useSyncEffect(() => {
+    if (!copiedHook) return
+    const t = setTimeout(() => setCopiedHook(false), 1500)
+    return () => clearTimeout(t)
+  }, [copiedHook])
   const isOn = (i: AccessItem) => isOnIn(picked, i)
   const mention = (i: AccessItem) => setPicked((p) => toggleIn(p, i, true))
 
@@ -238,7 +254,6 @@ export function AutomationDetail({
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[760px] px-8 pb-16 pt-[22px] max-[700px]:px-4 mobile:px-4">
         <div className="flex flex-wrap items-center gap-3">
-          <SplitBack />
           <input
             aria-label="Name"
             value={name}
@@ -281,10 +296,78 @@ export function AutomationDetail({
               </>
             )}
           </p>
-          <span aria-live="polite" className={clsx('max-w-[45%] shrink-0 text-right text-caption', saveState.kind === 'error' ? 'text-danger-hi' : 'text-dim')}>
+          <span aria-live="polite" className={clsx('min-w-[72px] max-w-[45%] shrink-0 text-right text-caption', saveState.kind === 'error' ? 'text-danger-hi' : 'text-dim')}>
             {saveState.kind === 'saving' ? 'Saving…' : saveState.kind === 'saved' ? 'Saved' : saveState.kind === 'error' ? saveState.text : ''}
           </span>
         </div>
+
+        {runs.some((r) => r.status === 'waiting') && (
+          <Section title="Waiting for approval" hint="Paused with a saved checkpoint">
+            <div className="space-y-2.5">
+              {runs
+                .filter((r) => r.status === 'waiting')
+                .map((wr) => {
+                  const note = approvalNotes[wr.id] ?? ''
+                  const clearNote = () =>
+                    setApprovalNotes((prev) => {
+                      const next = { ...prev }
+                      delete next[wr.id]
+                      return next
+                    })
+                  return (
+                    <div key={wr.id} className="space-y-2.5 rounded-[12px] border border-warn/40 bg-warn/5 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-ui font-medium text-fg">
+                          Run <span className="font-mono text-caption text-warn">{wr.id}</span> paused at node{' '}
+                          <span className="font-mono text-caption">{wr.checkpoint?.waitingNodeId ?? 'approval'}</span>
+                        </div>
+                        <span className="font-mono text-caption text-dim">{timeAgo(wr.startedAt)}</span>
+                      </div>
+                      <Input
+                        value={note}
+                        onChange={(e) => setApprovalNotes((prev) => ({ ...prev, [wr.id]: e.target.value }))}
+                        placeholder="Optional note passed to downstream steps…"
+                      />
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={resumingId === wr.id}
+                          onClick={async () => {
+                            setResumingId(wr.id)
+                            try {
+                              await attempt(() => api.workflows.resumeRun(wr.id, { approved: true, note: note.trim() || undefined }), 'Workflow resumed')
+                              clearNote()
+                            } finally {
+                              setResumingId(null)
+                            }
+                          }}
+                        >
+                          Approve &amp; resume
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={resumingId === wr.id}
+                          onClick={async () => {
+                            setResumingId(wr.id)
+                            try {
+                              await attempt(() => api.workflows.resumeRun(wr.id, { approved: false, note: note.trim() || undefined }), 'Workflow branch rejected')
+                              clearNote()
+                            } finally {
+                              setResumingId(null)
+                            }
+                          }}
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+            </div>
+          </Section>
+        )}
 
         <Section title="What it does">
           <PromptBox value={prompt} onChange={setPrompt} items={items} onMention={mention} onBlur={() => void flush()} />
@@ -365,8 +448,8 @@ export function AutomationDetail({
                 </div>
                 {emptyBox && docker && !docker.available && <p className="text-caption text-warn">{docker.error ?? 'Docker isn’t available.'} Runs will fail until it is.</p>}
                 {emptyBox && workspace && (
-                  <button className={clsx(FOCUS, 'justify-self-start text-caption text-info hover:underline')} onClick={() => void api.app.openPath(workspace)}>
-                    Open its folder
+                  <button type="button" className={clsx(FOCUS, 'inline-flex items-center gap-1.5 justify-self-start text-caption text-info hover:underline')} onClick={() => void api.app.openPath(workspace)}>
+                    <FolderOpen size={13} aria-hidden="true" /> Open its folder
                   </button>
                 )}
               </div>
@@ -374,9 +457,11 @@ export function AutomationDetail({
             <UseRow id="commands" icon={SquareTerminal} label="Commands" open={open} setOpen={setOpen} value={commandsLabel ? <Tag mono title={commandsLabel}>{commandsLabel}</Tag> : <None />}>
               <CommandsPicker value={commands} onChange={setCommands} folder={!!workspace || emptyBox} docker={docker} />
             </UseRow>
-            <div className="grid grid-cols-[28px_120px_minmax(0,1fr)] items-center gap-2.5 border-t border-line px-3.5 py-2.5 max-[700px]:grid-cols-[28px_minmax(0,1fr)] mobile:grid-cols-[28px_minmax(0,1fr)]">
-              <Tile icon={Bell} />
-              <span className="text-ui text-muted max-[700px]:sr-only mobile:sr-only">Reports</span>
+            <div className="grid grid-cols-[28px_120px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1.5 border-t border-line px-3.5 py-2.5 max-[700px]:grid-cols-1 mobile:grid-cols-1">
+              <div className="contents max-[700px]:flex max-[700px]:items-center max-[700px]:gap-2.5 mobile:flex mobile:items-center mobile:gap-2.5">
+                <Tile icon={Bell} />
+                <span className="text-ui text-muted max-[700px]:font-medium mobile:font-medium">Reports</span>
+              </div>
               <span className="text-ui text-muted">A chat, a notification or a knowledge note</span>
             </div>
           </div>
@@ -421,86 +506,36 @@ export function AutomationDetail({
           ) : (
             <p className="text-ui text-dim">No runs yet.</p>
           )}
-          <button type="button" onClick={() => openChat(reported)} className={clsx('mt-1 inline-flex h-8 items-center rounded text-caption text-dim underline-offset-2 hover:text-fg hover:underline', FOCUS)}>
-            Open all runs in the Automation project
-          </button>
+          {reported && (
+            <button type="button" onClick={() => openChat(reported)} className={clsx('mt-1 inline-flex h-8 items-center gap-1 rounded text-caption text-dim underline-offset-2 hover:text-fg hover:underline', FOCUS)}>
+              Open all runs in the Automation project <ArrowUpRight size={13} aria-hidden="true" />
+            </button>
+          )}
         </Section>
 
-        <Section title="Webhook trigger" hint="POST to trigger from CI, scripts, or external tools">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-line bg-panel px-3.5 py-2.5">
-            <code className="truncate font-mono text-caption text-muted">
-              POST http://127.0.0.1:{settings?.mcpPort ?? 7811}/hooks/{workflow.id}
-            </code>
+        <details className="mt-[26px] rounded-[12px] border border-line bg-panel">
+          <summary className={clsx('cursor-pointer px-4 py-3 text-ui font-medium text-muted hover:text-fg', FOCUS)}>
+            Webhook trigger (advanced)
+          </summary>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="mb-1 text-caption text-dim">POST to trigger from CI, scripts, or external tools.</p>
+              <code className="selectable block truncate font-mono text-caption text-muted">
+                POST http://127.0.0.1:{settings?.mcpPort ?? 7811}/hooks/{workflow.id}
+              </code>
+            </div>
             <Button
               size="sm"
               onClick={() => {
                 const url = `http://127.0.0.1:${settings?.mcpPort ?? 7811}/hooks/${workflow.id}`
                 void navigator.clipboard?.writeText(url)
-                useApp.getState().toast('Copied webhook URL', 'info')
+                setCopiedHook(true)
               }}
             >
-              Copy URL
+              {copiedHook ? 'Copied' : 'Copy URL'}
             </Button>
           </div>
-        </Section>
-
-        {runs.some((r) => r.status === 'waiting') && (
-          <Section title="Waiting for approval" hint="Paused with a saved checkpoint">
-            <div className="space-y-2.5">
-              {runs
-                .filter((r) => r.status === 'waiting')
-                .map((wr) => (
-                  <div key={wr.id} className="space-y-2.5 rounded-[12px] border border-warn/40 bg-warn/5 p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-ui font-medium text-fg">
-                        Run <span className="font-mono text-caption text-warn">{wr.id}</span> paused at node{' '}
-                        <span className="font-mono text-caption">{wr.checkpoint?.waitingNodeId ?? 'approval'}</span>
-                      </div>
-                      <span className="font-mono text-caption text-dim">{timeAgo(wr.startedAt)}</span>
-                    </div>
-                    <Input
-                      value={approvalNote}
-                      onChange={(e) => setApprovalNote(e.target.value)}
-                      placeholder="Optional note passed to downstream steps…"
-                    />
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={resumingId === wr.id}
-                        onClick={async () => {
-                          setResumingId(wr.id)
-                          try {
-                            await attempt(() => api.workflows.resumeRun(wr.id, { approved: true, note: approvalNote.trim() || undefined }), 'Workflow resumed')
-                            setApprovalNote('')
-                          } finally {
-                            setResumingId(null)
-                          }
-                        }}
-                      >
-                        Approve &amp; resume
-                      </Button>
-                      <Button
-                        size="sm"
-                        disabled={resumingId === wr.id}
-                        onClick={async () => {
-                          setResumingId(wr.id)
-                          try {
-                            await attempt(() => api.workflows.resumeRun(wr.id, { approved: false, note: approvalNote.trim() || undefined }), 'Workflow branch rejected')
-                            setApprovalNote('')
-                          } finally {
-                            setResumingId(null)
-                          }
-                        }}
-                      >
-                        Reject
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          </Section>
-        )}
+        </details>
 
         <div className="mt-[30px] flex flex-wrap items-center gap-2.5 border-t border-line pt-4 text-caption text-dim">
           <FooterButton onClick={() => void duplicate()}>Duplicate</FooterButton>
@@ -520,9 +555,9 @@ export function AutomationDetail({
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="mt-[26px]">
-      <h2 className="mb-2 flex items-baseline gap-2 text-ui font-semibold">
+      <h2 className="mb-2 flex items-baseline gap-2 text-micro font-semibold uppercase tracking-wider text-muted">
         {title}
-        {hint && <small className="text-caption font-normal tabular-nums text-dim">{hint}</small>}
+        {hint && <small className="text-caption font-normal normal-case tracking-normal tabular-nums text-dim">{hint}</small>}
       </h2>
       {children}
     </section>
@@ -573,13 +608,15 @@ function UseRow({ id, icon, label, value, open, setOpen, children }: { id: Row; 
   const panel = `use-${id}`
   return (
     <div className="border-line [&+&]:border-t">
-      <div className="grid grid-cols-[28px_120px_minmax(0,1fr)_auto] items-center gap-2.5 px-3.5 py-2 max-[700px]:grid-cols-[28px_minmax(0,1fr)_auto] mobile:grid-cols-[28px_minmax(0,1fr)_auto]">
-        <Tile icon={icon} />
-        <span className="text-ui text-muted max-[700px]:sr-only mobile:sr-only">{label}</span>
-        <span className="flex min-w-0 flex-wrap items-center gap-[5px]">
+      <div className="grid grid-cols-[28px_120px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2 max-[700px]:grid-cols-[minmax(0,1fr)_auto] mobile:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="contents max-[700px]:flex max-[700px]:items-center max-[700px]:gap-2.5 mobile:flex mobile:items-center mobile:gap-2.5">
+          <Tile icon={icon} />
+          <span className="text-ui text-muted max-[700px]:font-medium mobile:font-medium">{label}</span>
+        </div>
+        <span className="flex min-w-0 flex-wrap items-center gap-[5px] max-[700px]:col-span-2 max-[700px]:row-start-2 mobile:col-span-2 mobile:row-start-2">
           {value}
         </span>
-        <button type="button" aria-expanded={expanded} aria-controls={panel} aria-label={`${expanded ? 'Close' : 'Change'} ${label.toLowerCase()}`} onClick={() => setOpen(expanded ? null : id)} className={clsx('h-8 rounded px-2 text-caption', expanded ? 'text-fg' : 'text-dim hover:text-fg', FOCUS)}>
+        <button type="button" aria-expanded={expanded} aria-controls={panel} aria-label={`${expanded ? 'Close' : 'Change'} ${label.toLowerCase()}`} onClick={() => setOpen(expanded ? null : id)} className={clsx('h-8 rounded px-2 text-caption max-[700px]:col-start-2 max-[700px]:row-start-1 mobile:col-start-2 mobile:row-start-1', expanded ? 'text-fg' : 'text-dim hover:text-fg', FOCUS)}>
           {expanded ? 'Done' : 'Change'}
         </button>
       </div>

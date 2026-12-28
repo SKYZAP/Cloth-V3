@@ -5,7 +5,7 @@ import type { EvalSuiteReport } from '@shared/evals'
 import { api } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
 import { attempt, sameRef, useApp } from '@/lib/store'
-import { Button, Field, Input, Modal, Switch, Textarea, confirmAction } from '@/components/ui'
+import { Button, Field, Input, Modal, SecretInput, Switch, Textarea, confirmAction } from '@/components/ui'
 import { AgentCheckPanel } from './CheckPanel'
 import { ImagePlayground, PriceCell } from './extras'
 import { useLocal } from './local'
@@ -29,7 +29,7 @@ export function Details({ row, rows, evals }: { row: Row; rows: Row[]; evals: Ev
   }, [evals, row.ref])
   const role = [
     sameRef(settings?.defaultModel, row.ref) && 'default',
-    sameRef(settings?.embeddingModel, row.ref) && 'default for embeddings',
+    sameRef(settings?.embeddingModel, row.ref) && 'default for document search',
     sameRef(settings?.imageModel, row.ref) && 'default for images'
   ].filter(Boolean)
   const offers = sameModel(rows, row)
@@ -113,7 +113,11 @@ export function Details({ row, rows, evals }: { row: Row; rows: Row[]; evals: Ev
           Edit {row.provider.name} connection
         </button>
       )}
-      {row.runner && !row.runner.builtin && <DeleteRunner row={row} />}
+      {row.runner && !row.runner.builtin && (
+        <div className="border-t border-line pt-3">
+          <DeleteRunner row={row} />
+        </div>
+      )}
 
       <DefaultDialog open={dialog === 'default'} row={row} onClose={() => setDialog(null)} />
       <CompareDialog open={dialog === 'compare'} row={row} rows={rows} onClose={() => setDialog(null)} />
@@ -180,7 +184,7 @@ function DeleteRunner({ row }: { row: Row }) {
       type="button"
       disabled={isRunning(status)}
       title={isRunning(status) ? 'Stop it first' : undefined}
-      className="w-fit rounded py-1 text-ui text-dim hover:text-danger-hi disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+      className="w-fit rounded px-2 py-1 text-ui text-danger-hi hover:bg-danger-soft disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
       onClick={async () => {
         if (!(await confirmAction('Its settings and log go too. The model file stays on disk.', { title: `Delete ${runner.name}?`, confirmLabel: 'Delete', danger: true }))) return
         if (await attempt(() => api.runs.remove(runner.id).then(() => true))) {
@@ -207,7 +211,7 @@ function Footer({ onCancel, children }: { onCancel(): void; children: React.Reac
 
 function DefaultDialog({ open, row, onClose }: { open: boolean; row: Row; onClose(): void }) {
   const updateSettings = useApp((s) => s.updateSettings)
-  const kind = row.model?.image ? 'images' : row.model?.embedding || row.runner?.mode === 'embedding' ? 'embeddings' : 'chat'
+  const kind = row.model?.image ? 'images' : row.model?.embedding || row.runner?.mode === 'embedding' ? 'document search' : 'chat'
   return (
     <Modal
       open={open}
@@ -224,7 +228,7 @@ function DefaultDialog({ open, row, onClose }: { open: boolean; row: Row; onClos
           <Button
             variant="primary"
             onClick={async () => {
-              await updateSettings(kind === 'images' ? { imageModel: row.ref } : kind === 'embeddings' ? { embeddingModel: row.ref } : { defaultModel: row.ref })
+              await updateSettings(kind === 'images' ? { imageModel: row.ref } : kind === 'document search' ? { embeddingModel: row.ref } : { defaultModel: row.ref })
               onClose()
             }}
           >
@@ -240,7 +244,7 @@ function DefaultDialog({ open, row, onClose }: { open: boolean; row: Row; onClos
             <li>Agents without their own model use it.</li>
             <li>Existing chats keep the model they have.</li>
           </>
-        ) : kind === 'embeddings' ? (
+        ) : kind === 'document search' ? (
           <li>New knowledge collections index with it. Existing ones keep their model.</li>
         ) : (
           <li>Chats that make pictures use it.</li>
@@ -251,7 +255,7 @@ function DefaultDialog({ open, row, onClose }: { open: boolean; row: Row; onClos
   )
 }
 
-const MAX_ARENA = 3
+const MAX_ARENA = 4
 
 function CompareDialog({ open, row, rows, onClose }: { open: boolean; row: Row; rows: Row[]; onClose(): void }) {
   const setPage = useApp((s) => s.setPage)
@@ -331,6 +335,8 @@ function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider
   const [apiKey, setApiKey] = useState('')
   const [enabled, setEnabled] = useState(provider.enabled)
   const [headers, setHeaders] = useState('')
+  const [headersOpen, setHeadersOpen] = useState(false)
+  const [headersError, setHeadersError] = useState<string | null>(null)
   const [test, setTest] = useState<ProviderTestResult | null>(null)
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -340,20 +346,30 @@ function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider
     setBaseUrl(provider.baseUrl)
     setApiKey('')
     setEnabled(provider.enabled)
-    setHeaders(Object.keys(provider.headers).length ? JSON.stringify(provider.headers, null, 2) : '')
+    const hasHeaders = Object.keys(provider.headers).length > 0
+    setHeaders(hasHeaders ? JSON.stringify(provider.headers, null, 2) : '')
+    setHeadersOpen(false)
+    setHeadersError(null)
     setTest(null)
   }, [open, provider.id])
 
-  const save = async (): Promise<boolean> => {
-    let parsed: Record<string, string>
+  const parseHeaders = (): Record<string, string> | null => {
     try {
-      parsed = headers.trim() ? JSON.parse(headers) : {}
+      const parsed = headers.trim() ? JSON.parse(headers) : {}
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('object')
+      setHeadersError(null)
+      return parsed as Record<string, string>
     } catch {
-      useApp.getState().toast('Extra headers must be JSON, like {"X-Org": "abc"}', 'error')
-      return false
+      setHeadersOpen(true)
+      setHeadersError('Extra headers must be a JSON object, like {"X-Org": "abc"}')
+      return null
     }
+  }
+  const save = async (): Promise<boolean> => {
+    const parsed = parseHeaders()
+    if (!parsed) return false
     setSaving(true)
-    const ok = await attempt(() => api.providers.update(provider.id, { name, baseUrl, enabled, headers: parsed, apiKey: apiKey || undefined }))
+    const ok = await attempt(() => api.providers.update(provider.id, { name: name.trim(), baseUrl: baseUrl.trim(), enabled, headers: parsed, apiKey: apiKey.trim() || undefined }))
     setSaving(false)
     if (!ok) return false
     setApiKey('')
@@ -361,8 +377,20 @@ function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider
     return true
   }
   const runTest = async () => {
+    const parsed = parseHeaders()
+    if (!parsed) return
     setTesting(true)
-    if (await save()) setTest(await api.providers.test(provider.id))
+    const res = await attempt(() =>
+      api.providers.check({
+        id: provider.id,
+        name: name.trim() || provider.name,
+        kind: provider.kind,
+        baseUrl: baseUrl.trim(),
+        headers: parsed,
+        apiKey: apiKey.trim() || undefined
+      })
+    )
+    if (res) setTest(res)
     setTesting(false)
   }
   const remove = async () => {
@@ -408,17 +436,26 @@ function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider
           <Input className="font-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
         </Field>
         <Field label="API key">
-          <Input
-            type="password"
+          <SecretInput
             autoComplete="off"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={provider.hasApiKey ? 'Saved in the system keychain. Paste to replace.' : 'None saved. Paste one if the server needs it.'}
           />
         </Field>
-        <details className="group">
+        <details open={headersOpen} onToggle={(e) => setHeadersOpen(e.currentTarget.open)} className="group">
           <summary className="w-fit cursor-default rounded text-caption text-muted hover:text-fg">Extra headers{Object.keys(provider.headers).length ? ` (${Object.keys(provider.headers).length})` : ''}</summary>
-          <Textarea rows={3} className="mt-2 font-mono text-caption" placeholder='{"X-Org": "abc"}' value={headers} onChange={(e) => setHeaders(e.target.value)} />
+          <Textarea
+            rows={3}
+            className="mt-2 font-mono text-caption"
+            placeholder='{"X-Org": "abc"}'
+            value={headers}
+            onChange={(e) => {
+              setHeaders(e.target.value)
+              if (headersError) setHeadersError(null)
+            }}
+          />
+          {headersError && <p role="alert" className="mt-1 text-caption text-danger-hi">{headersError}</p>}
         </details>
         <Switch checked={enabled} onChange={setEnabled} label="Use this provider" />
         {test && (

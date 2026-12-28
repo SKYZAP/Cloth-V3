@@ -1,12 +1,13 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { MagnifyingGlass, Plus, WarningCircle } from "@phosphor-icons/react";
+import { ArrowUpRight, MagnifyingGlass, Plus, WarningCircle, X } from "@phosphor-icons/react";
 import type { Swatch, SwatchServerStatus } from "@shared/swatches";
 import { api, useAsync } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
+import { useWindowKey } from "@/lib/hooks";
 import { recall, remember } from "@/lib/prefs";
 import { useApp } from "@/lib/store";
-import { Button, Input, Segmented, Select } from "@/components/ui";
+import { Button, IconButton, Input, Segmented, Select } from "@/components/ui";
 import { PageBody } from "@/components/Page";
 import { SwatchesHeader } from "@/components/SwatchesHeader";
 import { openSettings } from "@/lib/settings-place";
@@ -62,9 +63,27 @@ export function SwatchLibrary({
   rows: ReactNode;
 }) {
   const [view, setView] = useState<"list" | "pictures">(() => (recall(VIEW) === "pictures" ? "pictures" : "list"));
+  const searchRef = useRef<HTMLInputElement>(null);
   const chats = useAsync(async () => Object.fromEntries((await api.chat.list()).map((c) => [c.id, c.title])), [], "swatches:chats");
   const formats = useMemo(() => new Set(items?.map((s) => s.format)), [items]);
   const narrowed = !!items && visibleItems.length !== items.length;
+  useWindowKey((e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
+    if (document.querySelector('[role="alertdialog"], [role="dialog"]')) return;
+    e.preventDefault();
+    searchRef.current?.focus();
+    searchRef.current?.select();
+  });
+  useWindowKey(
+    (e) => {
+      if (e.key !== "Escape" || !search || e.defaultPrevented || document.querySelector('[role="alertdialog"], [role="dialog"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onSearch("");
+    },
+    [search, onSearch],
+    true
+  );
 
   return (
     <main className="flex h-full min-h-0 flex-col bg-bg">
@@ -117,8 +136,9 @@ export function SwatchLibrary({
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="mr-auto text-ui font-semibold">Yours</h2>
                 <div className="relative mobile:w-full">
-                  <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-2 text-dim" aria-hidden="true" />
+                  <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
                   <Input
+                    ref={searchRef}
                     id="swatch-search"
                     type="search"
                     autoComplete="off"
@@ -127,8 +147,13 @@ export function SwatchLibrary({
                     placeholder="Search by title"
                     value={search}
                     onChange={(event) => onSearch(event.target.value)}
-                    className="h-8 w-52 pl-8 mobile:w-full"
+                    className={clsx("h-8 w-52 pl-8 mobile:w-full", search && "pr-8")}
                   />
+                  {search && (
+                    <IconButton aria-label="Clear search" title="Clear" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => onSearch("")}>
+                      <X size={13} />
+                    </IconButton>
+                  )}
                 </div>
                 {(formats.size > 1 || formatFilter !== "all") && (
                   <Select aria-label="Filter swatches by format" value={formatFilter} onChange={(event) => onFilter(event.target.value as FilterFormat)} className="w-32">
@@ -208,19 +233,24 @@ function SwatchTable({ items, chats, known, onOpen }: { items: Swatch[]; chats: 
       {items.map((swatch) => {
         const chat = swatch.sessionId ? chats[swatch.sessionId] : undefined;
         return (
-          <div key={swatch.id} className={clsx(COLS, "border-t border-line text-ui first-of-type:border-t-0 hover:bg-tint/[0.03]")}>
+          <div key={swatch.id} className={clsx(COLS, "relative border-t border-line text-ui first-of-type:border-t-0 hover:bg-tint/[0.03]")}>
             <button
               type="button"
               aria-label={`Open ${swatch.title}, ${FORMAT[swatch.format].label.toLowerCase()}`}
               onClick={() => onOpen(swatch)}
-              className="truncate py-3 text-left font-semibold outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
+              className="truncate py-3 text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
             >
               {swatch.title}
             </button>
             <span className="text-muted">{FORMAT[swatch.format].label}</span>
             {chat ? (
-              <button type="button" onClick={() => useApp.getState().openChatById(swatch.sessionId!)} className="truncate text-left text-muted underline-offset-2 hover:text-fg hover:underline">
-                {chat}
+              <button
+                type="button"
+                onClick={() => useApp.getState().openChatById(swatch.sessionId!)}
+                className="relative z-[1] inline-flex min-w-0 max-w-full items-center gap-1 text-left text-muted underline-offset-2 hover:text-fg hover:underline"
+              >
+                <span className="truncate">{chat}</span>
+                <ArrowUpRight size={12} className="shrink-0" aria-hidden="true" />
               </button>
             ) : (
               <span className="truncate text-dim">{!known ? "" : swatch.sessionId ? "A deleted chat" : "Outside a chat"}</span>

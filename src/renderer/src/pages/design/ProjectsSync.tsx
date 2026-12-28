@@ -4,7 +4,7 @@ import { CaretRight, FolderSimple } from '@phosphor-icons/react'
 import type { DesignFileState, DesignProjectSync } from '@shared/design'
 import { api } from '@/lib/api'
 import { attempt } from '@/lib/store'
-import { Button, Modal, Spinner } from '@/components/ui'
+import { Button, Modal, Spinner, confirmAction } from '@/components/ui'
 import { DiffView } from '@/components/DiffView'
 
 const STATE: Record<DesignFileState, { label: string; cls: string }> = {
@@ -113,7 +113,12 @@ function ProjectRow({ designId, project, onChanged, reload }: { designId: string
                 </button>
               )}
               {f.state === 'edited' && (
-                <button onClick={() => void write([f.path])} className="shrink-0 rounded px-1.5 text-caption text-warn hover:bg-elev-2">
+                <button
+                  onClick={async () => {
+                    if (await confirmAction(`Overwrite design/${f.path}? Your hand edits will be replaced.`, { title: 'Overwrite edited file?', confirmLabel: 'Overwrite', danger: true })) void write([f.path])
+                  }}
+                  className="shrink-0 rounded px-1.5 text-caption text-danger-hi hover:bg-danger-soft"
+                >
                   Overwrite
                 </button>
               )}

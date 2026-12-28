@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, Box, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Box, ShieldCheck } from 'lucide-react'
 import type { AutomationCommands, AutomationWatch, ContainerStatus, McpClientConfig, McpClientStatus } from '@shared/types'
 import { api } from '@/lib/api'
+import { openSettings } from '@/lib/settings-place'
 import { attempt } from '@/lib/store'
 import { Button, Input, Select, Textarea } from '@/components/ui'
 import { KIND, type AccessItem } from './Access'
@@ -57,7 +58,11 @@ export function PromptBox({ value, onChange, items, onMention, onBlur }: { value
           } else if (e.key === 'Enter' || e.key === 'Tab') {
             e.preventDefault()
             pick(matches[active])
-          } else if (e.key === 'Escape') setQuery(null)
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            setQuery(null)
+          }
         }}
       />
       {matches.length > 0 && (
@@ -107,7 +112,15 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
       {value.kind === 'url' && (
         <label className="grid gap-1 text-ui text-muted">
           Page address
-          <Input value={value.url} onChange={(e) => onChange({ ...value, url: e.target.value })} placeholder="https://example.com/pricing…" spellCheck={false} autoComplete="off" className="font-mono" />
+          <Input
+            value={value.url}
+            onChange={(e) => onChange({ ...value, url: e.target.value })}
+            onBlur={() => value.url !== value.url.trim() && onChange({ ...value, url: value.url.trim() })}
+            placeholder="https://example.com/pricing…"
+            spellCheck={false}
+            autoComplete="off"
+            className="font-mono"
+          />
         </label>
       )}
       {value.kind === 'file' && (
@@ -135,7 +148,17 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
       {value.kind === 'mcp' && (
         <div className="grid gap-2.5">
           {!configs.length ? (
-            <p className="text-ui text-warn">Add an MCP server in Settings › MCP first.</p>
+            <p className="flex flex-wrap items-center gap-1.5 text-ui text-warn">
+              <span>Add an MCP server in</span>
+              <button
+                type="button"
+                onClick={() => openSettings('mcpServers')}
+                className="inline-flex items-center gap-0.5 rounded font-medium underline underline-offset-2 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line"
+              >
+                Settings › MCP <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+              <span>first.</span>
+            </p>
           ) : (
             <div className="flex flex-wrap gap-2">
               <Select aria-label="Server" value={value.serverId} onChange={(e) => onChange({ ...value, serverId: e.target.value, tool: '' })} className="w-48">
@@ -181,7 +204,7 @@ export function WatchPicker({ value, onChange, folder, configs, status }: { valu
                 }
               }}
             />
-            {argsError && <span className="text-caption text-danger-hi">{argsError}</span>}
+            {argsError && <span role="alert" className="text-caption text-danger-hi">{argsError}</span>}
           </label>
         </div>
       )}

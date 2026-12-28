@@ -233,8 +233,8 @@ function ManageSquad({ squad, agents, onClose, onChanged, onOpenAgent }: { squad
                   <div className="truncate text-caption text-dim">{ROLES[m.role].title} · {a.model ? a.model.modelId : 'the chat’s model'}</div>
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => onOpenAgent(a.id)}>Edit agent</Button>
-                <Button size="sm" variant="ghost" icon={<UserMinus size={14} />} aria-label={`Remove ${a.name} from the squad`} title="Remove from the squad (the agent stays)" onClick={async () => {
-                    if (!(await confirmAction(`${a.name} leaves ${squad.name} but stays on the Agents page. You can add the role back later, as a new agent.`, { title: `Remove ${a.name} from the squad?`, confirmLabel: 'Remove' }))) return
+                <Button size="sm" variant="ghost" className="hover:bg-danger-soft hover:text-danger-hi" icon={<UserMinus size={14} />} aria-label={`Remove ${a.name} from the squad`} title="Remove from the squad (the agent stays)" onClick={async () => {
+                    if (!(await confirmAction(`${a.name} leaves ${squad.name} but stays on the Agents page. You can add the role back later, as a new agent.`, { title: `Remove ${a.name} from the squad?`, confirmLabel: 'Remove', danger: true }))) return
                     await act(() => api.squads.removeRole(squad.id, m.role))
                   }} />
               </li>

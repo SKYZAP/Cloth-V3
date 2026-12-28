@@ -1,10 +1,10 @@
-import { useDeferredValue, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { FolderOpen, MagnifyingGlass } from '@phosphor-icons/react'
+import { useDeferredValue, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { FolderOpen, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import { plural } from '@shared/text'
 import { api, useAsync } from '@/lib/api'
-import { useSyncEffect } from '@/lib/hooks'
-import { Button, Input, Spinner } from '@/components/ui'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
+import { Button, IconButton, Input, Spinner } from '@/components/ui'
 import { Inspector } from '@/components/Inspector'
 import { fromChoice, rowMatches, type Found } from './find'
 import { GetPanel } from './GetPanel'
@@ -61,11 +61,19 @@ export function LocalPage() {
   const { data: moved, setData: setMoved } = useAsync(() => api.runs.migratedNotice(), [isUp(lemStatus), catalog.length])
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const words = useDeferredValue(query).trim().toLowerCase()
   useSyncEffect(() => {
     ensureLocal()
     ensureLemonade()
   }, [])
+  useWindowKey((e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+    e.preventDefault()
+    searchRef.current?.focus()
+    searchRef.current?.select()
+  })
 
   const { ready, other } = useMemo(() => groupRows(rows), [rows])
   const installed = useMemo(() => [...ready, ...other].filter((r) => rowMatches({ name: r.name, tags: localTags(r) }, words)), [ready, other, words])
@@ -78,6 +86,17 @@ export function LocalPage() {
   const draft = useDraft(plain, plan?.room ?? null, now)
 
   const close = () => select(null)
+  const panelActive = !!(plain?.name ?? found?.name)
+  useWindowKey(
+    (e) => {
+      if (!wide || !panelActive || e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+    },
+    [wide, panelActive],
+    true
+  )
   const run = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key)
     await fn()
@@ -111,10 +130,33 @@ export function LocalPage() {
         <div className="min-w-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3 mobile:py-3">
           <div className="grid gap-5">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="relative w-[260px] min-w-0 shrink">
+              <label className="relative w-[260px] max-w-full min-w-0 shrink mobile:w-full">
                 <span className="sr-only">Find an installed model</span>
                 <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
-                <Input type="search" className="h-8 w-full pl-8" aria-label="Find an installed model" placeholder="Find an installed model" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} autoComplete="off" />
+                <Input
+                  ref={searchRef}
+                  type="text"
+                  role="searchbox"
+                  className={query ? 'h-8 w-full pl-8 pr-8' : 'h-8 w-full pl-8'}
+                  aria-label="Find an installed model"
+                  placeholder="Find an installed model"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && query) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setQuery('')
+                    }
+                  }}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                {query && (
+                  <IconButton aria-label="Clear search" title="Clear search" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => setQuery('')}>
+                    <X size={13} aria-hidden="true" />
+                  </IconButton>
+                )}
               </label>
               <span className="flex-1" />
               <Button icon={<FolderOpen size={14} />} onClick={() => openDialog('addLocal', { fromDisk: true })}>

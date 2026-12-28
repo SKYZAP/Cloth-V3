@@ -8,7 +8,7 @@ import { useBackHandler } from '@/lib/back'
 import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { isMobile } from '@/lib/platform'
 import { resetSettings, trackedSetting, type TrackedSetting } from '@/lib/settings-changes'
-import { closeSettingsView, showSettingsTab, useSettingsPlace } from '@/lib/settings-place'
+import { canLeaveSettingsView, closeSettingsView, showSettingsTab, useSettingsPlace } from '@/lib/settings-place'
 import { matchingRows, rowsHere, SETTINGS_TAB_GROUPS, SETTINGS_TABS, SETTINGS_VIEWS, tabName, type SettingsRow, type SettingsRowId, type SettingsTab, type SettingsView } from '@/lib/settings-rows'
 import { useApp } from '@/lib/store'
 import { Button, IconButton, Input, Kbd, Modal, confirmAction } from '@/components/ui'
@@ -144,8 +144,11 @@ export function SettingsPage() {
 export function SettingsWindow() {
   const settings = useApp((s) => s.settings)
   const close = () => {
-    useApp.getState().closeSettings()
-    closeSettingsView()
+    void canLeaveSettingsView().then((ok) => {
+      if (!ok) return
+      useApp.getState().closeSettings()
+      closeSettingsView()
+    })
   }
   if (!settings) return null
   return (
@@ -202,9 +205,17 @@ function SettingsPanel({ settings, onClose }: { settings: Settings; onClose?(): 
     setQuery('')
     setOnlyChanged(false)
   }
+  const back = () => {
+    void canLeaveSettingsView().then((ok) => {
+      if (ok) closeSettingsView()
+    })
+  }
   const go = (t: SettingsTab) => {
-    clear()
-    showSettingsTab(t)
+    void canLeaveSettingsView().then((ok) => {
+      if (!ok) return
+      clear()
+      showSettingsTab(t)
+    })
   }
   const resetAll = async () => {
     const tracked = changedRows.map((r) => trackedSetting(r.track!)).filter((t): t is TrackedSetting => !!t)
@@ -213,7 +224,7 @@ function SettingsPanel({ settings, onClose }: { settings: Settings; onClose?(): 
     await useApp.getState().updateSettings(resetSettings(settings, tracked))
     setOnlyChanged(false)
   }
-  useBackHandler(isMobile && !!View, closeSettingsView)
+  useBackHandler(isMobile && !!View, back)
   useSyncEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0
   }, [tab, view, only, q])
@@ -236,7 +247,7 @@ function SettingsPanel({ settings, onClose }: { settings: Settings; onClose?(): 
   useWindowKey(
     (e) => {
       if (e.key !== 'Escape' || document.querySelector('[role=alertdialog]')) return
-      if (document.activeElement === search.current && query) {
+      if (q || (document.activeElement === search.current && query)) {
         e.preventDefault()
         e.stopPropagation()
         setQuery('')
@@ -245,7 +256,7 @@ function SettingsPanel({ settings, onClose }: { settings: Settings; onClose?(): 
       if (View) {
         e.preventDefault()
         e.stopPropagation()
-        closeSettingsView()
+        back()
         return
       }
       if (only) {
@@ -254,7 +265,7 @@ function SettingsPanel({ settings, onClose }: { settings: Settings; onClose?(): 
         setOnlyChanged(false)
       }
     },
-    [query, View, only],
+    [query, q, View, only],
     true
   )
 
@@ -300,14 +311,14 @@ function SettingsPanel({ settings, onClose }: { settings: Settings; onClose?(): 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 @min-[700px]:pl-7 @min-[700px]:pr-3">
             {View && (
-              <IconButton aria-label="Back" title="Back (Esc)" className="-ml-2 h-8 w-8" onClick={closeSettingsView}>
+              <IconButton aria-label="Back" title="Back (Esc)" className="-ml-2 h-8 w-8" onClick={back}>
                 <CaretLeft size={16} weight="bold" />
               </IconButton>
             )}
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               {View && view && (
                 <>
-                  <button type="button" onClick={closeSettingsView} className="hidden shrink-0 rounded text-ui font-medium text-muted outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-crimson-line @min-[520px]:inline">
+                  <button type="button" onClick={back} className="hidden shrink-0 rounded text-ui font-medium text-muted outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-crimson-line @min-[520px]:inline">
                     {tabName(SETTINGS_VIEWS[view].tab)}
                   </button>
                   <span aria-hidden="true" className="hidden text-ui text-dim @min-[520px]:inline">

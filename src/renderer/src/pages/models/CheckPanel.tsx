@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import clsx from 'clsx'
 import { CheckCircle, Circle, XCircle } from '@phosphor-icons/react'
 import { AGENT_CHECKS, checkKey, checkVerdict, type AgentCheckReport } from '@shared/agent-check'
@@ -69,13 +70,14 @@ export function AgentCheckPanel({ model, disabled }: { model: ModelRef; disabled
   const report = useAgentCheck((s) => s.reports[key])
   const running = useAgentCheck((s) => s.running[key])
   const error = useAgentCheck((s) => s.errors[key])
+  const [expanded, setExpanded] = useState(false)
   useSyncEffect(ensureAgentCheck, [])
   const failed = report && report.results.some((r) => !r.passed)
   return (
     <section aria-label="Agent check" className="grid gap-2">
       {!running && report ? <Verdict report={report} /> : <h3 className="text-ui font-medium text-fg">Can it do agent work?</h3>}
       {!running && !report && <p className="text-caption text-muted">Cloth gives it five small file tasks in a throwaway folder and checks the results.</p>}
-      {(running || failed) && <AgentCheckList model={model} />}
+      {(running || failed || expanded) && <AgentCheckList model={model} />}
       {error && !running && (
         <p role="alert" className="break-words text-caption text-danger-hi">
           The check stopped: {error}
@@ -85,6 +87,11 @@ export function AgentCheckPanel({ model, disabled }: { model: ModelRef; disabled
         <span className="min-w-0 flex-1 text-caption text-dim" aria-live="polite">
           {running ? (running.current || running.results.length ? 'Checking…' : 'Getting the model ready…') : report ? `Last checked ${ago(report.at)}.` : ''}
         </span>
+        {report && !failed && !running && (
+          <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? 'Hide checks' : `Show ${report.results.length} checks`}
+          </Button>
+        )}
         {running ? (
           <Button size="sm" onClick={() => void attempt(() => api.agentCheck.cancel(model))}>
             Cancel

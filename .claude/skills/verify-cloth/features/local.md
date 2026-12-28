@@ -52,7 +52,7 @@ Preconditions:
 
 - Side effects are read from Lemonade itself (`<url>/health`, `<url>/models?show_all=true`, url from
   `window.cloth.invoke('lemonade.status')`) and from `providers.list`, `runs.list`, `runs.checkEngines`.
-- Choose a model, then `Fine-tuning` › `All options`: the panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
+- Choose a model, then `Runtime & sampling` › `All options`: the panel is `section[aria-label="<model> settings"]`; its pill is the text beside the `h2`.
 - The chat model picker is the composer button titled "Model and reasoning effort"; its list is
   `[role=listbox][aria-label=Models]`.
 

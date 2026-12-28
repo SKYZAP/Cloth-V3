@@ -5,8 +5,9 @@ import { PRESETS, sanitizeDesign, type DesignInput } from '@shared/design'
 import { CORNERS, CORNER_IDS, MODES, SPACINGS, SWATCHES, TEXT_FEELS, TEXT_FEEL_IDS, cornersOf, textFeelOf, withCorners, withTextFeel, type TextFeel } from '@shared/guided'
 import type { ModelRef } from '@shared/types'
 import { api } from '@/lib/api'
+import { useWindowKey } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
-import { isMobile } from '@/lib/platform'
+import { isMobile, useSideBySide } from '@/lib/platform'
 import { loadDesignFont } from '@/lib/designFonts'
 import { Button, Segmented, Textarea } from '@/components/ui'
 import { ModelPicker } from '@/components/ModelPicker'
@@ -47,11 +48,32 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
   const [useDefault, setUseDefault] = useState(askDefault)
   const [theme, setTheme] = useState<'light' | 'dark'>(given?.input.mode === 'dark' ? 'dark' : 'light')
   const [creating, setCreating] = useState(false)
+  const [phoneTab, setPhoneTab] = useState<'edit' | 'view'>('edit')
+  const side = useSideBySide()
 
   useEffect(() => setModel((m) => m ?? settings?.defaultModel ?? null), [settings?.defaultModel])
   useEffect(() => {
     for (const id of TEXT_FEEL_IDS) for (const f of [TEXT_FEELS[id].fontHeading, TEXT_FEELS[id].fontSans]) void loadDesignFont(f)
   }, [])
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="alertdialog"], [role="dialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (phase === 'choose') {
+        if (step > 0) setStep(step - 1)
+        else if (given) onCancel()
+        else setPhase('looks')
+      } else if (phase === 'looks') {
+        if (start === 'presets' && fromPresets) onCancel()
+        else setPhase('describe')
+      } else {
+        onCancel()
+      }
+    },
+    [phase, step, given, start, fromPresets, onCancel],
+    true
+  )
 
   const generate = async (more: boolean) => {
     if (!model) return
@@ -187,61 +209,84 @@ export function GuidedSetup({ start, askDefault, onCancel, onCreated, onBlank }:
   if (!input || !base) return null
   const current = STEPS[step]
   const last = step === STEPS.length - 1
+  const stepPane = (
+    <div className={clsx('flex flex-col', side ? 'w-[400px] shrink-0 border-r border-line' : 'min-h-0 flex-1')}>
+      <div className="flex gap-1 px-5 pt-4" aria-hidden="true">
+        {STEPS.map((s, i) => (
+          <span key={s.id} className={clsx('h-1 flex-1 rounded-full', i < step ? 'bg-muted' : i === step ? 'bg-fg' : 'bg-line-strong')} />
+        ))}
+      </div>
+      <div className="px-5 pt-2 text-caption text-dim">
+        Step {step + 1} of {STEPS.length}: {current.label}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-4">
+        <StepChoices id={current.id} input={input} base={base.input} logo={logo?.color ?? null} set={set} name={name} setName={setName} useDefault={useDefault} setUseDefault={setUseDefault} askDefault={askDefault} />
+      </div>
+      <div className="flex items-center gap-2 border-t border-line px-4 py-3">
+        <div className="flex-1" />
+        {!last && (
+          <Button variant="ghost" onClick={() => setStep(STEPS.length - 1)}>
+            Skip to the end
+          </Button>
+        )}
+        {last ? (
+          <Button variant="primary" loading={creating} onClick={() => void create()}>
+            Create design
+          </Button>
+        ) : (
+          <Button variant="primary" onClick={() => setStep(step + 1)}>
+            Next
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+  const previewPane = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
+      <div className="flex shrink-0 items-center gap-3 px-5 py-3">
+        <span className="flex-1" />
+        {input.mode === 'both' && (
+          <Segmented
+            value={theme}
+            onChange={setTheme}
+            items={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' }
+            ]}
+          />
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+        <div className="overflow-hidden rounded-[14px] border border-line-strong">
+          <SampleScreen input={input} theme={theme} name={name} />
+        </div>
+      </div>
+    </div>
+  )
   return (
     <div className="flex h-full flex-col">
       {header(() => (step > 0 ? setStep(step - 1) : given ? onCancel() : setPhase('looks')), 'New design')}
-      <div className="flex min-h-0 flex-1 mobile:flex-col">
-        <div className="flex w-[400px] shrink-0 flex-col border-r border-line mobile:max-h-[58%] mobile:w-full mobile:border-b mobile:border-r-0">
-          <div className="flex gap-1 px-5 pt-4" aria-hidden="true">
-            {STEPS.map((s, i) => (
-              <span key={s.id} className={clsx('h-1 flex-1 rounded-full', i < step ? 'bg-muted' : i === step ? 'bg-fg' : 'bg-line-strong')} />
-            ))}
-          </div>
-          <div className="px-5 pt-2 text-caption text-dim">
-            Step {step + 1} of {STEPS.length}: {current.label}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-4">
-            <StepChoices id={current.id} input={input} base={base.input} logo={logo?.color ?? null} set={set} name={name} setName={setName} useDefault={useDefault} setUseDefault={setUseDefault} askDefault={askDefault} />
-          </div>
-          <div className="flex items-center gap-2 border-t border-line px-4 py-3">
-            <div className="flex-1" />
-            {!last && (
-              <Button variant="ghost" onClick={() => setStep(STEPS.length - 1)}>
-                Skip to the end
-              </Button>
-            )}
-            {last ? (
-              <Button variant="primary" loading={creating} onClick={() => void create()}>
-                Create design
-              </Button>
-            ) : (
-              <Button variant="primary" onClick={() => setStep(step + 1)}>
-                Next
-              </Button>
-            )}
-          </div>
+      {side ? (
+        <div className="flex min-h-0 flex-1">
+          {stepPane}
+          {previewPane}
         </div>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
-          <div className="flex shrink-0 items-center gap-3 px-5 py-3">
-            <span className="flex-1" />
-            {input.mode === 'both' && (
-              <Segmented
-                value={theme}
-                onChange={setTheme}
-                items={[
-                  { value: 'light', label: 'Light' },
-                  { value: 'dark', label: 'Dark' }
-                ]}
-              />
-            )}
+      ) : (
+        <>
+          <div className="shrink-0 border-b border-line px-3 py-2">
+            <Segmented
+              label="View"
+              value={phoneTab}
+              onChange={setPhoneTab}
+              items={[
+                { value: 'edit', label: 'Edit' },
+                { value: 'view', label: 'Preview' }
+              ]}
+            />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-            <div className="overflow-hidden rounded-[14px] border border-line-strong">
-              <SampleScreen input={input} theme={theme} name={name} />
-            </div>
-          </div>
-        </div>
-      </div>
+          {phoneTab === 'edit' ? stepPane : previewPane}
+        </>
+      )}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
-import { ArrowsClockwise, Bell, Books, Brain, ChatCircle, ChatCircleDots, Cpu, FolderPlus, GearSix, GitDiff, Kanban, Keyboard, Lightning, ListBullets, MagnifyingGlass, Plus, Robot, Sidebar, Sparkle, TerminalWindow, type Icon } from '@phosphor-icons/react'
+import { ArrowsClockwise, Bell, Books, Brain, ChatCircle, ChatCircleDots, Cpu, FolderPlus, GearSix, GitDiff, Kanban, Keyboard, Lightning, ListBullets, MagnifyingGlass, Plus, Robot, Sidebar, Sparkle, TerminalWindow, X, type Icon } from '@phosphor-icons/react'
 import type { Agent, ChatSession, Skill, Workflow } from '@shared/types'
 import type { BoardTicket } from '@shared/boards'
 import { warned } from '@shared/failures'
@@ -16,7 +16,7 @@ import { isMobile } from '@/lib/platform'
 import { newChatAbout, openNewAutomation } from '@/lib/starters'
 import { attempt, useApp, type Page } from '@/lib/store'
 import { newChatHere, useThreads } from '@/lib/threads'
-import { Modal } from './ui'
+import { IconButton, Modal } from './ui'
 
 interface Result extends JumpItem {
   icon: Icon
@@ -202,7 +202,10 @@ function QuickJump() {
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      close()
+      if (query) {
+        setQuery('')
+        input.current?.focus()
+      } else close()
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && flat.length) {
       e.preventDefault()
       pick((active + (e.key === 'ArrowDown' ? 1 : flat.length - 1)) % flat.length)
@@ -246,6 +249,19 @@ function QuickJump() {
             spellCheck={false}
             className="h-8 min-w-0 flex-1 bg-transparent text-section text-fg outline-none placeholder:text-dim"
           />
+          {query && (
+            <IconButton
+              type="button"
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => {
+                setQuery('')
+                input.current?.focus()
+              }}
+            >
+              <X size={14} aria-hidden="true" />
+            </IconButton>
+          )}
           <button type="button" tabIndex={-1} onClick={close} className="shrink-0 text-caption text-muted hover:text-fg">
             Esc to close
           </button>

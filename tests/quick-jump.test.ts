@@ -45,6 +45,15 @@ describe('quick jump', () => {
     expect(labels(jumpResults(items, 'bonsai'))).toEqual([['Do', ['Use Bonsai']]])
   })
 
+  it('matches model-switch items with or without trailing punctuation', () => {
+    const items = [
+      item('Do', 'Switch model: gpt-4o', { place: 'OpenAI', words: 'switch model openai', onlySearch: true }),
+      item('Do', 'Use gpt-4o', { place: 'OpenAI', words: 'switch model openai', onlySearch: true })
+    ]
+    expect(labels(jumpResults(items, 'Switch model: '))).toEqual([['Do', ['Switch model: gpt-4o', 'Use gpt-4o']]])
+    expect(labels(jumpResults(items, 'switch model '))).toEqual([['Do', ['Switch model: gpt-4o', 'Use gpt-4o']]])
+  })
+
   it('shows at most six chats', () => {
     const r = jumpResults(Array.from({ length: 300 }, (_, i) => item('Chats', `Menu ${i}`)), 'menu')
     expect(r.groups[0].items).toHaveLength(6)

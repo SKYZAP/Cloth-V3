@@ -8,11 +8,11 @@ import type { Workflow, WorkflowOverview, WorkflowRunSummary } from '@shared/typ
 import { api, useEvent } from '@/lib/api'
 import { useChatRuntime } from '@/lib/chatRuntime'
 import { useHarness } from '@/lib/harness'
-import { useSyncEffect } from '@/lib/hooks'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { useThreads } from '@/lib/threads'
 import { attempt, useApp } from '@/lib/store'
 import { timeAgo } from '@/lib/format'
-import { Badge, Button, IconButton, Input, Modal, Spinner } from './ui'
+import { Badge, Button, IconButton, Input, Modal, Spinner, confirmAction } from './ui'
 
 type Filter = 'all' | 'approval' | 'review' | 'automation'
 
@@ -140,6 +140,27 @@ function Queue({ onDone }: { onDone(): void }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [answerText, setAnswerText] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
+
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      if (answerText.trim()) {
+        e.preventDefault()
+        e.stopPropagation()
+        setAnswerText('')
+      } else if (openId) {
+        e.preventDefault()
+        e.stopPropagation()
+        setOpenId(null)
+      } else if (filter !== 'all') {
+        e.preventDefault()
+        e.stopPropagation()
+        setFilter('all')
+      }
+    },
+    [answerText, openId, filter],
+    true
+  )
 
   const loadExtra = useCallback(async () => {
     setLoading(true)
@@ -544,7 +565,13 @@ function Log({ onDone }: { onDone(): void }) {
     <div className="space-y-3">
       <div className="flex items-center justify-between text-caption text-dim">
         <span>Last {notifications.length} event{notifications.length === 1 ? '' : 's'} this session</span>
-        <button type="button" onClick={clear} className="flex items-center gap-1 rounded-md px-2 py-1 text-caption text-muted transition-colors hover:bg-elev-2 hover:text-fg">
+        <button
+          type="button"
+          onClick={async () => {
+            if (await confirmAction('Clear all events from this session’s notification log?', { title: 'Clear log?', confirmLabel: 'Clear', danger: true })) clear()
+          }}
+          className="flex items-center gap-1 rounded-md px-2 py-1 text-caption text-muted transition-colors hover:bg-danger-soft hover:text-danger-hi"
+        >
           <Trash size={12} /> Clear log
         </button>
       </div>

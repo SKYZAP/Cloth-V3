@@ -4,9 +4,9 @@ import { CheckCircle, WarningCircle } from '@phosphor-icons/react'
 import type { DetectedProvider, Provider, ProviderPreset, ProviderTestResult } from '@shared/types'
 import { plural } from '@shared/text'
 import { api, useAsync } from '@/lib/api'
-import { useFocusOnOpen } from '@/lib/hooks'
+import { useFocusOnOpen, useWindowKey } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Field, Input, Modal } from '@/components/ui'
+import { Button, Field, Input, Modal, SecretInput } from '@/components/ui'
 import { ProviderSignIn, useProviderSignIn } from './ProviderSignIn'
 import { providerChoices, testProblem, type ProviderChoice } from './provider-choices'
 import { HERE } from './words'
@@ -70,7 +70,7 @@ function StepBody({ step, onStep, children }: { step: number; onStep?(n: number)
               disabled={i >= step}
               aria-current={i === step ? 'step' : undefined}
               onClick={() => onStep?.(i)}
-              className={clsx('grid w-full gap-2 rounded-md py-1 text-left text-ui font-medium outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', i <= step ? 'text-fg' : 'text-dim')}
+              className={clsx('grid w-full gap-2 rounded-md py-1 text-left text-ui font-medium outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', i < step ? 'cursor-pointer text-fg hover:underline' : i === step ? 'text-fg' : 'text-dim')}
             >
               <span>
                 <span className="tabular-nums">{i + 1}.</span> {label}
@@ -155,9 +155,19 @@ function DetailsStep({ choice, onBack, onClose, onAdded }: { choice: ProviderCho
     signIn.cancel()
     go()
   }
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || busy || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      leave(onBack)()
+    },
+    [busy, onBack],
+    true
+  )
   const keyField = (
     <Field label={askKeyFirst ? 'API key' : 'API key (optional)'}>
-      <Input ref={askKeyFirst ? first : undefined} type="password" autoComplete="off" value={apiKey} disabled={!!busy} onChange={change(setApiKey)} placeholder={askKeyFirst ? 'Paste your key' : ''} />
+      <SecretInput ref={askKeyFirst ? first : undefined} autoComplete="off" value={apiKey} disabled={!!busy} onChange={change(setApiKey)} placeholder={askKeyFirst ? 'Paste your key' : ''} />
     </Field>
   )
 

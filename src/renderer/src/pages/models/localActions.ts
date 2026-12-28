@@ -39,7 +39,10 @@ export function savedTune(opts: Record<string, unknown>): Tune {
   return { backend: text(opts.llamacpp_backend), kvQuant: args.kvQuant, temp: text(args.temp), extra: args.extra, width: text(opts.width), height: text(opts.height), steps: text(opts.steps) }
 }
 
-const numberOr = (s: string): number | undefined => (s.trim() && Number.isFinite(Number(s)) ? Number(s) : undefined)
+const numberOr = (s: string): number | undefined => {
+  const clean = s.replace(/[,\s]/g, '')
+  return clean && Number.isFinite(Number(clean)) ? Number(clean) : undefined
+}
 
 export function loadInput(m: LemonadeModel, config: LemonadeConfig | null, ctx?: number, tune?: Tune): LemonadeLoadInput {
   const saved = m.recipeOptions ?? {}

@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowLeft, ChevronDown, ChevronUp, FolderPlus, Globe, Plus, RefreshCw, Settings2, Type as TypeIcon, Zap } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, FolderPlus, Globe, Plus, RefreshCw, Search, Settings2, Type as TypeIcon, X, Zap } from 'lucide-react'
 import type { Collection, CollectionFreshness, RagDocument } from '@shared/types'
 import { plural } from '@shared/text'
 import { api } from '@/lib/api'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, timeAgo } from '@/lib/format'
-import { Button, Input, Segmented } from '@/components/ui'
+import { Button, IconButton, Input, Segmented, Select } from '@/components/ui'
 import { SearchPanel } from './SearchPanel'
 import { attention, freshText, needsAttention, shortLabel, sourcesOf, type Source } from './sources'
 
@@ -52,11 +52,13 @@ export function CollectionPage({
 
   return (
     <>
-      <div>
+      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-caption text-dim">
         <Button variant="ghost" size="sm" icon={<ArrowLeft size={13} />} onClick={onBack} data-focus-key="knowledge-back">
           Knowledge
         </Button>
-      </div>
+        <span aria-hidden="true">/</span>
+        <span className="truncate font-medium text-fg">{c.name}</span>
+      </nav>
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[220px] flex-1">
           <h1 className="text-title font-semibold tracking-tight">{c.name}</h1>
@@ -173,6 +175,7 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
   const [filter, setFilter] = useState('')
   const [view, setView] = useState<'all' | 'attention'>('all')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'updated', desc: true })
+  const [limit, setLimit] = useState(200)
   const sourceOf = useMemo(() => new Map(sources.flatMap((s) => s.docs.map((d) => [d.id, s] as const))), [sources])
   const name = useMemo(() => {
     const seen = new Map<string, number>()
@@ -196,7 +199,7 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
     const by = (a: RagDocument, b: RagDocument) => (sort.key === 'name' ? name(a).localeCompare(name(b)) : sort.key === 'passages' ? a.chunkCount - b.chunkCount : a.updatedAt - b.updatedAt)
     return list.sort((a, b) => (sort.desc ? by(b, a) : by(a, b)))
   }, [docs, filter, view, sort, name, c])
-  const shown = matching.slice(0, 200)
+  const shown = matching.slice(0, limit)
 
   if (docs && !docs.length)
     return (
@@ -226,7 +229,32 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
   return (
     <div className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Input placeholder="Filter documents" aria-label="Filter documents" className="w-[260px] mobile:w-full" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <div className="relative w-[260px] mobile:w-full">
+          <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+          <Input
+            placeholder="Filter documents"
+            aria-label="Filter documents"
+            className={filter ? 'w-full pl-7 pr-8' : 'w-full pl-7'}
+            value={filter}
+            onChange={(e) => {
+              setFilter(e.target.value)
+              setLimit(200)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && filter) {
+                e.preventDefault()
+                e.stopPropagation()
+                setFilter('')
+                setLimit(200)
+              }
+            }}
+          />
+          {filter && (
+            <IconButton aria-label="Clear filter" title="Clear filter" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => setFilter('')}>
+              <X size={13} aria-hidden="true" />
+            </IconButton>
+          )}
+        </div>
         <Segmented
           value={view}
           onChange={setView}
@@ -235,6 +263,19 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
             { value: 'attention', label: 'Needs attention' }
           ]}
         />
+        <Select
+          aria-label="Sort documents"
+          value={sort.key}
+          onChange={(e) => {
+            const k = e.target.value as SortKey
+            setSort({ key: k, desc: k !== 'name' })
+          }}
+          className="hidden w-32 mobile:block"
+        >
+          <option value="updated">Updated</option>
+          <option value="name">Name</option>
+          <option value="passages">Passages</option>
+        </Select>
         <span className="ml-auto text-caption tabular-nums text-dim">{plural(matching.length, 'document')}</span>
       </div>
       <div className="overflow-hidden rounded-[12px] border border-line">
@@ -264,7 +305,14 @@ function DocumentTable({ collection: c, docs, sources, onOpen, onAdd }: { collec
           )
         })}
         {docs && !matching.length && <p className="px-3.5 py-2.5 text-ui text-dim">No document matches.</p>}
-        {matching.length > 200 && <p className="border-t border-line px-3.5 py-2 text-caption text-dim">Showing 200 of {matching.length}; filter to find the rest.</p>}
+        {matching.length > limit && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3.5 py-2 text-caption text-dim">
+            <span>Showing {shown.length} of {matching.length}.</span>
+            <Button size="sm" variant="ghost" onClick={() => setLimit((n) => n + 200)}>
+              Show {Math.min(200, matching.length - limit)} more
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -1,11 +1,11 @@
 import { warned } from '@shared/failures'
-import { useMemo, useState } from 'react'
-import { Play, Plus, Search } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Play, Plus, Search, X } from 'lucide-react'
 import clsx from 'clsx'
 import type { Agent, Workflow, WorkflowOverview, WorkflowRun, WorkflowRunSummary } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { hasCache, useCachedState } from '@/lib/cache'
-import { useSyncEffect } from '@/lib/hooks'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { takeNewAutomation } from '@/lib/starters'
 import { attempt, useApp } from '@/lib/store'
 import { Button, IconButton, Input, PageHeader, PageTitle, Switch } from '@/components/ui'
@@ -20,7 +20,6 @@ import { lastRun, type LastRunTone } from './automation/words'
 const isActive = (w: Workflow) => w.cronEnabled && (!!w.cron || !!w.automation?.watch)
 
 type StatusFilter = 'all' | 'active' | 'paused'
-const FILTERS_FROM = 6
 
 export function WorkflowsPage() {
   const [flows, setFlows] = useCachedState<Workflow[]>('workflows:flows', [])
@@ -32,8 +31,16 @@ export function WorkflowsPage() {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [live, setLive] = useState<Record<string, WorkflowRun['status']>>({})
+  const searchRef = useRef<HTMLInputElement>(null)
   const now = useNow(30_000)
   const [agents, setAgents] = useCachedState<Map<string, Agent>>('workflows:agents', () => new Map())
+  useWindowKey((e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+    e.preventDefault()
+    searchRef.current?.focus()
+    searchRef.current?.select()
+  })
 
   const refreshOverview = () => void api.workflows.overview().then(setOverview, () => undefined)
   useSyncEffect(() => {
@@ -60,15 +67,22 @@ export function WorkflowsPage() {
   }, [flows])
 
   const q = query.trim().toLowerCase()
+  const activeCount = flows.filter(isActive).length
+  const pausedCount = flows.length - activeCount
+  const showFilters = flows.length >= 3 || (activeCount > 0 && pausedCount > 0)
   const shown = useMemo(
     () =>
       ordered.filter((f) => {
         if (statusFilter === 'active' && !isActive(f)) return false
         if (statusFilter === 'paused' && isActive(f)) return false
-        if (q && !f.name.toLowerCase().includes(q)) return false
+        if (q) {
+          const agentName = agents.get(f.automation?.agentId ?? '')?.name ?? ''
+          const hay = `${f.name} ${f.automation?.prompt ?? ''} ${scheduleSentence(f.cron, f.automation?.watch ?? null)} ${agentName}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
         return true
       }),
-    [ordered, statusFilter, q]
+    [ordered, statusFilter, q, agents]
   )
   const info = new Map(overview?.flows.map((f) => [f.id, f]) ?? [])
   const lastStatus = (id: string) => live[id] ?? info.get(id)?.runs[0]?.status
@@ -150,24 +164,38 @@ export function WorkflowsPage() {
             </EmptyCard>
           ) : (
             <>
-              {flows.length >= FILTERS_FROM && <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {showFilters && <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="relative w-64 max-w-full">
-                  <Search size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
+                  <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
                   <Input
-                    type="search"
+                    ref={searchRef}
+                    type="text"
+                    role="searchbox"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && query) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setQuery('')
+                      }
+                    }}
                     placeholder={`Search ${flows.length} automations…`}
                     aria-label="Search automations"
-                    className="h-8 pl-7"
+                    className={clsx('h-8 pl-7', query && 'pr-8')}
                   />
+                  {query && (
+                    <IconButton aria-label="Clear search" title="Clear search" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => setQuery('')}>
+                      <X size={13} aria-hidden="true" />
+                    </IconButton>
+                  )}
                 </div>
                 <div role="group" aria-label="Status filter" className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel p-0.5 text-caption">
                   {(
                     [
                       ['all', 'All', flows.length],
-                      ['active', 'Active', flows.filter(isActive).length],
-                      ['paused', 'Paused', flows.filter((f) => !isActive(f)).length]
+                      ['active', 'Active', activeCount],
+                      ['paused', 'Paused', pausedCount]
                     ] as const
                   ).map(([val, label, count]) => (
                     <button
@@ -217,7 +245,12 @@ export function WorkflowsPage() {
                   </ul>
                 </div>
               ) : (
-                <p className="py-10 text-center text-ui text-dim">No automations match this filter.</p>
+                <div className="flex flex-col items-center gap-3 py-10 text-center">
+                  <p className="text-ui text-dim">No automations match this filter.</p>
+                  <Button size="sm" onClick={() => { setQuery(''); setStatusFilter('all') }}>
+                    Clear filters
+                  </Button>
+                </div>
               )}
             </>
           )}
@@ -298,8 +331,8 @@ function AutomationRow({
   }
 
   return (
-    <li className={clsx('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 transition-colors', COLS, selected ? 'bg-elev-2' : 'hover:bg-elev/60')}>
-      <button type="button" data-focus-key={`automation-${flow.id}`} onClick={onOpen} aria-haspopup="dialog" className={clsx('min-w-0 rounded text-left', FOCUS)}>
+    <li className={clsx('relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 transition-colors', COLS, selected ? 'bg-elev-2' : 'hover:bg-elev/60')}>
+      <button type="button" data-focus-key={`automation-${flow.id}`} onClick={onOpen} aria-haspopup="dialog" className={clsx('min-w-0 rounded text-left after:absolute after:inset-0', FOCUS)}>
         <span className="block truncate text-ui font-semibold text-fg" title={flow.name}>
           {flow.name}
         </span>
@@ -327,7 +360,7 @@ function AutomationRow({
         <span className="block truncate">{next}</span>
         {nextAt && <span className="block truncate text-caption">{relativeIn(nextAt, now)}</span>}
       </div>
-      <div className="flex shrink-0 items-center justify-end gap-2">
+      <div className="relative z-[1] flex shrink-0 items-center justify-end gap-2">
         <IconButton aria-label={`Run ${flow.name} now`} title="Run now" disabled={running} onClick={() => void runNow()}>
           <Play size={13} />
         </IconButton>

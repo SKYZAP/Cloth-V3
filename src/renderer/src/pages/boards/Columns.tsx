@@ -49,7 +49,16 @@ function Head({ id, count }: { id: ColumnId; count: number }) {
 
 const TITLE = 'text-left font-semibold outline-none [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-[10px] focus-visible:after:ring-2 focus-visible:after:ring-crimson-line'
 
-export function BoardColumns({ columns, agent }: { columns: ColumnView[]; agent: string }) {
+export function BoardColumns({ columns, agent, searchQuery, onClearSearch }: { columns: ColumnView[]; agent: string; searchQuery?: string; onClearSearch?(): void }) {
+  const q = searchQuery?.trim() ?? ''
+  if (q && columns.every((c) => !c.cards.length)) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+        <p className="text-ui text-dim">No tickets match “{q}”.</p>
+        {onClearSearch && <Button size="sm" onClick={onClearSearch}>Clear search</Button>}
+      </div>
+    )
+  }
   return (
     <div className="grid min-h-0 flex-1 auto-cols-[minmax(210px,1fr)] grid-flow-col gap-3 overflow-x-auto px-5 py-4 mobile:auto-cols-[minmax(min(84%,300px),1fr)] mobile:snap-x mobile:snap-mandatory mobile:scroll-px-3 mobile:px-3">
       {columns.map((c) => (
@@ -80,9 +89,17 @@ export function BoardColumns({ columns, agent }: { columns: ColumnView[]; agent:
   )
 }
 
-export function BoardList({ columns }: { columns: ColumnView[] }) {
+export function BoardList({ columns, searchQuery, onClearSearch }: { columns: ColumnView[]; searchQuery?: string; onClearSearch?(): void }) {
   const shown = columns.filter((c) => c.cards.length)
-  if (!shown.length) return <p className="flex flex-1 items-center justify-center p-8 text-ui text-dim">No tickets here.</p>
+  const q = searchQuery?.trim() ?? ''
+  if (!shown.length) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+        <p className="text-ui text-dim">{q ? `No tickets match “${q}”.` : 'No tickets here.'}</p>
+        {q && onClearSearch && <Button size="sm" onClick={onClearSearch}>Clear search</Button>}
+      </div>
+    )
+  }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 mobile:px-3">
       <div className="mx-auto grid max-w-5xl gap-6">

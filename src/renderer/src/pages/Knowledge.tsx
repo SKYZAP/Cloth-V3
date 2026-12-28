@@ -4,6 +4,8 @@ import type { CollectionFreshness, IngestProgress, RagDocument } from '@shared/t
 import { warned } from '@shared/failures'
 import { plural } from '@shared/text'
 import { api, useAsync, useEvent } from '@/lib/api'
+import { useBackHandler } from '@/lib/back'
+import { useWindowKey } from '@/lib/hooks'
 import { hasCache, setCache, useCachedState } from '@/lib/cache'
 import { isMobile } from '@/lib/platform'
 import { attempt, useApp } from '@/lib/store'
@@ -95,6 +97,17 @@ export function KnowledgePage() {
     setOpenId(null)
     refocus(id)
   }
+  useBackHandler(!!active && !open, back)
+  useWindowKey(
+    (e) => {
+      if (!active || open || e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      back()
+    },
+    [active, open],
+    true
+  )
   const loadExamples = async () => {
     setLoadingExamples(true)
     const col = await attempt(() => api.rag.loadExamples())
@@ -139,10 +152,10 @@ export function KnowledgePage() {
 
   return (
     <div className="relative flex h-full flex-col bg-bg">
-      {!active && (
-        <KnowledgeHeader
-          page="knowledge"
-          actions={
+      <KnowledgeHeader
+        page="knowledge"
+        actions={
+          !active ? (
             <>
               {!hasExamples && (
                 <Button size="sm" icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
@@ -158,9 +171,9 @@ export function KnowledgePage() {
                 </Button>
               )}
             </>
-          }
-        />
-      )}
+          ) : undefined
+        }
+      />
       <PageBody className="flex flex-col gap-4">
           {active ? (
             <CollectionPage

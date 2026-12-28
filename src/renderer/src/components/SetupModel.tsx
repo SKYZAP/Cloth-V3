@@ -18,7 +18,7 @@ import { HERE, gb } from '@/pages/models/words'
 import { ProgressBar, active, progressKey } from '@/pages/run/shared'
 import { NetworkNotice } from './NetworkTrust'
 import { SetupPage } from './SetupPage'
-import { Button, Field, Input, Modal, Select, Spinner } from './ui'
+import { Button, Field, Input, Modal, SecretInput, Select, Spinner } from './ui'
 
 const FEATURED = ['anthropic', 'openai', 'openrouter', 'ollama', 'lmstudio']
 
@@ -351,7 +351,9 @@ export function AccountModelStep({ onBack, onClose, onStart }: StepProps) {
       setBusy(false)
     }
   }
-  const shown = (presets ?? []).filter((p) => more || FEATURED.includes(p.id))
+  const allPresets = presets ?? []
+  const shown = allPresets.filter((p) => more || FEATURED.includes(p.id))
+  const extraCount = Math.max(0, allPresets.length - shown.length)
 
   return (
     <SetupPage
@@ -430,9 +432,9 @@ export function AccountModelStep({ onBack, onClose, onStart }: StepProps) {
                 <span className="truncate text-caption text-dim">{p.hint}</span>
               </button>
             ))}
-            {!more && (
+            {!more && extraCount > 0 && (
               <button type="button" onClick={() => setMore(true)} className="flex items-center justify-center gap-1 rounded-lg border border-dashed border-line p-3 text-ui text-dim outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line">
-                More <CaretDown size={12} aria-hidden="true" />
+                {extraCount} more {extraCount === 1 ? 'provider' : 'providers'} <CaretDown size={12} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -444,7 +446,7 @@ export function AccountModelStep({ onBack, onClose, onStart }: StepProps) {
           {preset && (
             <div className="grid gap-1.5">
               <Field label={`API key${preset.needsKey ? '' : ' (optional)'}`}>
-                <Input className="font-mono" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (!preset.needsKey || key.trim()) && void connect()} />
+                <SecretInput className="font-mono" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (!preset.needsKey || key.trim()) && void connect()} />
               </Field>
               <span className="text-caption text-dim">Saved encrypted on {HERE} and never shown again.</span>
               <Button className="mt-1 justify-self-start" loading={busy} disabled={preset.needsKey && !key.trim()} onClick={() => void connect()}>

@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowSquareOut, ChatCircleDots, Check, CheckCircle, DotsThree, FolderOpen, PencilSimple, Robot, Trash } from '@phosphor-icons/react'
+import { ArrowSquareOut, ArrowUpRight, ChatCircleDots, Check, CheckCircle, DotsThree, FolderOpen, PencilSimple, Robot, Trash } from '@phosphor-icons/react'
 import { goalOf, ticketStep, TRACKER_NAMES, type BoardAgents, type BoardOverview, type BoardProjectSettings, type BoardTicket, type TicketDocs, type TrackerKind } from '@shared/boards'
 import { openFix, type Agent, type StageGate } from '@shared/types'
 import { api, useAsync } from '@/lib/api'
 import { useBackHandler } from '@/lib/back'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { leaveDraft } from '@/lib/drafts'
 import { remember } from '@/lib/prefs'
 import { AXIS_NAME, fixMessage, isNothing, splitSummary } from '@/lib/stageGate'
@@ -12,7 +13,7 @@ import { attempt, useApp } from '@/lib/store'
 import { ContextMenu, type MenuEntry } from '@/components/ContextMenu'
 import { Inspector } from '@/components/Inspector'
 import { MergeLedger } from '@/components/MergeLedger'
-import { Badge, Button, IconButton, Spinner, Textarea } from '@/components/ui'
+import { Badge, Button, IconButton, Spinner, Textarea, confirmAction } from '@/components/ui'
 import { AgentPicks } from './AgentPicks'
 import { Face } from './Columns'
 import { LinkedPrBox, TicketDetailsBox } from './Details'
@@ -36,7 +37,7 @@ export function TicketDrawer({ ticket, onClose, ...rest }: Omit<Props, 'ticket'>
   useBackHandler(!!ticket, onClose)
   return (
     <Inspector open={!!ticket} label={ticket?.title ?? 'Ticket'} onClose={onClose} width={580}>
-      {ticket && <Body key={`${ticket.id}:${ticket.pipeline?.stage}:${ticket.pipeline?.ship?.waiting}`} ticket={ticket} onClose={onClose} {...rest} />}
+      {ticket && <Body key={ticket.id} ticket={ticket} onClose={onClose} {...rest} />}
     </Inspector>
   )
 }
@@ -58,6 +59,13 @@ function Body({ ticket: t, kind, settings, chatProjectId, agents, onClose, onFol
   const [noting, setNoting] = useState(false)
   const [picks, setPicks] = useState<BoardAgents>(settings.agents)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const stageKey = `${p?.stage ?? ''}:${waiting ?? ''}:${p?.status ?? ''}`
+  const prevStageKey = useRef(stageKey)
+  useSyncEffect(() => {
+    if (prevStageKey.current === stageKey) return
+    prevStageKey.current = stageKey
+    setTab(firstTab(t))
+  }, [stageKey])
   const docs = useAsync<TicketDocs>(() => api.boards.docs(t.id), [t.id, p?.updatedAt]).data
   const gates = (p?.ship?.gates ?? []).filter((g) => g.stage === 'build' || g.stage === 'review')
   const tabs: { id: Tab; label: string }[] = [
@@ -166,7 +174,19 @@ function Footer({ ticket: t, waiting, settings, noting, setNoting, picks, onFold
   else if (waiting === 'spec')
     body = <>{back('Ask for changes')}<Button variant="primary" className={wide} onClick={resume}>Approve and build</Button></>
   else if (waiting === 'problems')
-    body = <><Button className={wide} onClick={resume}>Finish anyway</Button><Button variant="primary" className={wide} onClick={() => setNoting(true)}>Send back</Button></>
+    body = (
+      <>
+        <Button
+          className={wide}
+          onClick={async () => {
+            if (await confirmAction('Some review items are still open. Finish this ticket anyway?', { title: 'Finish anyway?', confirmLabel: 'Finish anyway', danger: true })) resume()
+          }}
+        >
+          Finish anyway
+        </Button>
+        <Button variant="primary" className={wide} onClick={() => setNoting(true)}>Send back</Button>
+      </>
+    )
   else if (p.stage === 'pr' && p.pr) {
     const failed = p.pr.checks === 'fail'
     const url = p.pr.url
@@ -206,12 +226,12 @@ function menuEntries({ t, kind, settings, chatProjectId, busy, run, onClose }: {
   const item = (label: string, icon: ReactNode, go: () => void): MenuEntry => ({ kind: 'item', label, icon, run: go })
   const ends: MenuEntry[] = [
     ...(ready ? [dir ? ({ kind: 'confirm', label: 'Mark done without approving…', icon: <CheckCircle size={14} />, question: 'The changes in its copy of the code are deleted.', confirmLabel: 'Mark done', run: () => void close(() => api.boards.finish(t.id), `${t.key} is done`) } as MenuEntry) : item('Mark done', <CheckCircle size={14} />, () => void close(() => api.boards.finish(t.id), `${t.key} is done`))] : []),
-    ...(p && !busy && !ready ? [item('Take the agent off', <Robot size={14} />, () => void run(() => api.boards.stopAgents(t.id), 'The agent is off this ticket'))] : []),
-    ...(local && !busy ? [item('Close ticket', <Check size={14} />, () => void close(() => api.boards.closeTicket(t.id), `Closed ${t.key}`))] : []),
+    ...(p && !busy && !ready ? [{ kind: 'confirm', label: 'Take the agent off…', icon: <Robot size={14} />, question: 'The agent stops working on this ticket and its progress pauses.', confirmLabel: 'Take agent off', run: () => void run(() => api.boards.stopAgents(t.id), 'The agent is off this ticket') } as MenuEntry] : []),
+    ...(local && !busy ? [{ kind: 'confirm', label: 'Close ticket…', icon: <Check size={14} />, question: `${t.key} moves to Done.`, confirmLabel: 'Close ticket', run: () => void close(() => api.boards.closeTicket(t.id), `Closed ${t.key}`) } as MenuEntry] : []),
     ...(local && !busy ? [{ kind: 'confirm', label: 'Delete ticket…', icon: <Trash size={14} />, question: `${t.key}, its spec${dir ? ' and the changes in its copy' : ''} are deleted.`, confirmLabel: 'Delete', run: () => void close(() => api.boards.deleteTicket(t.id), `Deleted ${t.key}`) } as MenuEntry] : [])
   ]
   return [
-    item('Open in a chat', <ChatCircleDots size={14} />, () => void chat()),
+    item('Open in a chat', <ArrowUpRight size={14} />, () => void chat()),
     ...(t.url ? [item(`Open in ${tracker}`, <ArrowSquareOut size={14} />, () => void api.app.openExternal(t.url))] : []),
     ...(dir ? [item('Open its copy of the code', <FolderOpen size={14} />, () => void attempt(() => api.app.openPath(dir)))] : []),
     ...(p?.pr && !p.pr.merging && !busy && settings.git === 'pr' ? [item('Answer the PR comments', <ChatCircleDots size={14} />, () => void run(() => api.boards.answerFeedback(t.id), 'Reading the comments'))] : []),
@@ -253,6 +273,16 @@ function TicketTab({ ticket: t, agents, picks, onPicks, busy, run }: { ticket: B
 function Goal({ ticket: t, editable, run }: { ticket: BoardTicket; editable: boolean; run: Run }) {
   const goal = t.pipeline?.goal || goalOf(t.description)
   const [draft, setDraft] = useState<string | null>(null)
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || draft === null || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setDraft(null)
+    },
+    [draft],
+    true
+  )
   const save = async () => {
     if (draft !== null && (await run(() => api.boards.setGoal(t.id, draft)))) setDraft(null)
   }

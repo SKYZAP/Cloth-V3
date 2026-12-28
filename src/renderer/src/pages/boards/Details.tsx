@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { ArrowCounterClockwise, ArrowSquareOut, GitPullRequest, PencilSimple } from '@phosphor-icons/react'
 import type { BoardTicket, Detail, TicketDetails, TicketDetailsEdit } from '@shared/boards'
 import { api } from '@/lib/api'
+import { useWindowKey } from '@/lib/hooks'
 import { attempt } from '@/lib/store'
 import { Button, IconButton, Spinner, Textarea, confirmAction } from '@/components/ui'
 
@@ -28,6 +29,16 @@ export function TicketDetailsBox({ ticket: t, editable }: { ticket: BoardTicket;
   const [d, setD] = useState<TicketDetails | null>(null)
   const [editing, setEditing] = useState<ListKey | null>(null)
   const [draft, setDraft] = useState('')
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || editing === null || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setEditing(null)
+    },
+    [editing],
+    true
+  )
   const stamp = `${t.pipeline?.requirements.length ?? 0}:${t.pipeline?.goal ?? ''}:${t.description.length}`
   useEffect(() => {
     let live = true
@@ -58,7 +69,7 @@ export function TicketDetailsBox({ ticket: t, editable }: { ticket: BoardTicket;
               <span className="text-caption font-medium text-muted">{r.label}</span>
               <Source d={detail} />
               {editable && editing !== r.key && (
-                <span className="ml-auto flex items-center gap-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                <span className="ml-auto flex items-center gap-0.5 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:opacity-100 [@media(hover:none)]:opacity-100">
                   {detail.source === 'you' && (
                     <IconButton aria-label={`Reset ${r.label.toLowerCase()}`} title="Go back to the ticket's or the inferred one" onClick={async () => {
                         if (!(await confirmAction(`Your edits to ${r.label.toLowerCase()} are discarded, and the list goes back to the ticket's or the inferred one.`, { title: `Reset ${r.label.toLowerCase()}?`, confirmLabel: 'Reset', danger: true }))) return
@@ -124,7 +135,7 @@ export function LinkedPrBox({ ticket: t }: { ticket: BoardTicket }) {
       <div className="flex min-w-0 items-center gap-2">
         <GitPullRequest size={15} className="shrink-0 text-ok" />
         <span className="min-w-0 flex-1 truncate text-ui text-fg" title={pr.title}>#{pr.number} {pr.title}</span>
-        <Button size="sm" variant="outline" onClick={() => void api.app.openExternal(pr.url)}>Open</Button>
+        <Button size="sm" variant="outline" icon={<ArrowSquareOut size={13} />} onClick={() => void api.app.openExternal(pr.url)}>Open</Button>
       </div>
       <div className="flex flex-wrap gap-1.5 text-caption text-dim">
         <span className="font-mono">{pr.branch}</span>

@@ -61,7 +61,7 @@ export function MoreSheet({ page, onGo, pages }: { page: Page; onGo(p: Page): vo
   return (
     <div className="space-y-5 pb-4">
       {pages && (
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5">
           {MORE_PAGES.map(({ page: p, label, icon: I, matches }) => {
             const on = matches.includes(page)
             return (
@@ -106,9 +106,10 @@ export function MoreSheet({ page, onGo, pages }: { page: Page; onGo(p: Page): vo
                   <button type="button" aria-pressed={active} onClick={() => void switchPairing(p.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-body">
                     <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', active ? 'bg-crimson-hi' : 'bg-dim/40')} />
                     <span className={clsx('truncate', active ? 'font-medium text-fg' : 'text-muted')}>{p.n}</span>
+                    {active && <span className="shrink-0 text-micro font-medium text-crimson-text">Active</span>}
                   </button>
                   {!active && (
-                    <PhoneIconButton aria-label={`Remove ${p.n}`} onClick={() => void forget(p.id, p.n)}>
+                    <PhoneIconButton aria-label={`Remove ${p.n}`} className="text-danger-hi hover:bg-danger-soft active:bg-danger-soft" onClick={() => void forget(p.id, p.n)}>
                       <Trash size={16} />
                     </PhoneIconButton>
                   )}
@@ -148,11 +149,11 @@ export function MoreSheet({ page, onGo, pages }: { page: Page; onGo(p: Page): vo
           </div>
         )}
 
-        <div className="mt-3 flex gap-2">
-          <PhoneButton onClick={reconnectNow} disabled={state === 'online'} className="flex-1 px-2">
+        <div className="mt-3 flex flex-col gap-2">
+          <PhoneButton onClick={reconnectNow} disabled={state === 'online'} className="w-full px-2">
             <ArrowClockwise size={16} /> Reconnect
           </PhoneButton>
-          <PhoneButton tone="danger" onClick={() => void forget(pairing?.id, name)} className="flex-1 px-2">
+          <PhoneButton tone="danger" onClick={() => void forget(pairing?.id, name)} className="w-full px-2">
             <SignOut size={16} /> Forget {word}
           </PhoneButton>
         </div>

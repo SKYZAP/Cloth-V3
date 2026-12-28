@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { motion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
 import type { Agent, AgentActivity } from '@shared/types'
 import { pickedServers } from '@shared/mcp-select'
 import { Tile } from './Tile'
@@ -44,6 +44,7 @@ const ROWS: { label: string; cell(a: Agent, act: AgentActivity | undefined, serv
 
 export function CompareTable({ agents, servers, activity, selected, onOpen }: { agents: Agent[]; servers: string[]; activity: Record<string, AgentActivity>; selected: string | null; onOpen(id: string): void }) {
   const [col, setCol] = useState<number | null>(null)
+  const reduced = useReducedMotion()
   return (
     <div className="col-span-full overflow-x-auto rounded-[12px] border border-line" onMouseLeave={() => setCol(null)}>
       <table className="w-full min-w-[560px] border-collapse text-ui">
@@ -85,9 +86,9 @@ export function CompareTable({ agents, servers, activity, selected, onOpen }: { 
                   >
                     <motion.span
                       className="inline-flex items-center justify-center"
-                      initial={{ opacity: 0, scale: 0.3 }}
+                      initial={reduced ? false : { opacity: 0, scale: 0.3 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.26, delay: 0.32 + c * 0.06 + ri * 0.018, ease: EASE_OUT }}
+                      transition={{ duration: reduced ? 0 : 0.16, delay: reduced ? 0 : Math.min(0.18, c * 0.02 + ri * 0.008), ease: EASE_OUT }}
                     >
                       {v === true ? (
                         <span className="h-2.5 w-2.5 rounded-full bg-muted" role="img" aria-label="Yes" />
@@ -113,6 +114,7 @@ const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 export function WeekStrip({ days, max }: { days: number[]; max: number }) {
   const total = days.reduce((a, b) => a + b, 0)
   const today = new Date()
+  const reduced = useReducedMotion()
   return (
     <span className="flex h-[18px] items-end gap-[3px]" role="img" aria-label={`${total} job${total === 1 ? '' : 's'} in the last 7 days`}>
       {days.map((n, i) => {
@@ -124,9 +126,9 @@ export function WeekStrip({ days, max }: { days: number[]; max: number }) {
             title={`${DAY.format(d)}: ${n} job${n === 1 ? '' : 's'}`}
             className={clsx('min-h-[2px] flex-1 origin-bottom rounded-[1.5px]', i === 6 ? (n ? 'bg-fg' : 'bg-line-strong') : n ? 'bg-muted/50' : 'bg-line-strong')}
             style={{ height: n ? `${Math.max(18 * (n / Math.max(max, 1)), 4)}px` : '2px' }}
-            initial={{ scaleY: 0 }}
+            initial={reduced ? false : { scaleY: 0 }}
             animate={{ scaleY: 1 }}
-            transition={{ duration: 0.38, delay: 0.2 + i * 0.035, ease: EASE_OUT }}
+            transition={{ duration: reduced ? 0 : 0.2, delay: reduced ? 0 : i * 0.02, ease: EASE_OUT }}
           />
         )
       })}

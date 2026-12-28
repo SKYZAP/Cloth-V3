@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { FileText, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowUpRight, FileText, Search, SlidersHorizontal } from 'lucide-react'
 import type { Collection, ModelRef, RagAskResult, RagHit, RagMode } from '@shared/types'
 import { plural } from '@shared/text'
 import { api } from '@/lib/api'
+import { openSettings } from '@/lib/settings-place'
 import { startChat } from '@/lib/startChat'
 import { useApp } from '@/lib/store'
 import { Button, IconButton, Input, Segmented, Spinner } from '@/components/ui'
@@ -69,6 +70,8 @@ export function SearchPanel({ collections, placeholder, suggest, names, start = 
   const [how, setHow] = useState<'search' | 'ask'>(start)
   const [mode, setMode] = useState<RagMode>('hybrid')
   const [k, setK] = useState(8)
+  const [kText, setKText] = useState('8')
+  const [kError, setKError] = useState<string | null>(null)
   const [model, setModel] = useState<ModelRef | null>(null)
   const [options, setOptions] = useState(false)
   const [result, setResult] = useState<RagAskResult | null>(null)
@@ -121,7 +124,7 @@ export function SearchPanel({ collections, placeholder, suggest, names, start = 
   return (
     <section aria-label={placeholder} className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3">
       <form
-        className="flex items-center gap-2 rounded-[12px] border border-line bg-elev px-3 py-2 transition-colors focus-within:border-crimson-line"
+        className="flex flex-wrap items-center gap-2 rounded-[12px] border border-line bg-elev px-3 py-2 transition-colors focus-within:border-crimson-line"
         onSubmit={(e) => {
           e.preventDefault()
           void run()
@@ -129,7 +132,7 @@ export function SearchPanel({ collections, placeholder, suggest, names, start = 
       >
         <Search size={15} className="shrink-0 text-dim" aria-hidden="true" />
         <input
-          className="h-8 min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-dim"
+          className="h-8 min-w-[160px] flex-1 bg-transparent text-body outline-none placeholder:text-dim"
           placeholder={asking ? askLabel : placeholder}
           aria-label={asking ? askLabel : placeholder}
           value={query}
@@ -144,7 +147,7 @@ export function SearchPanel({ collections, placeholder, suggest, names, start = 
             { value: 'ask', label: <><span className="mobile:hidden">Get an answer</span><span className="hidden mobile:inline">Answer</span></>, title: hasModel ? 'Answer with sources, as a chat would' : 'Set a default model to get answers' }
           ]}
         />
-        <IconButton type="button" title="Search options" aria-label="Search options" aria-expanded={options} onClick={() => setOptions(!options)}>
+        <IconButton type="button" active={options || mode !== 'hybrid' || k !== 8 || !!model} title="Search options" aria-label="Search options" aria-expanded={options} onClick={() => setOptions(!options)}>
           <SlidersHorizontal size={14} />
         </IconButton>
         <Button type="submit" size="sm" variant="primary" disabled={!query.trim()} loading={loading}>
@@ -163,18 +166,60 @@ export function SearchPanel({ collections, placeholder, suggest, names, start = 
               { value: 'agentic', label: 'Agentic', title: 'A model plans queries, reflects and reranks' }
             ]}
           />
-          <label className="flex items-center gap-1.5">
+          <label className="flex flex-wrap items-center gap-1.5">
             Results
-            <Input type="number" className="h-7 w-14" min={1} max={50} value={k} onChange={(e) => setK(Number(e.target.value))} aria-label="Number of results" />
+            <Input
+              type="text"
+              inputMode="numeric"
+              className="h-7 w-14 tabular-nums"
+              value={kText}
+              aria-invalid={!!kError}
+              aria-label="Number of results"
+              onChange={(e) => {
+                setKText(e.target.value)
+                const clean = e.target.value.replace(/[,\s]/g, '')
+                const n = Number(clean)
+                if (clean && Number.isInteger(n) && n >= 1 && n <= 50) {
+                  setK(n)
+                  setKError(null)
+                } else {
+                  setKError('1–50')
+                }
+              }}
+              onBlur={() => {
+                const clean = kText.replace(/[,\s]/g, '')
+                const n = Number(clean)
+                if (clean && Number.isInteger(n) && n >= 1 && n <= 50) {
+                  setK(n)
+                  setKText(String(n))
+                  setKError(null)
+                } else {
+                  setKError('1–50')
+                }
+              }}
+            />
+            <span className={kError ? 'text-danger-hi' : 'text-dim'}>{kError ?? '1–50'}</span>
           </label>
           {(how === 'ask' || mode === 'agentic') && (
-            <div className="w-60">
+            <div className="w-60 mobile:w-full">
               <ModelPicker value={model} onChange={setModel} allowNone noneLabel={settings?.defaultModel ? `Default (${settings.defaultModel.modelId})` : 'Default model (none set)'} />
             </div>
           )}
         </div>
       )}
-      {how === 'ask' && !hasModel && <p className="text-caption text-warn">Set a default model under Models to get answers; until then Ask shows passages only.</p>}
+      {how === 'ask' && !hasModel && (
+        <p className="flex flex-wrap items-center gap-1.5 text-caption text-warn">
+          <span>Set a default model in</span>
+          <button
+            type="button"
+            onClick={() => openSettings('defaultModel')}
+            className="inline-flex items-center gap-0.5 rounded font-medium underline underline-offset-2 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line"
+          >
+            Settings › Models <ArrowUpRight size={12} aria-hidden="true" />
+          </button>
+          <span>to get answers; until then Ask shows passages only.</span>
+        </p>
+      )}
       <div aria-live="polite" className="min-h-[18px] text-caption text-dim empty:-mt-3 empty:min-h-0">
         {loading && <Spinner size={12} className="mr-1.5 inline text-muted" />}
         {status}

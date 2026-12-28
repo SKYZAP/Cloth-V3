@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { ArrowSquareOut, CaretLeft, CaretRight, FolderSimple, Gauge, MagnifyingGlass, Monitor, NotePencil, Robot, X } from '@phosphor-icons/react'
 import { contextIsGuess, type Agent, type AgentSetup, type ChatSession, type ChatSetup, type McpClientStatus, type Project, type SkillMode } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { pickedServers, withServer } from '@shared/mcp-select'
 import { attempt, useApp } from '@/lib/store'
 import { Segmented } from './StatusLine'
@@ -428,6 +429,17 @@ function Drill({
   children: ReactNode
 }) {
   const box = onSearch && <SearchBox placeholder={placeholder ?? `Filter ${title.toLowerCase()}`} search={search ?? ''} onSearch={onSearch} />
+  useWindowKey(
+    (e) => {
+      if (!back || e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (onSearch && search) onSearch('')
+      else back()
+    },
+    [back, onSearch, search],
+    true
+  )
   if (!back)
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -873,11 +885,36 @@ function ContextView({ back, session, update }: { back(): void; session: ChatSes
 
 function InstructionsView({ back, session, update }: { back(): void; session: ChatSession; update: (p: Partial<ChatSession>) => Promise<void> }) {
   const [text, setText] = useState(session.systemPrompt)
+  const [savedAt, setSavedAt] = useState(false)
+  const textRef = useRef(text)
+  const savedRef = useRef(session.systemPrompt)
+  const updateRef = useRef(update)
+  textRef.current = text
+  savedRef.current = session.systemPrompt
+  updateRef.current = update
   useEffect(() => setText(session.systemPrompt), [session.systemPrompt])
   const [projects, setProjects] = useState<Project[]>([])
   useEffect(() => {
     void api.projects.list().then(setProjects, () => undefined)
   }, [])
+  useSyncEffect(() => {
+    if (text === session.systemPrompt) return
+    const t = setTimeout(() => {
+      void updateRef.current({ systemPrompt: text }).then(() => setSavedAt(true))
+    }, 500)
+    return () => clearTimeout(t)
+  }, [text, session.systemPrompt])
+  useSyncEffect(() => {
+    if (!savedAt) return
+    const t = setTimeout(() => setSavedAt(false), 2000)
+    return () => clearTimeout(t)
+  }, [savedAt])
+  useSyncEffect(
+    () => () => {
+      if (textRef.current !== savedRef.current) void updateRef.current({ systemPrompt: textRef.current })
+    },
+    []
+  )
   const project = projects.find((p) => p.id === session.projectId)
   const moveTo = (p: Project | null) => void update({ projectId: p?.id ?? null, ...(p?.folder && !session.workspace ? { workspace: p.folder } : {}) })
   return (
@@ -904,14 +941,21 @@ function InstructionsView({ back, session, update }: { back(): void; session: Ch
           {project && <div className="text-caption text-dim">The project's instructions{project.folder ? " and its folder's AGENTS.md" : ''} come first.</div>}
         </div>
         <div className="grid gap-1.5">
-          <label htmlFor="chat-instructions" className="text-caption text-dim">
-            This chat
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="chat-instructions" className="text-caption text-dim">
+              This chat
+            </label>
+            <span role="status" className="min-w-[48px] text-right text-caption text-ok">
+              {savedAt ? 'Saved' : ''}
+            </span>
+          </div>
           <textarea
             id="chat-instructions"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onBlur={() => text !== session.systemPrompt && void update({ systemPrompt: text })}
+            onBlur={() => {
+              if (text !== session.systemPrompt) void update({ systemPrompt: text }).then(() => setSavedAt(true))
+            }}
             placeholder="e.g. Prefer idiomatic TypeScript; cite the knowledge base."
             className="min-h-[160px] w-full resize-y rounded-[10px] border border-line bg-bg px-3 py-2.5 text-ui leading-relaxed text-fg outline-none placeholder:text-dim focus:border-crimson-line focus-visible:outline-none"
           />

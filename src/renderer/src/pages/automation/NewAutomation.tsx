@@ -1,9 +1,12 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { Bell, Check, Clock, FolderOpen, ListChecks, Pencil, Play, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Bell, Check, Clock, FolderOpen, ListChecks, Pencil, Play, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import type { Automation, AutomationCommands, AutomationDraft, AutomationInput, AutomationWatch, Workflow, WorkflowRun } from '@shared/types'
 import { promptFromSteps } from '@shared/automation-steps'
 import { api, useAsync, useEvent } from '@/lib/api'
+import { useBackHandler } from '@/lib/back'
+import { useWindowKey } from '@/lib/hooks'
+import { openSettings } from '@/lib/settings-place'
 import { attempt, useApp } from '@/lib/store'
 import { Button, IconButton, Input, PageHeader, PageTitle, Select, Spinner, Textarea, confirmAction } from '@/components/ui'
 import { PageBody } from '@/components/Page'
@@ -49,12 +52,25 @@ function planFrom(asked: string, d: AutomationDraft | null): Plan {
 
 export function NewAutomation({ initial, onSaved, onRemoved, onClose }: { initial: string; onSaved(w: Workflow): void; onRemoved(id: string): void; onClose(): void }) {
   const [plan, setPlan] = useState<Plan | null>(null)
+  const cancelRef = useRef<() => void>(onClose)
+  if (!plan) cancelRef.current = onClose
+  useBackHandler(true, () => cancelRef.current())
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      cancelRef.current()
+    },
+    [],
+    true
+  )
   return (
     <div className="flex h-full flex-col bg-bg">
       <PageHeader
         title={
           <nav aria-label="Where you are" className="flex min-w-0 items-center gap-2.5">
-            <button type="button" onClick={onClose} className={clsx('rounded text-ui font-medium text-muted hover:text-fg', FOCUS)}>
+            <button type="button" onClick={() => cancelRef.current()} className={clsx('rounded text-ui font-medium text-muted hover:text-fg', FOCUS)}>
               Automations
             </button>
             <span aria-hidden="true" className="text-ui text-dim">
@@ -66,7 +82,7 @@ export function NewAutomation({ initial, onSaved, onRemoved, onClose }: { initia
       />
       <PageBody>
         {plan ? (
-          <Review plan={plan} onChange={(patch) => setPlan((p) => (p ? { ...p, ...patch } : p))} onSaved={onSaved} onRemoved={onRemoved} onClose={onClose} />
+          <Review plan={plan} cancelRef={cancelRef} onChange={(patch) => setPlan((p) => (p ? { ...p, ...patch } : p))} onSaved={onSaved} onRemoved={onRemoved} onClose={onClose} />
         ) : (
           <Compose initial={initial} onCancel={onClose} onDraft={(asked, d) => setPlan(planFrom(asked, d))} onScratch={(asked) => setPlan(planFrom(asked, null))} />
         )}
@@ -75,7 +91,7 @@ export function NewAutomation({ initial, onSaved, onRemoved, onClose }: { initia
   )
 }
 
-function Review({ plan, onChange, onSaved, onRemoved, onClose }: { plan: Plan; onChange(p: Partial<Plan>): void; onSaved(w: Workflow): void; onRemoved(id: string): void; onClose(): void }) {
+function Review({ plan, cancelRef, onChange, onSaved, onRemoved, onClose }: { plan: Plan; cancelRef: MutableRefObject<() => void>; onChange(p: Partial<Plan>): void; onSaved(w: Workflow): void; onRemoved(id: string): void; onClose(): void }) {
   const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<'try' | 'save' | null>(null)
   const [run, setRun] = useState<WorkflowRun | null>(null)
@@ -145,6 +161,7 @@ function Review({ plan, onChange, onSaved, onRemoved, onClose }: { plan: Plan; o
     }
     onClose()
   }
+  cancelRef.current = () => void cancel()
   const pickFolder = async () => {
     const [dir] = await api.app.pickPaths({ directory: true, title: 'Folder the automation works in' })
     if (dir) onChange({ workspace: dir })
@@ -234,7 +251,17 @@ function Review({ plan, onChange, onSaved, onRemoved, onClose }: { plan: Plan; o
           <PlanRow
             {...row('model')}
             value={modelName ? `Uses ${modelName}${localModel ? ` on ${HERE}` : provider ? ` from ${provider.name}` : ''}${agent ? ` as ${agent.name}` : ''}` : 'No model yet'}
-            sub={!provider ? 'Pick a default model in Models' : !localModel ? `What it reads is sent to ${provider.name}` : reaches ? 'The model sends nothing out. Its tools may reach the internet' : 'Nothing is sent out'}
+            sub={
+              !provider ? (
+                <button
+                  type="button"
+                  onClick={() => openSettings('defaultModel')}
+                  className={clsx('inline-flex items-center gap-0.5 rounded text-crimson-text hover:underline', FOCUS)}
+                >
+                  Pick a default model in Settings › Models <ArrowUpRight size={12} aria-hidden="true" />
+                </button>
+              ) : !localModel ? `What it reads is sent to ${provider.name}` : reaches ? 'The model sends nothing out. Its tools may reach the internet' : 'Nothing is sent out'
+            }
           >
             <label className="grid gap-1.5 text-ui text-muted">
               Run as
@@ -302,7 +329,7 @@ function TryResult({ run, stale }: { run: WorkflowRun; stale: boolean }) {
   )
 }
 
-function RowText({ label, value, sub, dim, problem }: { label?: string; value: string; sub?: string; dim?: boolean; problem?: string | null }) {
+function RowText({ label, value, sub, dim, problem }: { label?: string; value: string; sub?: ReactNode; dim?: boolean; problem?: string | null }) {
   return (
     <div className="min-w-0 flex-1">
       {label && <div className="text-caption text-muted">{label}</div>}
@@ -313,7 +340,7 @@ function RowText({ label, value, sub, dim, problem }: { label?: string; value: s
   )
 }
 
-function PlanRow({ id, icon: Icon, label, value, sub, dim, problem, open, onToggle, children }: { id: string; icon?: typeof Clock; label?: string; value: string; sub?: string; dim?: boolean; problem?: string | null; open: boolean; onToggle(): void; children: ReactNode }) {
+function PlanRow({ id, icon: Icon, label, value, sub, dim, problem, open, onToggle, children }: { id: string; icon?: typeof Clock; label?: string; value: string; sub?: ReactNode; dim?: boolean; problem?: string | null; open: boolean; onToggle(): void; children: ReactNode }) {
   return (
     <div className="border-line not-first:border-t">
       <div className="flex items-center gap-3 px-4 py-2.5">

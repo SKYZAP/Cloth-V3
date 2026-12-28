@@ -5,6 +5,7 @@ import { warned } from '@shared/failures'
 import { CHAT_MIN_CONTEXT } from '@shared/lemonade'
 import type { SystemUsage } from '@shared/types'
 import { api } from '@/lib/api'
+import { useWindowKey } from '@/lib/hooks'
 import { attempt, sameRef, useApp } from '@/lib/store'
 import { Button, Input, Select } from '@/components/ui'
 import { ContextSlider } from '@/components/ContextSlider'
@@ -44,6 +45,16 @@ export function LoadPanel({ row, draft, usage }: { row: LocalRow; draft: LoadDra
   const [fine, setFine] = useState(false)
   const [all, setAll] = useState(false)
   const [playing, setPlaying] = useState(false)
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || !all || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setAll(false)
+    },
+    [all],
+    true
+  )
   const ref = refOf(row)
   const key = starKeyOf(ref)
   const on = isLive(row)
@@ -64,11 +75,18 @@ export function LoadPanel({ row, draft, usage }: { row: LocalRow; draft: LoadDra
 
   if (all)
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-        <Button size="sm" variant="ghost" className="self-start" icon={<CaretLeft size={13} />} onClick={() => setAll(false)}>
-          Back
-        </Button>
-        <LocalModelInspector target={row.kind === 'lemonade' ? { kind: 'lemonade', model: row.model } : { kind: 'prism', runner: row.runner, status: row.status, download: row.dl }} usage={usage} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2.5 text-ui">
+          <Button size="sm" variant="ghost" className="-ml-1.5" icon={<CaretLeft size={13} />} onClick={() => setAll(false)}>
+            Back
+          </Button>
+          <span className="truncate font-medium text-muted" translate="no">{row.name}</span>
+          <span aria-hidden="true" className="text-dim">/</span>
+          <span className="shrink-0 font-semibold text-fg">All options</span>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <LocalModelInspector target={row.kind === 'lemonade' ? { kind: 'lemonade', model: row.model } : { kind: 'prism', runner: row.runner, status: row.status, download: row.dl }} usage={usage} />
+        </div>
       </div>
     )
 
@@ -128,7 +146,7 @@ export function LoadPanel({ row, draft, usage }: { row: LocalRow; draft: LoadDra
 
           <div className="border-t border-line">
             <button type="button" aria-expanded={fine} onClick={() => setFine(!fine)} className="flex min-h-11 w-full items-center rounded text-left text-ui font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-crimson-line">
-              <span className="flex-1">Fine-tuning</span>
+              <span className="flex-1">Runtime &amp; sampling</span>
               <CaretDown size={13} aria-hidden="true" className={clsx('text-dim transition-transform motion-reduce:transition-none', fine && 'rotate-180')} />
             </button>
             {fine && (
@@ -196,17 +214,20 @@ export function LoadPanel({ row, draft, usage }: { row: LocalRow; draft: LoadDra
               <span />
             )}
             {!(row.kind === 'runner' && row.runner.builtin) && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Trash size={13} />}
-                disabled={on}
-                title={on ? 'Unload it first' : undefined}
-                loading={busy === 'delete'}
-                onClick={() => void act('delete', async () => (await deleteLocal(row)) && useModelsUi.getState().select(null))}
-              >
-                Delete
-              </Button>
+              <span className="flex items-center gap-2">
+                {on && <span className="text-caption text-dim">Unload it first</span>}
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon={<Trash size={13} />}
+                  disabled={on}
+                  title={on ? 'Unload it first' : undefined}
+                  loading={busy === 'delete'}
+                  onClick={() => void act('delete', async () => (await deleteLocal(row)) && useModelsUi.getState().select(null))}
+                >
+                  Delete
+                </Button>
+              </span>
             )}
           </div>
         )}

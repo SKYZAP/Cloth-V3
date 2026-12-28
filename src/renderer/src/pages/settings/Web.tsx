@@ -129,7 +129,7 @@ export function SwatchPortRow() {
   const problem = useSwatchServer()?.error
   return (
     <Row id="swatchPort" hint={problem && bad(problem.replace(PORT_ELSEWHERE, ' Pick another.'))}>
-      <NumberInput value={s.swatchPort} min={1024} max={65535} onCommit={(swatchPort) => update({ swatchPort })} />
+      <NumberInput value={s.swatchPort} min={1024} max={65535} showRange onCommit={(swatchPort) => update({ swatchPort })} />
     </Row>
   )
 }

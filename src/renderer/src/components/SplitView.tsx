@@ -10,11 +10,14 @@ import { EASE_DRAWER } from './BottomSheet'
 const SplitCtx = createContext<{ open: boolean; onBack(): void } | null>(null)
 const BackCtx = createContext<(() => void) | null>(null)
 
+export const SplitActiveContext = createContext(true)
+
 export const useDetailOpen = create<{ count: number }>(() => ({ count: 0 }))
 
 export function SplitRoot({ open, onBack, children }: { open: boolean; onBack(): void; children: ReactNode }) {
   const side = useSideBySide()
-  const stacked = !side && open
+  const active = useContext(SplitActiveContext)
+  const stacked = !side && open && active
   useBackHandler(stacked, onBack)
   useEffect(() => {
     if (!stacked) return
@@ -53,7 +56,7 @@ export function SplitBack({ className }: { className?: string }) {
   const back = useContext(BackCtx)
   if (!back) return null
   return (
-    <button onClick={back} aria-label="Back" className={clsx('-ml-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-muted active:bg-elev-2', className)}>
+    <button onClick={back} aria-label="Back" className={clsx('-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-muted active:bg-elev-2', className)}>
       <CaretLeft size={20} weight="bold" />
     </button>
   )

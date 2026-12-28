@@ -197,7 +197,7 @@ export function ChatView({
     strip: () => void stripNow(),
     fork: () => void forkChat(),
     worktree: () => void openWorktree(),
-    model: () => useApp.getState().setPaletteOpen(true, 'Switch model: '),
+    model: () => useApp.getState().setPaletteOpen(true, 'switch model '),
     terminal: side.toggleTerminal,
     export: exportMarkdown,
     new: () => onNewChat(session.projectId ?? null)

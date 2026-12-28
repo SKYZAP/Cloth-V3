@@ -28,18 +28,38 @@ export function MemoryForm({ memory, submit, onSubmit, onCancel }: { memory?: Me
   const known = options.some((o) => o.id === scopeId)
   const ready = !!content.trim() && (scope === 'global' || !!scopeId.trim())
 
+  const submitForm = () => {
+    if (!ready || busy) return
+    setBusy(true)
+    const seen = new Set<string>()
+    const list = tags
+      .split(',')
+      .map((t) => t.trim())
+      .filter((t) => {
+        if (!t) return false
+        const key = t.toLowerCase()
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+    void onSubmit({ scope, scopeId: scope === 'global' ? 'global' : scopeId.trim(), content: content.trim(), tags: list }).finally(() => setBusy(false))
+  }
   return (
     <form
       className="grid gap-3"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          onCancel()
+        } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault()
+          submitForm()
+        }
+      }}
       onSubmit={(e) => {
         e.preventDefault()
-        if (!ready || busy) return
-        setBusy(true)
-        const list = tags
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean)
-        void onSubmit({ scope, scopeId: scope === 'global' ? 'global' : scopeId.trim(), content: content.trim(), tags: list }).finally(() => setBusy(false))
+        submitForm()
       }}
     >
       <Field label="What to remember">
@@ -64,7 +84,7 @@ export function MemoryForm({ memory, submit, onSubmit, onCancel }: { memory?: Me
         {(scope === 'project' || scope === 'agent') && (
           <Field label={scope === 'project' ? 'Project' : 'Agent'}>
             <Select value={scopeId} onChange={(e) => setScopeId(e.target.value)}>
-              <option value="">{scope === 'project' ? 'Choose a project' : 'Choose an agent'}</option>
+              <option value="">{options.length ? (scope === 'project' ? 'Choose a project' : 'Choose an agent') : scope === 'project' ? 'No projects yet' : 'No agents yet'}</option>
               {scopeId && !known && <option value={scopeId}>{scopeId}</option>}
               {options.map((o) => (
                 <option key={o.id} value={o.id}>

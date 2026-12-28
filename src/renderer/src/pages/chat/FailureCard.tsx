@@ -29,7 +29,7 @@ export function FailureCard({ error, failedModel, model, onRetry }: { error: str
   const f = modelFailure(error, changed || !model ? {} : { providerId: model.providerId, local })
   const fix: FailureFix = changed ? 'retry' : f.fix
   const openModels = () => useApp.getState().setPage('providers')
-  const pickModel = () => useApp.getState().setPaletteOpen(true, 'Switch model: ')
+  const pickModel = () => useApp.getState().setPaletteOpen(true, 'switch model ')
   const start = async () => {
     setStarting(true)
     const ok = await attempt(() => startLemonade().then(() => true))

@@ -1,14 +1,15 @@
 import { warned } from '@shared/failures'
-import { useEffect, useMemo, useState } from 'react'
-import { Download, ExternalLink, FileCode2, FolderOpen, Plus, RefreshCw, Save, Search, Sparkles, Layers, Store, Trash2, Upload, Wand2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { ArrowLeft, Download, ExternalLink, FileCode2, FolderOpen, Plus, RefreshCw, Save, Search, Sparkles, Layers, Store, Trash2, Upload, Wand2, X } from 'lucide-react'
 import clsx from 'clsx'
 import type { ModelRef, RegistryPreview, RegistrySkill, SharedSkills, Skill, SkillGroup, SkillRegistryStatus, SkillUpdateFile } from '@shared/types'
 import type { ExternalSkillInfo } from '@shared/api'
 import { api, useEvent } from '@/lib/api'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, compact, timeAgo } from '@/lib/format'
-import { Badge, Button, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Spinner, Tabs, Textarea, confirmAction } from '@/components/ui'
+import { Badge, Button, Chip, Empty, Field, IconButton, Input, ListItem, Modal, PageHeader, Segmented, Spinner, Tabs, Textarea, confirmAction } from '@/components/ui'
 import { Inspector, refocus } from '@/components/Inspector'
 import { ModelPicker } from '@/components/ModelPicker'
 import { Editor } from '@/components/Editor'
@@ -38,6 +39,15 @@ export function SkillsPage() {
   const [creating, setCreating] = useState<NewMode | null>(null)
   const [adding, setAdding] = useState<{ open: boolean; tab: AddTab }>({ open: false, tab: 'registry' })
   const [incoming, setIncoming] = useState<AgentPackPreview | null>(null)
+  const dirtyRef = useRef(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useWindowKey((e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+    e.preventDefault()
+    searchRef.current?.focus()
+    searchRef.current?.select()
+  })
 
   const load = async (open?: string) => {
     const [list, g, u, m] = await Promise.all([api.skills.list(), api.skills.groups().catch(warned('loading skill groups', [])), api.skills.usageAll().catch(warned('loading skill usage', {})), api.chat.sharedSkills().catch(warned('loading shared skills', null))])
@@ -62,8 +72,15 @@ export function SkillsPage() {
   const shelves = buildShelves(shown, groups, used)
   const most = Math.max(0, ...Object.values(used).map((u) => u.total))
   const open = skills.find((s) => s.name === openName) ?? null
+  const confirmDiscard = async () => {
+    if (!dirtyRef.current) return true
+    const ok = await confirmAction('You have unsaved changes to this skill.', { title: 'Discard unsaved changes?', confirmLabel: 'Discard', danger: true })
+    if (ok) dirtyRef.current = false
+    return ok
+  }
   const close = () => {
     const name = openName
+    dirtyRef.current = false
     setOpenName(null)
     refocus(name ? `skill:${name}` : null)
   }
@@ -97,45 +114,58 @@ export function SkillsPage() {
 
   return (
     <div className="relative flex h-full flex-col bg-bg">
-      <LibraryHeader page="skills" count={loaded ? skills.length : null} />
+      <LibraryHeader
+        page="skills"
+        count={loaded ? skills.length : null}
+        actions={
+          <>
+            <Button size="sm" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
+              Write one
+            </Button>
+            <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
+              Add skills
+            </Button>
+          </>
+        }
+      />
       <PageBody>
         <div className="grid gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative mr-auto w-[300px] mobile:w-full">
-              <Search size={13} className="absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-              <Input className="pl-7" type="search" aria-label="Search skills" placeholder={`Search ${skills.length} skills…`} value={query} onChange={(e) => setQuery(e.target.value)} />
+              <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+              <Input
+                ref={searchRef}
+                className={query ? 'pl-7 pr-8' : 'pl-7'}
+                type="text"
+                role="searchbox"
+                aria-label="Search skills"
+                placeholder={`Search ${skills.length} skills…`}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && query) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setQuery('')
+                  }
+                }}
+              />
+              {query && (
+                <IconButton aria-label="Clear search" title="Clear search" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => setQuery('')}>
+                  <X size={13} aria-hidden="true" />
+                </IconButton>
+              )}
             </div>
-            <Button icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
-              Write one
-            </Button>
-            <Button variant="primary" icon={<Plus size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
-              Add skills
-            </Button>
+            {skills.length > 0 && (
+              <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
+                {([['all', 'All', skills.length], ['used', 'Used', usedCount], ['never', 'Never used', skills.length - usedCount]] as const).map(([value, label, n]) => (
+                  <Chip key={value} on={filter === value} onClick={() => setFilter(value)}>
+                    {label} <span className="tabular-nums text-dim">{n}</span>
+                  </Chip>
+                ))}
+              </div>
+            )}
           </div>
-
-          {skills.length > 0 && (
-            <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ['all', 'All', skills.length],
-                  ['used', 'Used', usedCount],
-                  ['never', 'Never used', skills.length - usedCount]
-                ] as const
-              ).map(([value, label, n]) => (
-                <button
-                  key={value}
-                  aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
-                  className={clsx(
-                    'flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
-                    filter === value ? 'border-line-strong bg-elev text-fg' : 'border-line text-muted hover:text-fg'
-                  )}
-                >
-                  {label} <span className="tabular-nums text-dim">{n}</span>
-                </button>
-              ))}
-            </div>
-          )}
 
           {shelves.map((shelf) => (
             <SkillShelf key={shelf.key} shelf={shelf} used={used} most={most} modes={modes} onOpen={setOpenName} onMode={(names, on) => void setMode(names, on)} onUpdate={updateSet} onRemove={(s) => void removeSet(s)} />
@@ -167,8 +197,8 @@ export function SkillsPage() {
         </div>
       </PageBody>
 
-      <Inspector open={!!open} label={open ? open.name : ''} onClose={close} width={1100}>
-        {open && <SkillView key={open.name} skill={open} onClose={close} onChanged={(name) => void load(name)} />}
+      <Inspector open={!!open} label={open ? open.name : ''} beforeClose={confirmDiscard} onClose={close} width={1100}>
+        {open && <SkillView key={open.name} skill={open} dirtyRef={dirtyRef} onClose={async () => (await confirmDiscard()) && close()} onChanged={(name) => void load(name)} />}
       </Inspector>
       <NewSkill open={!!creating} mode={creating ?? 'ai'} onClose={() => setCreating(null)} onCreated={(n) => void load(n)} />
       <AddSkills
@@ -414,8 +444,8 @@ function RegistryBrowser({ onInstalled }: { onInstalled(name: string): void }) {
   }
 
   return (
-    <div className="grid h-[min(520px,60vh)] grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4">
-      <div className="flex min-h-0 flex-col">
+    <div className="grid h-[min(520px,60vh)] grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className={clsx('flex min-h-0 flex-col', selected && 'hidden md:flex')}>
         <div className="relative">
           <Search size={13} className="absolute left-2.5 top-2.5 text-dim" />
           <Input autoFocus className="pl-7" placeholder="Search skills.sh — e.g. react, testing, commit" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -472,18 +502,25 @@ function RegistryBrowser({ onInstalled }: { onInstalled(name: string): void }) {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-col rounded-[10px] border border-line bg-bg">
+      <div className={clsx('flex min-h-0 flex-col rounded-[10px] border border-line bg-bg', !selected && 'hidden md:flex')}>
         {!selected ? (
           <Empty icon={<Store size={20} />} title="skills.sh">
             Search the registry, pick a skill to preview its SKILL.md, then install it into your hub.
           </Empty>
-        ) : previewError ? (
-          <div className="p-4 text-ui text-danger-hi">{previewError}</div>
-        ) : !preview ? (
-          <div className="flex h-full items-center justify-center">
-            <Spinner />
-          </div>
         ) : (
+          <>
+            <div className="border-b border-line px-3 py-2 md:hidden">
+              <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} />} onClick={() => setSelected(null)}>
+                Back to results
+              </Button>
+            </div>
+            {previewError ? (
+              <div className="p-4 text-ui text-danger-hi">{previewError}</div>
+            ) : !preview ? (
+              <div className="flex h-full items-center justify-center">
+                <Spinner />
+              </div>
+            ) : (
           <>
             <div className="border-b border-line p-4">
               <div className="flex items-start gap-3">
@@ -522,6 +559,8 @@ function RegistryBrowser({ onInstalled }: { onInstalled(name: string): void }) {
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               <Markdown text={preview.body} />
             </div>
+          </>
+        )}
           </>
         )}
       </div>
@@ -613,8 +652,9 @@ function LocalImport({ open, onImported, onPackFile }: { open: boolean; onImport
   )
 }
 
-function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name?: string): void; onClose(): void }) {
+function SkillView({ skill, dirtyRef, onChanged, onClose }: { skill: Skill; dirtyRef: MutableRefObject<boolean>; onChanged(name?: string): void; onClose(): void }) {
   const [tab, setTab] = useState<Tab>('overview')
+  const [skillMode, setSkillMode] = useState<'edit' | 'preview'>('edit')
   const [name, setName] = useState(skill.name)
   const [description, setDescription] = useState(skill.description)
   const [body, setBody] = useState(skill.body)
@@ -623,7 +663,15 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
   const [updating, setUpdating] = useState(false)
   const [update, setUpdate] = useState<SkillUpdateFile[] | null>(null)
   const [status, setStatus] = useState<SkillRegistryStatus | null>(null)
+  const filesDirtyRef = useRef(false)
   const dirty = name !== skill.name || description !== skill.description || body !== skill.body
+  dirtyRef.current = dirty || filesDirtyRef.current
+  useSyncEffect(
+    () => () => {
+      dirtyRef.current = false
+    },
+    [dirtyRef]
+  )
   const linked = status ? status.linked : (skill.source ?? null)
 
   const refreshStatus = async () => {
@@ -666,16 +714,15 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
     if (s) onChanged(s.name)
   }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  useWindowKey(
+    (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's' && dirty) {
         e.preventDefault()
         void save()
       }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+    },
+    [dirty, name, description, body, skill.name, skill.frontmatter]
+  )
 
   return (
     <div className="flex h-full flex-col">
@@ -746,7 +793,7 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
         {tab === 'overview' && <SkillOverview skill={skill} linked={linked} status={status} updating={updating} onUpdate={() => void startUpdate()} onLinkChanged={() => void refreshStatus()} onOpenTab={setTab} />}
         {tab === 'instructions' && (
           <div className="flex h-full flex-col">
-            <div className="grid grid-cols-[240px_1fr] gap-3 border-b border-line px-5 py-3">
+            <div className="grid grid-cols-1 gap-3 border-b border-line px-5 py-3 sm:grid-cols-[240px_1fr] mobile:px-3">
               <Field label="Name">
                 <Input className="font-mono" value={name} onChange={(e) => setName(e.target.value)} />
               </Field>
@@ -754,18 +801,21 @@ function SkillView({ skill, onChanged, onClose }: { skill: Skill; onChanged(name
                 <Input value={description} onChange={(e) => setDescription(e.target.value)} />
               </Field>
             </div>
-            <div className="grid min-h-0 flex-1 grid-cols-2">
-              <div className="min-h-0 overflow-hidden border-r border-line">
+            <div className="border-b border-line px-3 py-2 sm:hidden">
+              <Segmented label="SKILL.md view" value={skillMode} onChange={setSkillMode} items={[{ value: 'edit', label: 'Edit' }, { value: 'preview', label: 'Preview' }]} />
+            </div>
+            <div className="grid min-h-0 flex-1 grid-cols-1 sm:grid-cols-2">
+              <div className={clsx('min-h-0 overflow-hidden border-line sm:border-r', skillMode === 'preview' && 'hidden sm:block')}>
                 <Editor value={body} onChange={setBody} />
               </div>
-              <div className="min-h-0 overflow-y-auto px-6 py-4">
+              <div className={clsx('min-h-0 overflow-y-auto px-6 py-4 mobile:px-4', skillMode === 'edit' && 'hidden sm:block')}>
                 <div className="mb-2 text-caption font-medium text-dim">Preview</div>
                 <Markdown text={body} />
               </div>
             </div>
           </div>
         )}
-        {tab === 'files' && <SkillFiles skill={skill} onChanged={() => onChanged(skill.name)} />}
+        {tab === 'files' && <SkillFiles skill={skill} dirtyRef={dirtyRef} fileDirtyRef={filesDirtyRef} baseDirty={dirty} onChanged={() => onChanged(skill.name)} />}
       </div>
       <InstallModal open={installOpen} onClose={() => setInstallOpen(false)} skill={skill} />
       <Modal
@@ -838,11 +888,21 @@ function InstallModal({ open, onClose, skill }: { open: boolean; onClose(): void
   )
 }
 
-function SkillFiles({ skill, onChanged }: { skill: Skill; onChanged(): void }) {
+function SkillFiles({ skill, dirtyRef, fileDirtyRef, baseDirty, onChanged }: { skill: Skill; dirtyRef: MutableRefObject<boolean>; fileDirtyRef: MutableRefObject<boolean>; baseDirty: boolean; onChanged(): void }) {
   const [path, setPath] = useState<string | null>(null)
   const [content, setContent] = useState('')
   const [original, setOriginal] = useState('')
   const [newPath, setNewPath] = useState('')
+  const fileDirty = !!path && content !== original
+  fileDirtyRef.current = fileDirty
+  dirtyRef.current = baseDirty || fileDirty
+  useSyncEffect(
+    () => () => {
+      fileDirtyRef.current = false
+      dirtyRef.current = baseDirty
+    },
+    [fileDirtyRef, dirtyRef, baseDirty]
+  )
   useEffect(() => {
     if (!path) return
     void api.skills.readFile(skill.name, path).then((c) => {
@@ -850,13 +910,18 @@ function SkillFiles({ skill, onChanged }: { skill: Skill; onChanged(): void }) {
       setOriginal(c)
     })
   }, [path, skill.name])
+  const pickFile = async (next: string | null) => {
+    if (next === path) return
+    if (fileDirty && !(await confirmAction('You have unsaved changes to this file.', { title: 'Discard file changes?', confirmLabel: 'Discard', danger: true }))) return
+    setPath(next)
+  }
   const lang = path?.endsWith('.json') ? 'json' : path?.endsWith('.md') ? 'markdown' : 'text'
   return (
-    <div className="flex h-full">
-      <div className="flex w-64 shrink-0 flex-col border-r border-line">
+    <div className="flex h-full flex-col md:flex-row">
+      <div className={clsx('flex w-full shrink-0 flex-col border-b border-line md:w-64 md:border-b-0 md:border-r', path && 'hidden md:flex')}>
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {skill.files.map((f) => (
-            <ListItem key={f} active={f === path} onClick={() => setPath(f)}>
+            <ListItem key={f} active={f === path} onClick={() => void pickFile(f)}>
               <FileCode2 size={13} className="shrink-0 text-dim" />
               <span className="truncate font-mono text-caption">{f}</span>
             </ListItem>
@@ -878,11 +943,14 @@ function SkillFiles({ skill, onChanged }: { skill: Skill; onChanged(): void }) {
           </Button>
         </div>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={clsx('flex min-w-0 flex-1 flex-col', !path && 'hidden md:flex')}>
         {path ? (
           <>
-            <div className="flex items-center justify-between border-b border-line px-4 py-2">
-              <span className="font-mono text-caption text-muted">{path}</span>
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2 mobile:px-3">
+              <Button size="sm" variant="ghost" className="-ml-2 shrink-0 md:hidden" icon={<ArrowLeft size={13} />} onClick={() => void pickFile(null)}>
+                Files
+              </Button>
+              <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted">{path}</span>
               <Button
                 size="sm"
                 variant="primary"
@@ -902,7 +970,7 @@ function SkillFiles({ skill, onChanged }: { skill: Skill; onChanged(): void }) {
             </div>
           </>
         ) : (
-          <Empty title="No bundled files" />
+          <Empty title={skill.files.length ? 'Select a file to view or edit' : 'No bundled files'} />
         )}
       </div>
     </div>

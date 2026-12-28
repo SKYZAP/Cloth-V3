@@ -6,6 +6,7 @@ import type { QuestionRound } from '@shared/types'
 import { DiffStat, DiffView } from '@/components/DiffView'
 import { Diagram } from '@/components/Diagram'
 import { Markdown } from '@/components/Markdown'
+import { useWindowKey } from '@/lib/hooks'
 import { Button, IconButton, Input, Textarea } from '@/components/ui'
 
 export function DrawerHead({ title, onClose, children, actions }: { title: string; onClose(): void; children?: ReactNode; actions?: ReactNode }) {
@@ -103,6 +104,16 @@ export function Questions({ round, onSend }: { round: QuestionRound; onSend(answ
 export function NoteForm({ label, start = '', action, onCancel, onSend }: { label: string; start?: string; action: string; onCancel(): void; onSend(note: string): Promise<void> }) {
   const [note, setNote] = useState(start)
   const [busy, setBusy] = useState(false)
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      onCancel()
+    },
+    [onCancel],
+    true
+  )
   return (
     <form
       className="grid w-full gap-2.5"

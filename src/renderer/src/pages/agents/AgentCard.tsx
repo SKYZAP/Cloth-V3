@@ -64,7 +64,7 @@ export function AgentCard({
         ])
   ]
   return (
-    <li className={clsx('flex min-w-0 flex-col gap-3 rounded-[12px] border bg-panel p-4 transition-colors', selected ? 'border-crimson-line' : 'border-line')}>
+    <li className={clsx('relative flex min-w-0 flex-col gap-3 rounded-[12px] border bg-panel p-4 transition-colors hover:border-line-strong', selected ? 'border-crimson-line' : 'border-line')}>
       <div className="flex min-w-0 items-start gap-3">
         <AgentFace agent={agent} size={38} mood={working ? 'working' : live?.state === 'failed' ? 'failed' : 'idle'} />
         <div className="min-w-0 flex-1">
@@ -75,7 +75,7 @@ export function AgentCard({
               aria-haspopup="dialog"
               aria-current={selected ? 'true' : undefined}
               onClick={onOpen}
-              className="max-w-full truncate rounded text-left text-body font-semibold text-fg hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+              className="max-w-full truncate rounded text-left text-body font-semibold text-fg after:absolute after:inset-0 after:rounded-[12px] hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-crimson-line"
             >
               {agent.name}
             </button>
@@ -88,6 +88,7 @@ export function AgentCard({
           aria-label={`More for ${agent.name}`}
           aria-haspopup="menu"
           aria-expanded={!!menu}
+          className="relative z-[1]"
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             setMenu({ x: r.right - 240, y: r.bottom + 4 })
@@ -99,7 +100,7 @@ export function AgentCard({
       <p className="line-clamp-3 flex-1 text-ui text-muted">{agent.purpose || 'No purpose given yet.'}</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <AbilityChips agent={agent} servers={servers} />
-        <Button size="sm" icon={<ChatCircleDots size={13} aria-hidden="true" />} aria-label={`Start chat with ${agent.name}`} onClick={onStart}>
+        <Button size="sm" className="relative z-[1]" icon={<ChatCircleDots size={13} aria-hidden="true" />} aria-label={`Start chat with ${agent.name}`} onClick={onStart}>
           Start chat
         </Button>
       </div>

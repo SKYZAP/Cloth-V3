@@ -24,7 +24,7 @@ function Start({ icon, title, text, children }: { icon: ReactNode; title: string
   )
 }
 
-export function Starts({ onDescribe, onLooks, onLook }: { onDescribe(): void; onLooks(): void; onLook(look: Look): void }) {
+export function Starts({ compact = false, onDescribe, onLooks, onLook }: { compact?: boolean; onDescribe(): void; onLooks(): void; onLook(look: Look): void }) {
   const [reading, setReading] = useState(false)
   const [found, setFound] = useState<CodeLook | null>(null)
   const choose = async () => {
@@ -49,11 +49,13 @@ export function Starts({ onDescribe, onLooks, onLook }: { onDescribe(): void; on
           Describe it
         </Button>
       </Start>
-      <Start icon={<Palette size={18} />} title="Start from a finished look" text="Pick one, then change anything.">
-        <Button size="sm" onClick={onLooks}>
-          See all looks
-        </Button>
-      </Start>
+      {!compact && (
+        <Start icon={<Palette size={18} />} title="Start from a finished look" text="Pick one, then change anything.">
+          <Button size="sm" onClick={onLooks}>
+            See all looks
+          </Button>
+        </Start>
+      )}
       {found && (
         <FoundLook
           look={found}

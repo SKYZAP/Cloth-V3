@@ -77,7 +77,7 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
 
   return (
     <section aria-label="Logs" className="flex h-[min(460px,52vh)] min-w-0 shrink-0 flex-col overflow-hidden rounded-[12px] border border-line bg-panel">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-2 pr-1.5">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line py-1.5 pl-2 pr-1.5">
         <div className="flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Log source">
           {sources.length === 0 && <span className="px-2 text-caption text-dim">Log</span>}
           {sources.map((s) => (
@@ -113,12 +113,9 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
           spellCheck={false}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          className="h-7 w-[170px] rounded-[7px] border border-line bg-card px-2 text-caption text-fg placeholder:text-dim focus:border-crimson-line focus:outline-none focus:ring-2 focus:ring-crimson-soft max-[700px]:hidden"
+          className="h-7 w-[170px] rounded-[7px] border border-line bg-card px-2 text-caption text-fg placeholder:text-dim focus:border-crimson-line focus:outline-none focus:ring-2 focus:ring-crimson-soft max-[700px]:w-full"
         />
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-caption text-muted">
-          <Switch checked={follow} onChange={setFollow} ariaLabel="Follow new lines" />
-          <span aria-hidden="true">Follow</span>
-        </span>
+        <Switch checked={follow} onChange={setFollow} label="Follow" ariaLabel="Follow new lines" />
         <Button size="sm" variant="ghost" icon={copied ? <Check size={13} className="text-ok" /> : <Copy size={13} aria-hidden="true" />} disabled={!lines.length} onClick={copy}>
           {copied ? 'Copied' : 'Copy'}
         </Button>

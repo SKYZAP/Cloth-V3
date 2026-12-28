@@ -225,7 +225,7 @@ async function openLoadOptions(name) {
 }
 
 async function openAllOptions(name) {
-  await click('button', 'Fine-tuning', { exact: true, within: detailsOf(name) })
+  await click('button', 'Runtime & sampling', { exact: true, within: detailsOf(name) })
   await click('button', 'All options', { exact: true, within: detailsOf(name) })
 }
 

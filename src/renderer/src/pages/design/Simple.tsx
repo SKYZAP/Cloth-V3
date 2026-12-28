@@ -6,13 +6,14 @@ import type { DesignInput, DesignProjectSync } from '@shared/design'
 import { CORNERS, CORNER_IDS, MODES, SPACINGS, SWATCHES, TEXT_FEELS, TEXT_FEEL_IDS, cornersOf, textFeelOf, variation, withCorners, withTextFeel } from '@shared/guided'
 import type { Project } from '@shared/types'
 import { api } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
 import { attempt } from '@/lib/store'
-import { Button, Segmented } from '@/components/ui'
+import { Badge, Button, Input, Segmented } from '@/components/ui'
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="grid gap-2 border-b border-line px-4 py-4 last:border-b-0">
-      <h3 className="text-caption font-medium text-dim">{title}</h3>
+      <h3 className="text-micro font-semibold uppercase tracking-wider text-muted">{title}</h3>
       {children}
     </section>
   )
@@ -22,6 +23,8 @@ export function SimpleControls({ input, set }: { input: DesignInput; set(next: D
   const feel = textFeelOf(input)
   const corners = cornersOf(input)
   const known = SWATCHES.some((s) => s.color.toLowerCase() === input.brand.toLowerCase())
+  const [hex, setHex] = useState(input.brand)
+  useSyncEffect(() => setHex(input.brand), [input.brand])
   return (
     <div>
       <Group title="Main colour">
@@ -41,12 +44,27 @@ export function SimpleControls({ input, set }: { input: DesignInput; set(next: D
             <span className="absolute inset-0 grid place-items-center text-body text-dim">+</span>
             <input type="color" value={input.brand} onChange={(e) => set({ ...input, brand: e.target.value })} aria-label="Any colour" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
           </label>
+          <Input
+            aria-label="Hex colour"
+            value={hex}
+            onChange={(e) => {
+              const raw = e.target.value
+              setHex(raw)
+              const trimmed = raw.trim()
+              if (/^#?[0-9a-f]{6}$/i.test(trimmed)) {
+                set({ ...input, brand: trimmed.startsWith('#') ? trimmed : `#${trimmed}` })
+              }
+            }}
+            onBlur={() => setHex(input.brand)}
+            spellCheck={false}
+            className="h-7 w-24 font-mono text-caption"
+          />
         </div>
       </Group>
       <Group title="Text">
         <div className="grid gap-1.5">
           {!feel && (
-            <div aria-pressed="true" className="flex min-w-0 items-center gap-2.5 rounded-[9px] border border-crimson-line bg-elev-2 px-2.5 py-1.5 text-ui">
+            <div className="flex min-w-0 items-center gap-2.5 rounded-[9px] border border-crimson-line bg-elev-2 px-2.5 py-1.5 text-ui">
               <b className="w-7 shrink-0 text-section" style={{ fontFamily: `'${input.fontHeading}', sans-serif` }}>
                 Aa
               </b>
@@ -54,6 +72,9 @@ export function SimpleControls({ input, set }: { input: DesignInput; set(next: D
                 {input.fontHeading}
                 {input.fontSans !== input.fontHeading ? ` and ${input.fontSans}` : ''}
               </span>
+              <Badge tone="info" pill className="ml-auto shrink-0">
+                Current
+              </Badge>
             </div>
           )}
           {TEXT_FEEL_IDS.map((t) => (
@@ -146,7 +167,7 @@ export function UseInProject({ designId, version, forProjectId = null }: { desig
   const linked = projects.filter((p) => p.designId === designId).length
   return (
     <div ref={wrap} className="relative">
-      <Button variant="primary" icon={<FolderSimple size={14} />} onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog">
+      <Button variant="primary" icon={<FolderSimple size={14} />} onClick={() => setOpen(!open)} aria-label="Use in a project" aria-expanded={open} aria-haspopup="dialog">
         <span className="mobile:hidden">Use in a project</span>
         {linked > 0 && <span className="rounded-full bg-tint/20 px-1.5 text-caption">{linked}</span>}
         <CaretDown size={11} />

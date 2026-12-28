@@ -24,16 +24,19 @@ import {
 } from "@phosphor-icons/react";
 import type { Swatch, SwatchLink, SwatchServerStatus } from "@shared/swatches";
 import { api, useEvent } from "@/lib/api";
+import { useWindowKey } from "@/lib/hooks";
 import { useCachedState } from "@/lib/cache";
 import { attempt, useApp } from "@/lib/store";
 import { bytes as formatBytes, timeAgo } from "@/lib/format";
 import { isMobile, useSideBySide } from "@/lib/platform";
 import { useSwatchNav } from "@/lib/swatchNav";
+import { openSettings } from "@/lib/settings-place";
 import {
   Badge,
   Button,
   IconButton,
   Input,
+  Switch,
   confirmAction,
 } from "@/components/ui";
 import { SplitDetail, SplitRoot } from "@/components/SplitView";
@@ -186,6 +189,7 @@ export function SwatchesPage() {
       <SwatchDetail
         swatch={active}
         network={network}
+        networkBusy={networkBusy}
         status={status}
         onBack={backToLibrary}
         onNetworkChange={(enabled) => void setShared(enabled)}
@@ -201,6 +205,7 @@ export function SwatchesPage() {
           <SwatchDetail
             swatch={active}
             network={network}
+            networkBusy={networkBusy}
             status={status}
             onBack={backToLibrary}
             onNetworkChange={(enabled) => void setShared(enabled)}
@@ -490,12 +495,14 @@ function SwatchPlaceholder({ swatch }: { swatch: Swatch }) {
 function SwatchDetail({
   swatch,
   network,
+  networkBusy,
   status,
   onBack,
   onNetworkChange,
 }: {
   swatch: Swatch;
   network: boolean;
+  networkBusy: boolean;
   status: SwatchServerStatus | null;
   onBack(): void;
   onNetworkChange(value: boolean): void;
@@ -560,11 +567,19 @@ function SwatchDetail({
   const copy = (url: string) =>
     void attempt(() => navigator.clipboard.writeText(url), "Link copied");
 
+  useWindowKey((e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (editing) { setEditing(false); setDraftTitle(swatch.title); }
+    else if (moreOpen) setMoreOpen(false);
+    else onBack();
+  }, [editing, moreOpen, onBack, swatch.title], true);
+
   const saveTitle = async () => {
     const title = draftTitle.trim();
     setEditing(false);
-    if (title && title !== swatch.title)
-      await attempt(() => api.swatches.rename(swatch.id, title));
+    if (!title) return setDraftTitle(swatch.title);
+    if (title !== swatch.title) await attempt(() => api.swatches.rename(swatch.id, title));
   };
 
   const remove = async () => {
@@ -641,9 +656,16 @@ function SwatchDetail({
                 {swatch.title}
               </h1>
             )}
-            <p className="mt-0.5 truncate text-caption text-dim">
-              Updated {timeAgo(swatch.updatedAt)}
-            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <p className="truncate text-caption text-dim">
+                Updated {timeAgo(swatch.updatedAt)}
+              </p>
+              {viewVersion !== null && viewVersion !== swatch.version && (
+                <Badge tone="info" pill>
+                  Viewing v{viewVersion} of {swatch.version}
+                </Badge>
+              )}
+            </div>
           </div>
           <div className="flex w-full items-center gap-2 sm:w-auto">
             {copyLink && (
@@ -800,9 +822,11 @@ function SwatchDetail({
                           : "Links work on this computer only"}
                       </span>
                     </span>
-                    <NetworkSwitch
+                    <Switch
                       checked={network}
+                      disabled={networkBusy}
                       onChange={onNetworkChange}
+                      ariaLabel="Share swatches on your network"
                     />
                   </div>
                 </div>
@@ -822,9 +846,16 @@ function SwatchDetail({
                   </div>
                 )}
                 {network && status?.error && (
-                  <p className="text-caption text-danger-hi" role="alert">
-                    {status.error}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 text-caption text-danger-hi" role="alert">
+                    <span className="min-w-0 flex-1">
+                      {status.error.replace(/ Pick another in Settings › Web and network\.$/, "")}
+                    </span>
+                    {!isMobile && (
+                      <Button size="sm" onClick={() => openSettings("swatchPort")}>
+                        Change the port
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             </section>
@@ -866,39 +897,6 @@ function SwatchDetail({
         </div>
       </div>
     </main>
-  );
-}
-
-function NetworkSwitch({
-  checked,
-  onChange,
-}: {
-  checked: boolean;
-  onChange(value: boolean): void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label="Share swatches on your network"
-      onClick={() => onChange(!checked)}
-      className="flex h-10 w-12 shrink-0 items-center justify-center rounded-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-crimson disabled:opacity-40"
-    >
-      <span
-        className={clsx(
-          "relative h-[18px] w-8 rounded-full transition-colors",
-          checked ? "bg-crimson" : "bg-line-strong",
-        )}
-      >
-        <span
-          className={clsx(
-            "absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all",
-            checked ? "left-[16px]" : "left-[2px]",
-          )}
-        />
-      </span>
-    </button>
   );
 }
 

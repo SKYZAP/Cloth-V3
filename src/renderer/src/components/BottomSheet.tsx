@@ -31,6 +31,7 @@ export function BottomSheet({
   portal?: boolean
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
+  const sectionRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(0)
   const [visible, setVisible] = useState(open)
@@ -86,7 +87,13 @@ export function BottomSheet({
 
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (document.querySelector('[role="alertdialog"]')) return
+      const modals = document.querySelectorAll('[aria-modal="true"]')
+      if (sectionRef.current && modals.length > 1 && modals[modals.length - 1] !== sectionRef.current) return
+      onClose()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
@@ -133,6 +140,7 @@ export function BottomSheet({
         <>
           <motion.div className="absolute inset-0 bg-bg/45 backdrop-blur-[3px]" style={{ opacity: backdrop }} onClick={onClose} />
           <motion.section
+            ref={sectionRef}
             role="dialog"
             aria-modal="true"
             className="sheet-glass absolute bottom-0 left-1/2 flex w-[min(780px,calc(100%-32px))] -translate-x-1/2 mobile:w-[calc(100%-12px)] touch-none flex-col rounded-t-[26px] border border-b-0 border-line-strong"

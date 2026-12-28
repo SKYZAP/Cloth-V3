@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react'
 import { warned } from '@shared/failures'
 import { api } from '@/lib/api'
-import { setCache, useCachedState } from '@/lib/cache'
+import { hasCache, setCache, useCachedState } from '@/lib/cache'
 import { useSyncEffect } from '@/lib/hooks'
 import { preloadPage, preloadPages } from '@/lib/preload'
 import { useApp } from '@/lib/store'
@@ -22,6 +22,7 @@ export function LibraryHeader({
 }) {
   const setPage = useApp((s) => s.setPage)
   const collectionsCount = useApp((s) => s.collections.length)
+  const knowledgeReady = collectionsCount > 0 || hasCache('knowledge:loaded')
   const [agentsCount, setAgentsCount] = useCachedState<number | null>('library:agentsCount', null)
   const [skillsCount, setSkillsCount] = useCachedState<number | null>('library:skillsCount', null)
   const [memoriesCount, setMemoriesCount] = useCachedState<number | null>('knowledge:memoriesCount', null)
@@ -108,7 +109,7 @@ export function LibraryHeader({
   const tabs: SectionTab[] = [
     { id: 'agents', label: 'Agents', count: page === 'agents' ? (count ?? agentsCount) : agentsCount, open: () => setPage('agents'), onPrefetch: () => preloadPage('agents') },
     { id: 'skills', label: 'Skills', count: page === 'skills' ? (count ?? skillsCount) : skillsCount, open: () => setPage('skills'), onPrefetch: () => preloadPage('skills') },
-    { id: 'knowledge', label: 'Knowledge', count: String(collectionsCount), open: () => setPage('knowledge'), onPrefetch: () => preloadPage('knowledge') },
+    { id: 'knowledge', label: 'Knowledge', count: knowledgeReady ? String(collectionsCount) : null, open: () => setPage('knowledge'), onPrefetch: () => preloadPage('knowledge') },
     { id: 'memories', label: 'Memories', count: memBadge, open: () => setPage('memories'), onPrefetch: () => preloadPage('memories') },
     { id: 'swatches', label: 'Swatches', count: page === 'swatches' ? (count ?? swatchesCount) : swatchesCount, open: () => setPage('swatches'), onPrefetch: () => preloadPage('swatches') },
     { id: 'design', label: 'Design', count: page === 'design' ? (count ?? designCount) : designCount, open: () => setPage('design'), onPrefetch: () => preloadPage('design') }

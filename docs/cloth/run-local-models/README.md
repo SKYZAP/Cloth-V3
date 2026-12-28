@@ -103,7 +103,7 @@ with no GPU.
   (`localPlan`). The window stays open while a model downloads.
 - **A row opens the load options:** GPU memory, **Context length**, picture size and steps for image models, **Load when
   Cloth starts** (`startModels`, loaded by `loadStartModels`), **Show in chats** (`hiddenModels` for Lemonade's models,
-  `useInChats` for runners), **Fine-tuning** (where it runs, KV cache, temperature, extra arguments, and **All
+  `useInChats` for runners), **Runtime & sampling** (where it runs, KV cache, temperature, extra arguments, and **All
   options** with every setting), the agent check, Test it and Delete. **Load** first unloads other models, largest
   first, when that makes enough room, and says which (`makeRoom`).
 - **A model to download** shows its versions with sizes; the recommended one is chosen and one that is too big can't be

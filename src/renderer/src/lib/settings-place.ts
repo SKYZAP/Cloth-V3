@@ -17,6 +17,16 @@ const firstTab = (): SettingsTab => {
   return isSettingsTab(last) ? last : 'general'
 }
 
+let leaveGuard: (() => Promise<boolean>) | null = null
+
+export function setSettingsLeaveGuard(fn: (() => Promise<boolean>) | null): void {
+  leaveGuard = fn
+}
+
+export async function canLeaveSettingsView(): Promise<boolean> {
+  return leaveGuard ? await leaveGuard() : true
+}
+
 export const useSettingsPlace = create<SettingsPlace>(() => ({ tab: firstTab(), view: null, row: null, asked: 0 }))
 
 export function showSettingsTab(tab: SettingsTab): void {

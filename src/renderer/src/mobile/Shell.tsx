@@ -13,7 +13,7 @@ import { attentionCountFor, useChatRuntime, useChatRuntimeBridge } from '@/lib/c
 import { handleBack, useBackHandler } from '@/lib/back'
 import { ConfirmHost } from '@/components/ConfirmDialog'
 import { BottomSheet, EASE_DRAWER } from '@/components/BottomSheet'
-import { useDetailOpen } from '@/components/SplitView'
+import { SplitActiveContext, useDetailOpen } from '@/components/SplitView'
 import { useWideMobile } from '@/lib/platform'
 import { reconnectNow, useConnection } from './bridge'
 import { desktopWord } from './compat'
@@ -118,9 +118,11 @@ export function MobileShell() {
           {wide && <Rail page={inbox ? null : page} word={word} attention={attention} onGo={go} onInbox={openInbox} onPc={() => setMore(true)} />}
           <main className="relative min-w-0 flex-1">
             {chatMounted && (
-              <div className={clsx('h-full', (inbox || page !== 'chat') && 'hidden')} aria-hidden={inbox || page !== 'chat'}>
-                <PageContent page="chat" />
-              </div>
+              <SplitActiveContext.Provider value={!inbox && page === 'chat'}>
+                <div className={clsx('h-full', (inbox || page !== 'chat') && 'hidden')} aria-hidden={inbox || page !== 'chat'}>
+                  <PageContent page="chat" />
+                </div>
+              </SplitActiveContext.Provider>
             )}
             {inbox ? <PhoneInbox onOpenPage={go} /> : MODEL_PAGES.includes(page) ? <PhoneModels page={page} /> : page !== 'chat' && <PageContent page={page} />}
           </main>
@@ -140,7 +142,7 @@ export function MobileShell() {
           </LayoutGroup>
         </motion.nav>
 
-        <BottomSheet open={more} onClose={() => setMore(false)} title={wide ? `Your ${word}` : 'More'} snapPoints={[wide ? 0.52 : 0.62]}>
+        <BottomSheet open={more} onClose={() => setMore(false)} title={wide ? `Your ${word}` : 'More'} snapPoints={wide ? [0.52, 0.92] : [0.62, 0.92]}>
           <MoreSheet page={page} onGo={go} pages={!wide} />
         </BottomSheet>
 

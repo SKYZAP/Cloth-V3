@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CheckCircle, Play, Plus, X, XCircle } from '@phosphor-icons/react'
 import { caseName, problemOf, whatIsChecked, type EvalCase, type EvalModelResult, type EvalSet, type EvalSuiteReport } from '@shared/evals'
@@ -6,7 +6,7 @@ import type { ModelRef } from '@shared/types'
 import { plural } from '@shared/text'
 import { api, useAsync } from '@/lib/api'
 import { attempt } from '@/lib/store'
-import { Button, Field, IconButton, Input, Modal, Select, Spinner, confirmAction } from '@/components/ui'
+import { Button, CopyButton, Field, IconButton, Input, Modal, Select, Spinner, confirmAction } from '@/components/ui'
 import { JudgeButton, type ArenaModel } from './ArenaBoxes'
 import { TestEditor } from './TestEditor'
 import { ago } from './rows'
@@ -34,6 +34,13 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
   const [editing, setEditing] = useState<EvalCase | null>(null)
   const [naming, setNaming] = useState<{ id?: string; name: string; cases: EvalCase[] } | null>(null)
   const [answer, setAnswer] = useState<{ test: string; result: EvalModelResult } | null>(null)
+  const editorDirtyRef = useRef(false)
+  const confirmDiscard = async () => {
+    if (!editorDirtyRef.current) return true
+    const ok = await confirmAction('You have unsaved changes to this test.', { title: 'Discard changes?', confirmLabel: 'Discard', danger: true })
+    if (ok) editorDirtyRef.current = false
+    return ok
+  }
 
   const set = sets?.find((s) => s.id === (running?.setId ?? setId)) ?? sets?.[0] ?? null
   const report = viewing ?? (set && history?.find((r) => r.name === set.name)) ?? null
@@ -95,8 +102,10 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
           <Select
             value={set?.id ?? ''}
             disabled={!!running}
-            onChange={(e) => {
-              setSetId(e.target.value)
+            onChange={async (e) => {
+              const next = e.target.value
+              if (!(await confirmDiscard())) return
+              setSetId(next)
               setViewing(null)
               setEditing(null)
             }}
@@ -156,12 +165,15 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
             const got = rows.flatMap((r) => { const c = cell(r, m); return c && c !== 'working' ? [{ row: r, result: c }] : [] })
             if (!got.length) return null
             const passed = got.filter((g) => g.result.passed).length
-            const failed = got.find((g) => !g.result.passed)
+            const failures = got.filter((g) => !g.result.passed)
+            const failed = failures[0]
             return (
               <article key={modelKey(m)} aria-label={labelOf(m)} className="grid content-start gap-1.5 rounded-[12px] border border-line bg-panel p-4">
                 <h3 className="truncate text-body font-semibold text-fg" translate="no">{labelOf(m)}</h3>
                 <p className={clsx('text-ui font-medium', failed ? 'text-warn' : 'text-ok')}>Passed {passed} of {got.length}</p>
-                <p className="break-words text-ui text-muted">{failed ? `${failed.row.name}: ${problemOf(failed.result)}` : 'Did everything it was asked.'}</p>
+                <p className="break-words text-ui text-muted">
+                  {failed ? `${failed.row.name}: ${problemOf(failed.result)}${failures.length > 1 ? ` (+ ${failures.length - 1} more)` : ''}` : 'Did everything it was asked.'}
+                </p>
                 <p className="text-caption text-dim">{[placeOf(m), `${secondsText(got.reduce((n, g) => n + g.result.durationMs, 0))} in all`].filter(Boolean).join(', ')}</p>
               </article>
             )
@@ -174,7 +186,7 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
           <table aria-label="Test results" className="w-full text-left text-ui">
             <thead>
               <tr className="border-b border-line text-caption text-dim">
-                <th scope="col" className="px-4 py-2.5 font-medium">Test</th>
+                <th scope="col" className="sticky left-0 bg-panel px-4 py-2.5 font-medium">Test</th>
                 {columns.map((m) => (
                   <th key={modelKey(m)} scope="col" className="min-w-[150px] px-4 py-2.5 font-medium" translate="no">{labelOf(m)}</th>
                 ))}
@@ -184,9 +196,18 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
             <tbody className="divide-y divide-line">
               {rows.map((r) => (
                 <tr key={r.id} className={clsx('align-top', editing?.id === r.id && 'bg-tint/[0.06]')}>
-                  <th scope="row" className="min-w-[140px] px-4 py-3 font-medium text-fg">
+                  <th scope="row" className="sticky left-0 min-w-[140px] bg-panel px-4 py-3 font-medium text-fg">
                     {r.test && !set?.builtin ? (
-                      <button type="button" aria-label={`Edit ${r.name}`} onClick={() => setEditing(r.test)} className="rounded text-left underline decoration-line-strong underline-offset-4 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-crimson-line">
+                      <button
+                        type="button"
+                        aria-label={`Edit ${r.name}`}
+                        onClick={async () => {
+                          if (editing?.id === r.id) return
+                          if (!(await confirmDiscard())) return
+                          setEditing(r.test)
+                        }}
+                        className="rounded text-left underline decoration-line-strong underline-offset-4 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-crimson-line"
+                      >
                         {r.name}
                       </button>
                     ) : (
@@ -211,27 +232,43 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
               <span className="min-w-0 flex-1 px-1 text-caption text-dim">These come with Cloth. Each runs in a throwaway folder, and Cloth checks the files afterwards.</span>
             ) : (
               <>
-                <Button size="sm" variant="ghost" icon={<Plus size={13} />} disabled={!!running} onClick={() => setEditing(newTest())}>
+                <Button size="sm" variant="ghost" icon={<Plus size={13} />} disabled={!!running} onClick={async () => (await confirmDiscard()) && setEditing(newTest())}>
                   Add a test
                 </Button>
                 <span className="flex-1" />
                 <Button size="sm" variant="ghost" disabled={!!running} onClick={() => setNaming(set)}>
                   Rename set
                 </Button>
-                <Button size="sm" variant="ghost" disabled={!!running} onClick={() => void deleteSet(set)}>
-                  Delete set
-                </Button>
               </>
             )}
             <Button size="sm" variant="ghost" disabled={!!running} onClick={() => setNaming({ name: '', cases: [] })}>
               New set
             </Button>
+            {!set.builtin && (
+              <Button size="sm" variant="danger" disabled={!!running} onClick={() => void deleteSet(set)}>
+                Delete set
+              </Button>
+            )}
           </div>
         )}
       </section>
 
       {editing && set && !set.builtin && !viewing && (
-        <TestEditor key={editing.id} test={editing} fresh={!set.cases.some((c) => c.id === editing.id)} onSave={(c) => saveTest(set, c)} onDelete={() => void deleteTest(set, editing)} onClose={() => setEditing(null)} />
+        <TestEditor
+          key={editing.id}
+          test={editing}
+          fresh={!set.cases.some((c) => c.id === editing.id)}
+          dirtyRef={editorDirtyRef}
+          onSave={async (c) => {
+            await saveTest(set, c)
+            editorDirtyRef.current = false
+          }}
+          onDelete={() => void deleteTest(set, editing)}
+          onClose={() => {
+            editorDirtyRef.current = false
+            setEditing(null)
+          }}
+        />
       )}
 
       {!!history?.length && (
@@ -246,7 +283,16 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
                     {r.summary.map((s) => `${labelOf(s.model)} ${s.passed} of ${s.total}`).join(', ')}, {ago(r.finishedAt)}
                   </span>
                 </span>
-                <Button size="sm" disabled={!!running} aria-label={`Show the run of ${r.name}, ${ago(r.finishedAt)}`} onClick={() => { setViewing(r); setEditing(null) }}>
+                <Button
+                  size="sm"
+                  disabled={!!running}
+                  aria-label={`Show the run of ${r.name}, ${ago(r.finishedAt)}`}
+                  onClick={async () => {
+                    if (!(await confirmDiscard())) return
+                    setViewing(r)
+                    setEditing(null)
+                  }}
+                >
                   Show
                 </Button>
               </li>
@@ -261,14 +307,27 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
         title={naming?.id ? 'Rename test set' : 'New test set'}
         width={420}
         footer={
-          <Button variant="primary" disabled={!naming?.name.trim()} onClick={() => void (naming && store(naming).then((ok) => ok && setNaming(null)))}>
-            {naming?.id ? 'Rename' : 'Create set'}
-          </Button>
+          <>
+            <Button variant="ghost" onClick={() => setNaming(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="set-name-form" variant="primary" disabled={!naming?.name.trim()}>
+              {naming?.id ? 'Rename' : 'Create set'}
+            </Button>
+          </>
         }
       >
-        <Field label="Name">
-          <Input autoFocus value={naming?.name ?? ''} onChange={(e) => setNaming((n) => n && { ...n, name: e.target.value })} />
-        </Field>
+        <form
+          id="set-name-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (naming?.name.trim()) void store(naming).then((ok) => ok && setNaming(null))
+          }}
+        >
+          <Field label="Name">
+            <Input autoFocus value={naming?.name ?? ''} onChange={(e) => setNaming((n) => n && { ...n, name: e.target.value })} />
+          </Field>
+        </form>
       </Modal>
       <Modal open={!!answer} onClose={() => setAnswer(null)} title={answer ? `${answer.test}: ${labelOf(answer.result.model)}` : ''} width={640}>
         {answer && (
@@ -283,8 +342,11 @@ export function TestSets({ models, chosen, judge, onAdd, onRemove, onJudge }: { 
               </ul>
             )}
             {answer.result.judgeNotes && <p className="text-muted">Judge: {answer.result.judgeNotes}</p>}
-            <h3 className="text-caption font-medium text-muted">The answer</h3>
-            <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-card border border-line bg-card p-3 font-mono text-caption text-fg">{answer.result.output || 'No answer'}</pre>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-caption font-medium text-muted">The answer</h3>
+              {answer.result.output && <CopyButton text={answer.result.output} />}
+            </div>
+            <pre className="selectable max-h-[50vh] overflow-auto whitespace-pre-wrap break-words rounded-card border border-line bg-card p-3 font-mono text-caption text-fg">{answer.result.output || 'No answer'}</pre>
           </div>
         )}
       </Modal>

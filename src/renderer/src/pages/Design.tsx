@@ -5,6 +5,7 @@ import { CaretLeft, Copy, DesktopTower, DeviceMobile, Moon, Plus, Star, Sun, Tra
 import type { Project } from '@shared/types'
 import { DEFAULT_SAMPLE, buildDesign, fontStack, systemPalette, type DesignInput, type DesignSystem } from '@shared/design'
 import { api } from '@/lib/api'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
 import { isMobile, useSideBySide } from '@/lib/platform'
@@ -91,7 +92,6 @@ export function DesignPage() {
       <PageBody className="grid content-start gap-5">
         {hint}
         <p className="text-ui text-muted">Colours, fonts and parts that Cloth follows whenever it builds a page for a project.</p>
-        <Starts onDescribe={() => setGuided('describe')} onLooks={() => setGuided('presets')} onLook={setGuided} />
         {designs.length > 0 && (
           <section aria-label="Your design systems" className="grid gap-3">
             <h2 className="text-ui font-semibold">Yours</h2>
@@ -102,6 +102,7 @@ export function DesignPage() {
             </div>
           </section>
         )}
+        <Starts compact={designs.length > 0} onDescribe={() => setGuided('describe')} onLooks={() => setGuided('presets')} onLook={setGuided} />
         <FinishedLooks onLook={setGuided} onAll={() => setGuided('presets')} />
       </PageBody>
     </div>
@@ -195,6 +196,7 @@ function DesignEditor({
   const [name, setName] = useState(design.name)
   const [input, setInput] = useState<DesignInput>(design.input)
   const [saves, setSaves] = useState(0)
+  const [showSaved, setShowSaved] = useState(false)
   const [phoneTab, setPhoneTab] = useState<'edit' | 'view'>('edit')
   const [theme, setTheme] = useState<'light' | 'dark'>(design.input.mode === 'light' ? 'light' : 'dark')
   const [width, setWidth] = useState<'wide' | 'phone'>('wide')
@@ -202,17 +204,50 @@ function DesignEditor({
   const side = useSideBySide()
 
   const first = useRef(true)
+  const pendingRef = useRef<{ name: string; input: DesignInput } | null>(null)
+  const flushRef = useRef<() => void>(() => undefined)
+  const onSavedRef = useRef(onSaved)
+  onSavedRef.current = onSaved
+  flushRef.current = () => {
+    const pending = pendingRef.current
+    if (!pending) return
+    pendingRef.current = null
+    void attempt(() => api.design.update(design.id, pending)).then((d) => {
+      if (d) {
+        onSavedRef.current(d)
+        setSaves((n) => n + 1)
+      }
+    })
+  }
   useEffect(() => {
     if (first.current) {
       first.current = false
       return
     }
-    const t = setTimeout(() => void api.design.update(design.id, { name, input }).then((d) => (onSaved(d), setSaves((n) => n + 1)), () => undefined), 400)
+    pendingRef.current = { name, input }
+    const t = setTimeout(() => flushRef.current(), 400)
     return () => clearTimeout(t)
   }, [name, input])
+  useSyncEffect(() => () => flushRef.current(), [])
+  useSyncEffect(() => {
+    if (!saves) return
+    setShowSaved(true)
+    const t = setTimeout(() => setShowSaved(false), 2000)
+    return () => clearTimeout(t)
+  }, [saves])
   useEffect(() => {
     if (input.mode !== 'both') setTheme(input.mode)
   }, [input.mode])
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="alertdialog"], [role="dialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      onBack()
+    },
+    [onBack],
+    true
+  )
 
   const remove = async () => {
     if (!(await confirmAction(`“${design.name}” is deleted. Projects that follow it stop doing so.`, { title: 'Delete design system?', confirmLabel: 'Delete', danger: true }))) return
@@ -281,7 +316,15 @@ function DesignEditor({
         <button onClick={onBack} className="-ml-1.5 flex h-8 items-center gap-1 rounded-lg pl-1 pr-2 text-ui text-dim hover:bg-elev-2 hover:text-fg" aria-label="All design systems">
           <CaretLeft size={14} /> <span className="mobile:hidden">Designs</span>
         </button>
-        <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" className="min-w-0 flex-1 bg-transparent text-section font-semibold tracking-tight outline-none" />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          aria-label="Name"
+          className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-section font-semibold tracking-tight outline-none hover:border-line focus:border-crimson-line focus:bg-elev"
+        />
+        <span role="status" className="min-w-[48px] text-right text-caption font-medium text-ok">
+          {showSaved ? 'Saved' : ''}
+        </span>
         <UseInProject designId={design.id} version={saves} forProjectId={forProjectId} />
         <Button icon={<Star size={14} weight={isDefault ? 'fill' : 'regular'} className={isDefault ? 'text-warn' : undefined} />} onClick={() => onDefault(!isDefault)} aria-pressed={isDefault} title={isDefault ? 'New projects follow this system. Click to stop.' : 'Make new projects follow this system'}>
           <span className="mobile:hidden">{isDefault ? 'Default' : 'Make default'}</span>
@@ -289,7 +332,7 @@ function DesignEditor({
         <IconButton title="Duplicate" onClick={() => void duplicate()}>
           <Copy size={15} />
         </IconButton>
-        <IconButton title="Delete" onClick={() => void remove()}>
+        <IconButton title="Delete" className="hover:bg-danger-soft hover:text-danger-hi" onClick={() => void remove()}>
           <Trash size={15} />
         </IconButton>
       </div>

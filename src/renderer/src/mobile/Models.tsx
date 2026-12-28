@@ -51,7 +51,22 @@ export function PhoneModels({ page }: { page: Page }) {
       <div className="flex min-h-14 shrink-0 items-center gap-1 px-4">
         {searching ? (
           <>
-            <Input autoFocus type="search" aria-label="Search models" placeholder="Search models" value={query ?? ''} onChange={(e) => setQuery(e.target.value)} className="h-11 min-w-0 flex-1 text-body" />
+            <Input
+              autoFocus
+              type="search"
+              aria-label="Search models"
+              placeholder="Search models"
+              value={query ?? ''}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return
+                e.preventDefault()
+                e.stopPropagation()
+                if (query) setQuery('')
+                else setQuery(null)
+              }}
+              className="h-11 min-w-0 flex-1 text-body"
+            />
             <PhoneIconButton aria-label="Close search" onClick={() => setQuery(null)} className="-mr-2">
               <X size={18} />
             </PhoneIconButton>
@@ -63,7 +78,7 @@ export function PhoneModels({ page }: { page: Page }) {
                 <CaretLeft size={20} weight="bold" />
               </PhoneIconButton>
             )}
-            <h1 className="min-w-0 flex-1 truncate text-title font-semibold tracking-tight text-fg">Models</h1>
+            <h1 className="min-w-0 flex-1 truncate text-title font-semibold tracking-tight text-fg">{local && everything ? 'Server & advanced' : 'Models'}</h1>
             {local && !everything && (
               <PhoneIconButton aria-label="Search models" onClick={() => setQuery('')}>
                 <MagnifyingGlass size={18} />
@@ -82,7 +97,7 @@ export function PhoneModels({ page }: { page: Page }) {
               key={t.page}
               type="button"
               aria-pressed={t.on}
-              onClick={() => !t.on && setPage(t.page)}
+              onClick={() => (t.on ? t.page === 'run' && everything && setEverything(false) : (setEverything(false), setPage(t.page)))}
               className={clsx('min-h-11 min-w-0 flex-1 truncate rounded-lg px-2 text-ui font-semibold outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', t.on ? 'bg-elev-2 text-fg' : 'text-muted')}
             >
               {t.label}

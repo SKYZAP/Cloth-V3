@@ -25,7 +25,7 @@ export function SectionHeader({
   return (
     <div className={clsx('flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2', className)}>
       <h1 className="truncate text-[15px] font-semibold tracking-tight text-fg">{title}</h1>
-      <nav aria-label={title} className="flex flex-wrap items-center gap-1">
+      <nav aria-label={title} className="settings-nav-fade flex max-w-full items-center gap-1 overflow-x-auto pr-4 min-[700px]:flex-wrap min-[700px]:overflow-visible min-[700px]:pr-0">
         {tabs.map((t) => {
           const on = t.id === current
           return (
@@ -37,7 +37,7 @@ export function SectionHeader({
               onPointerEnter={t.onPrefetch}
               onFocus={t.onPrefetch}
               className={clsx(
-                'relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-caption whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line',
+                'relative flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-caption whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9',
                 on ? 'bg-tint/[0.1] font-medium text-fg' : 'text-dim hover:bg-tint/[0.04] hover:text-fg'
               )}
             >

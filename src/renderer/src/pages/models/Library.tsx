@@ -1,8 +1,9 @@
-import { useDeferredValue, useMemo, useState } from 'react'
-import { ArrowsClockwise, Cloud, Cpu, Desktop, DownloadSimple, MagnifyingGlass } from '@phosphor-icons/react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { ArrowUpRight, ArrowsClockwise, Cloud, Cpu, Desktop, DownloadSimple, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import { api, useAsync } from '@/lib/api'
-import { useSyncEffect } from '@/lib/hooks'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
+import type { SettingsRowId } from '@/lib/settings-rows'
 import { sameRef, useApp } from '@/lib/store'
 import { Button, Empty, IconButton, Input, Segmented } from '@/components/ui'
 import { Inspector } from '@/components/Inspector'
@@ -52,6 +53,14 @@ export function LibraryPage() {
   const [show, setShow] = useState<Show>('all')
   const [refreshing, setRefreshing] = useState(false)
   const [turningOn, setTurningOn] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useWindowKey((e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+    e.preventDefault()
+    searchRef.current?.focus()
+    searchRef.current?.select()
+  })
   const [inspecting, setInspecting] = useState(false)
   const [fetched, setFetched] = useState(fetchedTimes)
   const { data: evals } = useAsync(() => api.evals.history(), [], 'evals:history')
@@ -158,7 +167,30 @@ export function LibraryPage() {
               <label className="relative w-[280px] max-w-full mobile:w-full">
                 <span className="sr-only">Find a model</span>
                 <MagnifyingGlass size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
-                <Input type="search" className="h-8 w-full pl-8" aria-label="Find a model" placeholder="Find a model" value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} autoComplete="off" />
+                <Input
+                  ref={searchRef}
+                  type="text"
+                  role="searchbox"
+                  className={q ? 'h-8 w-full pl-8 pr-8' : 'h-8 w-full pl-8'}
+                  aria-label="Find a model"
+                  placeholder="Find a model"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && q) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setQ('')
+                    }
+                  }}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                {q && (
+                  <IconButton aria-label="Clear search" title="Clear search" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => setQ('')}>
+                    <X size={13} aria-hidden="true" />
+                  </IconButton>
+                )}
               </label>
               <Segmented<Show>
                 label="Show"
@@ -171,6 +203,9 @@ export function LibraryPage() {
                 ]}
               />
               <span className="flex-1" />
+              <Button size="sm" variant="secondary" icon={<DownloadSimple size={14} aria-hidden="true" />} onClick={() => useModelsUi.getState().open('find')}>
+                Find models
+              </Button>
               <IconButton aria-label="Refresh the model lists" title={times.length ? `Refresh the model lists. Last fetched ${ago(Math.min(...times))}.` : 'Refresh the model lists'} disabled={refreshing || !targets.length} onClick={() => void refresh()}>
                 <ArrowsClockwise size={15} className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined} />
               </IconButton>
@@ -236,18 +271,18 @@ export function LibraryPage() {
 
 function Defaults() {
   const settings = useApp((s) => s.settings)
-  const items = [
-    ['Chats', settings?.defaultModel?.modelId ?? 'Not set'],
-    ['Images', settings?.imageModel?.modelId ?? 'Picked for you'],
-    ['Search', settings?.embeddingModel?.modelId ?? 'Keywords only']
+  const items: [string, string, SettingsRowId][] = [
+    ['Chats', settings?.defaultModel?.modelId ?? 'Not set', 'defaultModel'],
+    ['Images', settings?.imageModel?.modelId ?? 'Picked for you', 'imageModel'],
+    ['Document search', settings?.embeddingModel?.modelId ?? 'Keywords only', 'embeddingModel']
   ]
   return (
     <div role="group" aria-label="Default models" className="grid grid-cols-3 gap-px overflow-hidden rounded-[12px] border border-line bg-line mobile:grid-cols-1">
-      {items.map(([label, value]) => (
+      {items.map(([label, value, rowId]) => (
         <button
           key={label}
           type="button"
-          onClick={() => openSettings('defaultModel')}
+          onClick={() => openSettings(rowId)}
           title={`Change the model for ${label.toLowerCase()}`}
           className="flex min-w-0 items-center gap-3 bg-panel px-4 py-3 text-left text-ui outline-none transition-colors hover:bg-card focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line"
         >
@@ -255,6 +290,7 @@ function Defaults() {
           <span className="min-w-0 flex-1 truncate font-semibold text-fg" translate="no">
             {value}
           </span>
+          <ArrowUpRight size={14} className="shrink-0 text-dim" aria-hidden="true" />
         </button>
       ))}
     </div>

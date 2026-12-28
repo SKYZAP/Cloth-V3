@@ -5,20 +5,36 @@ import { api } from '@/lib/api'
 import { Button, Modal, Textarea } from '@/components/ui'
 import { GeneratedImageCard } from '@/components/GeneratedImageCard'
 
+const cleanNum = (s: string) => s.replace(/[$,\s]/g, '')
+
 export function PriceCell({ value, onChange }: { value: { input: number; output: number } | null; onChange(v: { input: number; output: number } | null): void }) {
   const [editing, setEditing] = useState(false)
   const [input, setInput] = useState('')
   const [output, setOutput] = useState('')
+  const [error, setError] = useState<string | null>(null)
   const open = () => {
     setInput(value ? String(value.input) : '')
     setOutput(value ? String(value.output) : '')
+    setError(null)
     setEditing(true)
   }
   const commit = () => {
+    const rawIn = cleanNum(input)
+    const rawOut = cleanNum(output)
+    const parsePart = (s: string): number | null | 'bad' => {
+      if (!s) return null
+      const n = Number(s)
+      return Number.isFinite(n) && n >= 0 ? n : 'bad'
+    }
+    const i = parsePart(rawIn)
+    const o = parsePart(rawOut)
+    if (i === 'bad' || o === 'bad') {
+      setError('Enter non-negative numbers')
+      return
+    }
+    setError(null)
     setEditing(false)
-    const i = parseFloat(input)
-    const o = parseFloat(output)
-    const next = Number.isFinite(i) || Number.isFinite(o) ? { input: Number.isFinite(i) ? i : 0, output: Number.isFinite(o) ? o : 0 } : null
+    const next = i !== null || o !== null ? { input: i ?? 0, output: o ?? 0 } : null
     if (JSON.stringify(next) !== JSON.stringify(value)) onChange(next)
   }
   if (!editing) {
@@ -35,23 +51,37 @@ export function PriceCell({ value, onChange }: { value: { input: number; output:
       placeholder={label}
       inputMode="decimal"
       value={v}
-      onChange={(e) => set(e.target.value)}
+      onChange={(e) => {
+        set(e.target.value)
+        if (error) setError(null)
+      }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') commit()
-        if (e.key === 'Escape') setEditing(false)
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          commit()
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setEditing(false)
+          setError(null)
+        }
       }}
       className="h-6 w-full min-w-0 rounded border border-line-strong bg-bg px-1 font-mono text-caption outline-none focus:border-crimson"
     />
   )
   return (
     <div
-      className="flex items-center gap-1"
+      className="flex flex-col gap-1"
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commit()
       }}
     >
-      {field(input, setInput, 'in', true)}
-      {field(output, setOutput, 'out')}
+      <div className="flex items-center gap-1">
+        {field(input, setInput, 'in', true)}
+        {field(output, setOutput, 'out')}
+      </div>
+      {error && <span role="alert" className="font-sans text-micro text-danger-hi">{error}</span>}
     </div>
   )
 }

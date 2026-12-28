@@ -62,7 +62,7 @@ export function ModelsHeader() {
         current={page === 'evals' ? 'arena' : (TABS.find((t) => t.page === page)?.page ?? 'run')}
         tabs={TABS.map((t) => ({ id: t.page, label: t.label, open: () => setPage(t.page), onPrefetch: () => preloadPage(t.page) }))}
         actions={
-          <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => open('addProvider')}>
+          <Button size="sm" variant={page === 'arena' || page === 'evals' ? 'secondary' : 'primary'} icon={<Plus size={13} />} onClick={() => open('addProvider')}>
             Add provider
           </Button>
         }

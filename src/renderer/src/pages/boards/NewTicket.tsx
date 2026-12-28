@@ -10,7 +10,7 @@ export function NewTicketModal({ name, agent, noFolder, onClose, onCreate }: { n
     e.preventDefault()
     if (!title.trim() || busy) return
     setBusy(true)
-    const ok = await onCreate({ title, goal, auto: !!agent && auto })
+    const ok = await onCreate({ title: title.trim(), goal: goal.trim(), auto: !!agent && auto })
     setBusy(false)
     if (ok) onClose()
   }

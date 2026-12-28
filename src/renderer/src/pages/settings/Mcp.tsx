@@ -11,7 +11,7 @@ import { api, useAsync, useEvent } from '@/lib/api'
 import { duration, pretty, preview, timeAgo } from '@/lib/format'
 import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { isMobile } from '@/lib/platform'
-import { closeSettingsView, openSettingsView } from '@/lib/settings-place'
+import { closeSettingsView, openSettingsView, setSettingsLeaveGuard } from '@/lib/settings-place'
 import type { SettingsView } from '@/lib/settings-rows'
 import { attempt, useApp } from '@/lib/store'
 import { Editor } from '@/components/Editor'
@@ -371,7 +371,7 @@ export function McpPortRow() {
           Use port {status.suggestedPort}
         </Button>
       )}
-      <NumberInput value={s.mcpPort} min={1024} max={65535} onCommit={(mcpPort) => update({ mcpPort })} />
+      <NumberInput value={s.mcpPort} min={1024} max={65535} showRange onCommit={(mcpPort) => update({ mcpPort })} />
     </Row>
   )
 }
@@ -515,6 +515,16 @@ export function McpServerView() {
   const [editing, setEditing] = useState(false)
   const [asJson, setAsJson] = useState(false)
   const [toolQuery, setToolQuery] = useState('')
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || !editing || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setEditing(false)
+    },
+    [editing],
+    true
+  )
   const config = servers.configs.find((c) => c.id === serverId)
   if (!config) {
     return <p className="py-6 text-ui text-muted">That server is no longer configured.</p>
@@ -712,6 +722,14 @@ export function McpJsonView() {
   }, [saved])
   const parsed = useMemo(() => parseMcpConfigDocument(text), [text])
   const dirty = text !== saved
+  useSyncEffect(() => {
+    if (!dirty) {
+      setSettingsLeaveGuard(null)
+      return
+    }
+    setSettingsLeaveGuard(() => confirmAction('You have unsaved changes to mcp.json.', { title: 'Discard changes?', confirmLabel: 'Discard', danger: true }))
+    return () => setSettingsLeaveGuard(null)
+  }, [dirty])
 
   const save = async () => {
     if (parsed.error) return

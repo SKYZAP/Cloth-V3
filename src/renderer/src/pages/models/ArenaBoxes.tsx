@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { Cloud, Cpu, Plus, Scales, X } from '@phosphor-icons/react'
 import type { ModelRef } from '@shared/types'
-import { Badge, Button, IconButton, Input, Modal, Segmented } from '@/components/ui'
+import { Badge, Button, CopyButton, IconButton, Input, Modal, Segmented, Spinner } from '@/components/ui'
 import { Here } from './words'
 
 export interface ArenaModel {
@@ -61,6 +61,7 @@ export function ArenaBoxes({
   slots,
   results,
   judged,
+  loading,
   onChoose,
   onRemove,
   onAdd
@@ -68,6 +69,7 @@ export function ArenaBoxes({
   slots: (ArenaModel | null)[]
   results: Map<string, ArenaResult> | null
   judged: boolean
+  loading?: boolean
   onChoose(slot: number): void
   onRemove(slot: number): void
   onAdd(): void
@@ -86,8 +88,9 @@ export function ArenaBoxes({
             <button
               key={`empty-${i}`}
               type="button"
+              disabled={loading}
               onClick={() => onChoose(i)}
-              className="flex min-h-[260px] min-w-[200px] flex-1 flex-col items-center justify-center gap-3 rounded-2xl border-[1.5px] border-dashed border-line p-6 text-ui text-muted transition-colors hover:border-line-strong hover:bg-panel hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+              className="flex min-h-[260px] min-w-[200px] flex-1 flex-col items-center justify-center gap-3 rounded-2xl border-[1.5px] border-dashed border-line p-6 text-ui text-muted transition-colors hover:border-line-strong hover:bg-panel hover:text-fg disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
             >
               <span className="grid h-16 w-16 place-items-center rounded-full border-[1.5px] border-dashed border-line-strong">
                 <Plus size={20} aria-hidden="true" />
@@ -97,7 +100,7 @@ export function ArenaBoxes({
             </button>
           )
         const r = results?.get(m.key)
-        const ring = judged && r?.rank && ranked ? ((ranked - r.rank + 1) / ranked) * 100 : null
+        const ring = !loading && judged && r?.rank && ranked ? ((ranked - r.rank + 1) / ranked) * 100 : null
         return (
           <article
             key={m.key}
@@ -105,7 +108,7 @@ export function ArenaBoxes({
             className="relative flex min-h-[260px] min-w-[200px] flex-1 flex-col items-center gap-3 rounded-2xl border border-line bg-panel px-5 pb-5 pt-7 text-center"
             style={style}
           >
-            <IconButton aria-label={`Remove ${m.label}`} title="Remove" onClick={() => onRemove(i)} className="absolute right-2.5 top-2.5">
+            <IconButton aria-label={`Remove ${m.label}`} title="Remove" disabled={loading} onClick={() => onRemove(i)} className="absolute right-2.5 top-2.5">
               <X size={14} />
             </IconButton>
             <Spot model={m} color={color} ring={ring} />
@@ -115,24 +118,37 @@ export function ArenaBoxes({
             <span className={clsx('break-all font-bold leading-tight tracking-tight', m.label.length > 18 ? 'text-title' : 'text-figure')} translate="no">
               {m.label}
             </span>
-            {r && (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-caption text-muted">
-                {r.rank && judged && <span className="font-semibold text-fg">{ordinal(r.rank)} of {ranked}</span>}
-                <span className="font-mono tabular-nums">{(r.durationMs / 1000).toFixed(2)} s</span>
-                {r.rank === 1 && judged && <Badge pill tone="ok">Judge's pick</Badge>}
+            {loading ? (
+              <div role="status" className="flex items-center gap-2 py-6 text-ui text-muted">
+                <Spinner size={15} /> Waiting for answer…
               </div>
-            )}
-            {r && (
-              <div className="flex w-full flex-col gap-2 text-left">
-                {r.error ? (
-                  <p className="m-0 rounded-card border border-danger-line bg-danger-soft p-3 text-caption text-danger-hi">{r.error}</p>
-                ) : (
-                  <pre className="m-0 max-h-[300px] overflow-auto whitespace-pre-wrap rounded-card border border-line bg-card p-3 font-mono text-caption text-muted">{r.output}</pre>
+            ) : (
+              <>
+                {r && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-caption text-muted">
+                    {r.rank && judged && <span className="font-semibold text-fg">{ordinal(r.rank)} of {ranked}</span>}
+                    <span className="font-mono tabular-nums">{(r.durationMs / 1000).toFixed(2)} s</span>
+                    {r.rank === 1 && judged && <Badge pill tone="ok">Judge's pick</Badge>}
+                  </div>
                 )}
-                {r.rationale && <p className="m-0 text-caption text-muted">{r.rationale}</p>}
-              </div>
+                {r && (
+                  <div className="flex w-full flex-col gap-2 text-left">
+                    {r.error ? (
+                      <p className="m-0 rounded-card border border-danger-line bg-danger-soft p-3 text-caption text-danger-hi">{r.error}</p>
+                    ) : (
+                      <div className="grid gap-1.5">
+                        <pre className="selectable m-0 max-h-[300px] overflow-auto whitespace-pre-wrap break-words rounded-card border border-line bg-card p-3 font-mono text-caption text-muted">{r.output}</pre>
+                        <div className="flex justify-end">
+                          <CopyButton text={r.output} />
+                        </div>
+                      </div>
+                    )}
+                    {r.rationale && <p className="m-0 text-caption text-muted">{r.rationale}</p>}
+                  </div>
+                )}
+              </>
             )}
-            <Button size="sm" variant="outline" className="mt-auto rounded-full" onClick={() => onChoose(i)}>
+            <Button size="sm" variant="outline" disabled={loading} className="mt-auto rounded-full" onClick={() => onChoose(i)}>
               Change model
             </Button>
           </article>
@@ -141,8 +157,9 @@ export function ArenaBoxes({
       {canAdd && (
         <button
           type="button"
+          disabled={loading}
           onClick={onAdd}
-          className="flex min-h-[260px] w-[132px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-line text-caption text-muted transition-colors hover:border-line-strong hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+          className="flex min-h-[260px] w-[132px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-line text-caption text-muted transition-colors hover:border-line-strong hover:text-fg disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
         >
           <Plus size={16} aria-hidden="true" />
           Add a model
@@ -152,9 +169,9 @@ export function ArenaBoxes({
   )
 }
 
-export function JudgeButton({ judge, onClick }: { judge: ArenaModel | null; onClick(): void }) {
+export function JudgeButton({ judge, disabled, onClick }: { judge: ArenaModel | null; disabled?: boolean; onClick(): void }) {
   return (
-    <Button variant="outline" onClick={onClick} className={clsx(!judge && 'border-dashed')} title="A model that ranks the answers without seeing which model wrote them">
+    <Button variant="outline" disabled={disabled} onClick={onClick} className={clsx(!judge && 'border-dashed')} title="A model that ranks the answers without seeing which model wrote them">
       <Scales size={14} aria-hidden="true" />
       Judge: <span className="font-medium text-fg">{judge ? judge.label : 'none'}</span>
     </Button>
@@ -198,6 +215,7 @@ export function ModelPickerDialog({
 
   const close = () => {
     setQuery('')
+    setWhere('all')
     onClose()
   }
 
@@ -220,7 +238,28 @@ export function ModelPickerDialog({
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${models.length} models`} aria-label="Search models" className="min-w-[200px] flex-1" />
+          <div className="relative min-w-[200px] flex-1">
+            <Input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && query) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setQuery('')
+                }
+              }}
+              placeholder={`Search ${models.length} models`}
+              aria-label="Search models"
+              className={query ? 'w-full pr-8' : 'w-full'}
+            />
+            {query && (
+              <IconButton aria-label="Clear search" title="Clear search" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => setQuery('')}>
+                <X size={13} aria-hidden="true" />
+              </IconButton>
+            )}
+          </div>
           <Segmented<Where>
             value={whereTo}
             onChange={setWhere}
@@ -269,7 +308,7 @@ export function ModelPickerDialog({
           ))}
           {groups.length === 0 && (
             <p className="m-0 px-2 py-8 text-center text-ui text-dim">
-              {models.length ? `No model matches “${query}”. Try a shorter name.` : 'No models yet. Download one in Local, or add a provider.'}
+              {models.length ? (query.trim() ? `No model matches “${query.trim()}”. Try a shorter name.` : 'No matching models in this view.') : 'No models yet. Download one in Local, or add a provider.'}
             </p>
           )}
         </div>

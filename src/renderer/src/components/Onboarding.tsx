@@ -59,7 +59,11 @@ function Setup({ initial }: { initial: 'welcome' | 'model' }) {
     close()
   }
   useWindowKey((e) => {
-    if (e.key === 'Escape' && !e.defaultPrevented && document.querySelectorAll('[aria-modal="true"]').length <= 1) void later()
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelectorAll('[aria-modal="true"]').length > 1) return
+    if (step === 'model') {
+      e.preventDefault()
+      go('welcome')
+    } else void later()
   }, [asking, finished, step, where])
 
   const start = async (model: ModelRef) => {

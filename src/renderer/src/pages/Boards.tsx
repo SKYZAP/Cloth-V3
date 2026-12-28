@@ -117,8 +117,14 @@ function Board({ data: o, setData, run }: { data: BoardOverview; setData(o: Boar
           <Button size="sm" onClick={() => void pickFolder()}>Choose a folder</Button>
         </div>
       )}
+      {project && settings && !writes && (
+        <div className="mx-5 mt-4 flex flex-wrap items-center gap-3 rounded-[10px] border border-line-strong bg-elev px-3.5 py-2.5 text-ui text-muted mobile:mx-3">
+          <span className="min-w-0 flex-1">Tickets are read-only while Update {tracker} is off.</span>
+          <Button size="sm" onClick={() => { setSelected(null); setOpen('settings') }}>Open board settings</Button>
+        </div>
+      )}
       {project && settings ? (
-        list ? <BoardList columns={columns} /> : <BoardColumns columns={columns} agent={agent} />
+        list ? <BoardList columns={columns} searchQuery={query ?? ''} onClearSearch={() => setQuery('')} /> : <BoardColumns columns={columns} agent={agent} searchQuery={query ?? ''} onClearSearch={() => setQuery('')} />
       ) : (
         <Empty icon={<Kanban size={20} />} title="No board yet" action={local && <Button variant="primary" onClick={() => setOpen('board')}>New board</Button>}>{local ? null : `Make a project in ${tracker}, then sync.`}</Empty>
       )}

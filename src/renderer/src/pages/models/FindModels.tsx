@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { CaretLeft, CaretRight, CheckCircle, DownloadSimple, MagnifyingGlass } from '@phosphor-icons/react'
-import { useFocusOnOpen } from '@/lib/hooks'
+import { CaretLeft, CaretRight, CheckCircle, DownloadSimple, MagnifyingGlass, X } from '@phosphor-icons/react'
+import { useFocusOnOpen, useWindowKey } from '@/lib/hooks'
 import { Button, IconButton, Input, Modal, Segmented, Spinner } from '@/components/ui'
 import { ProgressBar, active, progressKey } from '../run/shared'
 import { fitting, foundKey, joinFound, searchHits, type Found, type FoundOn, type Hit, type Source } from './find'
@@ -67,6 +67,23 @@ export function FindModels({ onClose, onOpen }: { onClose(): void; onOpen(key: s
     setBusy(null)
   }
   const canGet = (f: Found) => !!f.sizeGB && (f.choice?.source === 'runner' || isUp(status) || !!status?.installed)
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      if (picked && window.innerWidth < 760) {
+        e.preventDefault()
+        e.stopPropagation()
+        setPicked(null)
+      } else if (query) {
+        e.preventDefault()
+        e.stopPropagation()
+        setQuery('')
+        setPicked(null)
+      }
+    },
+    [picked, query],
+    true
+  )
 
   return (
     <Modal open onClose={onClose} title="Search models" width="min(960px, calc(100vw - 32px))">
@@ -90,7 +107,22 @@ export function FindModels({ onClose, onOpen }: { onClose(): void; onOpen(key: s
               spellCheck={false}
               autoComplete="off"
             />
-            {search.busy && <Spinner size={14} className="absolute right-3 top-1/2 -mt-[7px] text-dim" />}
+            {search.busy ? (
+              <Spinner size={14} className="absolute right-3 top-1/2 -mt-[7px] text-dim" />
+            ) : query ? (
+              <IconButton
+                aria-label="Clear search"
+                title="Clear search"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                onClick={() => {
+                  setQuery('')
+                  setPicked(null)
+                  field.current?.focus()
+                }}
+              >
+                <X size={13} aria-hidden="true" />
+              </IconButton>
+            ) : null}
           </label>
           <Segmented<Source> label="Source" value={source} onChange={setSource} items={SOURCES} />
         </div>

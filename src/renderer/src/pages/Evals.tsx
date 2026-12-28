@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Play } from '@phosphor-icons/react'
 import type { ArenaComparison } from '@shared/evals'
 import { api } from '@/lib/api'
 import { useCachedState } from '@/lib/cache'
 import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Field, Input, Segmented, Spinner, Textarea } from '@/components/ui'
+import { Badge, Button, Field, Input, Segmented, Spinner, Textarea } from '@/components/ui'
 import { ArenaBoxes, JudgeButton, MAX_SLOTS, ModelPickerDialog, SLOT_LETTERS, type ArenaModel, type ArenaResult } from './models/ArenaBoxes'
 import { ModelsHeader } from './models/ModelsHeader'
 import { TestSets } from './models/TestSets'
@@ -26,6 +26,8 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   const [system, setSystem] = useCachedState('tests:system', '')
   const [comparing, setComparing] = useState(false)
   const [arena, setArena] = useCachedState<ArenaComparison | null>('tests:arena', null)
+  const [lastSig, setLastSig] = useCachedState<string | null>('tests:arenaSig', null)
+  const runIdRef = useRef(0)
 
   const byKey = useMemo(() => new Map(models.map((m) => [m.key, m])), [models])
   const slots = useMemo<(string | null)[]>(() => {
@@ -48,6 +50,8 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   const judge = byKey.get(judgeKey) ?? null
   const results = useMemo(() => (arena ? new Map<string, ArenaResult>(arena.entries.map((e) => [modelKey(e.model), e])) : null), [arena])
   const taken = new Map(slots.flatMap((k, i) => (k && i !== picking ? [[k, SLOT_LETTERS[i]] as const] : [])))
+  const arenaSig = JSON.stringify({ p: prompt.trim(), s: system.trim(), m: chosen.map((m) => m.key), j: judgeKey || '' })
+  const stale = !!arena && !comparing && lastSig !== null && arenaSig !== lastSig
 
   const pick = (key: string) => {
     if (picking === 'judge') useTests.setState({ judge: key })
@@ -61,9 +65,19 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
   }
 
   const compare = async () => {
+    const runId = ++runIdRef.current
+    const sig = arenaSig
     setComparing(true)
     const res = await attempt(() => api.evals.compareModels({ prompt: prompt.trim(), system: system.trim() || undefined, models: chosen.map((m) => m.ref), judgeModel: judge?.ref ?? null }))
-    if (res) setArena(res)
+    if (runId !== runIdRef.current) return
+    if (res) {
+      setArena(res)
+      setLastSig(sig)
+    }
+    setComparing(false)
+  }
+  const cancel = () => {
+    runIdRef.current += 1
     setComparing(false)
   }
 
@@ -97,17 +111,27 @@ export function EvalsPage({ view = 'arena' }: { view?: 'arena' | 'suite' }) {
                   <Input value={system} onChange={(e) => setSystem(e.target.value)} placeholder="For example: Answer in one short paragraph" />
                 </Field>
                 <div className="flex flex-wrap items-center gap-2">
-                  <JudgeButton judge={judge} onClick={() => setPicking('judge')} />
+                  <JudgeButton judge={judge} disabled={comparing} onClick={() => setPicking('judge')} />
                   <span className="min-w-0 flex-1 text-caption text-dim">{chosen.length < 2 ? 'Choose at least 2 models to compare.' : ''}</span>
+                  {comparing && (
+                    <Button onClick={cancel}>
+                      Cancel
+                    </Button>
+                  )}
                   <Button variant="primary" disabled={comparing || chosen.length < 2 || !prompt.trim()} onClick={() => void compare()}>
                     {comparing ? <Spinner /> : <Play size={14} weight="fill" />}
                     {comparing ? 'Waiting for the answers…' : `Compare ${chosen.length} models`}
                   </Button>
                 </div>
               </section>
-              <section aria-label="Models to compare">
+              <section aria-label="Models to compare" className="grid gap-3">
+                {stale && (
+                  <div>
+                    <Badge tone="info" pill>Inputs changed — run Compare again for fresh answers</Badge>
+                  </div>
+                )}
                 {models.length ? (
-                  <ArenaBoxes slots={slotModels} results={results} judged={!!arena?.entries.some((e) => e.rank)} onChoose={setPicking} onRemove={removeSlot} onAdd={addModel} />
+                  <ArenaBoxes slots={slotModels} results={results} judged={!!arena?.entries.some((e) => e.rank)} loading={comparing} onChoose={setPicking} onRemove={removeSlot} onAdd={addModel} />
                 ) : (
                   <p className="rounded-[12px] border border-line bg-panel p-4 text-ui text-muted">There is no model to compare yet. Download one in Local, or add a provider.</p>
                 )}

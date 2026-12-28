@@ -126,7 +126,7 @@ export function PasswordInput({ className, ...rest }: Omit<InputHTMLAttributes<H
         onClick={() => setShown((v) => !v)}
         aria-label={shown ? 'Hide password' : 'Show password'}
         title={shown ? 'Hide' : 'Show'}
-        className="absolute right-1 flex h-6 w-6 items-center justify-center rounded text-dim outline-none hover:bg-tint/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line"
+        className="absolute right-1 flex h-7 w-7 items-center justify-center rounded text-dim outline-none hover:bg-tint/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line"
       >
         {shown ? <EyeSlash size={14} /> : <Eye size={14} />}
       </button>

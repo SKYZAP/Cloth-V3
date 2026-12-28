@@ -117,7 +117,7 @@ export interface ClothApi {
     update(id: string, input: Partial<ProviderInput>): Promise<Provider>
     remove(id: string): Promise<void>
     test(id: string): Promise<ProviderTestResult>
-    check(input: ProviderInput): Promise<ProviderTestResult>
+    check(input: ProviderInput & { id?: string }): Promise<ProviderTestResult>
     refreshModels(id: string): Promise<Provider>
     setModels(id: string, models: ModelInfo[]): Promise<Provider>
     ping(ref: ModelRef): Promise<{ ok: boolean; text: string; latencyMs: number }>

@@ -364,7 +364,9 @@ function PanelLauncher({
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.preventDefault()
-              onClosePicker()
+              e.stopPropagation()
+              if (query) setQuery('')
+              else onClosePicker()
             } else if (e.key === 'Enter') {
               e.preventDefault()
               if (filteredViews[0]) triggerView(filteredViews[0].id)

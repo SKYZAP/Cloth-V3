@@ -1,16 +1,17 @@
 import { warned } from '@shared/failures'
 import { remember } from '@/lib/prefs'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, DownloadSimple, Export, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, UsersThree, Wrench } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Books, Brain, Notebook, CaretRight, ChatCircleDots, Copy, Cpu, DownloadSimple, Export, FileText, LockSimple, MagnifyingGlass, PlugsConnected, Plus, ShieldCheck, Sparkle, Trash, UsersThree, Wrench, X } from '@phosphor-icons/react'
 import { AGENT_TEMPLATES, type Agent, type AgentActivity, type AgentInput, type AgentSetup, type ChatSetup, type McpClientStatus, type ModelRef } from '@shared/types'
 import { EFFORT_OPTIONS, effortLabel, normalizeEffortOrNull, type Effort } from '@shared/effort'
 import { ACCESS_LEVELS, accessCaps, accessLabel, accessOf } from '@shared/access'
 import { parseMemory } from '@shared/memory'
 import { api, useEvent } from '@/lib/api'
+import { useSyncEffect, useWindowKey } from '@/lib/hooks'
 import { hasCache, useCachedState } from '@/lib/cache'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Input, Modal, Spinner, Textarea, confirmAction } from '@/components/ui'
+import { Button, IconButton, Input, Modal, Spinner, Textarea, confirmAction } from '@/components/ui'
 import { LibraryHeader } from '@/components/LibraryHeader'
 import { Inspector, InspectorHead, refocus } from '@/components/Inspector'
 import { AgentFace } from '@/components/AgentFace'
@@ -72,6 +73,14 @@ export function AgentsPage() {
   const match = (a: Agent) => !q || a.name.toLowerCase().includes(q) || a.purpose.toLowerCase().includes(q)
   const shown = agents.filter(match)
   const current = agents.find((a) => a.id === selected) ?? null
+  const filterRef = useRef<HTMLInputElement>(null)
+  useWindowKey((e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
+    e.preventDefault()
+    filterRef.current?.focus()
+    filterRef.current?.select()
+  })
   const close = () => {
     const key = selected
     setSelected(null)
@@ -108,8 +117,27 @@ export function AgentsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {agents.length > 3 && (
               <div className="relative w-56 max-w-full">
-                <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-2.5 text-dim" aria-hidden="true" />
-                <Input className="h-8 pl-7" placeholder="Filter agents…" aria-label="Filter agents" value={filter} onChange={(e) => setFilter(e.target.value)} />
+                <MagnifyingGlass size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />
+                <Input
+                  ref={filterRef}
+                  className={filter ? 'h-8 pl-7 pr-8' : 'h-8 pl-7'}
+                  placeholder="Filter agents…"
+                  aria-label="Filter agents"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && filter) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setFilter('')
+                    }
+                  }}
+                />
+                {filter && (
+                  <IconButton aria-label="Clear search" title="Clear search" className="absolute right-0.5 top-1/2 -translate-y-1/2" onClick={() => setFilter('')}>
+                    <X size={13} aria-hidden="true" />
+                  </IconButton>
+                )}
               </div>
             )}
             {agents.length > 0 && (
@@ -120,9 +148,9 @@ export function AgentsPage() {
           </div>
         </div>
 
-        {comparing && agents.length > 0 && (
+        {comparing && shown.length > 0 && (
           <div id="agents-compare">
-            <CompareTable agents={agents} servers={servers} activity={activity} selected={selected} onOpen={setSelected} />
+            <CompareTable agents={shown} servers={servers} activity={activity} selected={selected} onOpen={setSelected} />
           </div>
         )}
 
@@ -147,6 +175,13 @@ export function AgentsPage() {
             </ul>
           ) : q ? (
             <p className="py-8 text-center text-ui text-dim">No agent matches “{filter.trim()}”.</p>
+          ) : loaded ? (
+            <div className="flex flex-col items-center gap-3 rounded-[12px] border border-dashed border-line-strong px-6 py-10 text-center">
+              <p className="text-ui text-muted">No agents yet. Create one to give chats a focused helper.</p>
+              <Button size="sm" variant="primary" icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>
+                New agent
+              </Button>
+            </div>
           ) : null}
         </section>
 
@@ -240,9 +275,16 @@ function AgentDetail({
   const [name, setName] = useState(agent.name)
   const [purpose, setPurpose] = useState(agent.purpose)
   const [instructions, setInstructions] = useState(agent.instructions)
+  const [showSaved, setShowSaved] = useState(false)
   const [setup, setSetup] = useState<ChatSetup | null>(null)
   const [servers, setServers] = useState<McpClientStatus[]>([])
   const [open, setOpen] = useState<Open>(null)
+  const draftRef = useRef({ name, purpose, instructions })
+  const agentRef = useRef(agent)
+  const savedAtRef = useRef<() => void>(() => undefined)
+  draftRef.current = { name, purpose, instructions }
+  agentRef.current = agent
+  savedAtRef.current = () => setShowSaved(true)
   const tiers = useApp((s) => s.settings?.agentTiers) ?? []
   const tier = agent.tier ? (tiers.find((t) => t.id === agent.tier) ?? null) : null
   const fixedRead = agent.builtin === 'researcher' || agent.builtin === 'reviewer' || agent.builtin === 'merger'
@@ -263,8 +305,43 @@ function AgentDetail({
 
   const save = async (patch: AgentInput) => {
     const a = await attempt(() => api.agents.update(agent.id, patch))
-    if (a) onSaved(a)
+    if (a) {
+      onSaved(a)
+      savedAtRef.current()
+    }
   }
+  const flushRef = useRef<() => void>(() => undefined)
+  flushRef.current = () => {
+    const cur = agentRef.current
+    const d = draftRef.current
+    const patch: AgentInput = {}
+    if (!cur.builtin && d.name.trim() && d.name !== cur.name) patch.name = d.name
+    if (d.purpose !== cur.purpose) patch.purpose = d.purpose
+    if (d.instructions !== cur.instructions) patch.instructions = d.instructions
+    if (Object.keys(patch).length) void save(patch)
+  }
+  useSyncEffect(() => {
+    const dirtyName = !agent.builtin && !!name.trim() && name !== agent.name
+    if (!dirtyName && purpose === agent.purpose && instructions === agent.instructions) return
+    const t = setTimeout(() => flushRef.current(), 500)
+    return () => clearTimeout(t)
+  }, [name, purpose, instructions, agent.builtin, agent.name, agent.purpose, agent.instructions])
+  useSyncEffect(() => () => flushRef.current(), [])
+  useSyncEffect(() => {
+    if (!showSaved) return
+    const t = setTimeout(() => setShowSaved(false), 2000)
+    return () => clearTimeout(t)
+  }, [showSaved])
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || open === null || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(null)
+    },
+    [open],
+    true
+  )
   const update = (p: Partial<AgentSetup>) => save(p)
   const m = useCapabilities(agent, update, setup)
 
@@ -316,6 +393,9 @@ function AgentDetail({
             <span className={ACCESS_TONE[level]}>{accessLabel(level)}</span> · {effort ? `${effortLabel(effort)} reasoning` : 'Chat’s reasoning'}
           </p>
         </div>
+        <span role="status" className="min-w-[48px] text-right text-caption font-medium text-ok">
+          {showSaved ? 'Saved' : ''}
+        </span>
         <Button className={FOCUS} icon={<ChatCircleDots size={14} aria-hidden="true" />} onClick={() => void startChat({ agentId: agent.id })}>
           Start chat
         </Button>
@@ -486,9 +566,11 @@ function RowTile({ icon: Icon }: { icon: typeof Wrench }) {
 
 function FixedRow({ icon, label, children }: { icon: typeof Wrench; label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[28px_120px_minmax(0,1fr)] items-center gap-2.5 border-line px-3.5 py-2 @max-[620px]:grid-cols-[28px_minmax(0,1fr)] mobile:grid-cols-[28px_minmax(0,1fr)] [&+*]:border-t">
-      <RowTile icon={icon} />
-      <span className="text-ui text-muted @max-[620px]:sr-only mobile:sr-only">{label}</span>
+    <div className="grid grid-cols-[28px_120px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-2 border-line px-3.5 py-2 @max-[620px]:grid-cols-1 mobile:grid-cols-1 [&+*]:border-t">
+      <div className="contents @max-[620px]:flex @max-[620px]:items-center @max-[620px]:gap-2.5 mobile:flex mobile:items-center mobile:gap-2.5">
+        <RowTile icon={icon} />
+        <span className="text-ui text-muted @max-[620px]:font-medium mobile:font-medium">{label}</span>
+      </div>
       <div className="min-w-0">{children}</div>
     </div>
   )
@@ -537,6 +619,7 @@ function MemoryEditor({ agent, onToggle }: { agent: Agent; onToggle(on: boolean)
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
   const fresh = notes.filter((n) => n.date && n.date >= weekAgo).length
   const forget = async (line: string) => {
+    if (!(await confirmAction('This agent will stop using this note.', { title: 'Forget note?', confirmLabel: 'Forget', danger: true }))) return
     const next = saved.split(/\r?\n/).filter((l) => l !== line).join('\n')
     const t = await attempt(() => api.agents.setMemory(agent.id, next))
     if (t !== null && t !== undefined) keep(t)
@@ -569,7 +652,7 @@ function MemoryEditor({ agent, onToggle }: { agent: Agent; onToggle(on: boolean)
               Save notes
             </Button>
             {dirty && <Button size="sm" variant="ghost" onClick={() => keep(saved)}>Discard changes</Button>}
-            <Button size="sm" variant="ghost" disabled={!text.trim()} onClick={async () => { if (await confirmAction(`${agent.name} forgets every note it kept.`, { title: 'Clear memory?', confirmLabel: 'Clear', danger: true })) { await attempt(() => api.agents.setMemory(agent.id, '')); keep('') } }}>
+            <Button size="sm" variant="danger" disabled={!text.trim()} onClick={async () => { if (await confirmAction(`${agent.name} forgets every note it kept.`, { title: 'Clear memory?', confirmLabel: 'Clear', danger: true })) { await attempt(() => api.agents.setMemory(agent.id, '')); keep('') } }}>
               Clear
             </Button>
           </div>
@@ -609,7 +692,7 @@ function MemoryEditor({ agent, onToggle }: { agent: Agent; onToggle(on: boolean)
                     {n.date && <span className="tabular-nums">, {new Date(`${n.date}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
                   </td>
                   <td className="px-2 py-1.5">
-                    <Button size="sm" variant="ghost" aria-label={`Forget: ${n.text}`} onClick={() => void forget(n.line)}>Forget</Button>
+                    <Button size="sm" variant="ghost" className="hover:bg-danger-soft hover:text-danger-hi" aria-label={`Forget: ${n.text}`} onClick={() => void forget(n.line)}>Forget</Button>
                   </td>
                 </tr>
               ))}
@@ -641,17 +724,19 @@ function UseRow({ id, icon, label, value, open, setOpen, action = 'Change', chil
   const panel = `agent-${id}`
   return (
     <div className="border-line [&+*]:border-t">
-      <div className="grid grid-cols-[28px_120px_minmax(0,1fr)_auto] items-center gap-2.5 px-3.5 py-2 @max-[620px]:grid-cols-[28px_minmax(0,1fr)_auto] mobile:grid-cols-[28px_minmax(0,1fr)_auto]">
-        <RowTile icon={icon} />
-        <span className="text-ui text-muted @max-[620px]:sr-only mobile:sr-only">{label}</span>
-        <span className="flex min-w-0 flex-wrap items-center gap-[5px]">{value}</span>
+      <div className="grid grid-cols-[28px_120px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2 @max-[620px]:grid-cols-[minmax(0,1fr)_auto] mobile:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="contents @max-[620px]:flex @max-[620px]:items-center @max-[620px]:gap-2.5 mobile:flex mobile:items-center mobile:gap-2.5">
+          <RowTile icon={icon} />
+          <span className="text-ui text-muted @max-[620px]:font-medium mobile:font-medium">{label}</span>
+        </div>
+        <span className="flex min-w-0 flex-wrap items-center gap-[5px] @max-[620px]:col-span-2 @max-[620px]:row-start-2 mobile:col-span-2 mobile:row-start-2">{value}</span>
         <button
           type="button"
           aria-expanded={expanded}
           aria-controls={panel}
           aria-label={`${expanded ? 'Close' : action} ${label.toLowerCase()}`}
           onClick={() => setOpen(expanded ? null : id)}
-          className={clsx('h-8 rounded px-2 text-caption', expanded ? 'text-fg' : 'text-dim hover:text-fg', FOCUS)}
+          className={clsx('h-8 rounded px-2 text-caption @max-[620px]:col-start-2 @max-[620px]:row-start-1 mobile:col-start-2 mobile:row-start-1', expanded ? 'text-fg' : 'text-dim hover:text-fg', FOCUS)}
         >
           {expanded ? 'Done' : action}
         </button>
@@ -689,6 +774,16 @@ function InstructionsEditor({ agent, value, onChange, onSave }: { agent: Agent; 
   const [busy, setBusy] = useState(false)
   const [previous, setPrevious] = useState<string | null>(null)
   const model = agent.model ?? settings?.defaultModel ?? null
+  useWindowKey(
+    (e) => {
+      if (e.key !== 'Escape' || !asking || e.defaultPrevented || document.querySelector('[role="alertdialog"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setAsking(false)
+    },
+    [asking],
+    true
+  )
   const rewrite = async () => {
     setBusy(true)
     const next = await attempt(() => api.agents.rewrite(value, request, model))
@@ -769,7 +864,7 @@ function NewAgentDialog({ open, onClose, onCreated }: { open: boolean; onClose()
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="New agent" width={860}>
+    <Modal open={open} onClose={() => !busy && onClose()} title="New agent" width={860}>
       <ol className="mb-4 flex items-center gap-2 text-caption text-dim" aria-label="Steps">
         {['Describe', 'Check the draft', 'Edit'].map((s, i) => (
           <li key={s} className={clsx('flex items-center gap-2', i + 1 === step && 'text-fg')} aria-current={i + 1 === step ? 'step' : undefined}>

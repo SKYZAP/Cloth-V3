@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { featuredNeedGB, lemonadeNeedGB, placeFor, type MemoryRoom, type Place } from '@shared/local-plan'
 import { estimateRunnerMemory, type KvQuant } from '@shared/run-memory'
 import { api, useAsync } from '@/lib/api'
-import { attempt } from '@/lib/store'
+import { attempt, useApp } from '@/lib/store'
 import { useLemonade } from './lemonade'
 import { useLocal } from './local'
 import { isLlama, loadLemonade, savedContext, savedTune, unloadParts, type Tune } from './localActions'
@@ -78,7 +78,12 @@ export function useDraft(row: LocalRow | null, room: MemoryRoom | null, now: Mem
     }
     const r = row.runner
     if (dirty) {
-      const temp = tune.temp.trim() ? Number(tune.temp) : undefined
+      const rawTemp = tune.temp.replace(/[,\s]/g, '')
+      const temp = rawTemp ? Number(rawTemp) : undefined
+      if (temp !== undefined && (!Number.isFinite(temp) || temp < 0)) {
+        useApp.getState().toast('Temperature must be a non-negative number.', 'error')
+        return
+      }
       const next = await attempt(() =>
         api.runs.update(r.id, {
           contextSize: context,

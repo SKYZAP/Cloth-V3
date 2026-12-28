@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState, type MutableRefObject } from 'react'
 import { caseName, type EvalCase } from '@shared/evals'
-import { Button, Field, Input, Switch, Textarea } from '@/components/ui'
+import { useSyncEffect } from '@/lib/hooks'
+import { Button, Field, Input, Switch, Textarea, confirmAction } from '@/components/ui'
 
 const split = (text: string) =>
   text
@@ -8,7 +9,21 @@ const split = (text: string) =>
     .map((s) => s.trim())
     .filter(Boolean)
 
-export function TestEditor({ test, fresh, onSave, onDelete, onClose }: { test: EvalCase; fresh: boolean; onSave(c: EvalCase): Promise<void>; onDelete(): void; onClose(): void }) {
+export function TestEditor({
+  test,
+  fresh,
+  dirtyRef,
+  onSave,
+  onDelete,
+  onClose
+}: {
+  test: EvalCase
+  fresh: boolean
+  dirtyRef?: MutableRefObject<boolean>
+  onSave(c: EvalCase): Promise<void>
+  onDelete(): void
+  onClose(): void
+}) {
   const [name, setName] = useState(test.name ?? '')
   const [prompt, setPrompt] = useState(test.prompt)
   const [include, setInclude] = useState((test.contains ?? []).join(', '))
@@ -16,6 +31,26 @@ export function TestEditor({ test, fresh, onSave, onDelete, onClose }: { test: E
   const [json, setJson] = useState(!!test.jsonValid)
   const [rubric, setRubric] = useState(test.rubric ?? '')
   const [saving, setSaving] = useState(false)
+  const rootRef = useRef<HTMLElement>(null)
+  const dirty =
+    name !== (test.name ?? '') ||
+    prompt !== test.prompt ||
+    include !== (test.contains ?? []).join(', ') ||
+    exclude !== (test.notContains ?? []).join(', ') ||
+    json !== !!test.jsonValid ||
+    rubric !== (test.rubric ?? '')
+  if (dirtyRef) dirtyRef.current = dirty
+  useSyncEffect(() => {
+    rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    return () => {
+      if (dirtyRef) dirtyRef.current = false
+    }
+  }, [dirtyRef])
+  const cancel = async () => {
+    if (dirty && !(await confirmAction('You have unsaved changes to this test.', { title: 'Discard changes?', confirmLabel: 'Discard', danger: true }))) return
+    if (dirtyRef) dirtyRef.current = false
+    onClose()
+  }
   const save = async () => {
     setSaving(true)
     await onSave({ ...test, name: name.trim() || undefined, prompt: prompt.trim(), contains: split(include), notContains: split(exclude), jsonValid: json, rubric: rubric.trim() || undefined })
@@ -23,7 +58,7 @@ export function TestEditor({ test, fresh, onSave, onDelete, onClose }: { test: E
   }
   const title = fresh ? 'New test' : `Edit test: ${caseName(test)}`
   return (
-    <section aria-label={title} className="grid gap-4 rounded-[12px] border border-line bg-panel p-5 mobile:p-4">
+    <section ref={rootRef} aria-label={title} className="grid gap-4 rounded-[12px] border border-line bg-panel p-5 mobile:p-4">
       <h2 className="text-section font-semibold text-fg">{title}</h2>
       <Field label="Name">
         <Input autoFocus={fresh} value={name} onChange={(e) => setName(e.target.value)} placeholder="For example: Answer in JSON" />
@@ -45,12 +80,12 @@ export function TestEditor({ test, fresh, onSave, onDelete, onClose }: { test: E
       <Switch checked={json} onChange={setJson} label="Must be valid JSON" ariaLabel="Must be valid JSON" />
       <div className="flex flex-wrap items-center gap-2">
         {!fresh && (
-          <Button size="sm" variant="ghost" onClick={onDelete}>
+          <Button size="sm" variant="danger" onClick={onDelete}>
             Delete test
           </Button>
         )}
         <span className="flex-1" />
-        <Button size="sm" onClick={onClose}>
+        <Button size="sm" onClick={() => void cancel()}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" disabled={!prompt.trim()} loading={saving} onClick={() => void save()}>

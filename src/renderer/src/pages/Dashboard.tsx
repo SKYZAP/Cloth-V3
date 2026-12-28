@@ -2,7 +2,7 @@ import { remember } from '@/lib/prefs'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { isMobile } from '@/lib/platform'
-import { animate, motion } from 'motion/react'
+import { animate, motion, useReducedMotion } from 'motion/react'
 import {
   ArrowClockwise,
   ArrowDownRight,
@@ -99,15 +99,17 @@ export function DashboardPage() {
 
   const controls = (
     <div className="flex items-center gap-1.5">
-      <Segmented value={range} onChange={setRange} items={RANGES} />
+      <Segmented label="Time range" value={range} onChange={setRange} items={RANGES} />
       <Tooltip content="Refresh">
         <IconButton onClick={() => void load(range)} aria-label="Refresh">
           {loading ? <Spinner size={14} /> : <ArrowClockwise size={15} />}
         </IconButton>
       </Tooltip>
+      <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line" />
       <Tooltip content="Clear usage history">
         <IconButton
           aria-label="Clear usage history"
+          className="hover:bg-danger-soft hover:text-danger-hi"
           onClick={async () => {
             if (!(await confirmAction('All recorded model calls, tokens, tool calls and skill uses will be deleted. Chats, automations and skills are not touched.', { title: 'Clear usage history?', confirmLabel: 'Clear history', danger: true }))) return
             await attempt(() => api.dashboard.clearUsage())
@@ -145,55 +147,48 @@ export function DashboardPage() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1480px] space-y-4 p-5 mobile:space-y-3 mobile:p-3">
             {empty && (
-              <Panel className="flex items-center gap-3 border-line-strong bg-elev px-4 py-3" delay={0}>
+              <Panel className="flex flex-wrap items-center gap-3 border-line-strong bg-elev px-4 py-3" delay={0}>
                 <Lightning size={18} weight="fill" className="shrink-0 text-warn" />
-                <div className="text-ui text-muted">
+                <div className="min-w-0 flex-1 text-ui text-muted">
                   Nothing recorded {range === 'all' ? 'yet' : 'in this period'}. Usage is logged as you chat, run flows, test skills, index knowledge or call Cloth over MCP.
                 </div>
+                {range !== 'all' && <Button size="sm" onClick={() => setRange('all')}>View all time</Button>}
               </Panel>
             )}
-            <Lead t={stats.totals} range={range} onPricing={() => setPage('providers')} />
+            <Lead t={stats.totals} range={range} />
             <Kpis t={stats.totals} prev={stats.previous} onPricing={() => setPage('providers')} />
 
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-              <Panel className="xl:col-span-8" delay={0.12}>
-                <Timeline stats={stats} slots={slots} />
-              </Panel>
-              <div className="flex flex-col gap-4 xl:col-span-4">
-                <Panel className="flex-1" delay={0.16}>
-                  <Sources stats={stats} />
-                </Panel>
-                <Panel delay={0.2}>
-                  <Hours hours={stats.hours} />
-                </Panel>
-              </div>
-            </div>
-
-            <Panel delay={0.22}>
-              <Models stats={stats} slots={slots} onPricing={() => setPage('providers')} />
-            </Panel>
-
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <Panel delay={0.26}>
-                <Tools stats={stats} />
-              </Panel>
-              <Panel delay={0.28}>
-                <Skills stats={stats} />
-              </Panel>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <Panel delay={0.3}>
-                <Flows stats={stats} onOpen={() => setPage('workflows')} />
-              </Panel>
-              <Panel delay={0.32}>
+            {empty ? (
+              <Panel delay={0.08}>
                 <Library stats={stats} go={setPage} />
               </Panel>
-            </div>
-
-            <Panel delay={0.36}>
-              <Recent stats={stats} />
-            </Panel>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                  <Panel className="xl:col-span-8" delay={0.06}>
+                    <Timeline stats={stats} slots={slots} />
+                  </Panel>
+                  <div className="flex flex-col gap-4 xl:col-span-4">
+                    <Panel className="flex-1" delay={0.08}>
+                      <Sources stats={stats} />
+                    </Panel>
+                    <Panel delay={0.1}>
+                      <Hours hours={stats.hours} />
+                    </Panel>
+                  </div>
+                </div>
+                <Panel delay={0.1}><Models stats={stats} slots={slots} onPricing={() => setPage('providers')} /></Panel>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <Panel delay={0.1}><Tools stats={stats} /></Panel>
+                  <Panel delay={0.12}><Skills stats={stats} /></Panel>
+                </div>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <Panel delay={0.12}><Flows stats={stats} onOpen={() => setPage('workflows')} /></Panel>
+                  <Panel delay={0.12}><Library stats={stats} go={setPage} /></Panel>
+                </div>
+                <Panel delay={0.12}><Recent stats={stats} /></Panel>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -204,9 +199,9 @@ export function DashboardPage() {
 function Panel({ children, className, delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.18, delay: Math.min(delay, 0.12), ease: [0.22, 1, 0.36, 1] }}
       className={clsx('rounded-[10px] border border-line bg-panel', className)}
     >
       {children}
@@ -231,25 +226,21 @@ function Count({ value, format = defaultCountFormat }: { value: number; format?:
   const ref = useRef<HTMLSpanElement>(null)
   const last = useRef<number | null>(null)
   const fmtRef = useRef(format)
+  const reduced = useReducedMotion()
   fmtRef.current = format
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    if (last.current === value) {
+    if (reduced || last.current === value) {
       el.textContent = fmtRef.current(value)
+      last.current = value
       return
     }
     const from = last.current ?? 0
-    const controls = animate(from, value, {
-      duration: 0.9,
-      ease: [0.22, 1, 0.36, 1],
-      onUpdate: (v) => {
-        el.textContent = fmtRef.current(v)
-      }
-    })
+    const controls = animate(from, value, { duration: 0.9, ease: [0.22, 1, 0.36, 1], onUpdate: (v) => { el.textContent = fmtRef.current(v) } })
     last.current = value
     return () => controls.stop()
-  }, [value])
+  }, [value, reduced])
   return <span ref={ref}>{format(last.current ?? 0)}</span>
 }
 
@@ -393,28 +384,15 @@ const PERIOD: Record<UsageRange, string> = { '24h': 'in the last 24 hours', '7d'
 
 const RUNS_ON: Record<RunsOn, string> = { here: Here, network: 'Your network', cloud: 'Cloud account', unknown: 'Not known' }
 
-function Lead({ t, range, onPricing }: { t: DashboardTotals; range: UsageRange; onPricing(): void }) {
+function Lead({ t, range }: { t: DashboardTotals; range: UsageRange }) {
   const guard = useApp((s) => s.settings?.spendGuardrails)
   const daily = guard?.dailyLimitUsd ?? null
   const perChat = guard?.runLimitUsd ?? null
   const limits = [daily !== null && `warns you at ${money(daily)} a day`, perChat !== null && `pauses a chat at ${money(perChat)}`].filter(Boolean).join(', ')
   return (
-    <Panel className="grid grid-cols-[1fr_1fr_1.4fr] gap-6 px-5 py-4 mobile:grid-cols-1 mobile:gap-4">
+    <Panel className="grid grid-cols-1 gap-6 px-5 py-4 md:grid-cols-[1fr_1.4fr] mobile:gap-4">
       <Figure label={`Work done on ${HERE}`} value={t.tokens ? pct(t.hereTokens, t.tokens) : 'None yet'} sub={t.tokens ? `${compact(t.hereTokens)} of ${compact(t.tokens)} tokens` : PERIOD[range]} />
-      <Figure
-        label="Estimated cost"
-        value={money(t.cost)}
-        sub={
-          t.unpricedTokens ? (
-            <button type="button" onClick={onPricing} className="rounded text-left outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line">
-              {compact(t.unpricedTokens)} tokens have no price set
-            </button>
-          ) : (
-            `${compact(t.cloudTokens)} cloud tokens ${PERIOD[range]}`
-          )
-        }
-      />
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Figure label="Spending limit" value={daily !== null ? money(daily) : perChat !== null ? money(perChat) : 'Not set'} sub={limits ? limits.charAt(0).toUpperCase() + limits.slice(1) : 'Get a warning when models cost too much'} />
         <Button onClick={() => openSettings('dailyLimit')}>{limits ? 'Change limit' : 'Set a limit'}</Button>
       </div>
@@ -509,6 +487,7 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
         title="Usage over time"
         right={
           <Segmented
+            label="Chart metric"
             value={metric}
             onChange={setMetric}
             items={[
@@ -519,25 +498,30 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
           />
         }
       />
-      <div className="flex items-baseline gap-2 px-4">
-        <span className="font-mono text-title font-semibold tabular-nums">{h ? fmt(value(h)) : fmt(total)}</span>
-        <span className="text-caption text-dim">
-          {h ? `${label(h.t)}${stats.bucket === 'day' ? '' : ''}` : `total, per ${stats.bucket}`}
-          {h && metric === 'tokens' && ` · ${compact(h.input)} in · ${compact(h.output)} out`}
-          {h && metric === 'calls' && h.errors > 0 && <span className="text-danger-hi"> · {h.errors} failed</span>}
-        </span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4">
+        <div className="flex items-baseline gap-2">
+          <span className="font-mono text-title font-semibold tabular-nums">{h ? fmt(value(h)) : fmt(total)}</span>
+          <span className="text-caption text-dim">
+            {h ? label(h.t) : `total, per ${stats.bucket}`}
+            {h && metric === 'tokens' && ` · ${compact(h.input)} in · ${compact(h.output)} out`}
+            {h && metric === 'calls' && h.errors > 0 && <span className="text-danger-hi"> · {h.errors} failed</span>}
+          </span>
+        </div>
         <div className="flex-1" />
         {metric === 'tokens' && (
-          <Segmented
-            value={stackBy}
-            onChange={setStackBy}
-            items={[
-              { value: 'place', label: 'Where it ran' },
-              { value: 'source', label: 'By source' },
-              { value: 'model', label: 'By model' },
-              { value: 'io', label: 'In / out' }
-            ]}
-          />
+          <div className="max-w-full overflow-x-auto">
+            <Segmented
+              label="Breakdown"
+              value={stackBy}
+              onChange={setStackBy}
+              items={[
+                { value: 'place', label: 'Where it ran' },
+                { value: 'source', label: 'By source' },
+                { value: 'model', label: 'By model' },
+                { value: 'io', label: 'In / out' }
+              ]}
+            />
+          </div>
         )}
       </div>
       {metric === 'tokens' && parts.length > 0 && (
@@ -564,7 +548,16 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
               const v = value(b)
               const hPct = nice ? (v / nice) * 100 : 0
               return (
-                <div key={b.t} className="group relative flex h-full flex-1 items-end" onMouseEnter={() => setHover(i)} onClick={() => setHover(hover === i ? null : i)}>
+                <button
+                  key={b.t}
+                  type="button"
+                  aria-label={`${label(b.t)}: ${fmt(v)}`}
+                  className="group relative flex h-full flex-1 items-end text-left outline-none focus-visible:ring-1 focus-visible:ring-crimson-line"
+                  onMouseEnter={() => setHover(i)}
+                  onFocus={() => setHover(i)}
+                  onBlur={() => setHover(null)}
+                  onClick={() => setHover(hover === i ? null : i)}
+                >
                   <div className={clsx('absolute inset-0 rounded-sm transition-colors', hover === i && 'bg-elev-2/60')} />
                   <motion.div
                     className="relative flex w-full flex-col-reverse gap-px overflow-hidden rounded-t-[3px]"
@@ -581,7 +574,7 @@ function Timeline({ stats, slots }: { stats: DashboardStats; slots: Record<strin
                       <div className="h-full" style={{ background: metric === 'cost' ? SERIES[3] : OUTPUT }} />
                     )}
                   </motion.div>
-                </div>
+                </button>
               )
             })}
           </div>
@@ -642,24 +635,34 @@ function Sources({ stats }: { stats: DashboardStats }) {
 }
 
 function Hours({ hours }: { hours: number[] }) {
+  const [selected, setSelected] = useState<number | null>(null)
   const max = Math.max(...hours, 0)
   const peak = max ? hours.indexOf(max) : -1
   const now = new Date().getHours()
+  const right = selected !== null ? (
+    <span className="font-mono text-caption text-muted">{`${String(selected).padStart(2, '0')}:00 · ${hours[selected]} call${hours[selected] === 1 ? '' : 's'}`}</span>
+  ) : peak >= 0 ? (
+    <span className="font-mono text-caption text-dim">peak {String(peak).padStart(2, '0')}:00</span>
+  ) : null
   return (
     <div className="pb-3.5">
-      <Heading icon={Timer} title="Busiest hours" right={peak >= 0 ? <span className="font-mono text-caption text-dim">peak {String(peak).padStart(2, '0')}:00</span> : null} />
+      <Heading icon={Timer} title="Busiest hours" right={right} />
       <div className="px-4">
         <div className="grid gap-[3px]" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
           {hours.map((n, h) => (
-            <motion.div
-                key={h}
-                title={`${String(h).padStart(2, '0')}:00 — ${n} call${n === 1 ? '' : 's'}`}
-                className={clsx('h-7 rounded-[3px]', h === now && 'ring-1 ring-line-strong')}
-                initial={{ opacity: 0, scale: 0.6 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: 0.25 + h * 0.015 }}
-                style={{ background: n ? heat(n / max) : 'var(--color-elev-2)' }}
-              />
+            <motion.button
+              key={h}
+              type="button"
+              aria-pressed={selected === h}
+              aria-label={`${String(h).padStart(2, '0')}:00 — ${n} call${n === 1 ? '' : 's'}`}
+              title={`${String(h).padStart(2, '0')}:00 — ${n} call${n === 1 ? '' : 's'}`}
+              onClick={() => setSelected(selected === h ? null : h)}
+              className={clsx('h-7 rounded-[3px] outline-none focus-visible:ring-2 focus-visible:ring-crimson-line', h === now && 'ring-1 ring-line-strong', selected === h && 'ring-2 ring-crimson-line')}
+              initial={{ opacity: 0, scale: 0.6 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.1 + h * 0.008 }}
+              style={{ background: n ? heat(n / max) : 'var(--color-elev-2)' }}
+            />
           ))}
         </div>
         <div className="mt-1 flex justify-between font-mono text-micro text-dim">
@@ -932,7 +935,7 @@ function Library({ stats, go }: { stats: DashboardStats; go(p: Page): void }) {
   ]
   return (
     <div className="pb-3">
-      <Heading icon={Books} title="Library" />
+      <Heading icon={Books} title="Inventory" />
       <div className="grid grid-cols-3 gap-1.5 px-3">
         {items.map((it) => (
           <button key={it.label} onClick={() => (it.onClick ? it.onClick() : it.page && go(it.page))} className="group rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors hover:border-line hover:bg-elev">
@@ -988,8 +991,9 @@ function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: 
 
 function LinkButton({ onClick, children }: { onClick(): void; children: ReactNode }) {
   return (
-    <button onClick={onClick} className="text-caption text-dim hover:text-fg">
-      {children} →
+    <button onClick={onClick} className="inline-flex items-center gap-1 text-caption text-dim hover:text-fg">
+      {children}
+      <ArrowUpRight size={12} aria-hidden="true" />
     </button>
   )
 }

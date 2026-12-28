@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import clsx from 'clsx'
+import { ChevronRight } from 'lucide-react'
 import type { Collection, CollectionFreshness, RagDocument } from '@shared/types'
 import { timeAgo } from '@/lib/format'
 import { Button } from '@/components/ui'
@@ -46,8 +47,8 @@ function Row({ collection: c, docs, fresh, checking, onOpen, onUpdate }: { colle
   const text = need ? need[0].toUpperCase() + need.slice(1) : (changed ?? (!c.docCount ? 'Empty' : fresh ? 'Up to date' : checking ? 'Checking files…' : 'Ready'))
   const where = c.description || (sources.length ? `${sources[0].label}${sources.length > 1 ? ` and ${sources.length - 1} more` : ''}` : 'Nothing added yet')
   return (
-    <div className={clsx(COLS, 'border-t border-line text-ui first-of-type:border-t-0 hover:bg-tint/[0.03]')}>
-      <button type="button" data-focus-key={c.id} onClick={onOpen} className="grid min-w-0 gap-0.5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson-line">
+    <div className={clsx(COLS, 'relative border-t border-line text-ui first-of-type:border-t-0 hover:bg-tint/[0.03]')}>
+      <button type="button" data-focus-key={c.id} onClick={onOpen} className="grid min-w-0 gap-0.5 py-3 text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-crimson-line">
         <span className="truncate font-semibold">{c.name}</span>
         <span className="truncate text-caption text-dim" title={where}>
           {where}
@@ -60,6 +61,7 @@ function Row({ collection: c, docs, fresh, checking, onOpen, onUpdate }: { colle
         {changed && !need && (
           <Button
             size="sm"
+            className="relative z-[1]"
             loading={updating}
             aria-label={`Update ${c.name}`}
             onClick={() => {
@@ -71,7 +73,10 @@ function Row({ collection: c, docs, fresh, checking, onOpen, onUpdate }: { colle
           </Button>
         )}
       </span>
-      <span className="text-right text-dim mobile:hidden">{updated !== null ? timeAgo(updated) : ''}</span>
+      <span className="flex items-center justify-end gap-1.5 text-dim mobile:hidden">
+        <span>{updated !== null ? timeAgo(updated) : ''}</span>
+        <ChevronRight size={14} aria-hidden="true" className="shrink-0 opacity-60" />
+      </span>
     </div>
   )
 }

@@ -276,12 +276,12 @@ export class ProviderService {
     }
   }
 
-  async check(input: ProviderInput): Promise<ProviderTestResult> {
+  async check(input: ProviderInput & { id?: string }): Promise<ProviderTestResult> {
     const started = Date.now()
     const baseUrl = normalizeBaseUrl(input.baseUrl)
-    const provider: Provider = { id: '', name: input.name, kind: input.kind, baseUrl, hasApiKey: !!input.apiKey, headers: input.headers ?? {}, models: [], enabled: true, createdAt: started }
+    const provider: Provider = { id: input.id ?? '', name: input.name, kind: input.kind, baseUrl, hasApiKey: !!(input.apiKey || input.id), headers: input.headers ?? {}, models: [], enabled: true, createdAt: started }
     try {
-      const models = await this.modelsOf(provider, input.apiKey ?? '')
+      const models = await this.modelsOf(provider, input.apiKey || (input.id ? this.apiKey(input.id) : ''))
       return { ok: true, latencyMs: Date.now() - started, message: `Reachable — ${models.length} models`, models }
     } catch (err) {
       return { ok: false, latencyMs: Date.now() - started, message: errorMessage(certificateHint(err, baseUrl)) }

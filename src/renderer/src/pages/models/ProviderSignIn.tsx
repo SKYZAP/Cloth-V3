@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Provider, ProviderEvent } from '@shared/types'
 import { api, useEvent } from '@/lib/api'
 import { attempt } from '@/lib/store'
-import { Button, Input } from '@/components/ui'
+import { Button, Input, SecretInput } from '@/components/ui'
 
 interface Prompt {
   id: string
@@ -100,7 +100,11 @@ function SignInPrompt({ prompt, onAnswer }: { prompt: Prompt; onAnswer(value: st
         void onAnswer(value.trim())
       }}
     >
-      <Input aria-label={prompt.message} type={prompt.secret ? 'password' : 'text'} value={value} onChange={(e) => setValue(e.target.value)} placeholder={prompt.placeholder || prompt.message} />
+      {prompt.secret ? (
+        <SecretInput aria-label={prompt.message} value={value} onChange={(e) => setValue(e.target.value)} placeholder={prompt.placeholder || prompt.message} />
+      ) : (
+        <Input aria-label={prompt.message} type="text" value={value} onChange={(e) => setValue(e.target.value)} placeholder={prompt.placeholder || prompt.message} />
+      )}
       <Button type="submit" variant="primary" disabled={!value.trim()}>
         Continue
       </Button>

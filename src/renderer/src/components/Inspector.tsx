@@ -4,12 +4,42 @@ import { AnimatePresence, motion } from 'motion/react'
 import { X } from '@phosphor-icons/react'
 import { isMobile } from '@/lib/platform'
 
-export function Inspector({ open, label, onClose, width = 820, children }: { open: boolean; label: string; onClose(): void; width?: number; children: ReactNode }) {
+export function Inspector({
+  open,
+  label,
+  onClose,
+  beforeClose,
+  width = 820,
+  children
+}: {
+  open: boolean
+  label: string
+  onClose(): void
+  beforeClose?: () => boolean | Promise<boolean>
+  width?: number
+  children: ReactNode
+}) {
+  const closing = useRef(false)
+  const onCloseRef = useRef(onClose)
+  const beforeCloseRef = useRef(beforeClose)
+  onCloseRef.current = onClose
+  beforeCloseRef.current = beforeClose
+  const requestClose = useRef(() => {
+    if (closing.current) return
+    closing.current = true
+    void Promise.resolve(beforeCloseRef.current ? beforeCloseRef.current() : true)
+      .then((ok) => {
+        if (ok) onCloseRef.current()
+      })
+      .finally(() => {
+        closing.current = false
+      })
+  })
   return (
     <AnimatePresence>
-      {open && <motion.div key="backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="absolute inset-0 z-20 bg-black/40" onClick={onClose} aria-hidden="true" />}
+      {open && <motion.div key="backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="absolute inset-0 z-20 bg-black/40" onClick={() => requestClose.current()} aria-hidden="true" />}
       {open && (
-        <Panel key="panel" label={label} onClose={onClose} width={width}>
+        <Panel key="panel" label={label} onClose={() => requestClose.current()} width={width}>
           {children}
         </Panel>
       )}
@@ -19,16 +49,18 @@ export function Inspector({ open, label, onClose, width = 820, children }: { ope
 
 function Panel({ label, onClose, width, children }: { label: string; onClose(): void; width: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   useEffect(() => {
     ref.current?.focus()
   }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
   return (
     <motion.div
       ref={ref}

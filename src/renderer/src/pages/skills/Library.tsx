@@ -66,7 +66,7 @@ export function SkillShelf({
             >
               Update set
             </Button>
-            <IconButton title="Remove set" aria-label={`Remove ${shelf.title}`} onClick={() => onRemove(shelf)}>
+            <IconButton title="Remove set" aria-label={`Remove ${shelf.title}`} className="hover:bg-danger-soft hover:text-danger-hi" onClick={() => onRemove(shelf)}>
               <Trash2 size={14} />
             </IconButton>
           </>
@@ -86,7 +86,7 @@ export function SkillShelf({
               Turn on in chats
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={() => onRemove(shelf)}>
+          <Button size="sm" variant="ghost" className="hover:bg-danger-soft hover:text-danger-hi" onClick={() => onRemove(shelf)}>
             Remove set
           </Button>
         </div>
@@ -133,7 +133,7 @@ function SkillTile({ skill, uses, most, on, always, onOpen, onMode }: { skill: S
         {always && <span className="text-skill">always</span>}
         {!on && !skill.builtIn && <span>off in chats</span>}
         {!skill.builtIn && (
-          <span className={clsx('pointer-events-auto transition-opacity', on && '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100')}>
+          <span className={clsx('pointer-events-auto transition-opacity', on && '[@media(hover:hover)]:opacity-55 group-hover:opacity-100 group-focus-within:opacity-100')}>
             <Switch checked={on} onChange={onMode} ariaLabel={`Use ${skill.name} in chats`} />
           </span>
         )}

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import clsx from 'clsx'
 import { FilePlus2, FolderPlus, Globe, RefreshCw, Trash2, Type as TypeIcon, Zap } from 'lucide-react'
 import type { Collection, IngestProgress, ModelRef, RagDocument } from '@shared/types'
 import { plural } from '@shared/text'
 import { api, useAsync } from '@/lib/api'
+import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
 import { bytes, timeAgo } from '@/lib/format'
 import { isMobile } from '@/lib/platform'
@@ -27,7 +28,7 @@ export function DocView({ doc, onClose, reload }: { doc?: RagDocument; onClose()
             </Button>
             <Button
               size="sm"
-              variant="ghost"
+              variant="danger"
               icon={<Trash2 size={12} />}
               onClick={async () => {
                 if (!(await confirmAction(`“${doc.title}” is removed from the collection. The file itself stays.`, { title: 'Remove document?', confirmLabel: 'Remove', danger: true }))) return
@@ -66,20 +67,56 @@ export function DocView({ doc, onClose, reload }: { doc?: RagDocument; onClose()
 
 export function CollectionSettings({ collection, docs, onClose, onDeleted }: { collection: Collection; docs: RagDocument[]; onClose(): void; onDeleted(): void }) {
   const [description, setDescription] = useState(collection.description)
+  const [showSaved, setShowSaved] = useState(false)
+  const descRef = useRef(description)
+  const savedRef = useRef(collection.description)
+  descRef.current = description
+  savedRef.current = collection.description
+  const saveDesc = (next: string) => {
+    if (next === savedRef.current) return
+    savedRef.current = next
+    void attempt(() => api.rag.updateCollection(collection.id, { description: next })).then(async (ok) => {
+      if (!ok) return
+      await useApp.getState().loadCollections()
+      setShowSaved(true)
+    })
+  }
+  useSyncEffect(() => {
+    if (description === collection.description) return
+    const t = setTimeout(() => saveDesc(description), 500)
+    return () => clearTimeout(t)
+  }, [description, collection.description])
+  useSyncEffect(() => () => {
+    if (descRef.current !== savedRef.current) saveDesc(descRef.current)
+  }, [])
+  useSyncEffect(() => {
+    if (!showSaved) return
+    const t = setTimeout(() => setShowSaved(false), 2000)
+    return () => clearTimeout(t)
+  }, [showSaved])
   const missing = collection.embedding ? docs.filter((d) => d.status === 'ready' && !d.embedded).length : 0
   return (
     <>
       <InspectorHead title={collection.name} sub="Collection settings" onClose={onClose} />
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
         <div className="grid gap-5">
-          <Field label="Description">
+          <div className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="collection-description" className="text-caption font-medium text-muted">
+                Description
+              </label>
+              <span role="status" className="min-w-[48px] text-right text-caption font-medium text-ok">
+                {showSaved ? 'Saved' : ''}
+              </span>
+            </div>
             <Textarea
+              id="collection-description"
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              onBlur={() => description !== collection.description && void attempt(() => api.rag.updateCollection(collection.id, { description })).then(() => useApp.getState().loadCollections())}
+              onBlur={() => saveDesc(description)}
             />
-          </Field>
+          </div>
           <Field label="Embedding model">
             <ModelPicker
               kind="embedding"
@@ -102,7 +139,7 @@ export function CollectionSettings({ collection, docs, onClose, onDeleted }: { c
           )}
           <div className="border-t border-line pt-4">
             <Button
-              variant="ghost"
+              variant="danger"
               icon={<Trash2 size={13} />}
               onClick={async () => {
                 if (!(await confirmAction(`“${collection.name}” and all of its indexed documents will be deleted. Your files stay where they are.`, { title: `Delete ${collection.name}?`, confirmLabel: 'Delete', danger: true }))) return
@@ -170,11 +207,23 @@ export function NewCollection({ onClose, onCreated }: { onClose(): void; onCreat
 export function AddSources({ collection, log }: { collection: Collection; log: IngestProgress[] }) {
   const [url, setUrl] = useState('')
   const [crawl, setCrawl] = useState(false)
-  const [maxPages, setMaxPages] = useState(25)
+  const [maxPages, setMaxPages] = useState('25')
+  const [maxPagesError, setMaxPagesError] = useState<string | null>(null)
   const [sameOrigin, setSameOrigin] = useState(true)
   const [render, setRender] = useState<'auto' | 'always' | 'never'>('auto')
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
+  const normalizedUrl = (() => {
+    const t = url.trim()
+    if (!t) return ''
+    return /^https?:\/\//i.test(t) ? t : `https://${t}`
+  })()
+  const urlReady = /^https?:\/\/[^/\s]+\.[^/\s]+/i.test(normalizedUrl) || /^https?:\/\/localhost(?::\d+)?/i.test(normalizedUrl)
+  const parseMaxPages = () => {
+    const clean = maxPages.replace(/[,\s]/g, '')
+    const n = Number(clean)
+    return clean && Number.isInteger(n) && n >= 1 && n <= 1000 ? n : null
+  }
 
   const pick = async (directory: boolean) => {
     const paths = await api.app.pickPaths({ directory, multiple: true, title: directory ? 'Index folders' : 'Index files' })
@@ -212,9 +261,15 @@ export function AddSources({ collection, log }: { collection: Collection; log: I
             <Input placeholder="https://docs.example.com/guide/" value={url} onChange={(e) => setUrl(e.target.value)} />
             <Button
               variant="primary"
-              disabled={!/^https?:\/\//.test(url)}
+              disabled={!urlReady}
               onClick={async () => {
-                const r = await attempt(() => api.rag.ingestUrl({ collectionId: collection.id, url, crawl, maxPages, sameOrigin, render }))
+                const pages = crawl ? parseMaxPages() : 25
+                if (crawl && pages === null) {
+                  setMaxPagesError('Enter 1–1,000')
+                  return
+                }
+                setMaxPagesError(null)
+                const r = await attempt(() => api.rag.ingestUrl({ collectionId: collection.id, url: normalizedUrl, crawl, maxPages: pages ?? 25, sameOrigin, render }))
                 if (r) setUrl('')
               }}
             >
@@ -237,9 +292,20 @@ export function AddSources({ collection, log }: { collection: Collection; log: I
             <Switch checked={crawl} onChange={setCrawl} label="Crawl linked pages" />
             {crawl && (
               <>
-                <label className="flex items-center gap-2 text-caption text-muted">
+                <label className="flex flex-wrap items-center gap-2 text-caption text-muted">
                   max pages
-                  <Input type="number" className="w-20" min={1} max={1000} value={maxPages} onChange={(e) => setMaxPages(Number(e.target.value))} />
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    className="w-20 tabular-nums"
+                    aria-invalid={!!maxPagesError}
+                    value={maxPages}
+                    onChange={(e) => {
+                      setMaxPages(e.target.value)
+                      if (maxPagesError) setMaxPagesError(null)
+                    }}
+                  />
+                  <span className={maxPagesError ? 'text-danger-hi' : 'text-dim'}>{maxPagesError ?? '1–1,000'}</span>
                 </label>
                 <Switch checked={sameOrigin} onChange={setSameOrigin} label="Stay under this path" />
               </>

@@ -31,7 +31,8 @@ export function jumpScore(item: JumpItem, query: string): number {
   if (label.split(/[\s\-_/.:]+/).some((w) => w.startsWith(q))) return 60
   if (label.includes(q)) return 40
   const all = `${label} ${item.place} ${item.words ?? ''}`.toLowerCase()
-  return q.split(/\s+/).every((t) => all.includes(t)) ? 20 : 0
+  const tokens = q.replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean)
+  return tokens.length > 0 && tokens.every((t) => all.includes(t)) ? 20 : 0
 }
 
 export function jumpResults<T extends JumpItem>(items: readonly T[], query: string): { groups: { group: JumpGroup; items: T[] }[]; best: number } {

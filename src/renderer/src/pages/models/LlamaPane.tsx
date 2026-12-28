@@ -5,7 +5,7 @@ import type { EngineBackend, EngineBuild, EngineFlavour, EnginesState } from '@s
 import { api } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Input, Segmented, Select, Switch } from '@/components/ui'
+import { Button, Input, Segmented, Select, Switch, confirmAction } from '@/components/ui'
 import { BACKEND, FLAVOUR, PLATFORM_BACKENDS, buildNumber, engineProgress, engineStatus, shortTag, tagLabel } from '../run/Engine'
 import { ProgressBar, fileSize, live, message } from '../run/shared'
 import { useLocal } from './local'
@@ -89,6 +89,7 @@ export function LlamaPane() {
     }
   }
   const remove = async (b: EngineBuild) => {
+    if (!(await confirmAction(`Remove llama.cpp ${shortTag(b.tag)} (${BACKEND[b.backend]}) from disk?`, { title: 'Remove engine build?', confirmLabel: 'Remove', danger: true }))) return
     const e = await attempt(() => api.runs.removeEngine(b.path))
     if (e) setEngines(e)
   }
@@ -177,7 +178,7 @@ export function LlamaPane() {
                   {inUse(b) ? 'In use, installed' : 'Installed'} {ago(b.installedAt)}
                 </span>
                 {!inUse(b) && b.tag !== 'local' && (
-                  <Button size="sm" variant="ghost" onClick={() => void remove(b)}>
+                  <Button size="sm" variant="danger" onClick={() => void remove(b)}>
                     Remove
                   </Button>
                 )}

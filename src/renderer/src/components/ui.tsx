@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
-import { Loader2, X } from 'lucide-react'
+import { Eye, EyeOff, Loader2, X } from 'lucide-react'
 import { isMobile, useSideBySide } from '@/lib/platform'
 import { useBackHandler } from '@/lib/back'
 import { SplitBack } from './SplitView'
@@ -50,7 +50,7 @@ export function IconButton({ className, active, ...rest }: ButtonHTMLAttributes<
     <button
       {...rest}
       className={clsx(
-        'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-40',
+        'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-40 mobile:h-10 mobile:w-10',
         active ? 'bg-elev-2 text-fg' : 'text-dim hover:text-fg hover:bg-elev-2',
         className
       )}
@@ -65,6 +65,24 @@ const fieldBase =
 
 export function Input({ className, ref, ...rest }: InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) {
   return <input {...rest} ref={ref} className={clsx(fieldBase, 'h-8', !hasWidth(className) && 'w-full', className)} />
+}
+
+export function SecretInput({ className, ref, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { ref?: React.Ref<HTMLInputElement> }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative flex w-full items-center">
+      <Input {...rest} ref={ref} type={shown ? 'text' : 'password'} className={clsx('w-full pr-9', className)} />
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-label={shown ? 'Hide' : 'Show'}
+        title={shown ? 'Hide' : 'Show'}
+        className="absolute right-1 flex h-7 w-7 items-center justify-center rounded text-dim outline-none hover:bg-tint/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9 mobile:w-9"
+      >
+        {shown ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+      </button>
+    </div>
+  )
 }
 
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
@@ -182,21 +200,40 @@ export function Field({ label, hint, children, className }: { label: ReactNode; 
 }
 
 export function Tabs<T extends string>({ value, onChange, items, className }: { value: T; onChange(v: NoInfer<T>): void; items: { value: NoInfer<T>; label: ReactNode }[]; className?: string }) {
+  const move = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let next = idx
+    if (e.key === 'ArrowRight') next = (idx + 1) % items.length
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + items.length) % items.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = items.length - 1
+    else return
+    e.preventDefault()
+    onChange(items[next].value)
+    e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+  }
   return (
-    <div className={clsx('flex items-center gap-1 border-b border-line', className)}>
-      {items.map((it) => (
-        <button
-          key={it.value}
-          onClick={() => onChange(it.value)}
-          className={clsx(
-            'relative -mb-px flex h-9 items-center gap-1.5 px-3 text-ui font-medium transition-colors',
-            value === it.value ? 'text-fg' : 'text-dim hover:text-muted'
-          )}
-        >
-          {it.label}
-          {value === it.value && <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-crimson" />}
-        </button>
-      ))}
+    <div role="tablist" className={clsx('flex items-center gap-1 border-b border-line', className)}>
+      {items.map((it, idx) => {
+        const active = value === it.value
+        return (
+          <button
+            key={it.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onChange(it.value)}
+            onKeyDown={(e) => move(e, idx)}
+            className={clsx(
+              'relative -mb-px flex h-9 items-center gap-1.5 px-3 text-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line',
+              active ? 'text-fg' : 'text-dim hover:text-muted'
+            )}
+          >
+            {it.label}
+            {active && <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-crimson" />}
+          </button>
+        )
+      })}
     </div>
   )
 }
