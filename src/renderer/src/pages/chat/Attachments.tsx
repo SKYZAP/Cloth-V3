@@ -1,6 +1,4 @@
 import { warned } from '@shared/failures'
-import clsx from 'clsx'
-import { buttonsTopRight } from '@/lib/platform'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -203,7 +201,7 @@ function ImageViewer({ src, onClose }: { src: string | null; onClose(): void }) 
             exit={{ scale: 0.96 }}
             transition={{ duration: 0.18 }}
           />
-          <button onClick={onClose} className={clsx('absolute right-4 flex h-9 w-9 items-center justify-center rounded-full bg-tint/10 text-white/80 hover:bg-tint/20 hover:text-white', buttonsTopRight ? 'top-16' : 'top-4')} aria-label="Close">
+          <button onClick={onClose} className="absolute right-[max(16px,calc(var(--window-controls)+8px))] top-4 flex h-9 w-9 items-center justify-center rounded-full bg-tint/10 text-white/80 hover:bg-tint/20 hover:text-white" aria-label="Close">
             <X size={16} />
           </button>
         </motion.div>

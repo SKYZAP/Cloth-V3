@@ -11,12 +11,9 @@ import { DEFAULT_SETTINGS } from '@shared/settings-defaults'
 
 type Look = Pick<Settings, 'theme' | 'textSize'>
 
-const WINDOW_BUTTONS_HEIGHT = 64
-
 function look({ theme, textSize }: Look) {
   nativeTheme.themeSource = theme
-  const { background, symbol } = WINDOW_COLORS[shownTheme(theme, !nativeTheme.shouldUseDarkColors)]
-  return { backgroundColor: background, titleBarOverlay: process.platform === 'darwin' ? undefined : { color: '#00000000', symbolColor: symbol, height: Math.round(WINDOW_BUTTONS_HEIGHT * zoomFor(textSize)) }, zoomFactor: zoomFor(textSize) }
+  return { backgroundColor: WINDOW_COLORS[shownTheme(theme, !nativeTheme.shouldUseDarkColors)], zoomFactor: zoomFor(textSize) }
 }
 
 export function startLook(configDir: string): ReturnType<typeof look> {
@@ -35,7 +32,6 @@ export function startAppearance(settings: SettingsService, changed: () => void):
     if (w.isDestroyed() || !isApp(w)) return
     const l = look(settings.get())
     w.setBackgroundColor(l.backgroundColor)
-    if (l.titleBarOverlay) w.setTitleBarOverlay(l.titleBarOverlay)
     if (w.webContents.getZoomFactor() !== l.zoomFactor) w.webContents.setZoomFactor(l.zoomFactor)
   }
   const applyAll = () => BrowserWindow.getAllWindows().forEach(apply)

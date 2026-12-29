@@ -703,9 +703,9 @@ export const SidePanel = memo(function SidePanel({
             onClick={() => set({ open: false })}
             aria-label="Close side panel"
             title="Close inspector (⌘⇧D)"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-tint/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-dim transition-colors hover:bg-tint/[0.06] hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
           >
-            <SidebarSimple size={15} weight="fill" className="-scale-x-100" />
+            <SidebarSimple size={16} weight="fill" className="-scale-x-100" />
           </button>
         </div>
       </div>

@@ -64,8 +64,8 @@ describe.each([
     expect(low(Object.keys(t).filter((k) => /^series-\d$/.test(k)), ['panel'], 3)).toEqual([])
   })
 
-  it('gives the window frame its colours before the page loads', () => {
-    expect(WINDOW_COLORS[name]).toEqual({ background: t.shell, symbol: t.muted })
+  it('gives the window its colour before the page loads', () => {
+    expect(WINDOW_COLORS[name]).toBe(t.shell)
   })
 })
 

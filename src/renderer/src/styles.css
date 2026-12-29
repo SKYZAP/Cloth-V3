@@ -303,10 +303,12 @@
     scrollbar-color: var(--color-scrollbar) transparent;
   }
 
-  /* Width of the window buttons drawn over the top-right corner: 0 on a Mac, on phones and in full screen.
-     The header in that corner pads itself by this much. */
+  /* Room for the window buttons Cloth draws in the top-right corner (Windows and Linux). The header there pads itself by this much. */
   :root {
-    --window-controls: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+    --window-controls: 0px;
+  }
+  .window-buttons {
+    --window-controls: 120px;
   }
 
   .drag {

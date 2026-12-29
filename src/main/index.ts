@@ -150,6 +150,17 @@ function makeDispatch(api: ClothApi, usage: UsageService) {
 }
 
 function registerIpc(dispatch: (path: string, args: unknown[]) => Promise<unknown>): void {
+  ipcMain.handle('cloth:window', (e, action: string) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win) return false
+    if (action === 'minimize') win.minimize()
+    if (action === 'close') win.close()
+    if (action === 'maximize') {
+      if (win.isMaximized()) win.unmaximize()
+      else win.maximize()
+    }
+    return !win.isDestroyed() && win.isMaximized()
+  })
   ipcMain.handle('cloth:invoke', async (_e, path: string, args: unknown[]) => {
     try {
       return { ok: true, value: await dispatch(path, args) }
@@ -194,7 +205,7 @@ else {
     const hidden = startedHidden()
     if (hidden && process.platform === 'darwin') app.dock?.hide()
     const splashDelay = hidden ? null : process.env.CLOTH_SPLASH_DELAY ?? (process.env.CLOTH_SMOKE || process.env.CLOTH_PROBE ? null : '1500')
-    if (splashDelay !== null) splash = openSplash({ delayMs: Number(splashDelay) || 0, version: app.getVersion(), light: savedLook().backgroundColor === WINDOW_COLORS.light.background, icon: join(__dirname, '../../resources/icon.png'), onShown: () => ((splashShown = true), mark('splash shown')) })
+    if (splashDelay !== null) splash = openSplash({ delayMs: Number(splashDelay) || 0, version: app.getVersion(), light: savedLook().backgroundColor === WINDOW_COLORS.light, icon: join(__dirname, '../../resources/icon.png'), onShown: () => ((splashShown = true), mark('splash shown')) })
     app.setAppUserModelId(app.isPackaged ? 'dev.cloth.app' : 'dev.cloth.app.source')
     registerIpc(async (path, args) => (await dispatchReady)(path, args))
     protocol.handle('cloth-image', async (req) => {

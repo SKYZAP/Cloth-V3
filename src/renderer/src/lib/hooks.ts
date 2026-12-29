@@ -29,3 +29,14 @@ export function useAutoScroll(ref: RefObject<HTMLElement | null>, deps: Dependen
     // lint-allow react-hooks/exhaustive-deps: ref is stable and caller controls scroll triggers
   }, deps)
 }
+
+export function useOnWindowResize(handler: () => void): void {
+  const ref = useRef(handler)
+  ref.current = handler
+  useEffect(() => {
+    const onResize = () => ref.current()
+    onResize()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+}

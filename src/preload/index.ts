@@ -11,6 +11,7 @@ const bridge = {
       ipcRenderer.removeListener('cloth:event', handler)
     }
   },
+  windowButton: (action: 'minimize' | 'maximize' | 'close' | 'state') => ipcRenderer.invoke('cloth:window', action) as Promise<boolean>,
   platform: process.platform
 }
 
