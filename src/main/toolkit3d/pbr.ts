@@ -102,7 +102,7 @@ function buildNormalRgba(height: Float32Array, width: number, heightPx: number, 
       const inv = 1 / Math.hypot(dx, dy, 1)
       const o = (y * width + x) * 4
       out[o] = Math.round((-dx * inv * 0.5 + 0.5) * 255)
-      out[o + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255)
+      out[o + 1] = Math.round((dy * inv * 0.5 + 0.5) * 255)
       out[o + 2] = Math.round((inv * 0.5 + 0.5) * 255)
       out[o + 3] = 255
     }

@@ -61,6 +61,17 @@ describe('generated surfaces, decals and image input', () => {
     expect((await pbrBake({ source: 'ramp.png', outDir: 'ramp' }, io())).text).toContain('seamless=true')
   })
 
+  it('normal maps point up on the upper side of a bump, as glTF and Three.js expect', async () => {
+    await writeFile(join(workspace, 'dome.png'), solid(64, (x, y) => Array<number>(3).fill(Math.round(255 * Math.max(0, 1 - Math.hypot(x - 32, y - 32) / 30)))))
+    await pbrBake({ source: 'dome.png', height: 'dome.png', outDir: 'dome', seamless: false }, io())
+    const normal = await image('dome/normal.png')
+    const at = (x: number, y: number, c: number) => normal.data[(y * 64 + x) * 4 + c]
+    expect(at(32, 16, 1)).toBeGreaterThan(140)
+    expect(at(32, 48, 1)).toBeLessThan(116)
+    expect(at(48, 32, 0)).toBeGreaterThan(140)
+    expect(at(16, 32, 0)).toBeLessThan(116)
+  })
+
   it('pbr_bake draws SVG at the asked size, and explains when it cannot', async () => {
     await writeFile(join(workspace, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>')
     const asked: number[] = []
