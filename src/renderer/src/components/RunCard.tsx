@@ -9,7 +9,8 @@ import { blocksKey, startOf, useSince } from '@/lib/since'
 import { ThinkingRow, ToolRow } from './Activity'
 import { AgentRunLine } from './AgentRun'
 import { BackgroundJobLine } from './JobLine'
-import { describeTools, liveStep, ToolTraceCard } from './ToolTrace'
+import { liveStep } from '@/lib/tool-verbs'
+import { describeTools, ToolTraceCard } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 const RECENT = 3

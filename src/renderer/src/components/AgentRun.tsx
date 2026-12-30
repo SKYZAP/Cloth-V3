@@ -9,7 +9,8 @@ import { runAbout, runCardId, runName } from '@/lib/workbar'
 import { openAgentRun } from '@/pages/chat/setupNav'
 import { useSince } from '@/lib/since'
 import { ThinkingRow, ToolRow } from './Activity'
-import { liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
+import { liveStep, toolVerb } from '@/lib/tool-verbs'
+import { ToolTraceCard } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 const RECENT = 5
