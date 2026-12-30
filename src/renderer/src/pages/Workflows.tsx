@@ -43,6 +43,7 @@ export function WorkflowsPage() {
   })
 
   const refreshOverview = () => void api.workflows.overview().then(setOverview, () => undefined)
+  const refreshFlows = () => void api.workflows.list().then((list) => setFlows(list.filter((f) => f.automation)), warned('loading the automations'))
   useSyncEffect(() => {
     void api.agents.list().then((l) => setAgents(new Map(l.map((x) => [x.id, x]))), () => undefined)
     void Promise.all([api.workflows.list(), api.workflows.overview().catch(warned('loading the workflow overview', null))]).then(([list, o]) => {
@@ -54,6 +55,7 @@ export function WorkflowsPage() {
   }, [])
   useEvent('workflow', (e) => {
     if (e.type === 'schedule') setFlows((fs) => fs.map((f) => (f.id === e.workflowId ? { ...f, nextRunAt: e.nextRunAt } : f)))
+    if (e.type === 'changed') refreshFlows()
     if (e.type === 'missed') setOverview((o) => (o ? { ...o, missed: e.missed } : o))
     if (e.type === 'run') {
       setLive((l) => ({ ...l, [e.run.workflowId]: e.run.status }))

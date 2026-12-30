@@ -163,3 +163,4 @@ export type WorkflowEvent =
   | { type: 'automation'; workflowId: string; name: string; runId: string; ok: boolean; summary: string; chatId: string | null; notify: boolean; title?: string }
   | { type: 'schedule'; workflowId: string; nextRunAt: number | null }
   | { type: 'missed'; missed: MissedRun[]; notify: boolean }
+  | { type: 'changed'; workflowId: string }
