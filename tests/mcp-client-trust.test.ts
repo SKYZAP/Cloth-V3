@@ -44,8 +44,8 @@ describe('certificate trust', () => {
     const out = join(dir, 'env.json')
     const script = join(dir, 'server.cjs')
     writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify({ node: process.env.NODE_EXTRA_CA_CERTS, ssl: process.env.SSL_CERT_FILE, own: process.env.OWN }))`)
+    services.settings.update({ webCaCertPath: ca })
     services.settings.update({
-      webCaCertPath: ca,
       mcpClients: [{ id: 'mcp_env', name: 'env', transport: 'stdio', command: process.execPath, args: [script], env: { OWN: '1', ELECTRON_RUN_AS_NODE: '1' }, enabled: true, defaultOn: false, approval: 'ask' }]
     })
     const status = await services.mcpClients.start('mcp_env')
