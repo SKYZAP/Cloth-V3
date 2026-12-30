@@ -7,7 +7,8 @@ import { duration, formatCost, formatTokens } from '@/lib/format'
 import { activityStats, changedFiles } from '@/lib/activity'
 import { blocksKey, startOf, useSince } from '@/lib/since'
 import { useHarness } from '@/lib/harness'
-import { describeTools, ICONS, liveStep, ToolTraceCard, toolVerb } from './ToolTrace'
+import { liveStep, toolVerb } from '@/lib/tool-verbs'
+import { describeTools, ICONS, ToolTraceCard } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 

@@ -4,7 +4,7 @@ import { hostname, homedir, networkInterfaces } from 'node:os'
 import { access, readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, join, parse } from 'node:path'
 import { WebSocketServer, type WebSocket, type RawData } from 'ws'
-import type { RemoteDevice, RemoteDirEntry, RemoteHostAddress, RemotePairing, RemoteStatus } from '@shared/types'
+import type { RemoteDevice, RemoteDeviceKind, RemoteDirEntry, RemoteHostAddress, RemotePairing, RemoteStatus } from '@shared/types'
 import {
   CLIENT_DIR,
   REMOTE_VERSION,
@@ -26,6 +26,7 @@ export type Dispatch = (path: string, args: unknown[]) => Promise<unknown>
 
 interface StoredDevice {
   id: string
+  kind?: RemoteDeviceKind
   name: string
   platform: string
   key: string
@@ -38,6 +39,7 @@ interface StoredDevice {
 interface Client {
   ws: WebSocket
   deviceId: string
+  kind: RemoteDeviceKind
   channel: SecureChannel
   pending: Map<string, ServerFrame>
   flushTimer: NodeJS.Timeout | null
@@ -48,6 +50,10 @@ const PAIRING_TTL = 10 * 60_000
 const HANDSHAKE_TIMEOUT = 10_000
 const COALESCE_MS = 80
 const MAX_ENTRIES = 3000
+const THIS_COMPUTER = '127.0.0.1'
+
+const kindOf = (d: StoredDevice): RemoteDeviceKind => d.kind ?? 'phone'
+const isThisComputer = (address: string | undefined) => !!address && /^(::ffff:)?127\.|^::1$/.test(address)
 
 export class RemoteHost {
   private server: Server | null = null
@@ -98,7 +104,7 @@ export class RemoteHost {
       hosts: hostAddresses(),
       keepAwake: s.remoteKeepAwake,
       devices: this.devices().map(
-        (d): RemoteDevice => ({ id: d.id, name: d.name, platform: d.platform, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt, pending: d.pending, connected: connected.has(d.id) })
+        (d): RemoteDevice => ({ id: d.id, kind: kindOf(d), name: d.name, platform: d.platform, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt, pending: d.pending, connected: connected.has(d.id) })
       )
     }
   }
@@ -107,17 +113,15 @@ export class RemoteHost {
     this.ctx.emit('remote', this.status())
   }
 
-  async pair(): Promise<RemotePairing> {
-    if (!this.settings.get().remoteEnabled) this.settings.update({ remoteEnabled: true })
-    await this.op
-    if (!this.server?.listening) await this.restart()
-    if (!this.server?.listening) throw new Error(this.error ?? 'The phone connection server is not running')
+  async pair(kind: RemoteDeviceKind = 'phone'): Promise<RemotePairing> {
+    if (kind === 'phone' && !this.settings.get().remoteEnabled) this.settings.update({ remoteEnabled: true })
     const key = randomBytes(32)
     const id = newId('dev_')
     const expiresAt = Date.now() + PAIRING_TTL
     const device: StoredDevice = {
       id,
-      name: 'New phone',
+      kind,
+      name: kind === 'editor' ? 'VS Code' : 'New phone',
       platform: 'unknown',
       key: Buffer.from(this.ctx.secrets.encrypt(b64url(key))).toString('base64'),
       createdAt: Date.now(),
@@ -126,20 +130,41 @@ export class RemoteHost {
       expiresAt
     }
     this.saveDevices([...this.devices().filter((d) => !d.pending), device])
-    const hosts = hostAddresses()
+    await this.op
+    if (!this.server?.listening) await this.restart()
+    if (!this.server?.listening) {
+      this.cancelPairing(id)
+      throw new Error(this.error ?? 'The connection server is not running')
+    }
+    const hosts: RemoteHostAddress[] = kind === 'editor' ? [{ address: THIS_COMPUTER, label: 'This computer', kind: 'other' }] : hostAddresses()
     const link = encodePairing({ v: REMOTE_VERSION, id, k: b64url(key), port: this.settings.get().remotePort, h: hosts.map((h) => h.address), n: hostname() })
     return { deviceId: id, link, expiresAt, hosts }
   }
 
   cancelPairing(deviceId: string): RemoteStatus {
     this.saveDevices(this.devices().filter((d) => !(d.id === deviceId && d.pending)))
+    this.stopIfUnused()
     return this.status()
   }
 
   revoke(deviceId: string): RemoteStatus {
     this.saveDevices(this.devices().filter((d) => d.id !== deviceId))
     for (const c of this.clients) if (c.deviceId === deviceId) c.ws.close(4403, 'This phone was unpaired')
+    this.stopIfUnused()
     return this.status()
+  }
+
+  private listenOn(): string | null {
+    if (this.settings.get().remoteEnabled) return '0.0.0.0'
+    return this.devices().some((d) => kindOf(d) === 'editor') ? THIS_COMPUTER : null
+  }
+
+  private stopIfUnused(): void {
+    if (this.server && !this.listenOn()) void this.stop()
+  }
+
+  private updateKeepAwake(): void {
+    this.keepAwake(this.settings.get().remoteKeepAwake && [...this.clients].some((c) => c.kind === 'phone'))
   }
 
   rename(deviceId: string, name: string): RemoteStatus {
@@ -190,8 +215,8 @@ export class RemoteHost {
   restart(): Promise<RemoteStatus> {
     const next = this.op.then(async () => {
       await this.shutdown()
-      const s = this.settings.get()
-      if (s.remoteEnabled) await this.start(s.remotePort)
+      const host = this.listenOn()
+      if (host) await this.start(this.settings.get().remotePort, host)
       return this.status()
     })
     this.op = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
@@ -217,7 +242,7 @@ export class RemoteHost {
     this.emitStatus()
   }
 
-  private async start(port: number): Promise<void> {
+  private async start(port: number, host: string): Promise<void> {
     this.error = null
     const srv = createServer((req, res) => {
       if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, name: 'cloth', v: REMOTE_VERSION }))
@@ -225,14 +250,14 @@ export class RemoteHost {
     })
     const wss = new WebSocketServer({ server: srv, path: '/remote', maxPayload: 64 * 1024 * 1024 })
     wss.on('error', () => undefined)
-    wss.on('connection', (ws, req) => this.accept(ws, new URL(req.url ?? '/', 'http://x').searchParams.get('id') ?? ''))
+    wss.on('connection', (ws, req) => this.accept(ws, new URL(req.url ?? '/', 'http://x').searchParams.get('id') ?? '', isThisComputer(req.socket.remoteAddress)))
     await new Promise<void>((resolve) => {
       srv.once('error', (err: NodeJS.ErrnoException) => {
         this.error = err.code === 'EADDRINUSE' ? `Port ${port} is already in use` : errorMessage(err)
         this.server = null
         resolve()
       })
-      srv.listen(port, '0.0.0.0', () => {
+      srv.listen(port, host, () => {
         this.server = srv
         this.wss = wss
         resolve()
@@ -242,9 +267,11 @@ export class RemoteHost {
     this.emitStatus()
   }
 
-  private accept(ws: WebSocket, deviceId: string): void {
+  private accept(ws: WebSocket, deviceId: string, local: boolean): void {
     const device = this.devices().find((d) => d.id === deviceId)
     if (!device) return void ws.close(4401, 'This phone is not paired with this computer')
+    const kind = kindOf(device)
+    if (kind === 'editor' && !local) return void ws.close(4401, 'Editors connect from the computer Cloth runs on')
     const challenge = randomBytes(16)
     let channel: SecureChannel | null = null
     let client: Client | null = null
@@ -267,12 +294,12 @@ export class RemoteHost {
           if (!client) {
             if (frame.t !== 'auth') throw new Error('Expected auth')
             clearTimeout(timeout)
-            client = { ws, deviceId, channel, pending: new Map(), flushTimer: null, sending: Promise.resolve() }
+            client = { ws, deviceId, kind, channel, pending: new Map(), flushTimer: null, sending: Promise.resolve() }
             this.clients.add(client)
             this.touch(deviceId, frame)
             this.send(client, { t: 'ready', desktop: hostname(), version: this.appVersion(), platform: process.platform, deviceId })
-            this.keepAwake(this.settings.get().remoteKeepAwake && this.clients.size > 0)
-            this.ctx.log('remote', `phone connected: ${frame.name}`)
+            this.updateKeepAwake()
+            this.ctx.log('remote', `${kind} connected: ${frame.name}`)
             this.emitStatus()
             return
           }
@@ -290,7 +317,7 @@ export class RemoteHost {
       if (client.flushTimer) clearTimeout(client.flushTimer)
       this.clients.delete(client)
       this.touch(deviceId)
-      this.keepAwake(this.settings.get().remoteKeepAwake && this.clients.size > 0)
+      this.updateKeepAwake()
       this.emitStatus()
     })
     ws.on('error', () => ws.terminate())
@@ -306,7 +333,7 @@ export class RemoteHost {
     if (!d) return
     d.lastSeenAt = Date.now()
     if (auth) {
-      if (d.pending) d.name = auth.name.slice(0, 60) || 'Phone'
+      if (d.pending) d.name = auth.name.slice(0, 60) || d.name
       d.platform = auth.platform
       d.pending = false
       d.expiresAt = null

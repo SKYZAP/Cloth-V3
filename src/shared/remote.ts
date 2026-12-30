@@ -63,6 +63,10 @@ export function decodePairing(text: string): PairingPayload {
   return p
 }
 
+export const EDITOR_EXTENSION = 'skyzap.cloth'
+
+export const editorLink = (link: string): string => `vscode://${EDITOR_EXTENSION}/pair${link.slice(link.indexOf('?'))}`
+
 const buf = (u: Uint8Array): ArrayBuffer => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer
 
 export const SESSION_INFO = 'cloth-remote-v1'

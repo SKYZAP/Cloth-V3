@@ -2220,6 +2220,20 @@ const FEATURES = {
       await press('Back')
       await sleep(300)
     })
+    if (phone) skip('editors', 'Connect VS Code', 'VS Code connects on the computer only')
+    else
+      await check('editors', 'Connect VS Code makes a code to copy, and phone access stays off', async () => {
+        await open('Code')
+        await press('Connect VS Code')
+        await c.waitFor(`/paste a code/.test(document.querySelector('${box}').innerText)`, { what: 'the code for VS Code' })
+        await shot('editors')
+        const status = await c.eval(`window.cloth.invoke('remote.status', [])`)
+        const editor = status.value.devices.find((d) => d.kind === 'editor' && d.pending)
+        expect(!!editor, 'no editor is waiting to connect')
+        await c.eval(`window.cloth.invoke('remote.cancelPairing', ['${editor?.id}'])`)
+        await open('Phone')
+        expect(!(await text()).includes('VS Code'), 'the editor is listed under Phone')
+      })
     await check('programs', 'Programs Cloth uses lists each program with its state', async () => {
       await open('Programs Cloth uses')
       await c.waitFor(`/Git/.test(document.querySelector('${box}').innerText) && /Ready|Needs attention|Not installed/.test(document.querySelector('${box}').innerText)`, { what: 'the programs', timeout: 15000 })

@@ -1,0 +1,38 @@
+{
+  "name": "cloth",
+  "publisher": "skyzap",
+  "displayName": "Cloth",
+  "description": "Your Cloth chats and agents beside your code. Needs the Cloth desktop app.",
+  "version": "0.0.0",
+  "private": true,
+  "license": "SEE LICENSE IN README.md",
+  "repository": { "type": "git", "url": "https://github.com/SKYZAP/Cloth-V3.git", "directory": "vscode" },
+  "icon": "icon.png",
+  "categories": ["AI", "Chat"],
+  "engines": { "vscode": "^1.106.0" },
+  "extensionKind": ["ui", "workspace"],
+  "main": "./dist/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [{ "id": "cloth", "title": "Cloth", "icon": "cloth.svg" }]
+    },
+    "views": {
+      "cloth": [{ "type": "webview", "id": "cloth.chat", "name": "Cloth", "icon": "cloth.svg" }]
+    },
+    "commands": [
+      { "command": "cloth.open", "title": "Open", "category": "Cloth" },
+      { "command": "cloth.newChat", "title": "New Chat", "category": "Cloth", "icon": "$(add)" },
+      { "command": "cloth.ask", "title": "Ask Cloth", "category": "Cloth" },
+      { "command": "cloth.review", "title": "Review Changes with Cloth", "category": "Cloth", "icon": "$(search-sparkle)" },
+      { "command": "cloth.fix", "title": "Fix with Cloth", "category": "Cloth" },
+      { "command": "cloth.disconnect", "title": "Disconnect from Cloth", "category": "Cloth" }
+    ],
+    "keybindings": [{ "command": "cloth.ask", "key": "ctrl+alt+c", "mac": "cmd+alt+c" }],
+    "menus": {
+      "commandPalette": [{ "command": "cloth.fix", "when": "false" }],
+      "editor/context": [{ "command": "cloth.ask", "group": "1_cloth@1" }],
+      "scm/title": [{ "command": "cloth.review", "group": "navigation", "when": "scmProvider == git" }]
+    }
+  }
+}

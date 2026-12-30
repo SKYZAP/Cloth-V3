@@ -1,0 +1,63 @@
+import type { Settings, Provider } from '@shared/types'
+
+const CALLS = new Set([
+  'chat.list',
+  'chat.create',
+  'chat.update',
+  'chat.messages',
+  'chat.send',
+  'chat.resend',
+  'chat.abort',
+  'chat.nudge',
+  'chat.unnudge',
+  'chat.nudges',
+  'chat.running',
+  'chat.allAttention',
+  'chat.resolveApproval',
+  'chat.answerQuestion',
+  'chat.undoChange',
+  'chat.compact',
+  'chat.useAgent',
+  'chat.approvePlan',
+  'agents.list',
+  'agents.create',
+  'agents.update',
+  'agents.draft',
+  'agents.generate',
+  'skills.list',
+  'providers.list',
+  'settings.get'
+])
+
+const EVENTS = new Set(['chat', 'agents', 'settings', 'providers'])
+
+const FIELDS: Record<string, { at: number; keys: Set<string> }> = {
+  'chat.create': { at: 0, keys: new Set(['model', 'permissions']) },
+  'chat.update': { at: 1, keys: new Set(['model', 'permissions', 'title']) },
+  'agents.create': { at: 0, keys: new Set(['name', 'purpose', 'look']) },
+  'agents.update': { at: 1, keys: new Set(['name', 'purpose', 'instructions', 'look', 'fileAccess', 'shell', 'webEnabled']) }
+}
+
+export type EditorSettings = Pick<Settings, 'defaultModel' | 'defaultPermissions'>
+export type EditorProvider = Pick<Provider, 'id' | 'name' | 'enabled' | 'local' | 'models'>
+
+export const panelEvent = (channel: string): boolean => EVENTS.has(channel)
+
+export function checkCall(path: string, args: unknown[]): void {
+  if (!CALLS.has(path)) throw new Error(`The Cloth panel can't use ${path}`)
+  const rule = FIELDS[path]
+  const given = rule && args[rule.at]
+  if (!given) return
+  const extra = Object.keys(given).filter((k) => !rule.keys.has(k))
+  if (extra.length) throw new Error(`The Cloth panel can't set ${extra.join(', ')}`)
+}
+
+export function forPanel(path: string, value: unknown): unknown {
+  if (path === 'settings.get') {
+    const { defaultModel, defaultPermissions } = value as Settings
+    return { defaultModel, defaultPermissions } satisfies EditorSettings
+  }
+  if (path === 'providers.list') return (value as Provider[]).map(({ id, name, enabled, local, models }): EditorProvider => ({ id, name, enabled, local, models }))
+  if (path === 'skills.list') return (value as { name: string; description: string }[]).map(({ name, description }) => ({ name, description }))
+  return value
+}

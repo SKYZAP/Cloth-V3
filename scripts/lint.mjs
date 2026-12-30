@@ -11,7 +11,7 @@ export const MAX_LINES = 1000
 const NODE_BUILTINS = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]))
 
 const under = (file, ...dirs) => dirs.some((d) => file.startsWith(join(ROOT, d) + sep))
-const isUi = (file) => under(file, 'src/renderer', 'src/runner/renderer', 'src/shared')
+const isUi = (file) => under(file, 'src/renderer', 'src/runner/renderer', 'src/vscode/webview', 'src/vscode/shared', 'src/shared')
 const rel = (abs) => relative(ROOT, abs).split(sep).join('/')
 
 export const SHARED_HELPERS = {
@@ -22,7 +22,7 @@ export const SHARED_HELPERS = {
 
 const RULES = {
   'layers/no-main-import': {
-    applies: (file) => isUi(file) || under(file, 'src/preload'),
+    applies: (file) => isUi(file) || under(file, 'src/preload', 'src/vscode'),
     message: 'src/main runs only in the main process. Put the types both sides need in src/shared and import them from @shared/…'
   },
   'layers/no-node-in-ui': {
@@ -62,7 +62,7 @@ const RULES = {
   },
   'react/no-use-effect': {
     counted: 0,
-    applies: (file) => under(file, 'src/renderer/src', 'src/runner/renderer') && !file.includes(`${sep}lib${sep}`),
+    applies: (file) => under(file, 'src/renderer/src', 'src/runner/renderer', 'src/vscode/webview') && !file.includes(`${sep}lib${sep}`),
     message: 'Load data with useAsync and listen with useEvent (src/renderer/src/lib). A new kind of effect gets its own hook in lib.'
   },
   'tests/no-fixed-sleep': {

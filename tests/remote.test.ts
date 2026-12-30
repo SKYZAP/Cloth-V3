@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApi } from '../src/main/api'
 import { RemoteClient, type RemoteState } from '../src/shared/remote-client'
-import { SecureChannel, decodePairing, encodePairing, randomBytes, remoteAllowed, sessionKey, type PairingPayload } from '../src/shared/remote'
+import { SecureChannel, decodePairing, encodePairing, randomBytes, editorLink, remoteAllowed, sessionKey, type PairingPayload } from '../src/shared/remote'
 import { nodeSessionCipher } from '../src/main/remote/cipher'
 import { makeServices } from './helpers'
 
@@ -119,6 +119,7 @@ describe('remote protocol', () => {
     expect(remoteAllowed('privacy.list')).toBe(true)
     for (const path of ['mcp.connectApp', 'mcp.disconnectApp', 'mcp.setAppAccess', 'tools.approve']) expect(remoteAllowed(path), path).toBe(false)
     expect(remoteAllowed('remote.pair')).toBe(false)
+    expect(remoteAllowed('remote.connectEditor')).toBe(false)
     expect(remoteAllowed('remote.revoke')).toBe(false)
   })
 })
@@ -193,5 +194,42 @@ describe('remote host', () => {
     services.remote.revoke(pairing.id)
     await until(() => c.state === 'unpaired')
     expect(services.remote.status().devices).toEqual([])
+  })
+})
+
+describe('editors', () => {
+  it('connect over this computer only, without turning phone access on, and close the port when the last one leaves', async () => {
+    services.settings.update({ remoteEnabled: false })
+    await services.remote.restart()
+    expect(services.remote.status()).toMatchObject({ enabled: false, running: false })
+
+    const offer = await services.remote.pair('editor')
+    const payload = decodePairing(editorLink(offer.link))
+    expect(editorLink(offer.link)).toMatch(/^vscode:\/\/skyzap\.cloth\/pair\?d=/)
+    expect(payload).toMatchObject({ id: offer.deviceId, h: ['127.0.0.1'], port })
+    expect(services.settings.get().remoteEnabled).toBe(false)
+    expect((services.remote as unknown as { server: { address(): { address: string } } }).server.address().address).toBe('127.0.0.1')
+
+    const { c } = client(payload)
+    c.connect()
+    await until(() => c.state === 'online')
+    expect(services.remote.status().devices).toMatchObject([{ kind: 'editor', name: 'Pixel Test', connected: true, pending: false }])
+    expect(await c.call('settings.get', [])).toMatchObject({ remoteEnabled: false })
+
+    await services.remote.restart()
+    await until(() => c.state === 'online' && c.info.reconnected, 8000)
+    services.remote.revoke(payload.id)
+    await until(() => c.state === 'unpaired')
+    await until(() => !services.remote.status().running)
+  })
+
+  it('stay connected beside phones, and phones keep the network address', async () => {
+    const editor = await services.remote.pair('editor')
+    const phone = await services.remote.pair()
+    expect(services.settings.get().remoteEnabled).toBe(true)
+    expect(phone.hosts.every((h) => h.address !== '127.0.0.1')).toBe(true)
+    expect((services.remote as unknown as { server: { address(): { address: string } } }).server.address().address).toBe('0.0.0.0')
+    expect(services.remote.status().devices.map((d) => d.id)).toEqual([phone.deviceId])
+    expect(editor.deviceId).not.toBe(phone.deviceId)
   })
 })

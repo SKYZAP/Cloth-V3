@@ -108,6 +108,8 @@ const ROWS = [
   { id: 'remoteKeepAwake', tab: 'phone', section: 'Connection', name: 'Stay awake while a phone is connected', words: 'mobile android sleep', track: 'remoteKeepAwake', desktopOnly: true },
   { id: 'remotePort', tab: 'phone', section: 'Connection', name: 'Port for phones', hint: 'Paired phones need a new code if you change it', words: 'mobile android', track: 'remotePort', desktopOnly: true },
 
+  { id: 'editors', tab: 'code', section: 'Editor', name: 'VS Code', hint: 'Chat with Cloth beside your code. Works on this computer only', words: 'vscode visual studio code editor extension ide connect pair cursor', desktopOnly: true },
+
   { id: 'codeWhen', tab: 'code', section: 'Formatting & checks', name: 'When code changes', words: 'format formatter lint linter prettier eslint', track: 'codeChecks.when' },
   { id: 'codeFix', tab: 'code', section: 'Formatting & checks', name: 'Fix small problems', words: 'format lint', track: 'codeChecks.fix', when: (s: Settings) => s.codeChecks.when !== 'off' },
   { id: 'codeNoSetup', tab: 'code', section: 'Formatting & checks', name: 'Folders with no setup of their own', words: 'format lint defaults', track: 'codeChecks.noSetup', when: (s: Settings) => s.codeChecks.when !== 'off' },

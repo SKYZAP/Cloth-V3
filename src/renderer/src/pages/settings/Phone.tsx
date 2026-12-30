@@ -49,7 +49,7 @@ export function RemoteKeepAwakeRow() {
 
 export function PhonesRow() {
   const { status, setStatus } = useRemote()
-  const devices = status?.devices.filter((d) => !d.pending) ?? []
+  const devices = status?.devices.filter((d) => !d.pending && d.kind !== 'editor') ?? []
   const unpair = async (d: RemoteDevice) => {
     if (!(await confirmAction(`${d.name} will be disconnected and will need to scan a new code to connect again.`, { title: 'Unpair this phone?', confirmLabel: 'Unpair', danger: true }))) return
     const next = await attempt(() => api.remote.revoke(d.id))

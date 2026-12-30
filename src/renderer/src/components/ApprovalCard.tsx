@@ -5,20 +5,9 @@ import { Lightning, ShieldCheck, ShieldWarning, Warning } from '@phosphor-icons/
 import type { ApprovalDecision, ApprovalRisk, PendingApproval, Permissions } from '@shared/types'
 import { DiffStat, DiffView } from './DiffView'
 import { isMobile } from '@/lib/platform'
+import { approvalTitle, risksOf } from '@/lib/approvals'
 import { useWindowKey } from '@/lib/hooks'
 import { Tooltip } from './Tooltip'
-
-const NOUN = { write: 'write a file', edit: 'change a file', command: 'run a command', tool: 'use a tool', computer: 'use this computer' } as const
-
-export function approvalTitle(a: PendingApproval): string {
-  const n = a.risks?.length ?? 0
-  if (a.kind === 'command' && n > 1) return `Cloth wants to run 1 command that does ${n} things`
-  return `Cloth wants to ${NOUN[a.kind]}`
-}
-
-function risksOf(a: PendingApproval): ApprovalRisk[] {
-  return a.risks?.length ? a.risks : a.risk ? [{ id: 'other', title: a.risk, detail: '' }] : []
-}
 
 function Key({ children, solid }: { children: string; solid?: boolean }) {
   if (isMobile) return null

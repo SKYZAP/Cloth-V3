@@ -26,7 +26,11 @@ The Cloth Android app drives the desktop over the home network or Tailscale.
 | `remotePort` | 7812 | Its port |
 | `remoteKeepAwake` | on | Keep the PC from sleeping while a phone is connected (`powerSaveBlocker`) |
 
-The server listens on `0.0.0.0:<port>`, path `/remote`, with a maximum frame size of 64 MB.
+The server listens on `<port>`, path `/remote`, with a maximum frame size of 64 MB. The address depends on what is paired
+(`listenOn`):
+- `0.0.0.0` when `remoteEnabled` is on;
+- `127.0.0.1` when it's off but a [VS Code](../vscode/README.md) editor is paired;
+- otherwise it doesn't run.
 
 ## Pairing
 
@@ -41,6 +45,16 @@ The server listens on `0.0.0.0:<port>`, path `/remote`, with a maximum frame siz
    (`cloth.pairing`).
 4. The first successful connection completes the device: name, platform, last seen. Devices can be renamed or
    revoked (`revoke` deletes the key). `cancelPairing` drops a pending one.
+
+### Editors
+
+`remote.connectEditor()` pairs a device of kind `editor` for the [VS Code extension](../vscode/README.md):
+- it doesn't turn phone access on, and its code names only `127.0.0.1`;
+- its key is refused from any other address, even while phone access is on;
+- it doesn't keep the computer awake;
+- removing the last one closes the port, unless phone access is on.
+
+Editors are listed under Settings › Code, not under Phone.
 
 ## The protocol
 

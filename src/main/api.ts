@@ -21,6 +21,7 @@ import { watchSending } from './core/sent-log'
 import { startAppearance } from './appearance'
 import { backupApi, privacyApi } from './backup-api'
 import { swatchFileName } from '@shared/swatches'
+import { editorLink } from '@shared/remote'
 import { copyFile, writeFile } from 'node:fs/promises'
 import type { Services } from './services'
 import { checkFreshness, updateChanged } from './rag/freshness'
@@ -752,6 +753,11 @@ export function createApi(s: Services): ClothApi {
     remote: {
       status: async () => s.remote.status(),
       pair: () => s.remote.pair(),
+      connectEditor: async () => {
+        const pairing = await s.remote.pair('editor')
+        await shell.openExternal(editorLink(pairing.link)).catch(warned('opening VS Code'))
+        return pairing
+      },
       cancelPairing: async (id) => s.remote.cancelPairing(id),
       revoke: async (id) => s.remote.revoke(id),
       rename: async (id, name) => s.remote.rename(id, name),

@@ -1,0 +1,69 @@
+import * as vscode from 'vscode'
+import { errorMessage, warned } from '@shared/failures'
+import { fixRequest, REVIEW_REQUEST } from '../shared/refs'
+import { Changes } from './changes'
+import { attachRef, currentEditor, refOf } from './editor'
+import { ClothLink } from './link'
+import { Panel, VIEW } from './panel'
+import { watchWaiting } from './waiting'
+
+const says = <A extends unknown[]>(run: (...args: A) => Promise<unknown>) => (...args: A) =>
+  run(...args).then(
+    () => undefined,
+    (err: unknown) => void vscode.window.showErrorMessage(errorMessage(err))
+  )
+
+class Fixes implements vscode.CodeActionProvider {
+  provideCodeActions(doc: vscode.TextDocument, _range: vscode.Range, context: vscode.CodeActionContext): vscode.CodeAction[] {
+    if (!context.diagnostics.length) return []
+    const action = new vscode.CodeAction('Fix with Cloth', vscode.CodeActionKind.QuickFix)
+    action.diagnostics = [...context.diagnostics]
+    action.command = { command: 'cloth.fix', title: 'Fix with Cloth', arguments: [doc.uri, context.diagnostics.map((d) => ({ line: d.range.start.line + 1, message: d.message, source: d.source }))] }
+    return [action]
+  }
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  const link = new ClothLink(context.secrets, String((context.extension.packageJSON as { version?: string }).version ?? ''))
+  const changes = new Changes()
+  const panel = new Panel(vscode.Uri.joinPath(context.extensionUri, 'dist'), link, changes)
+
+  const pair = async (code: string) => {
+    if (link.link.state === 'online' && (await vscode.window.showInformationMessage('VS Code is already connected to Cloth.', { modal: true, detail: 'Connect again with the new code?' }, 'Connect again')) !== 'Connect again') return
+    await link.pair(code)
+    await panel.show()
+  }
+  const fromLink = async (uri: vscode.Uri) => {
+    if (uri.path !== '/pair') return
+    const ok = await vscode.window.showInformationMessage('Connect VS Code to Cloth on this computer?', { modal: true, detail: 'Cloth will read and change files in the folders you open here, the same as in its own app. Continue only if you just clicked Connect VS Code in Cloth.' }, 'Connect')
+    if (ok === 'Connect') await pair(`cloth://pair?${uri.query}`)
+  }
+  const ask = async () => {
+    const editor = currentEditor()
+    const attachments = editor ? [await attachRef(refOf(editor.document, editor.selection))] : []
+    await panel.ask({ text: '', attachments, fresh: false, send: false })
+  }
+  const fix = async (uri?: vscode.Uri, problems?: Parameters<typeof fixRequest>[1]) => {
+    if (!uri || !problems?.length) return
+    await panel.ask({ text: fixRequest(vscode.workspace.asRelativePath(uri, false), problems), attachments: [], fresh: true, send: true })
+  }
+
+  context.subscriptions.push(
+    link,
+    changes,
+    panel,
+    vscode.window.registerWebviewViewProvider(VIEW, panel, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerUriHandler({ handleUri: says(fromLink) }),
+    vscode.languages.registerCodeActionsProvider([{ scheme: 'file' }, { scheme: 'untitled' }], new Fixes(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+    vscode.commands.registerCommand('cloth.open', says(() => panel.show())),
+    vscode.commands.registerCommand('cloth.newChat', says(() => panel.newChat())),
+    vscode.commands.registerCommand('cloth.ask', says(ask)),
+    vscode.commands.registerCommand('cloth.fix', says(fix)),
+    vscode.commands.registerCommand('cloth.review', says(() => panel.ask({ text: REVIEW_REQUEST, attachments: [], agent: 'reviewer', fresh: true, send: true }))),
+    vscode.commands.registerCommand('cloth.disconnect', says(() => link.forget())),
+    watchWaiting(link, (n) => panel.showWaiting(n))
+  )
+  void link.start().catch(warned('connecting to Cloth'))
+}
+
+export function deactivate(): void {}

@@ -7,6 +7,7 @@ release/
 .DS_Store
 sidecars/
 build/
+vscode/icon.png
 
 # Secrets and local settings never go in the repository.
 .env

@@ -1,5 +1,5 @@
 import { THEME_PATTERNS, type ChatTheme } from '@shared/chat-themes'
-import { FRAG, VERT, hexToRgb } from '@/components/ChatBackdrop'
+import { FRAG, VERT, hexToRgb } from './pattern-shader'
 
 type Painter = { canvas: HTMLCanvasElement; gl: WebGLRenderingContext; u: Record<'colors' | 'scene' | 'shape' | 'finish', WebGLUniformLocation | null> }
 
