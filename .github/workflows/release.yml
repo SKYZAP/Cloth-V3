@@ -243,3 +243,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "release/Cloth-$VERSION-android.apk" --clobber --repo "$GITHUB_REPOSITORY"
+
+  vscode:
+    name: Build (VS Code extension)
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && needs.prepare.outputs.tag || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Package the extension
+        run: npm run vscode:package -- "$VERSION"
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "release/cloth-vscode-$VERSION.vsix" --clobber --repo "$GITHUB_REPOSITORY"

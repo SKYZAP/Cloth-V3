@@ -63,6 +63,7 @@ Start with **architecture**: every other spec builds on it.
 | [app-export](app-export/README.md) | Exporting an automation as a standalone Windows app (Flow Runner) |
 | [dashboard](dashboard/README.md) | The usage log, attribution, dashboard statistics, costs |
 | [remote-and-mobile](remote-and-mobile/README.md) | The Android app, pairing, the encrypted protocol |
+| [vscode](vscode/README.md) | The VS Code extension: connecting, what its panel may call, editor actions, diffs |
 | [website](website/README.md) | The public site and its cloth simulation |
 
 ## Conventions

@@ -1,0 +1,51 @@
+import type { ChatAttachment } from '@shared/types'
+
+export type LinkState = 'none' | 'connecting' | 'online' | 'offline' | 'unpaired'
+
+export interface Link {
+  state: LinkState
+  version: string | null
+}
+
+export interface EditorRef {
+  uri: string
+  path: string
+  label: string
+  from: number
+  to: number
+}
+
+export interface EditorState {
+  folder: { name: string; path: string } | null
+  outOfReach: boolean
+  open: EditorRef | null
+}
+
+export interface Ask {
+  text: string
+  attachments: ChatAttachment[]
+  agent?: 'reviewer'
+  fresh: boolean
+  send: boolean
+}
+
+export type Act =
+  | { do: 'openDiff'; root: string | null; path: string; diffs: string[]; stage: 'proposed' | 'done' }
+  | { do: 'openFile'; root: string | null; path: string; line?: number }
+  | { do: 'pickFiles' }
+  | { do: 'attach'; ref: EditorRef }
+  | { do: 'confirm'; message: string; detail: string; action: string }
+  | { do: 'copy'; text: string }
+  | { do: 'pair'; code: string }
+  | { do: 'retry' }
+
+export type FromPanel = { t: 'ready' } | { t: 'call'; id: number; path: string; args: unknown[] } | { t: 'act'; id: number; act: Act }
+
+export type ToPanel =
+  | { t: 'result'; id: number; ok: true; value: unknown }
+  | { t: 'result'; id: number; ok: false; error: string }
+  | { t: 'event'; channel: string; payload: unknown }
+  | { t: 'link'; link: Link }
+  | { t: 'editor'; editor: EditorState }
+  | { t: 'ask'; ask: Ask }
+  | { t: 'new' }

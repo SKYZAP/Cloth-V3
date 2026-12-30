@@ -11,6 +11,13 @@ describe('npm run lint', () => {
     expect(rules('src/renderer/src/pages/Evals.tsx', "import type { EvalCase } from '@shared/evals'")).toEqual([])
   })
 
+  it('keeps Node and src/main out of the VS Code panel, and lets the extension host use Node', () => {
+    expect(rules('src/vscode/webview/App.tsx', "import { readFile } from 'node:fs/promises'")).toEqual(['layers/no-node-in-ui'])
+    expect(rules('src/vscode/shared/patch.ts', "import { join } from 'node:path'")).toEqual(['layers/no-node-in-ui'])
+    expect(rules('src/vscode/extension/link.ts', "import { join } from 'node:path'")).toEqual([])
+    expect(rules('src/vscode/extension/link.ts', "import { RemoteHost } from '../../main/remote/server'")).toEqual(['layers/no-main-import'])
+  })
+
   it('lets main-process code import src/main', () => {
     expect(rules('src/runner/main/index.ts', "import { createServices } from '../../main/services'")).toEqual([])
     expect(rules('tests/x.test.ts', "import { RISK } from '../src/main/agent/risk'")).toEqual([])

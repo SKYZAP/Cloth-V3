@@ -77,6 +77,8 @@ stateDiagram-v2
    suite** (a release with failing tests isn't published) → build the Flow Runner → `electron-vite build` →
    `electron-builder --publish never` → upload the assets.
 3. **Android** (Ubuntu, Java 21 Temurin): build the phone app and attach the APK.
+4. **VS Code extension** (Ubuntu): package it with the release's version and attach `cloth-vscode-<version>.vsix`
+   ([vscode](../vscode/README.md)).
 
 **Signing is optional.** Without secrets the builds are unsigned, and SmartScreen and Gatekeeper warn.
 - macOS: `CSC_LINK`, `CSC_KEY_PASSWORD`, and notarisation secrets.

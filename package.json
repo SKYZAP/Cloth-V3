@@ -29,6 +29,8 @@
     "mobile:apk": "node scripts/mobile-apk.mjs debug",
     "mobile:release": "node scripts/mobile-apk.mjs release",
     "build:runner": "node scripts/build-runner.mjs",
+    "vscode:build": "node scripts/build-vscode.mjs",
+    "vscode:package": "node scripts/build-vscode.mjs --package",
     "check-deps": "node scripts/check-deps.mjs"
   },
   "dependencies": {
@@ -122,6 +124,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@types/turndown": "^5.0.6",
+    "@types/vscode": "1.106.1",
     "@types/ws": "^8.18.1",
     "@uiw/react-codemirror": "^4.25.12",
     "@vitejs/plugin-react": "^5.2.0",
@@ -130,6 +133,7 @@
     "electron": "^44.4.5",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
+    "esbuild": "0.25.12",
     "lucide-react": "^1.48.0",
     "motion": "^13.4.4",
     "qrcode": "^1.5.4",

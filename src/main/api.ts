@@ -755,7 +755,7 @@ export function createApi(s: Services): ClothApi {
       pair: () => s.remote.pair(),
       connectEditor: async () => {
         const pairing = await s.remote.pair('editor')
-        await shell.openExternal(editorLink(pairing.link))
+        await shell.openExternal(editorLink(pairing.link)).catch(warned('opening VS Code'))
         return pairing
       },
       cancelPairing: async (id) => s.remote.cancelPairing(id),
