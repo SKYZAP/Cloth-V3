@@ -239,6 +239,7 @@ function AssistantTurnView({
                 </button>
               </span>
             )}
+            {message.stopped && <span className="text-muted">Stopped</span>}
             {message.model && <span className="min-w-0 max-w-full truncate">{message.model}</span>}
             {message.usage && message.usage.input + message.usage.output > 0 && <TokenCounts usage={message.usage} />}
             {own + agents > 0 && (

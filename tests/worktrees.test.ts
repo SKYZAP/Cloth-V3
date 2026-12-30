@@ -129,6 +129,18 @@ describe('worker worktrees', () => {
     expect(await branches(root)).toEqual(['main'])
   }, 60_000)
 
+  it('finishWorkerTree_whenTheFolderHasUncommittedChangesToTheSameFiles_shouldNameThem', async () => {
+    const { root, trees } = await repo()
+    const t = (await createWorkerTree(root, trees, { slug: 's', label: 'one', id: 'aaaaaa' }))!
+    writeFileSync(join(t.dir, 'app.txt'), 'theirs\n')
+    writeFileSync(join(t.dir, 'new.txt'), 'theirs\n')
+    writeFileSync(join(root, 'app.txt'), 'mine\n')
+    const r = await finishWorkerTree(t, 'one')
+    expect(r.merged).toBe(false)
+    expect(r.error).toMatch(/changes that aren't committed in app\.txt\. Commit or undo them.*kept on branch cloth\/s\//)
+    expect(readFileSync(join(root, 'app.txt'), 'utf8')).toBe('mine\n')
+  }, 60_000)
+
   it('aborts a conflicting merge and keeps the branch', async () => {
     const { root, trees } = await repo()
     const a = (await createWorkerTree(root, trees, { slug: 'feat', label: 'one', id: 'x1' }))!

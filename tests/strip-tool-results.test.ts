@@ -31,3 +31,19 @@ describe('stripToolResults', () => {
     expect(tool?.type === 'tool' && tool.trace.result).toBe(big)
   })
 })
+
+describe('a reply that ended early', () => {
+  const reply = (stopReason: string, errorMessage?: string) => [{ role: 'assistant', content: [{ type: 'text', text: 'Half' }], stopReason, errorMessage, timestamp: 1 }] as unknown as Parameters<typeof toUiMessages>[0]
+
+  it('toUiMessages_whenThePersonStoppedIt_shouldSayStoppedAndNotFailed', () => {
+    const [m] = toUiMessages(reply('aborted', 'Request was aborted.'))
+    expect(m.stopped).toBe(true)
+    expect(m.error).toBeUndefined()
+  })
+
+  it('toUiMessages_whenTheModelFailed_shouldKeepTheError', () => {
+    const [m] = toUiMessages(reply('error', '401: no key'))
+    expect(m.error).toBe('401: no key')
+    expect(m.stopped).toBeUndefined()
+  })
+})

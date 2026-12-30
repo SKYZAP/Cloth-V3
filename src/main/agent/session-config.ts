@@ -87,6 +87,7 @@ export const configOf = (cur: ChatSession): SessionConfig => ({
   projectId: cur.projectId,
   container: cur.container,
   worktree: cur.worktree ?? null,
+  leftWorktrees: cur.leftWorktrees ?? [],
   mcpServers: cur.mcpServers,
   disabledTools: cur.disabledTools,
   skillsOff: cur.skillsOff,

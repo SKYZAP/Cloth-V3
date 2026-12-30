@@ -5,6 +5,7 @@ import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs
 import ignore, { type Ignore } from 'ignore'
 import { dirname, join, posix, sep } from 'node:path'
 import type { ContainerChange, ContainerChanges, ContainerSettings, ContainerStatus } from '@shared/types'
+import { imageProblem } from '@shared/container-image'
 import type { Ctx } from '../core/context'
 import { makeDiff } from './workspace'
 import { absent, warned } from '@shared/failures'
@@ -110,6 +111,14 @@ export interface ContainerWatcher {
 }
 
 const hashOf = async (abs: string): Promise<string | null> => (existsSync(abs) ? sha1(await readFile(abs)) : null)
+
+function startFailure(image: string, output: string): string {
+  if (/pull access denied|manifest unknown|manifest for .+ not found|repository does not exist|failed to resolve reference .+not found/i.test(output)) {
+    return `Couldn't find the image ${image}. Check its name in the chat's folder menu.`
+  }
+  const lines = output.split('\n').map((l) => l.trim()).filter((l) => l && !/^(Run|See) '.+--help'/.test(l))
+  return `Couldn't start a ${image} container: ${lines.at(-1) ?? 'no reason given'}`
+}
 
 export class ContainerService {
   private idle = new Map<string, NodeJS.Timeout>()
@@ -232,6 +241,8 @@ export class ContainerService {
   private starting = new Map<string, Promise<void>>()
 
   private async startOne(sessionId: string, settings: ContainerSettings): Promise<void> {
+    const problem = imageProblem(settings.image)
+    if (problem) throw new Error(problem)
     const status = await this.status()
     if (!status.available) throw new Error(status.error ?? 'Docker is not available')
     const name = this.name(sessionId)
@@ -252,7 +263,7 @@ export class ContainerService {
       if (!settings.network) args.push('--network', 'none')
       args.push('-w', '/workspace', settings.image, 'sleep', 'infinity')
       const run = await this.docker(args, { timeout: 15 * 60 })
-      if (run.code !== 0) throw new Error(`Couldn't start a ${settings.image} container: ${(run.stderr || run.stdout).trim().split('\n').at(-1)}`)
+      if (run.code !== 0) throw new Error(startFailure(settings.image, run.stderr || run.stdout))
       await mkdir(this.root(sessionId), { recursive: true })
       await writeFile(settingsFile, want)
     }

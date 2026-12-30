@@ -971,7 +971,7 @@ export class AgentRuntime {
     const turn = toUiMessages(messages.slice(startIndex)).filter((m) => m.role === 'assistant').at(-1)
     if (outOfSteps) throw new Error(`Ran out of steps: the agent used all ${maxTurns} of its turns without finishing`)
     if (!turn) throw new Error(agent.state.errorMessage || 'Agent produced no response')
-    if (turn.error) throw new Error(turn.error)
+    if (turn.error || turn.stopped) throw new Error(turn.error ?? 'Stopped')
     const text = turn.blocks.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join('\n').trim()
     return { text, turn, messages }
   }

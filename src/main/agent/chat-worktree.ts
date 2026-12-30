@@ -59,8 +59,9 @@ export class ChatWorktrees {
     const sub = relative(canonicalPath(root), canonicalPath(cur.workspace))
     const subPath = sub && !sub.startsWith('..') ? join(target.path, sub) : target.path
     const nextWorkspace = sub && !sub.startsWith('..') && existsSync(subPath) ? subPath : target.path
-    const nextWorktree = cur.worktree && key(cur.worktree.dir) === want ? cur.worktree : null
-    const updated = this.chat.update(id, { workspace: nextWorkspace, worktree: nextWorktree })
+    const own = [...(cur.worktree ? [cur.worktree] : []), ...(cur.leftWorktrees ?? [])]
+    const nextWorktree = own.find((w) => key(w.dir) === want) ?? null
+    const updated = this.chat.update(id, { workspace: nextWorkspace, worktree: nextWorktree, leftWorktrees: own.filter((w) => w !== nextWorktree) })
     this.changed(id)
     return updated
   }
@@ -173,6 +174,8 @@ export class ChatWorktrees {
   async sweep(): Promise<void> {
     await sweepLeftovers().catch(warned('clearing leftover worktrees'))
     for (const s of this.chat.list()) {
+      const left = s.leftWorktrees ?? []
+      if (left.some((t) => !existsSync(t.dir))) this.chat.update(s.id, { leftWorktrees: left.filter((t) => existsSync(t.dir)) })
       const w = s.worktree
       if (!w || existsSync(w.dir)) continue
       this.chat.update(s.id, { workspace: existsSync(w.origin) ? w.origin : null, worktree: null })

@@ -7,6 +7,7 @@ import { registerFauxProvider } from '@earendil-works/pi-ai/compat'
 import type { DockerRun } from '../src/main/agent/containers'
 import { createApi } from '../src/main/api'
 import { makeServices } from './helpers'
+import { imageProblem } from '@shared/container-image'
 import { wait } from '@shared/time'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
@@ -15,7 +16,7 @@ afterEach(() => {
   faux = null
 })
 
-function fakeDocker(opts: { installed?: boolean; running?: boolean } = {}) {
+function fakeDocker(opts: { installed?: boolean; running?: boolean; runError?: string } = {}) {
   const calls: string[][] = []
   const containers = new Map<string, { running: boolean; mount: string }>()
   const run: DockerRun = async (args, o) => {
@@ -30,6 +31,7 @@ function fakeDocker(opts: { installed?: boolean; running?: boolean } = {}) {
         return c ? ok(`${c.running}\n`) : { code: 1, stdout: '', stderr: 'No such object' }
       }
       case 'run': {
+        if (opts.runError) return { code: 125, stdout: '', stderr: opts.runError }
         const name = args[args.indexOf('--name') + 1]
         const mount = args[args.indexOf('-v') + 1].replace(/:\/workspace$/, '')
         containers.set(name, { running: true, mount })
@@ -182,6 +184,30 @@ describe('container copies', () => {
     expect((await stopped.status()).error).toMatch(/isn’t running/)
     await stopped.prepare('ses_3', null)
     await expect(stopped.exec('ses_3', { image: 'node:22', network: true }, 'ls', '', { onData: () => undefined })).rejects.toThrow(/isn’t running/)
+  })
+
+  it.each([
+    ["Unable to find image 'nope:1' locally\ndocker: Error response from daemon: pull access denied for nope, repository does not exist\n\nRun 'docker run --help' for more information\n", /Couldn't find the image nope:1/],
+    ["docker: Error response from daemon: no space left on device\n\nRun 'docker run --help' for more information\n", /no space left on device$/]
+  ])('exec_whenTheContainerCannotStart_shouldSayWhy', async (runError, says) => {
+    const { services } = makeServices({ docker: fakeDocker({ runError }).run })
+    await services.containers.prepare('ses_9', null)
+    await expect(services.containers.exec('ses_9', { image: 'nope:1', network: true }, 'ls', '', { onData: () => undefined })).rejects.toThrow(says)
+  })
+
+  it('exec_whenTheImageIsADockerOption_shouldRefuseItWithoutRunningDocker', async () => {
+    const docker = fakeDocker()
+    const { services } = makeServices({ docker: docker.run })
+    await expect(services.containers.exec('ses_9', { image: '--privileged', network: true }, 'ls', '', { onData: () => undefined })).rejects.toThrow(/isn’t an image name/)
+    expect(docker.calls.some((a) => a[0] === 'run')).toBe(false)
+  })
+
+  it.each(['node:22', 'python', 'ghcr.io/acme/app:1', 'localhost:5000/team/app_x:v1.2', `node@sha256:${'a'.repeat(64)}`, 'mcr.microsoft.com/devcontainers/base:ubuntu'])('imageProblem_whenGivenTheImage %s', (image) => {
+    expect(imageProblem(image)).toBeNull()
+  })
+
+  it.each(['', '-v', '--privileged', 'node 22', 'node:', '../x', 'node;ls', 'ghcr.io/Acme/app:1'])('imageProblem_whenGivenNoImage %s', (image) => {
+    expect(imageProblem(image)).toBeTruthy()
   })
 
   it('a container chat edits the copy and runs bash in the container, leaving the real folder alone', async () => {
