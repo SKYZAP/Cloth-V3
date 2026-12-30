@@ -33,6 +33,11 @@ describe('generated surfaces, decals and image input', () => {
     expect(readDescription('Worn celadon wallpaper with a fan motif')).toEqual({ kind: 'wallpaper', motif: 'fan', colors: ['celadon'], wear: 0.7 })
     expect(readDescription('stained acoustic ceiling tiles').kind).toBe('ceiling_tile')
     expect(readDescription('something nice').kind).toBeUndefined()
+    expect(readDescription('worn steel wall panels').kind).toBe('metal_panel')
+    expect(readDescription('diamond plate floor').kind).toBe('floor_plate')
+    expect(readDescription('rusty steel beam').kind).toBe('metal_beam')
+    expect(readDescription('side of a shipping container').kind).toBe('corrugated_metal')
+    expect(readDescription('ceiling tiles in a metal grid').kind).toBe('ceiling_tile')
   })
 
   it('makes every kind tile without a seam and gives it relief', async () => {
@@ -46,6 +51,16 @@ describe('generated surfaces, decals and image input', () => {
       expect(JSON.parse(await readFile(join(workspace, `t/${kind}/texture.json`), 'utf8')).metres).toBeGreaterThan(0)
     }
     await expect(textureGenerate({ outDir: 't/x', description: 'something nice' }, io())).rejects.toThrow('wallpaper')
+  })
+
+  it('marks bare metal in the ORM map for metal kinds only', async () => {
+    const metalness = async (kind: (typeof TEXTURE_KINDS)[number], wear: number) => {
+      await textureGenerate({ outDir: `m/${kind}`, kind, size: 128, wear }, io())
+      return Math.max(...(await image(`m/${kind}/orm.png`)).data.filter((_, i) => i % 4 === 2))
+    }
+    for (const kind of ['metal_panel', 'floor_plate', 'metal_beam', 'corrugated_metal'] as const) expect(await metalness(kind, 0.8), kind).toBeGreaterThan(60)
+    expect(await metalness('metal_panel', 0)).toBe(0)
+    expect(await metalness('concrete', 0.8)).toBe(0)
   })
 
   it('pbr_bake takes relief from a separate height image and leaves tiling images alone', async () => {

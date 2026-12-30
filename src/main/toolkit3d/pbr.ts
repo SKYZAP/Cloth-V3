@@ -155,7 +155,7 @@ export interface PbrSet {
   albedo: Uint8Array
   heightMap: Float32Array
   roughness: Uint8Array
-  metallic: number
+  metallic: Uint8Array | number
   normalStrength: number
 }
 

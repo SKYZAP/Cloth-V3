@@ -38,7 +38,7 @@ export const LEVEL_SPECS: ToolkitBuiltinSpec[] = [
       seed: optional('Same seed, same texture (default 1).')
     }),
     description: () =>
-      'Make a seamless, full PBR texture set offline from a description or parameters: wallpaper (stripe, fan, dot, trellis, leaf), carpet, ceiling_tile (with its metal grid, 0.6 m tiles), plaster, concrete, ceramic_tile, brick or wood. The height map is real relief, not guessed from brightness. Pass outDir to level_layout textures. For photoscanned surfaces use polyhaven_search; for your own image use pbr_bake.',
+      'Make a seamless, full PBR texture set offline from a description or parameters: wallpaper (stripe, fan, dot, trellis, leaf), carpet, ceiling_tile (with its metal grid, 0.6 m tiles), plaster, concrete, ceramic_tile, brick, wood, metal_panel (riveted hull plates), floor_plate (raised tread), metal_beam (bolted, recessed web) or corrugated_metal (container sides). Metal kinds write bare-metal areas to orm.png. The height map is real relief, not guessed from brightness. Pass outDir to level_layout textures. For photoscanned surfaces use polyhaven_search; for your own image use pbr_bake.',
     when: () => true,
     async run(p, ctx, signal) {
       const res = await textureGenerate({ ...p, kind: p.kind as TextureKind | undefined, motif: p.motif as TextureMotif | undefined }, toolkitIo(ctx, signal))
