@@ -85,6 +85,7 @@ export class AgentPackService {
     const notes: string[] = []
     notes.push('It uses the model you pick in the chat.')
     if (pack.automations.length) notes.push('Its automations are added switched off. Turn them on in Automations when you have read them.')
+    if (pack.agent.knowledgeEnabled) notes.push('It was made to search Knowledge. That starts off, so turn it on in the agent and choose the collections.')
     notes.push('It asks before it changes anything, and gets no access to your connected apps or collections until you choose them.')
     return {
       token,
@@ -105,7 +106,7 @@ export class AgentPackService {
       fileAccess: a.fileAccess ?? 'read',
       shell: a.shell ?? false,
       webEnabled: a.webEnabled ?? false,
-      knowledgeEnabled: a.knowledgeEnabled ?? false,
+      knowledgeEnabled: false,
       imagesEnabled: a.imagesEnabled ?? false,
       subagents: a.subagents ?? false,
       mcpServers: [] as string[],

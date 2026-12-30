@@ -296,7 +296,8 @@ skills and the automations picked. Models, collections, connected apps, approval
 
 **Import file** reads it and shows what it holds before anything is added: what the agent may do, each skill's safety
 findings and each automation. Nothing runs on import. The agent asks before every action, automations arrive off, and
-a skill you already have is never replaced. If one part can't be added, everything added so far is taken back. Phones
+a skill you already have is never replaced. Knowledge arrives off, because an agent with Knowledge on and no collections
+picked searches all of them; the import window says so when the agent was made to use it. If one part can't be added, everything added so far is taken back. Phones
 don't show either button, because the file dialogs open on the computer.
 
 ## Settings › Helper agents (`SubagentSettings`)
