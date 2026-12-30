@@ -149,7 +149,9 @@ describe('worktree chats', () => {
 
     expect((await services.worktrees.switch(chat.id, second.dir)).worktree).toEqual(second)
     await services.worktrees.finish(chat.id, 'discard')
-    expect(services.chat.get(chat.id)).toMatchObject({ workspace: folder, worktree: null, leftWorktrees: [] })
+    const after = services.chat.get(chat.id)
+    expect(after).toMatchObject({ worktree: null, leftWorktrees: [] })
+    expect(realpathSync.native(after.workspace!)).toBe(realpathSync.native(folder))
   }, 30_000)
 
   it('worktrees.sweep_whenAWorktreeTheChatLeftIsGone_shouldForgetIt', async () => {
