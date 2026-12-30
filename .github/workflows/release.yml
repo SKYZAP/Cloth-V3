@@ -181,8 +181,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          # The update files (latest*.yml, alpha*.yml or beta*.yml, and blockmaps) let installed copies find and download this version.
-          files=(release/*.exe release/*.dmg release/*.zip release/*.blockmap release/latest*.yml release/alpha*.yml release/beta*.yml)
+          # The update files (latest*.yml, blockmaps) let installed copies find and download this version.
+          files=(release/*.exe release/*.dmg release/*.zip release/*.blockmap release/latest*.yml)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers found in release/"
             ls -la release
