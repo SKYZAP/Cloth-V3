@@ -4,7 +4,8 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
-const r = spawnSync('npm ls --omit=dev --all --json', { shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+// Dev dependencies count too: the build bundles many of them (react, three), so one that is not installed breaks it.
+const r = spawnSync('npm ls --all --json', { shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 let problems = []
 try {
   problems = JSON.parse(r.stdout).problems ?? []
