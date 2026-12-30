@@ -185,6 +185,7 @@ function ImageViewer({ src, onClose }: { src: string | null; onClose(): void }) 
           role="dialog"
           aria-modal="true"
           aria-label="Image"
+          data-dims
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-[3px] mobile:p-3"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

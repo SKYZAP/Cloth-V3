@@ -222,7 +222,7 @@ function QuickJump() {
 
   let index = -1
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/55 pt-[12vh]" onMouseDown={close}>
+    <div data-dims className="fixed inset-0 z-[70] flex items-start justify-center bg-black/55 pt-[12vh]" onMouseDown={close}>
       <div
         role="dialog"
         aria-modal="true"

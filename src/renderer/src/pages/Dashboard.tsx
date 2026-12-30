@@ -133,7 +133,7 @@ export function DashboardPage() {
           {controls}
         </header>
       ) : (
-        <header className="flex min-h-[53px] shrink-0 items-center justify-between gap-3 border-b border-line bg-bg py-2.5 pl-5 pr-[max(20px,var(--window-controls))]">
+        <header className="flex min-h-[49px] shrink-0 items-center justify-between gap-3 border-b border-line bg-bg py-0.5 pl-5 pr-[max(20px,var(--window-controls))]">
           <h1 className="text-[15px] font-semibold tracking-tight">Usage</h1>
           {controls}
         </header>

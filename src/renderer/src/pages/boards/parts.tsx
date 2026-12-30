@@ -11,7 +11,7 @@ import { Button, IconButton, Input, Textarea } from '@/components/ui'
 
 export function DrawerHead({ title, onClose, children, actions }: { title: string; onClose(): void; children?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="shrink-0 border-b border-line pt-3.5 pr-3 pb-3 pl-5">
+    <div className="shrink-0 border-b border-line pt-2.5 pr-3 pb-3 pl-5">
       <div className="flex items-start gap-1 pr-[max(0px,calc(var(--window-controls)-12px))]">
         <h2 className="min-w-0 flex-1 pt-0.5 text-section leading-snug font-semibold [overflow-wrap:anywhere]">{title}</h2>
         {actions}

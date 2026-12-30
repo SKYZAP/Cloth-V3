@@ -119,8 +119,8 @@ export function SkillsPage() {
         count={loaded ? skills.length : null}
         actions={
           <>
-            <Button size="sm" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
-              Write one
+            <Button size="sm" aria-label="Write one" title="Write one" icon={<Wand2 size={13} />} onClick={() => setCreating('ai')}>
+              <span className="@max-[780px]:hidden">Write one</span>
             </Button>
             <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setAdding({ open: true, tab: 'registry' })}>
               Add skills

@@ -267,7 +267,7 @@ prints the summary.
    - Register IPC, which waits on `dispatchReady`.
    - Register the `cloth-image` protocol handler, which waits on `servicesReady`.
 5. `createWindow()`:
-   - 1440×900 (minimum 1024×640), with a hidden title bar. On Windows and Linux Cloth draws the window buttons itself (`WindowButtons.tsx`) over the page's header, which pads itself by `--window-controls` (`styles.css`).
+   - 1440×900 (minimum 1024×640), with a hidden title bar. On Windows and Linux Cloth draws the window buttons itself (`WindowButtons.tsx`) over the page's header, which pads itself by `--window-controls` (`styles.css`). Header buttons sit on the same line as the window buttons, 32px from the top. A backdrop that dims the whole window carries `data-dims`, which turns the window buttons light.
    - External `http(s)` links open in the system browser; other window opens are denied.
    - `will-navigate` is blocked unless the URL is the app's own.
 6. Wait for `ready-to-show` (capped at 2 s), so the frame draws before the heavy imports block the thread.

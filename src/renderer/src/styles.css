@@ -310,6 +310,12 @@
   .window-buttons {
     --window-controls: 120px;
   }
+  /* A dialog darkens the page in both themes, so the window buttons turn light over it. */
+  html:has([data-dims]) [data-window-buttons] {
+    --color-muted: #d9d9e0;
+    --color-fg: #ffffff;
+    --color-tint: #ffffff;
+  }
 
   .drag {
     -webkit-app-region: drag;

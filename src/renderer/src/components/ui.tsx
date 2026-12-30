@@ -305,7 +305,7 @@ export function Modal({ open, onClose, title, children, footer, width = 520, bar
   }, [open])
   if (!open) return null
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] mobile:items-end" onMouseDown={onClose}>
+    <div data-dims className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] mobile:items-end" onMouseDown={onClose}>
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -354,7 +354,7 @@ export function PageTitle({ children, className }: { children: ReactNode; classN
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-line py-3.5 pl-5 pr-[max(20px,var(--window-controls))] mobile:flex-wrap mobile:gap-x-2 mobile:gap-y-2.5 mobile:px-3 mobile:py-3">
+    <div className="flex items-center justify-between min-h-[49px] gap-4 border-b border-line py-0.5 pl-5 pr-[max(20px,var(--window-controls))] mobile:min-h-0 mobile:flex-wrap mobile:gap-x-2 mobile:gap-y-2.5 mobile:px-3 mobile:py-3">
       <SplitBack />
       <div className="min-w-0 mobile:flex-1">
         <div className="truncate text-section font-semibold tracking-tight">{title}</div>

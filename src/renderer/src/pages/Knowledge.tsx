@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { GraduationCap, Plus } from 'lucide-react'
+import { FolderPlus, GraduationCap, Plus } from 'lucide-react'
 import type { CollectionFreshness, IngestProgress, RagDocument } from '@shared/types'
 import { warned } from '@shared/failures'
 import { plural } from '@shared/text'
@@ -158,16 +158,18 @@ export function KnowledgePage() {
           !active ? (
             <>
               {!hasExamples && (
-                <Button size="sm" icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
-                  Load the examples
+                <Button size="sm" aria-label="Load the examples" title="Load the examples" icon={<GraduationCap size={13} />} loading={loadingExamples} onClick={() => void loadExamples()}>
+                  <span className="@max-[780px]:hidden">Load the examples</span>
                 </Button>
               )}
-              <Button size="sm" variant={isMobile ? 'primary' : 'secondary'} onClick={() => setCreating(true)}>
-                New collection
+              <Button size="sm" variant={isMobile ? 'primary' : 'secondary'} aria-label="New collection" title="New collection" icon={<FolderPlus size={13} />} onClick={() => setCreating(true)}>
+                <span className="@max-[780px]:hidden">New collection</span>
               </Button>
               {!isMobile && (
-                <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setAdding(true)}>
-                  Add files or a folder
+                <Button size="sm" variant="primary" aria-label="Add files or a folder" icon={<Plus size={13} />} onClick={() => setAdding(true)}>
+                  <span>
+                    Add files<span className="@max-[780px]:hidden"> or a folder</span>
+                  </span>
                 </Button>
               )}
             </>

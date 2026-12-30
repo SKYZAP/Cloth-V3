@@ -379,6 +379,35 @@ const FEATURES = {
         expect(w2 === w0, `did not expand back: ${w2}`)
         return `${w0}px → ${w1}px → ${w2}px`
       })
+      if (await c.eval(`!!document.querySelector('[data-window-buttons]')`)) await check('window-buttons', 'The window buttons line up with each page header and stay visible over a dialog', async () => {
+        const drop = `(() => {
+          const g = document.querySelector('[data-window-buttons]').getBoundingClientRect()
+          const beside = [...document.querySelectorAll('main button')].map((b) => b.getBoundingClientRect()).filter((r) => r.width && r.top < g.bottom && r.bottom > g.top && r.right <= g.left + 1)
+          const last = beside.sort((a, b) => b.right - a.right)[0]
+          return last ? Math.round((last.top + last.bottom - g.top - g.bottom) / 2) : null
+        })()`
+        const seen = []
+        for (const p of ['Boards', 'Automations', 'Skills', 'Dashboard']) {
+          await go(p)
+          const by = await c.eval(drop)
+          expect(by !== null, `${p} has no button beside the window buttons`)
+          expect(Math.abs(by) <= 2, `${p}: the page buttons sit ${by}px off the window buttons`)
+          seen.push(`${p} ${by}px`)
+        }
+        const theme = await c.eval(`document.documentElement.dataset.theme`)
+        try {
+          await c.eval(`document.documentElement.dataset.theme = 'light'`)
+          await go('Settings')
+          await sleep(300)
+          const ink = await c.eval(`getComputedStyle(document.querySelector('[data-window-buttons] button')).color`)
+          await shot('window-buttons-dialog')
+          expect(Math.min(...ink.match(/\d+/g).slice(0, 3).map(Number)) > 200, `the buttons are ${ink} over a dimmed page`)
+        } finally {
+          await c.eval(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+        }
+        await settle()
+        return seen.join(', ')
+      })
       await check('notifications', 'Notifications opens with Needs you and the log; no Inbox in the sidebar', async () => {
         expect(!(await has('button', 'Inbox', { exact: true, within: 'nav[aria-label=Pages]' })), 'the sidebar still has Inbox')
         await click('button', 'Notifications')
@@ -950,7 +979,10 @@ const FEATURES = {
       const list = () => c.eval(`(() => { const l = [...document.querySelectorAll('${foundList} article')].map((a) => a.innerText); return l.length ? l : null })()`)
       const both = await until(list, 25000)
       expect(both, 'no results')
-      expect(both.some((t) => /Hugging Face/.test(t)) && both.some((t) => /Lemonade/.test(t)), 'a source is missing')
+      expect(both.some((t) => /Hugging Face/.test(t)), 'no Hugging Face results')
+      // Lemonade's list of models comes from its server, so without one running only Hugging Face can answer.
+      const lemonade = await c.eval(`window.cloth.invoke('lemonade.status', []).then((r) => ['running', 'external'].includes(r.value.state))`)
+      expect(both.some((t) => /Lemonade/.test(t)) === lemonade, lemonade ? 'no Lemonade results' : 'Lemonade results without a Lemonade server')
       await sleep(1500)
       await shot('local-search')
       await click('button', 'Lemonade', { exact: true, within: '[role=dialog] [role=group][aria-label=Source]' })
@@ -958,7 +990,7 @@ const FEATURES = {
       const one = (await list()) ?? []
       expect(one.length < both.length && one.every((t) => /Lemonade/.test(t)), 'the source filter does not narrow the list')
       await click('button', 'Close', { exact: true, within: '[role=dialog]' })
-      return `${both.length} models, ${one.length} on Lemonade`
+      return lemonade ? `${both.length} models, ${one.length} on Lemonade` : `${both.length} models on Hugging Face; Lemonade is not running, so its results were not checked`
     })
     if (!localRow) {
       skip('local-settings', 'Local: load options', 'no local model here')

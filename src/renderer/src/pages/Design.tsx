@@ -312,7 +312,7 @@ function DesignEditor({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-line py-2.5 pl-4 pr-[max(16px,var(--window-controls))] mobile:px-3">
+      <div className="flex min-h-[49px] shrink-0 items-center gap-2 border-b border-line py-0.5 pl-4 pr-[max(16px,var(--window-controls))] mobile:px-3 mobile:py-2.5">
         <button onClick={onBack} className="-ml-1.5 flex h-8 items-center gap-1 rounded-lg pl-1 pr-2 text-ui text-dim hover:bg-elev-2 hover:text-fg" aria-label="All design systems">
           <CaretLeft size={14} /> <span className="mobile:hidden">Designs</span>
         </button>
