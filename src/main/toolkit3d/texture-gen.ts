@@ -5,7 +5,7 @@ import { resolveWriteTarget, type ToolkitIoOpts, type ToolkitToolOutput } from '
 import { clamp01, hash2, smoothstep, tileCells, tileFbm, tileNoise } from './noise'
 import { writePbrSet } from './pbr'
 
-export const TEXTURE_KINDS = ['wallpaper', 'carpet', 'ceiling_tile', 'plaster', 'concrete', 'ceramic_tile', 'brick', 'wood'] as const
+export const TEXTURE_KINDS = ['wallpaper', 'carpet', 'ceiling_tile', 'plaster', 'concrete', 'ceramic_tile', 'brick', 'wood', 'metal_panel', 'floor_plate', 'metal_beam', 'corrugated_metal'] as const
 export type TextureKind = (typeof TEXTURE_KINDS)[number]
 export const TEXTURE_MOTIFS = ['plain', 'stripe', 'fan', 'dot', 'trellis', 'leaf'] as const
 export type TextureMotif = (typeof TEXTURE_MOTIFS)[number]
@@ -31,6 +31,7 @@ interface Pixel {
   color: Rgb
   height: number
   roughness: number
+  metallic?: number
 }
 
 interface Recipe {
@@ -43,6 +44,10 @@ interface Recipe {
 type Shader = (u: number, v: number, r: Recipe) => Pixel
 
 const KIND_WORDS: [TextureKind, RegExp][] = [
+  ['corrugated_metal', /corrugat|(shipping|cargo) container|container (side|wall)/],
+  ['floor_plate', /(tread|checker|diamond|deck|floor) ?plat/],
+  ['metal_beam', /girder|(metal|steel|structural|support) (beam|column|strut)/],
+  ['metal_panel', /(metal|steel|hull|bulkhead|sci-?fi) (wall|panel|plating)|\bhull\b|bulkhead|sheet metal/],
   ['wallpaper', /wall ?paper|wall covering/],
   ['carpet', /carpet|rug\b|broadloom/],
   ['ceiling_tile', /ceiling|acoustic|mineral fib/],
@@ -69,7 +74,11 @@ const DEFAULTS: Record<TextureKind, { colors: string[]; metres: number; normal: 
   concrete: { colors: ['#8f8e8a', '#6d6c69'], metres: 2, normal: 2.5 },
   ceramic_tile: { colors: ['#dfe2dc', '#9c9a90'], metres: 0.6, normal: 3 },
   brick: { colors: ['#8e4a38', '#b3aca0'], metres: 0.96, normal: 4 },
-  wood: { colors: ['#8a6242', '#573a26'], metres: 1.2, normal: 2 }
+  wood: { colors: ['#8a6242', '#573a26'], metres: 1.2, normal: 2 },
+  metal_panel: { colors: ['#c9cbce', '#85888c'], metres: 4, normal: 2.5 },
+  floor_plate: { colors: ['#a9acb0', '#6b6e72'], metres: 2, normal: 2.5 },
+  metal_beam: { colors: ['#8d9095', '#55585d'], metres: 2, normal: 3 },
+  corrugated_metal: { colors: ['#c2c5c8', '#7d7f83'], metres: 4, normal: 3 }
 }
 
 const fract = (x: number): number => x - Math.floor(x)
@@ -103,6 +112,24 @@ function motifInk(motif: TextureMotif, x: number, y: number): number {
   }
   return Math.max(ink, 1 - smoothstep(0.018, 0.026, Math.hypot(px, (py - 0.3) * 0.5)), lineAt(px, 0.006) * (py > 0.2 && py < 0.28 ? 1 : 0))
 }
+
+const PANELS = [
+  [0, 0, 0.5, 0.5],
+  [0.5, 0, 0.5, 0.25],
+  [0.5, 0.25, 0.5, 0.25],
+  [0, 0.5, 1, 0.3],
+  [0, 0.8, 0.66, 0.2],
+  [0.66, 0.8, 0.34, 0.2]
+] as const
+
+const boltAt = (dx: number, dy: number, radius: number): number => 1 - smoothstep(radius * 0.6, radius, Math.hypot(dx, dy))
+const scuffs = (u: number, v: number, seed: number): number =>
+  smoothstep(0.7, 0.86, tileNoise(u, v, 14, 420, seed)) * smoothstep(0.5, 0.7, tileFbm(u, v, 6, 3, seed + 1))
+const flakes = (u: number, v: number, period: number, exposed: number, wear: number, seed: number): number => {
+  const at = 0.86 - 0.12 * wear - 0.2 * exposed
+  return wear > 0 ? smoothstep(at, at + 0.03, tileFbm(u, v, period, 4, seed)) : 0
+}
+const streaks = (u: number, v: number, seed: number): number => smoothstep(0.5, 0.8, tileNoise(u, v, 90, 3, seed) * 0.6 + tileFbm(u, v, 5, 3, seed + 1) * 0.4)
 
 const SHADERS: Record<TextureKind, Shader> = {
   wallpaper(u, v, r) {
@@ -186,6 +213,98 @@ const SHADERS: Record<TextureKind, Shader> = {
     const gap = Math.max(1 - smoothstep(0.004, 0.016, Math.min(y, 1 - y)), 1 - smoothstep(0.0008, 0.003, Math.min(joint, 1 - joint)))
     const board = hash2(plank, Math.floor(u * 2 + shift) % 2, r.seed + 7)
     return { color: scaleRgb(mixRgb(r.colors[0], r.colors[1], clamp01(grain * 0.8 + (board - 0.5) * 0.5)), 1 - 0.75 * gap), height: 0.8 - 0.75 * gap - 0.12 * grain, roughness: 0.48 + 0.2 * grain + 0.25 * r.wear }
+  },
+  metal_panel(u, v, r) {
+    const index = PANELS.findIndex(([px, py, w, h]) => u >= px && u < px + w && v >= py && v < py + h)
+    const [px, py, w, h] = PANELS[index]
+    const dx = Math.min(u - px, px + w - u)
+    const dy = Math.min(v - py, py + h - v)
+    const edge = Math.min(dx, dy)
+    const face = smoothstep(0.0015, 0.007, edge)
+    const inset = index === 0 || index === 3 ? smoothstep(0.04, 0.046, edge) : 0
+    const bolt = boltAt(dx - 0.02, dy - 0.02, 0.0065)
+    const mottle = tileFbm(u, v, 7, 5, r.seed)
+    const grain = tileNoise(u, v, 420, 420, r.seed + 3)
+    const chip = flakes(u, v, 44, 1 - smoothstep(0.004, 0.022, edge), r.wear, r.seed + 5)
+    const scuff = scuffs(u, v, r.seed + 7) * r.wear
+    const grime = clamp01(streaks(u, v, r.seed + 9) * 0.45 * r.wear + (1 - smoothstep(0.004, 0.03, edge)) * 0.3 * r.wear)
+    const paint = scaleRgb(r.colors[0], 0.93 + 0.1 * hash2(index, 3, r.seed) + (mottle - 0.5) * 0.12 + (grain - 0.5) * 0.03)
+    const color = mixRgb(mixRgb(paint, r.colors[1], clamp01(grime + chip * 0.7)), scaleRgb(r.colors[0], 1.12), scuff * 0.5)
+    return {
+      color: scaleRgb(color, 0.38 + 0.62 * face),
+      height: face * 0.62 - inset * 0.1 + bolt * 0.22 - chip * 0.03 + grain * 0.015 + 0.08,
+      roughness: 0.42 + 0.14 * mottle + 0.25 * grime - 0.14 * scuff + 0.3 * (1 - face),
+      metallic: chip
+    }
+  },
+  floor_plate(u, v, r) {
+    const plates = 2
+    const x = fract(u * plates)
+    const y = fract(v * plates)
+    const edge = Math.min(x, 1 - x, y, 1 - y)
+    const face = smoothstep(0.004, 0.012, edge)
+    const lugs = 24
+    const cx = Math.floor(u * lugs)
+    const cy = Math.floor(v * lugs)
+    const lx = fract(u * lugs) - 0.5
+    const ly = fract(v * lugs) - 0.5
+    const turn = (cx + cy) % 2 === 0 ? 1 : -1
+    const along = (lx + ly * turn) * Math.SQRT1_2
+    const across = (ly - lx * turn) * Math.SQRT1_2
+    const lug = (1 - smoothstep(0.7, 1, Math.hypot(along / 0.42, across / 0.13))) * smoothstep(0.03, 0.04, edge)
+    const traffic = smoothstep(0.42, 0.66, tileFbm(u, v, 3, 4, r.seed)) * r.wear
+    const grit = tileFbm(u, v, 60, 3, r.seed + 2)
+    const stain = smoothstep(0.5, 0.75, tileFbm(u, v, 6, 5, r.seed + 4)) * r.wear
+    const scuff = scuffs(v, u, r.seed + 6) * r.wear
+    const polish = lug * (0.35 + 0.65 * traffic)
+    const base = scaleRgb(mixRgb(r.colors[0], r.colors[1], clamp01(0.25 + stain * 0.6 + (grit - 0.5) * 0.7)), 0.96 + 0.08 * hash2(Math.floor(u * plates), Math.floor(v * plates), r.seed))
+    const color = mixRgb(base, scaleRgb(r.colors[0], 1.18), clamp01(polish * 0.6 + scuff * 0.35))
+    return {
+      color: scaleRgb(color, 0.4 + 0.6 * face),
+      height: 0.12 + face * 0.45 + lug * (0.3 - 0.12 * traffic) + grit * 0.05,
+      roughness: 0.58 + 0.2 * stain + 0.1 * grit - 0.24 * polish - 0.1 * scuff + 0.2 * (1 - face),
+      metallic: 0.5 * face
+    }
+  },
+  metal_beam(u, v, r) {
+    const cells = 2
+    const x = fract(u * cells)
+    const y = fract(v * cells)
+    const dx = Math.min(x, 1 - x)
+    const dy = Math.min(y, 1 - y)
+    const web = smoothstep(0.13, 0.16, Math.min(dx, dy))
+    const joint = smoothstep(0.004, 0.014, Math.min(dx, dy))
+    const bolt = Math.max(boltAt(dx - 0.07, dy - 0.07, 0.026), boltAt(dx - 0.07, 0.5 - dy, 0.026), boltAt(0.5 - dx, dy - 0.07, 0.026))
+    const lip = web * (1 - smoothstep(0.16, 0.24, Math.min(dx, dy)))
+    const grain = tileFbm(u, v, 48, 4, r.seed)
+    const chip = flakes(u, v, 40, Math.max(bolt, 1 - smoothstep(0.01, 0.05, Math.min(dx, dy)), lip * 0.6), r.wear, r.seed + 3)
+    const grime = clamp01(lip * 0.45 + streaks(u, v, r.seed + 5) * 0.4 * r.wear)
+    const color = mixRgb(mixRgb(scaleRgb(r.colors[0], 0.93 + 0.14 * grain), r.colors[1], grime), scaleRgb(r.colors[0], 1.2), chip * 0.6)
+    return {
+      color: scaleRgb(color, (0.45 + 0.55 * joint) * (1 - 0.1 * web)),
+      height: 0.1 + joint * 0.55 - web * 0.35 + bolt * 0.2 + grain * 0.05,
+      roughness: 0.6 + 0.16 * grain + 0.15 * grime - 0.18 * chip,
+      metallic: chip
+    }
+  },
+  corrugated_metal(u, v, r) {
+    const ribs = 16
+    const x = fract(u * ribs)
+    const ridge = smoothstep(0.08, 0.24, x) * (1 - smoothstep(0.58, 0.74, x))
+    const slope = smoothstep(0.08, 0.16, x) * (1 - smoothstep(0.16, 0.24, x)) + smoothstep(0.58, 0.66, x) * (1 - smoothstep(0.66, 0.74, x))
+    const seam = 1 - smoothstep(0.0015, 0.005, Math.min(v, 1 - v))
+    const mottle = tileFbm(u, v, 6, 5, r.seed)
+    const grain = tileNoise(u, v, 380, 380, r.seed + 2)
+    const dent = smoothstep(0.55, 0.8, tileFbm(u, v, 5, 2, r.seed + 4)) * r.wear
+    const rust = flakes(u, v, 34, Math.max(slope * 0.45, 1 - smoothstep(0.005, 0.05, Math.min(v, 1 - v))), r.wear, r.seed + 6)
+    const grime = clamp01((1 - ridge) * 0.35 + streaks(u, v, r.seed + 8) * 0.5 * r.wear + slope * 0.15)
+    const color = mixRgb(scaleRgb(r.colors[0], 0.94 + (mottle - 0.5) * 0.14 + 0.06 * grain), r.colors[1], clamp01(grime + rust * 0.7))
+    return {
+      color: scaleRgb(color, 1 - 0.5 * seam),
+      height: 0.12 + ridge * (0.7 - 0.15 * dent) - seam * 0.1 + grain * 0.015 - rust * 0.02,
+      roughness: 0.5 + 0.14 * mottle + 0.2 * grime + 0.15 * rust,
+      metallic: rust * 0.4
+    }
   }
 }
 
@@ -216,6 +335,7 @@ export async function textureGenerate(args: TextureGenerateArgs, io: ToolkitIoOp
   const albedo = new Uint8Array(size * size * 4)
   const height = new Float32Array(size * size)
   const roughness = new Uint8Array(size * size)
+  const metallic = new Uint8Array(size * size)
   for (let y = 0; y < size; y++) {
     if (y % 64 === 0) await new Promise((r) => setImmediate(r))
     for (let x = 0; x < size; x++) {
@@ -225,11 +345,12 @@ export async function textureGenerate(args: TextureGenerateArgs, io: ToolkitIoOp
       albedo[i * 4 + 3] = 255
       height[i] = clamp01(p.height)
       roughness[i] = Math.round(clamp01(p.roughness) * 255)
+      metallic[i] = Math.round(clamp01(p.metallic ?? 0) * 255)
     }
   }
   const out = await resolveWriteTarget(args.outDir, io)
   const relief = Math.max(0, Math.min(4, args.relief ?? 1))
-  const set = await writePbrSet(out, { width: size, height: size, albedo, heightMap: height, roughness, metallic: 0, normalStrength: defaults.normal * relief * (size / 1024) }, io)
+  const set = await writePbrSet(out, { width: size, height: size, albedo, heightMap: height, roughness, metallic, normalStrength: defaults.normal * relief * (size / 1024) }, io)
   const info = join(out.absPath, 'texture.json')
   await writeFile(info, JSON.stringify({ kind, motif: recipe.motif, metres, size, seed: recipe.seed, wear: recipe.wear }, null, 2))
   if (out.inWorkspace) io.onFile?.(info)

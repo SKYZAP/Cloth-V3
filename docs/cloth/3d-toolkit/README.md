@@ -9,7 +9,7 @@ Cloth ships a built-in, offline-first 3D & game-asset toolkit alongside Sculta u
 | `src/main/toolkit3d/io.ts` | Shared workspace confinement, read-only guards, and byte formatting |
 | `src/main/toolkit3d/png.ts` | Pure-Node PNG encoder/decoder (8-bit RGBA & 16-bit grayscale) and bilinear resizer |
 | `src/main/toolkit3d/terrain.ts` | `terrain_generate`: seeded FBM/ridged terrain with hydraulic & thermal erosion |
-| `src/main/toolkit3d/texture-gen.ts` | `texture_generate`: procedural tiling surfaces with their own height map; `noise.ts` and `color.ts` hold the shared noise and color names |
+| `src/main/toolkit3d/texture-gen.ts` | `texture_generate`: procedural tiling surfaces with their own height map, from wallpaper to metal panels, floor plate, beams and corrugated metal; `noise.ts` and `color.ts` hold the shared noise and color names |
 | `src/main/toolkit3d/level-plan.ts`, `level.ts` | `level_layout`: floor plan → grid → merged walls, colliders, lights and prop spots |
 | `src/main/toolkit3d/decals.ts` | `decal_place`: projects marks, signs and images onto the triangles they touch |
 | `src/main/toolkit3d/bake.ts` | `light_bake`, `reflection_capture`: orchestration and output files |

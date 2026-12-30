@@ -33,6 +33,11 @@ describe('generated surfaces, decals and image input', () => {
     expect(readDescription('Worn celadon wallpaper with a fan motif')).toEqual({ kind: 'wallpaper', motif: 'fan', colors: ['celadon'], wear: 0.7 })
     expect(readDescription('stained acoustic ceiling tiles').kind).toBe('ceiling_tile')
     expect(readDescription('something nice').kind).toBeUndefined()
+    expect(readDescription('worn steel wall panels').kind).toBe('metal_panel')
+    expect(readDescription('diamond plate floor').kind).toBe('floor_plate')
+    expect(readDescription('rusty steel beam').kind).toBe('metal_beam')
+    expect(readDescription('side of a shipping container').kind).toBe('corrugated_metal')
+    expect(readDescription('ceiling tiles in a metal grid').kind).toBe('ceiling_tile')
   })
 
   it('makes every kind tile without a seam and gives it relief', async () => {
@@ -48,6 +53,16 @@ describe('generated surfaces, decals and image input', () => {
     await expect(textureGenerate({ outDir: 't/x', description: 'something nice' }, io())).rejects.toThrow('wallpaper')
   })
 
+  it('marks bare metal in the ORM map for metal kinds only', async () => {
+    const metalness = async (kind: (typeof TEXTURE_KINDS)[number], wear: number) => {
+      await textureGenerate({ outDir: `m/${kind}`, kind, size: 128, wear }, io())
+      return Math.max(...(await image(`m/${kind}/orm.png`)).data.filter((_, i) => i % 4 === 2))
+    }
+    for (const kind of ['metal_panel', 'floor_plate', 'metal_beam', 'corrugated_metal'] as const) expect(await metalness(kind, 0.8), kind).toBeGreaterThan(60)
+    expect(await metalness('metal_panel', 0)).toBe(0)
+    expect(await metalness('concrete', 0.8)).toBe(0)
+  })
+
   it('pbr_bake takes relief from a separate height image and leaves tiling images alone', async () => {
     await writeFile(join(workspace, 'flat.png'), solid(64, () => [120, 90, 60]))
     await writeFile(join(workspace, 'bump.png'), solid(64, (x) => Array<number>(3).fill(Math.round(127 + 120 * Math.sin((x / 64) * Math.PI * 4)))))
@@ -59,6 +74,17 @@ describe('generated surfaces, decals and image input', () => {
     expect(await steep('bumped')).toBeGreaterThan(1000)
     await writeFile(join(workspace, 'ramp.png'), solid(64, (x) => [x * 4, x * 4, x * 4]))
     expect((await pbrBake({ source: 'ramp.png', outDir: 'ramp' }, io())).text).toContain('seamless=true')
+  })
+
+  it('normal maps point up on the upper side of a bump, as glTF and Three.js expect', async () => {
+    await writeFile(join(workspace, 'dome.png'), solid(64, (x, y) => Array<number>(3).fill(Math.round(255 * Math.max(0, 1 - Math.hypot(x - 32, y - 32) / 30)))))
+    await pbrBake({ source: 'dome.png', height: 'dome.png', outDir: 'dome', seamless: false }, io())
+    const normal = await image('dome/normal.png')
+    const at = (x: number, y: number, c: number) => normal.data[(y * 64 + x) * 4 + c]
+    expect(at(32, 16, 1)).toBeGreaterThan(140)
+    expect(at(32, 48, 1)).toBeLessThan(116)
+    expect(at(48, 32, 0)).toBeGreaterThan(140)
+    expect(at(16, 32, 0)).toBeLessThan(116)
   })
 
   it('pbr_bake draws SVG at the asked size, and explains when it cannot', async () => {
