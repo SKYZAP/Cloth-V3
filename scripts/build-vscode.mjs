@@ -2,8 +2,8 @@
 // Build the VS Code extension into vscode/dist, and with --package also into release/cloth-vscode-<version>.vsix.
 //
 //   npm run vscode:build
-//   npm run vscode:package
-//   npm run vscode:package -- 1.8.0      # the release workflow gives it Cloth's version
+//   npm run vscode:package               # with Cloth's version
+//   npm run vscode:package -- 1.8.0      # with another one, as the release workflow does
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const home = join(root, 'vscode')
 const dist = join(home, 'dist')
 const given = process.argv.slice(2).find((a) => !a.startsWith('--'))
-const version = given ?? JSON.parse(readFileSync(join(home, 'package.json'), 'utf8')).version
+const version = given ?? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 
 const common = {
   absWorkingDir: root,
@@ -36,7 +36,7 @@ console.log('[vscode] built vscode/dist')
 if (process.argv.includes('--package')) {
   const file = join(root, 'release', `cloth-vscode-${version}.vsix`)
   mkdirSync(join(root, 'release'), { recursive: true })
-  const r = spawnSync('npx', ['--yes', '@vscode/vsce@4.1.1', 'package', ...(given ? [given, '--no-git-tag-version', '--no-update-package-json'] : []), '--no-dependencies', '--skip-license', '--out', file], { cwd: home, stdio: 'inherit', shell: process.platform === 'win32' })
+  const r = spawnSync('npx', ['--yes', '@vscode/vsce@4.1.1', 'package', version, '--no-git-tag-version', '--no-update-package-json', '--no-dependencies', '--skip-license', '--out', file], { cwd: home, stdio: 'inherit', shell: process.platform === 'win32' })
   if (r.status !== 0) process.exit(r.status ?? 1)
   console.log(`[vscode] packaged ${file}`)
 }

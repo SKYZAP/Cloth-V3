@@ -80,8 +80,8 @@ that it no longer fits, only the parts the diff holds are shown.
 
 - `npm run vscode:build` writes `vscode/dist`. `npm run vscode:package` also writes `release/cloth-vscode-<version>.vsix`.
 - Install it with **Extensions: Install from VSIX…**, or `code --install-extension <file>`.
-- The release workflow attaches the `.vsix` to each Cloth release, with Cloth's version
-  (`npm run vscode:package -- <version>`). It isn't on the VS Code Marketplace.
+- The extension has Cloth's version, from the root `package.json`; the one in `vscode/package.json` isn't used.
+- The release workflow attaches the `.vsix` to each Cloth release. It isn't on the VS Code Marketplace.
 
 ## Tests
 

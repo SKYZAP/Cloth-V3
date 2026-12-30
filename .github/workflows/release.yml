@@ -60,6 +60,9 @@ jobs:
             echo "::error::'$raw' is not a semantic version like 1.2.0 or v1.2.0-beta.1"
             exit 1
           fi
+          # 2.0.0-alpha.1 must be a pre-release: installed copies update to the newest release that isn't one.
+          [[ "$version" == *-* ]] && pre=true || pre=false
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=${EVENT_TAG:-v$version}" >> "$GITHUB_OUTPUT"
 
@@ -69,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          PRERELEASE: ${{ inputs.prerelease || steps.meta.outputs.prerelease == 'true' }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists — installers will be (re)uploaded to it."
@@ -85,6 +88,13 @@ jobs:
             [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
             gh release create "$TAG" "${flags[@]}"
           fi
+
+      - name: Mark a version like 2.0.0-alpha.1 as a pre-release
+        if: steps.meta.outputs.prerelease == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: gh release edit "$TAG" --prerelease --repo "$GITHUB_REPOSITORY"
 
   build:
     name: Build (${{ matrix.name }})
@@ -171,8 +181,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          # The update files (latest*.yml, blockmaps) let installed copies find and download this version.
-          files=(release/*.exe release/*.dmg release/*.zip release/*.blockmap release/latest*.yml)
+          # The update files (latest*.yml, alpha*.yml or beta*.yml, and blockmaps) let installed copies find and download this version.
+          files=(release/*.exe release/*.dmg release/*.zip release/*.blockmap release/latest*.yml release/alpha*.yml release/beta*.yml)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers found in release/"
             ls -la release
