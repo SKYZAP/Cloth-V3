@@ -103,6 +103,7 @@ Rendering uses an offscreen `BrowserWindow` with the same sandboxing.
 
 - `publish_swatch({ title, content, format?, file?, id? })`: passing `format: "3d"` with `file` publishes any workspace `.glb` (up to 25 MB) directly into the cached `glb/vN.glb` slot for the interactive viewer.
 - The 3D viewer (`model3dPage`) includes wireframe, auto-rotate, grid, **Studio / Outdoor / Dark** lighting presets, automatic animation clip selector + Play/Pause (`THREE.AnimationMixer`), and a triangle/mesh/dimension/clip stats badge.
+- The viewer's three.js is built into Cloth (`swatches/three.ts`) and served at `/lib/three/…`, so 3D previews work without internet.
 
 ## Tests
 

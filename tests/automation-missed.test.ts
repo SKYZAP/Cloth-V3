@@ -113,3 +113,17 @@ describe('missed runs', () => {
     expect(workflows.missedRuns()).toEqual([])
   })
 })
+
+describe('an open list of automations', () => {
+  it('hears about every rename and delete', () => {
+    const { services, events } = makeServices()
+    const { workflows } = services
+    const wf = workflows.createAutomation({ name: 'Backups', automation: task, cron: null, cronEnabled: false })
+    const changes = () => events.map((e) => e.payload as WorkflowEvent).filter((e) => e.type === 'changed' && e.workflowId === wf.id).length
+    const before = changes()
+    workflows.save(wf.id, { name: 'Nightly backups' })
+    expect(changes()).toBe(before + 1)
+    workflows.remove(wf.id)
+    expect(changes()).toBe(before + 2)
+  })
+})

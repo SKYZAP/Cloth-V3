@@ -247,6 +247,7 @@ request and asks it to run the program, trigger each one, compare what comes out
 
 ### When the model fails or is stuck
 
+- **Stopped.** A reply the person stops says Stopped in its stats line (`UiMessage.stopped`). It is not a failure, so no card shows.
 - **Failed.** The reply keeps the raw error. `FailureCard.tsx` shows it in plain words with the fix as the main button
   (`shared/model-failure.ts › modelFailure`): start Lemonade and carry on, open Models, use another model, or try again. The raw
   text is behind Technical details. A model whose server was never started fails the same way, with the message kept.

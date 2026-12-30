@@ -54,6 +54,7 @@ function message(m: UiMessage): string {
     }
   }
   if (m.error) parts.push(`> **Error:** ${m.error}`)
+  if (m.stopped) parts.push('_Stopped before it finished._')
   if (m.usage) parts.push(`_${m.usage.input + (m.usage.cached ?? 0)} tokens in, ${m.usage.output} out${m.usage.cost ? `, $${m.usage.cost.toFixed(4)}` : ''}_`)
   return parts.join('\n\n')
 }

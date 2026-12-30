@@ -69,7 +69,8 @@ Every save stores a version (`workflow_versions`).
 `startScheduler()` at startup → `schedule(id)` for each workflow:
 - a `Cron(expr, {protect: true})` job (no overlapping runs) calls `tick(id)`, which runs it
   only when `RunClock` says a scheduled time is due;
-- the next run time goes out on the `workflow` event;
+- the next run time goes out on the `workflow` event (`schedule`). A save or a delete sends `changed`, and an open
+  Automations list reads itself again;
 - `stopScheduler()` at quit.
 
 ### Missed runs

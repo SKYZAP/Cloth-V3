@@ -104,6 +104,7 @@ export class WorkflowService {
       .prepare('UPDATE workflows SET name = ?, description = ?, graph = ?, cron = ?, cron_enabled = ?, updated_at = ? WHERE id = ?')
       .run(next.name, next.description, JSON.stringify({ nodes: next.nodes, edges: next.edges, workspace: next.workspace?.trim() || null, automation: next.automation ?? null }), cron, next.cronEnabled && (cron || next.automation?.watch) ? 1 : 0, Date.now(), id)
     this.schedule(id)
+    this.ctx.emit('workflow', { type: 'changed', workflowId: id })
     return this.get(id)
   }
 
@@ -277,6 +278,7 @@ export class WorkflowService {
     this.forget(id)
     this.ctx.db.prepare('DELETE FROM workflows WHERE id = ?').run(id)
     rmSync(join(this.ctx.dataDir, 'automations', id), { recursive: true, force: true })
+    this.ctx.emit('workflow', { type: 'changed', workflowId: id })
   }
 
   overview(): WorkflowOverview {

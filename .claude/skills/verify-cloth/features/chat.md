@@ -17,6 +17,9 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 - `approvals-off` a Build with `Stop for approvals` off, in the strip, runs to Done without asking and leaves its files uncommitted;
   the side panel's Plan tab › Decisions (desktop) lists only the records that name this spec.
 - `current-step` (desktop) while a task list runs, the strip names only the current task, with its place in front (`2/3`); `Show the steps` lists them all.
+- `stopped` (desktop) a reply you stop says `Stopped` in its stats line, with no failure card.
+- `worktree-return` (desktop) a chat that leaves its worktree and comes back still has `Merge back`.
+- `container-image` (desktop) the container image box refuses what is not an image name and says why.
 - `plan-ready` (desktop) a plan shows on the message box; View Plan opens it in a window; it folds into the strip; Approve and start switches to Chat.
 - `plans` (desktop) the side panel's Plan tab lists plans, builds, OpenSpec changes and specs by name, with this chat's work on a card at the top;
   each opens inside the panel with a back button, never in a pop-up.
@@ -53,6 +56,11 @@ Preconditions:
   the mock LLM writes the spec, builds and reviews. The workflow reaches `done` and `git log` has only the first commit.
 - **Current step.** In an Auto chat send `Make a to-do list, then wait: A; B; C`: the mock LLM writes the list with B in progress and waits 6 s.
   `section[aria-label=Progress]` has B and neither A nor C until `Show the steps` is tapped.
+- **Stopped.** Send the same to-do message and tap `Stop` while the strip shows a step. The transcript has the line `Stopped` and no `[role=alert]`.
+- **Worktree return.** On a temp git repo with a commit: `Branch: main` › `Worktrees` › `New worktree`; the button becomes `Worktree: cloth/chat/…`.
+  Pick the `main` row there, then the `cloth/chat/` row; `Merge back` shows again.
+- **Container image.** Make a chat with `container` set, open `Folder:`, tap `Change`, type `--privileged` in `Docker image` and press Enter: the reason shows and
+  nothing is saved. `python:3.12` saves. No Docker needed.
 - **Plan.** In a Plan chat send anything: the mock LLM calls `present_plan`. `section[aria-label="Plan ready"]` shows on the message box; `View Plan` opens a dialog, Escape closes it;
   `Fold the plan` leaves `section[aria-label=Progress]` with `Show the plan`; `Approve and start` leaves Plan mode.
 - **Starting points.** `main` has the heading and the four cards. Don't tap the folder and files cards: they open native dialogs.

@@ -131,6 +131,38 @@ describe('worktree chats', () => {
     expect(services.chat.get(chat.id)).toMatchObject({ workspace: plain, worktree: null })
   })
 
+  it('worktrees.switch_whenAChatLeavesItsWorktreeAndComesBack_shouldStillMergeItBack', async () => {
+    const { services } = makeServices()
+    const folder = repo()
+    const chat = services.chat.create({ workspace: folder } as never)
+    await services.worktrees.start(chat.id)
+    const own = services.chat.get(chat.id).worktree!
+    writeFileSync(join(own.dir, 'b.txt'), 'two\n')
+    expect((await services.worktrees.switch(chat.id, folder)).worktree).toBeNull()
+    expect(services.chat.get(services.chat.fork(chat.id).id).leftWorktrees ?? []).toEqual([])
+
+    await services.worktrees.start(chat.id)
+    const second = services.chat.get(chat.id).worktree!
+    expect((await services.worktrees.switch(chat.id, own.dir)).worktree).toEqual(own)
+    expect(await services.worktrees.finish(chat.id, 'merge')).toMatchObject({ ok: true })
+    expect(existsSync(join(folder, 'b.txt'))).toBe(true)
+
+    expect((await services.worktrees.switch(chat.id, second.dir)).worktree).toEqual(second)
+    await services.worktrees.finish(chat.id, 'discard')
+    const after = services.chat.get(chat.id)
+    expect(after).toMatchObject({ worktree: null, leftWorktrees: [] })
+    expect(realpathSync.native(after.workspace!)).toBe(realpathSync.native(folder))
+  }, 30_000)
+
+  it('worktrees.sweep_whenAWorktreeTheChatLeftIsGone_shouldForgetIt', async () => {
+    const { services } = makeServices()
+    const plain = mkdtempSync(join(tmpdir(), 'cloth-plain-'))
+    const chat = services.chat.create({ workspace: plain } as never)
+    services.chat.update(chat.id, { leftWorktrees: [{ root: plain, dir: join(plain, 'gone'), branch: 'cloth/chat/x', base: 'main', origin: plain }] })
+    await services.worktrees.sweep()
+    expect(services.chat.get(chat.id)).toMatchObject({ workspace: plain, leftWorktrees: [] })
+  })
+
   it('switches non-destructively between main checkout and linked worktree, and rejects external paths', async () => {
     const { services } = makeServices()
     const folder = repo()

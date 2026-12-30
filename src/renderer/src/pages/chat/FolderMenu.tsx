@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import clsx from 'clsx'
 import { ArrowSquareOut, Check, Cube, Desktop, FolderDashed, FolderSimple, FolderSimplePlus, X } from '@phosphor-icons/react'
+import { imageProblem } from '@shared/container-image'
 import { DEFAULT_CONTAINER, type ChatSession, type ContainerStatus, type Project } from '@shared/types'
 import { warned } from '@shared/failures'
 import { plural } from '@shared/text'
@@ -171,7 +172,11 @@ function ContainerOptions({ session, onUpdate }: { session: ChatSession; onUpdat
   const settings = session.container ?? DEFAULT_CONTAINER
   const [image, setImage] = useState(settings.image)
   const [editing, setEditing] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const save = (next: string) => {
+    const wrong = next.trim() ? imageProblem(next) : null
+    setProblem(wrong)
+    if (wrong) return
     setEditing(false)
     if (next.trim() && next.trim() !== settings.image) void onUpdate({ container: { ...settings, image: next.trim() } })
     else setImage(settings.image)
@@ -184,12 +189,17 @@ function ContainerOptions({ session, onUpdate }: { session: ChatSession; onUpdat
           <input
             autoFocus
             value={image}
-            onChange={(e) => setImage(e.target.value)}
+            onChange={(e) => {
+              setImage(e.target.value)
+              setProblem(null)
+            }}
             onBlur={() => save(image)}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             list="container-images"
             spellCheck={false}
             aria-label="Docker image"
+            aria-invalid={!!problem}
+            aria-describedby={problem ? 'container-image-problem' : undefined}
             className="h-8 min-w-0 flex-1 rounded-md border border-line bg-bg px-2 font-mono outline-none focus:border-crimson-line"
           />
         ) : (
@@ -205,6 +215,11 @@ function ContainerOptions({ session, onUpdate }: { session: ChatSession; onUpdat
           <option value="python:3.12" />
         </datalist>
       </div>
+      {problem && (
+        <p id="container-image-problem" role="alert" className="text-danger-hi">
+          {problem}
+        </p>
+      )}
       <div className="flex min-h-8 items-center gap-2">
         <span className="flex-1 text-muted">Internet access</span>
         <Switch checked={settings.network} onChange={(network) => void onUpdate({ container: { ...settings, network } })} ariaLabel="Internet access" />

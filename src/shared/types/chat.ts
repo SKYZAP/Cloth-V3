@@ -38,6 +38,7 @@ export interface ChatSession {
   projectId: string | null
   container: ContainerSettings | null
   worktree?: ChatWorktree | null
+  leftWorktrees?: ChatWorktree[]
   mcpServers: string[] | null
   disabledTools: string[]
   skillsOff: string[]
@@ -231,6 +232,7 @@ export interface UiMessage {
   model?: string
   usage?: UiUsage
   error?: string
+  stopped?: boolean
   skills?: string[]
   agents?: string[]
   attachments?: UiAttachment[]

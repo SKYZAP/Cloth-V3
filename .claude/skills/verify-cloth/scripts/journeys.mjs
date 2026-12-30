@@ -1263,11 +1263,11 @@ const FEATURES = {
       return `${shownAfter.length} chats listed again after clearing`
     })
     if (!phone) {
-      const openNewChat = async (name, permissions, patch = {}) => {
+      const openNewChat = async (name, permissions, patch = {}, made = {}) => {
         const root = join(tmpdir(), `cloth-${name.replace(/\W+/g, '-').toLowerCase()}-${Date.now()}`)
         mkdirSync(root, { recursive: true })
         const title = `${name} ${Date.now() % 10000}`
-        const id = await c.eval(`window.cloth.invoke('chat.create', [{ workspace: ${JSON.stringify(root)}, permissions: '${permissions}', knowledgeEnabled: false }]).then((r) => r.value.id)`)
+        const id = await c.eval(`window.cloth.invoke('chat.create', [{ workspace: ${JSON.stringify(root)}, permissions: '${permissions}', knowledgeEnabled: false, ...${JSON.stringify(made)} }]).then((r) => r.value.id)`)
         await c.eval(`window.cloth.invoke('chat.update', ['${id}', ${JSON.stringify({ title, ...patch })}])`)
         if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
         else await c.press('k', { meta: true })
@@ -1299,6 +1299,41 @@ const FEATURES = {
         await shot('folder-menu')
         await c.press('Escape')
         expect(t.includes('Run commands in') && t.includes('Container') && !/worktree/i.test(t), 'the folder menu has the wrong choices')
+      })
+      await check('worktree-return', 'A chat that leaves its worktree and comes back can still merge it', async () => {
+        const { root } = await openNewChat('Worktree return', 'manual')
+        execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root })
+        execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'first'], { cwd: root })
+        await c.eval(`window.dispatchEvent(new Event('focus'))`)
+        const pick = async (chip, row, o) => {
+          await click('button', chip)
+          await sleep(400)
+          if (chip.startsWith('Branch')) await click('button', 'Worktrees')
+          await click('button', row, o)
+          await sleep(1200)
+        }
+        await pick('Branch: main', 'New worktree', { exact: true })
+        await pick('Worktree: cloth/chat/', 'main · ')
+        await pick('Branch: main', 'cloth/chat/')
+        await click('button', 'Worktree: cloth/chat/')
+        await c.waitLocate('button', 'Merge back')
+        await shot('worktree-return')
+        await c.press('Escape')
+      })
+      await check('container-image', 'The container image box refuses what is not an image name', async () => {
+        const { id } = await openNewChat('Container image', 'manual', {}, { container: { image: 'node:22', network: true } })
+        await click('button', 'Folder:')
+        await click('button', 'Change', { exact: true })
+        await fill('textbox', 'Docker image', '--privileged')
+        await c.press('Enter')
+        await c.waitFor(`(document.querySelector('[role=dialog][aria-label=Folder] [role=alert]')?.innerText ?? '').includes('isn’t an image name')`, { what: 'the reason' })
+        await shot('container-image')
+        await fill('textbox', 'Docker image', 'python:3.12')
+        await c.press('Enter')
+        await sleep(400)
+        await c.press('Escape')
+        const image = await c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.find((s) => s.id === '${id}').container.image)`)
+        expect(image === 'python:3.12', `the image saved is ${image}`)
       })
       await check('overview', 'The overview lists changes, what was made, checks and sources, and no steps', async () => {
         const { root } = await openNewChat('Overview', 'auto')
@@ -1366,6 +1401,19 @@ const FEATURES = {
         await shot('current-step-open')
         await c.waitFor(`(document.querySelector('[role=log]')?.innerText ?? '').includes('The steps are listed.')`, { timeout: 40000, what: 'the reply after the steps' })
         return 'only the current task on the strip, all three behind the arrow'
+      })
+      await check('stopped', 'A reply you stop says Stopped, with no failure card', async () => {
+        await openNewChat('Stopped', 'auto')
+        await fill('textbox', 'Ask anything', 'Make a to-do list, then wait: Read; Write; Check')
+        await click('button', 'Send', { exact: true })
+        await c.waitFor(`!!document.querySelector('section[aria-label="Progress"] [aria-current=step]')`, { timeout: 40000, what: 'the reply under way' })
+        await click('button', 'Stop', { exact: true })
+        await c.waitLocate('button', 'Send', { exact: true })
+        await sleep(500)
+        await shot('stopped')
+        const t = await c.text('[role=log]')
+        expect(/^Stopped$/m.test(t), 'the reply does not say Stopped')
+        expect(!/stopped with an error/i.test(t) && !(await c.eval(`!!document.querySelector('[role=log] [role=alert]')`)), 'a failure card shows')
       })
       await check('plan-ready', 'A plan shows on the message box; View Plan opens it in a window and Approve and start switches to Chat', async () => {
         const { id } = await openNewChat('Plan', 'plan')
@@ -1719,6 +1767,8 @@ const FEATURES = {
           await sleep(700)
           const t = await main()
           expect(['Last run', 'Next run', 'Not run yet'].every((h) => t.includes(h)) && t.includes('Wide window check'), 'columns missing')
+          await c.eval(`window.cloth.invoke('workflows.saveAutomation', [${JSON.stringify(made)}, { name: 'Renamed elsewhere' }]).then((r) => r.ok)`)
+          await c.waitFor(`document.querySelector('main').innerText.includes('Renamed elsewhere')`, { what: 'the new name in the open list' })
         } finally {
           await c.send('Emulation.clearDeviceMetricsOverride')
           if (made) await c.eval(`window.cloth.invoke('workflows.remove', [${JSON.stringify(made)}]).then((r) => r.ok)`)

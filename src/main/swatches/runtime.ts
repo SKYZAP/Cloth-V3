@@ -233,7 +233,7 @@ h1{margin:0 0 8px;font-size:15px;color:#ff8ea0}pre{margin:0;white-space:pre-wrap
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 ${bridge}
-<script type="importmap">{"imports":{"three":"https://esm.sh/three@0.176.0","three/addons/":"https://esm.sh/three@0.176.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"/lib/three/build/three.module.min.js","three/addons/":"/lib/three/examples/jsm/"}}</script>
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:#0b0b0e;color:#f1f1f4;font:12px/1.4 system-ui,-apple-system,sans-serif}
 #view{position:fixed;inset:0}

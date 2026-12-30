@@ -731,7 +731,7 @@ export class ChatService {
         cut = raw.slice(0, end)
       }
     }
-    const { id: _id, createdAt: _c, updatedAt: _u, preview: _p, title, worktree: _wt, container: _ct, workflow: _wf, origin: _or, ...rest } = src
+    const { id: _id, createdAt: _c, updatedAt: _u, preview: _p, title, worktree: _wt, leftWorktrees: _lw, container: _ct, workflow: _wf, origin: _or, ...rest } = src
     const branch = this.create({ ...rest, titleSource: 'user' })
     this.update(branch.id, { title: `${title.replace(/\s*\(branch\)$/, '')} (branch)`, titleSource: 'user' })
     const archived = this.archive(id)

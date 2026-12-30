@@ -27,6 +27,7 @@ const SWATCH_VERSIONS = 20
 const THUMB_PX = 560
 const COVER_W = 1280
 const COVER_H = 800
+const THREE_PATH = '/lib/three/'
 
 const SCRIPTED_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock; default-src 'self' https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' http: https: data: blob:"
 const CSP: Record<SwatchFormat, string> = {
@@ -656,10 +657,25 @@ export class SwatchService {
     res.writeHead(405, cors).end()
   }
 
+  private serveThree(req: IncomingMessage, res: ServerResponse, file: string, notFound: () => void): void {
+    if (!local(req) && !this.settings.get().swatchNetwork) return notFound()
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(405).end()
+    void import('./three').then(({ THREE_FILES }) => {
+      const text = THREE_FILES.get(file)
+      if (text === undefined) return notFound()
+      const headers = { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'access-control-allow-origin': '*' }
+      res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : text)
+    }, (err) => {
+      this.ctx.log('swatches', 'loading the 3D library failed', errorMessage(err))
+      res.writeHead(500).end()
+    })
+  }
+
   private handle(req: IncomingMessage, res: ServerResponse): void {
     const notFound = () => void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end('This swatch link is not valid, or the swatch was deleted.')
     const url = new URL(req.url ?? '/', 'http://x')
     if (url.pathname === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true,"name":"cloth-swatches"}')
+    if (url.pathname.startsWith(THREE_PATH)) return this.serveThree(req, res, url.pathname.slice(THREE_PATH.length), notFound)
     const m = /^\/s\/(sw[a-f0-9]{16})\/([\w-]{16,64})(\/source|\/storage|\/model\.glb|\/b\/[a-z0-9][a-z0-9-]{0,39})?$/.exec(url.pathname)
     const s = m ? this.read(m[1]) : null
     if (!m || !s || !sameKey(m[2], s.key)) return notFound()

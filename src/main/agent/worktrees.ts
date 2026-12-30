@@ -161,7 +161,7 @@ async function bringBack(t: WorkerTree, message: string): Promise<MergeResult> {
       if (m.code !== 0) {
         const conflicts = await conflictsIn(t.dir)
         await git(t.dir, ['merge', '--abort'])
-        const why = conflicts.length ? `it conflicts with changes already there in ${conflicts.join(', ')}` : (m.stderr || m.stdout).trim().split('\n').slice(-2).join(' ')
+        const why = mergeFailure(m.stderr || m.stdout, conflicts, 'it conflicts with changes already there')
         return { merged: false, files, conflicts, error: `Couldn't add its changes to the chat's folder: ${why}. ${kept}` }
       }
       await commitTree(t, `With the folder's latest changes: ${message}`)
@@ -174,6 +174,17 @@ async function bringBack(t: WorkerTree, message: string): Promise<MergeResult> {
       return { merged: true, files: changed }
     })
   })
+}
+
+function mergeFailure(output: string, conflicts: string[], clash: string): string {
+  if (conflicts.length) return `${clash} in ${conflicts.join(', ')}`
+  const lines = output.trim().split('\n')
+  const at = lines.findIndex((l) => l.includes('would be overwritten by merge'))
+  if (at < 0) return lines.slice(-2).join(' ')
+  const rest = lines.slice(at + 1)
+  const end = rest.findIndex((l) => !l.startsWith('\t'))
+  const files = (end < 0 ? rest : rest.slice(0, end)).map((l) => l.trim())
+  return `the folder has changes that aren't committed in ${files.join(', ')}. Commit or undo them, then merge the branch`
 }
 
 export async function finishWorkerTree(t: WorkerTree, message: string): Promise<MergeResult> {
@@ -196,7 +207,7 @@ export async function finishWorkerTree(t: WorkerTree, message: string): Promise<
     if (m.code === 0) return { merged: true, files }
     const conflicts = (await git(t.root, ['diff', '--name-only', '--diff-filter=U'])).stdout.split('\n').map((f) => f.trim()).filter(Boolean)
     await git(t.root, ['merge', '--abort'])
-    const why = conflicts.length ? `it conflicts with changes already merged in ${conflicts.join(', ')}` : (m.stderr || m.stdout).trim().split('\n').slice(-2).join(' ')
+    const why = mergeFailure(m.stderr || m.stdout, conflicts, 'it conflicts with changes already merged')
     return { merged: false, files, conflicts, error: `Couldn't merge into ${t.base}: ${why}. The work is kept on branch ${t.branch}.` }
   })
   await removeWorkerTree(t, result.merged)

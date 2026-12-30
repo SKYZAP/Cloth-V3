@@ -151,7 +151,7 @@ export function toUiMessages(messages: AgentMessage[], pending?: ReadonlySet<str
       }
     }
     if (a.stopReason === 'error') turn.error = a.errorMessage || 'The model returned an error'
-    if (a.stopReason === 'aborted') turn.error = 'Stopped'
+    if (a.stopReason === 'aborted') turn.stopped = true
   }
   return out
 }

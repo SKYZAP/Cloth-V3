@@ -62,6 +62,12 @@ the uncommitted files, and four ways to end it:
 | **Keep the branch** | Commits what's left and removes the worktree; the branch stays | Back in the folder |
 | **Discard** (asks first) | Removes the worktree and deletes the branch | Back in the folder |
 
+A chat can switch to another worktree or the main folder without ending its own. Cloth keeps the ones it left in
+`leftWorktrees`, so switching back brings the four actions back.
+
+When the folder has uncommitted changes in files the merge would overwrite, the merge is refused, names those files and
+keeps the branch.
+
 It can't start while the chat runs, and it refuses folders that aren't git repositories. At start-up Cloth sweeps
 leftover worktrees and moves chats whose worktree folder is gone back to their folder.
 
@@ -135,6 +141,9 @@ setting changes (or, while nothing answers, for a minute):
 
   - Dependency folders are anonymous volumes, so a Linux `node_modules` never lands in the copy.
   - The image pull can take up to 15 minutes.
+  - The image must be an image name (`shared/container-image.ts › imageProblem`), so a Docker option can't be passed as
+    one. The folder menu checks it too.
+  - When it can't start, the error says the image wasn't found, or gives Docker's own reason without its help line.
 - `watcher.started(...)` tells `PortService` to start watching.
 
 ### Exec
