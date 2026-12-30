@@ -19,7 +19,7 @@ Configure), Test, and Add provider.
 - `local-list` Local shows the GPU memory bar and a row for each installed model, and suggests nothing to download.
 - `local-find` Find an installed model narrows that list, and says so when nothing matches.
 - `local-search` Search models opens a window that covers Lemonade and Hugging Face, or one of them; every result says
-  its source (uses the network).
+  its source (uses the network). Without a running Lemonade server only Hugging Face results are required.
 - `local-settings` a row opens its load options; Runtime & sampling › All options has every setting in sections.
 - `configure` Configure opens with Lemonade, llama.cpp and Log.
 

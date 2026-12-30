@@ -979,7 +979,10 @@ const FEATURES = {
       const list = () => c.eval(`(() => { const l = [...document.querySelectorAll('${foundList} article')].map((a) => a.innerText); return l.length ? l : null })()`)
       const both = await until(list, 25000)
       expect(both, 'no results')
-      expect(both.some((t) => /Hugging Face/.test(t)) && both.some((t) => /Lemonade/.test(t)), 'a source is missing')
+      expect(both.some((t) => /Hugging Face/.test(t)), 'no Hugging Face results')
+      // Lemonade's list of models comes from its server, so without one running only Hugging Face can answer.
+      const lemonade = await c.eval(`window.cloth.invoke('lemonade.status', []).then((r) => ['running', 'external'].includes(r.value.state))`)
+      expect(both.some((t) => /Lemonade/.test(t)) === lemonade, lemonade ? 'no Lemonade results' : 'Lemonade results without a Lemonade server')
       await sleep(1500)
       await shot('local-search')
       await click('button', 'Lemonade', { exact: true, within: '[role=dialog] [role=group][aria-label=Source]' })
@@ -987,7 +990,7 @@ const FEATURES = {
       const one = (await list()) ?? []
       expect(one.length < both.length && one.every((t) => /Lemonade/.test(t)), 'the source filter does not narrow the list')
       await click('button', 'Close', { exact: true, within: '[role=dialog]' })
-      return `${both.length} models, ${one.length} on Lemonade`
+      return lemonade ? `${both.length} models, ${one.length} on Lemonade` : `${both.length} models on Hugging Face; Lemonade is not running, so its results were not checked`
     })
     if (!localRow) {
       skip('local-settings', 'Local: load options', 'no local model here')
