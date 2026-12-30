@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { shimFirstPlugin } from './scripts/esm-shim.mjs'
 
 /**
  * Flow Runner: the app template exported flows are packaged with (npm run build:runner).
@@ -28,7 +29,7 @@ export default defineConfig({
   main: {
     // turndown's ES build calls require('@mixmark-io/domino') at load; its CommonJS build gets bundled properly.
     resolve: { alias: { ...alias, turndown: resolve('node_modules/turndown/lib/turndown.cjs.js') } },
-    plugins: [nodeNamespaces],
+    plugins: [nodeNamespaces, shimFirstPlugin()],
     build: {
       outDir: 'out/runner/main',
       externalizeDeps: false,

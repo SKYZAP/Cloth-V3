@@ -88,6 +88,27 @@ export default function App() {
     expect(brokenHtml).toContain('__clothReportError')
   })
 
+  it('serves 3D previews with their 3D library, so they need no internet', async () => {
+    const sw = await started()
+    const s = sw.publish({ title: 'Box', format: '3d', content: 'part = box(1, 1, 1)' })
+    const page = new URL(sw.links(s.id)[0].url)
+    const html = await (await fetch(page)).text()
+    expect(html).not.toContain('esm.sh')
+    const imports = JSON.parse(/<script type="importmap">(.+?)<\/script>/.exec(html)![1]).imports as Record<string, string>
+    const seen = new Set<string>()
+    const load = async (url: string) => {
+      if (seen.has(url)) return
+      seen.add(url)
+      const res = await fetch(url)
+      expect(res.status, url).toBe(200)
+      expect(res.headers.get('access-control-allow-origin')).toBe('*')
+      for (const [, spec] of (await res.text()).matchAll(/from\s*["']([^"']+)["']/g)) if (spec.startsWith('.')) await load(new URL(spec, url).href)
+    }
+    for (const [, spec] of html.matchAll(/from '(three[^']*)'/g)) await load(new URL(imports[spec] ?? spec.replace('three/addons/', imports['three/addons/']), page).href)
+    expect(seen.size).toBe(5)
+    expect((await fetch(new URL('/lib/three/package.json', page))).status).toBe(404)
+  })
+
   it('renders Mermaid diagram swatches with zoom/download controls and error bridge', async () => {
     const sw = await started()
     const diag = sw.publish({

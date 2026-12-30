@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { shimFirstPlugin } from './scripts/esm-shim.mjs'
 
 const alias = { '@shared': resolve('src/shared') }
 
@@ -21,6 +22,9 @@ export default defineConfig(({ command }) => {
   return {
     main: {
       resolve: { alias },
+      // electron-vite adds its require shim after the last text that looks like an import, even inside a page template
+      // such as the 3D viewer's, which breaks that page.
+      plugins: [shimFirstPlugin()],
       build: {
         minify: prod ? 'esbuild' : false,
         // Bundled rather than loaded from node_modules: Cloth uses its file tools and token counting, and its entry
