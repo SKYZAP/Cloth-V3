@@ -12,7 +12,7 @@ export function WindowButtons() {
   useOnWindowResize(() => void window.cloth.windowButton?.('state').then(setMaximized))
 
   return (
-    <div role="group" aria-label="Window" className="no-drag fixed right-4 top-4 z-[100] flex gap-1">
+    <div role="group" aria-label="Window" data-window-buttons className="no-drag fixed right-4 top-4 z-[100] flex gap-1">
       <button type="button" tabIndex={-1} aria-label="Minimize" onClick={() => void window.cloth.windowButton?.('minimize')} className={clsx(BUTTON, QUIET)}>
         <Minus size={16} />
       </button>

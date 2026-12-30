@@ -37,13 +37,13 @@ export function SectionHeader({
               onPointerEnter={t.onPrefetch}
               onFocus={t.onPrefetch}
               className={clsx(
-                'relative flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-caption whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9',
+                'relative flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 @max-[900px]:px-2 @max-[680px]:px-1.5 text-caption whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-9',
                 on ? 'bg-tint/[0.1] font-medium text-fg' : 'text-dim hover:bg-tint/[0.04] hover:text-fg'
               )}
             >
               <span className="flex items-center gap-1.5">
                 {t.label}
-                {t.count !== null && t.count !== undefined && <span className="tabular-nums text-dim">{t.count}</span>}
+                {t.count !== null && t.count !== undefined && <span className="tabular-nums text-dim @max-[900px]:hidden">{t.count}</span>}
               </span>
             </button>
           )

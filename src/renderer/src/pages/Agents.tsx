@@ -99,8 +99,8 @@ export function AgentsPage() {
         actions={
           <>
             {!isMobile && (
-              <Button size="sm" className={FOCUS} icon={<DownloadSimple size={13} aria-hidden="true" />} onClick={() => void pickAgentPack().then(setIncoming)}>
-                Import file
+              <Button size="sm" className={FOCUS} aria-label="Import file" title="Import file" icon={<DownloadSimple size={13} aria-hidden="true" />} onClick={() => void pickAgentPack().then(setIncoming)}>
+                <span className="@max-[780px]:hidden">Import file</span>
               </Button>
             )}
             <Button size="sm" variant="primary" className={FOCUS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => setCreating(true)}>

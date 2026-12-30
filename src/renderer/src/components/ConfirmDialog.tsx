@@ -80,6 +80,7 @@ function Dialog({ req, onClose }: { req: Request; onClose(choice: ConfirmChoice)
   const [first, ...rest] = req.message.split(/\n\n+/)
   return (
     <motion.div
+      data-dims
       className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 backdrop-blur-[3px]"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}

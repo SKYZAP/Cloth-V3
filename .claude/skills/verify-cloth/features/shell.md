@@ -9,6 +9,7 @@ Notifications (what needs you, and the event log; it replaced the Inbox page); o
 - `quick-jump` Quick jump (Ctrl/Cmd+K) starts on the Skills page in Library when `Skills` is typed, and Enter opens it (desktop).
 - `sidebar-collapse` the sidebar collapses and expands (desktop).
 - `notifications` Notifications opens with a Needs you tab (approvals, questions, changes to review, flagged tickets, automation runs) and a Log tab; the sidebar has no Inbox (desktop).
+- `window-buttons` on Windows and Linux, minimise, maximise and close line up with the page header's own buttons, and turn light over a dialog in either theme (desktop).
 - `phone-inbox` Inbox is the first tab and opens as a page ("All clear" or items) (phones).
 - `phone-models` Models has one header row, and On your Mac (or PC), All and Test open (phones).
 - `phone-more` the More sheet lists the remaining pages under the desktop's names (phones).
@@ -31,6 +32,7 @@ Preconditions:
 - **Quick jump.** Tap `Quick jump`, type `Skills`; the selected `[role=option]` reads `Skills` then `Library`; Enter; `main h1` reads `Skills`.
 - **Sidebar.** Width of `nav[aria-label=Pages]` shrinks after `Collapse sidebar` and returns after `Expand sidebar`.
 - **Notifications.** No `Inbox` button in `nav[aria-label=Pages]`. Tap `Notifications`; the dialog has tabs `Needs you` and `Log`; tap `Log`.
+- **Window buttons.** On Boards, Automations, Skills and Usage the nearest header button's centre is within 2 px of the window buttons'. In the light theme, open Settings; the buttons are near white. Skipped on a Mac, which draws its own.
 - **Inbox.** Tap `Inbox`, the first tab; the page's heading is `Inbox`.
 - **More.** Tap `More`; the sheet text includes Library, Models, Automations, Settings, and not Tools / Run / MCP / Extensions.
 - **Forget.** Open More (or Your Mac / Your PC); the sheet's bottom must be on screen and the page must not need scrolling to reach `Forget Mac` or `Forget PC`; tap it; the alertdialog must be fully on screen and on top once faded in; tap `Cancel`.

@@ -620,8 +620,8 @@ function SwatchDetail({
 
   return (
     <main className="flex h-full min-h-0 flex-col bg-bg">
-      <header className="shrink-0 border-b border-line py-3 pl-4 pr-[max(16px,var(--window-controls))] sm:pl-5 lg:pl-8">
-        <div className="flex flex-wrap items-center gap-3">
+      <header className="shrink-0 border-b border-line pb-3 pl-4 pr-4 mobile:pt-3 sm:pl-5 lg:pl-8">
+        <div className="flex min-h-12 flex-wrap items-center gap-3 pr-[max(0px,calc(var(--window-controls)-16px))]">
           <button
             type="button"
             onClick={onBack}
@@ -754,7 +754,7 @@ function SwatchDetail({
             </div>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-caption text-dim">
+        <div className="mt-1 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-caption text-dim">
           <Badge>
             <FormatIcon size={12} aria-hidden="true" />
             {label}

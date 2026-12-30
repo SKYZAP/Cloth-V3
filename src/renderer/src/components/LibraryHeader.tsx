@@ -1,8 +1,10 @@
 import { type ReactNode } from 'react'
+import clsx from 'clsx'
 import { warned } from '@shared/failures'
 import { api } from '@/lib/api'
 import { hasCache, setCache, useCachedState } from '@/lib/cache'
 import { useSyncEffect } from '@/lib/hooks'
+import { isMobile } from '@/lib/platform'
 import { preloadPage, preloadPages } from '@/lib/preload'
 import { useApp } from '@/lib/store'
 import { SectionHeader, type SectionTab } from '@/components/SectionHeader'
@@ -116,7 +118,7 @@ export function LibraryHeader({
   ]
 
   return (
-    <header className="shrink-0 border-b border-line bg-bg py-2 pl-5 pr-[max(20px,var(--window-controls))] mobile:px-3">
+    <header className={clsx(!isMobile && '@container', 'shrink-0 border-b border-line bg-bg py-2 pl-5 pr-[max(20px,var(--window-controls))] mobile:px-3')}>
       <SectionHeader title="Library" tabs={tabs} current={page} actions={actions} />
     </header>
   )
