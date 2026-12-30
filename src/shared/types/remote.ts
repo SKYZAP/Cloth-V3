@@ -1,5 +1,8 @@
+export type RemoteDeviceKind = 'phone' | 'editor'
+
 export interface RemoteDevice {
   id: string
+  kind: RemoteDeviceKind
   name: string
   platform: string
   createdAt: number

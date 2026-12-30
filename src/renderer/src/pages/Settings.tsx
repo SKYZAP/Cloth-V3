@@ -15,6 +15,7 @@ import { Button, IconButton, Input, Kbd, Modal, confirmAction } from '@/componen
 import { BackupRow, MoveRow, MoveView, RestoreRow, RestoreView, UndoRestoreRow } from './settings/Backup'
 import * as Chats from './settings/Chats'
 import * as CodeRows from './settings/Code'
+import { EditorsRow } from './settings/Editors'
 import * as Data from './settings/Data'
 import * as General from './settings/General'
 import * as Helpers from './settings/Helpers'
@@ -75,6 +76,7 @@ const ROWS: Record<SettingsRowId, ComponentType> = {
   codeNoSetup: CodeRows.CodeNoSetupRow,
   formatters: CodeRows.FormattersRow,
   languages: CodeRows.LanguagesRow,
+  editors: EditorsRow,
   codeRules: CodeRows.CodeRulesRow,
   design: CodeRows.DesignRow,
   webEngine: Web.WebEngineRow,
