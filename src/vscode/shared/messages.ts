@@ -5,6 +5,8 @@ export type LinkState = 'none' | 'connecting' | 'online' | 'offline' | 'unpaired
 export interface Link {
   state: LinkState
   version: string | null
+  own: boolean
+  error: string | null
 }
 
 export interface EditorRef {

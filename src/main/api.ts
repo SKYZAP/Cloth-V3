@@ -60,7 +60,7 @@ const formattersDir = (s: Services) => join(s.ctx.dataDir, 'formatters')
 export function createApi(s: Services): ClothApi {
   const sample = new SampleBoards(s.ctx)
   const onboarding = new OnboardingService(s)
-  if (process.versions.electron) {
+  if (process.type === 'browser') {
     watchSending(s)
     startAppearance(s.settings, () => s.ctx.emit('settings', { type: 'changed' }))
   }

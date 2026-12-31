@@ -1,5 +1,6 @@
 import { absent } from '@shared/failures'
 import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { hostname, homedir, networkInterfaces } from 'node:os'
 import { access, readFile, readdir, stat } from 'node:fs/promises'
 import { dirname, join, parse } from 'node:path'
@@ -21,6 +22,11 @@ import {
 import { errorMessage, newId, type Ctx } from '../core/context'
 import { nodeSessionCipher } from './cipher'
 import type { SettingsService } from '../core/settings'
+
+export interface OwnScreen {
+  id: string
+  key: Uint8Array
+}
 
 export type Dispatch = (path: string, args: unknown[]) => Promise<unknown>
 
@@ -64,14 +70,16 @@ export class RemoteHost {
   private keepAwake: (on: boolean) => void = () => {}
   private op: Promise<unknown> = Promise.resolve()
   private version = ''
+  private own: OwnScreen | null = null
 
   constructor(
     private ctx: Ctx,
     private settings: SettingsService
   ) {}
 
-  attach(opts: { dispatch: Dispatch; keepAwake?: (on: boolean) => void; version?: string }): void {
+  attach(opts: { dispatch: Dispatch; keepAwake?: (on: boolean) => void; version?: string; own?: OwnScreen }): void {
     this.dispatch = opts.dispatch
+    this.own = opts.own ?? null
     this.version = opts.version ?? ''
     if (opts.keepAwake) this.keepAwake = opts.keepAwake
   }
@@ -99,7 +107,7 @@ export class RemoteHost {
     return {
       enabled: s.remoteEnabled,
       running: !!this.server?.listening,
-      port: s.remotePort,
+      port: this.own && this.server ? (this.server.address() as AddressInfo).port : s.remotePort,
       error: this.error,
       hosts: hostAddresses(),
       keepAwake: s.remoteKeepAwake,
@@ -107,6 +115,10 @@ export class RemoteHost {
         (d): RemoteDevice => ({ id: d.id, kind: kindOf(d), name: d.name, platform: d.platform, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt, pending: d.pending, connected: connected.has(d.id) })
       )
     }
+  }
+
+  screens(): number {
+    return this.clients.size
   }
 
   private emitStatus(): void {
@@ -155,6 +167,7 @@ export class RemoteHost {
   }
 
   private listenOn(): string | null {
+    if (this.own) return THIS_COMPUTER
     if (this.settings.get().remoteEnabled) return '0.0.0.0'
     return this.devices().some((d) => kindOf(d) === 'editor') ? THIS_COMPUTER : null
   }
@@ -216,7 +229,7 @@ export class RemoteHost {
     const next = this.op.then(async () => {
       await this.shutdown()
       const host = this.listenOn()
-      if (host) await this.start(this.settings.get().remotePort, host)
+      if (host) await this.start(this.own ? 0 : this.settings.get().remotePort, host)
       return this.status()
     })
     this.op = next.catch(() => undefined) // lint-allow errors/no-swallow: the caller gets the error; this copy only keeps the queue going
@@ -245,7 +258,7 @@ export class RemoteHost {
   private async start(port: number, host: string): Promise<void> {
     this.error = null
     const srv = createServer((req, res) => {
-      if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, name: 'cloth', v: REMOTE_VERSION }))
+      if (req.url === '/health') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, name: 'cloth', v: REMOTE_VERSION, ...(this.own ? { id: this.own.id } : {}) }))
       res.writeHead(404).end('Not found')
     })
     const wss = new WebSocketServer({ server: srv, path: '/remote', maxPayload: 64 * 1024 * 1024 })
@@ -268,9 +281,10 @@ export class RemoteHost {
   }
 
   private accept(ws: WebSocket, deviceId: string, local: boolean): void {
-    const device = this.devices().find((d) => d.id === deviceId)
-    if (!device) return void ws.close(4401, 'This phone is not paired with this computer')
-    const kind = kindOf(device)
+    const own = this.own?.id === deviceId ? this.own : null
+    const device = own ? null : this.devices().find((d) => d.id === deviceId)
+    if (!own && !device) return void ws.close(4401, 'This phone is not paired with this computer')
+    const kind = device ? kindOf(device) : 'editor'
     if (kind === 'editor' && !local) return void ws.close(4401, 'Editors connect from the computer Cloth runs on')
     const challenge = randomBytes(16)
     let channel: SecureChannel | null = null
@@ -286,7 +300,7 @@ export class RemoteHost {
             if (isBinary) throw new Error('Expected hello')
             const hello = JSON.parse(data.toString()) as { t: string; c?: string }
             if (hello.t !== 'hello' || typeof hello.c !== 'string') throw new Error('Expected hello')
-            channel = new SecureChannel(nodeSessionCipher(this.deviceKey(device), challenge, fromB64url(hello.c)), SERVER_DIR, CLIENT_DIR)
+            channel = new SecureChannel(nodeSessionCipher(device ? this.deviceKey(device) : own!.key, challenge, fromB64url(hello.c)), SERVER_DIR, CLIENT_DIR)
             return
           }
           if (!isBinary) throw new Error('Expected an encrypted frame')

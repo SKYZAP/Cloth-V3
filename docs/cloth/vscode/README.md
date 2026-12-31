@@ -2,6 +2,7 @@
 
 A side panel in VS Code for the chats and agents of the Cloth app on the same computer.
 - The extension is a **remote screen**, like the phone app. Cloth runs the agents and keeps the chats, models and keys.
+- It can also run Cloth [without the app](#without-the-app), in a process of its own. That is a preview.
 - It talks to Cloth over the phone app's **encrypted WebSocket**, on `127.0.0.1` only.
 - It draws its own small interface with VS Code's theme colours, and shares the renderer's logic (`@/lib/*`).
 
@@ -10,7 +11,9 @@ A side panel in VS Code for the chats and agents of the Cloth app on the same co
 | File | Role |
 |---|---|
 | `src/vscode/extension/main.ts` | Activation: commands, the light bulb, the `vscode://skyzap.cloth/pair` link |
-| `src/vscode/extension/link.ts` | `ClothLink`: `RemoteClient` plus the pairing code, kept in VS Code's secret storage |
+| `src/vscode/extension/link.ts` | `ClothLink`: `RemoteClient` to the app or the engine, and the keys for both in VS Code's secret storage |
+| `src/vscode/extension/engine.ts` | `Engine`: finds the running engine, or starts one |
+| `src/engine/` | The engine: `main` (start and stop), `lock`, `rest`, `secrets`, `electron` (stands in for Electron) |
 | `src/vscode/extension/panel.ts` | `Panel`: the webview, its messages, creating chats in the open folder |
 | `src/vscode/extension/changes.ts` | `Changes`: a file's change in VS Code's diff view, and opening files |
 | `src/vscode/extension/swatches.ts` | `SwatchTabs`: swatches in editor tabs |
@@ -22,7 +25,8 @@ A side panel in VS Code for the chats and agents of the Cloth app on the same co
 | `src/vscode/shared/messages.ts`, `refs.ts` | Messages between the two halves; labels and ready-made requests |
 | `src/vscode/webview/` | The panel: `Chat`, `Cards`, `Composer`, `Screens`, `AgentForms`; state in `lib/store.ts` |
 | `vscode/` | The extension's manifest, readme and icon |
-| `scripts/build-vscode.mjs` | Bundles both halves with esbuild and draws the icon |
+| `scripts/build-vscode.mjs` | Bundles both halves with esbuild, copies the icon and makes the `.vsix` files |
+| `scripts/build-engine.mjs` | Bundles the engine, and adds the native packages for one system |
 | `src/renderer/src/pages/settings/Editors.tsx` | Settings › Code › Connect VS Code |
 
 ## Connecting
@@ -36,6 +40,33 @@ A side panel in VS Code for the chats and agents of the Cloth app on the same co
 
 **Disconnect** in Cloth removes the key. The command **Cloth: Disconnect from Cloth** forgets the code in VS Code; the
 key stays in Cloth until it's removed there.
+
+## Without the app
+
+**Cloth: Use Without the Cloth App (Preview)** starts the **engine**: the app's own services (`src/main`) in a background
+process, without Electron's windows. The panel, the link and the allowed calls are the same as with the app.
+
+- **One engine for all windows.** Each window looks for it in `engine.json` and starts one if none answers. An engine
+  holds a lock on `engine.lock` (an SQLite transaction the system drops when the process ends), so a second one exits.
+- **Its own data**, in the extension's global storage under `engine/`: chats, agents, rules and settings. It never opens
+  the app's folder. Skills are shared, because they live in `~/.agents/skills`.
+- **Keys.** VS Code's secret storage holds two random keys (`cloth.engine`): one for the link, one that seals saved API
+  keys. The engine gets them on stdin and never writes them down. If VS Code loses them, chats stay readable and API
+  keys must be entered again.
+- **It listens on `127.0.0.1` only**, on a free port, for the link key only. Swatches get a free port too, so the app
+  can run beside it. It doesn't start the MCP server, the phone link, automations or boards.
+- **It rests** a minute after the last window closes. A chat that works keeps it going; one that only waits for an
+  answer keeps it for an hour.
+- **Restarts.** A window that loses it starts it again. After an update, the first window with the newer version asks the
+  older engine to make way, which it does when no chat is running.
+- **VS Code's program runs it** (`ELECTRON_RUN_AS_NODE`). The engine removes VS Code's own variables, so commands the
+  agent runs don't see them.
+- `engine.log` holds what it printed.
+
+Only in the app: adding models (for now), computer use, automations, the agent looking at its own swatches, the pictures
+inside 3D models, code intelligence (`lsp`) and the bundled Prettier. Agents there aren't offered those tools.
+
+**Cloth: Disconnect from Cloth** goes back to connecting to the app. The engine's data stays.
 
 ## What the panel may do
 
@@ -81,20 +112,24 @@ that it no longer fits, only the parts the diff holds are shown.
 
 ## Limits
 
-- Cloth must be running on the same computer. When it isn't, the panel says so and reconnects by itself.
+- With the app, Cloth must be running on the same computer. When it isn't, the panel says so and reconnects by itself.
 - In a remote folder (SSH, WSL, a dev container) Cloth can't open the files; the panel says so.
 - No suggestions while typing. Build mode, OpenSpec, boards and automations stay in Cloth.
 
 ## Development
 
-- `npm run vscode:build` writes `vscode/dist`. `npm run vscode:package` also writes `release/cloth-vscode-<version>.vsix`.
+- `npm run vscode:build` writes `vscode/dist`. `npm run vscode:package` also writes
+  `release/cloth-vscode-<version>-<system>.vsix` for this computer, or for every system with `-- --target=all`. Native
+  packages for other systems come from the npm registry and must match `package-lock.json`.
 - Install it with **Extensions: Install from VSIX…**, or `code --install-extension <file>`.
 - The extension has Cloth's version, from the root `package.json`; the one in `vscode/package.json` isn't used.
-- The release workflow attaches the `.vsix` to each Cloth release. It isn't on the VS Code Marketplace.
+- The release workflow attaches one `.vsix` per system to each Cloth release. It isn't on the VS Code Marketplace.
 
 ## Tests
 
 - `tests/vscode.test.ts`: allowed calls and fields, what is cut from replies, patches, folders, labels, grouping steps,
   swatch tabs.
+- `tests/engine.test.ts`: the packaged engine as a real process: one for several windows, a chat with a command, a crash,
+  sealed keys, a wrong key, making way for a newer version, and when it rests.
 - `tests/remote.test.ts`: editor pairing, this computer only, and closing the port after the last editor.
 - The `editors` check of the settings journey: Connect VS Code, and disconnecting.

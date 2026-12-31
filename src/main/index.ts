@@ -5,14 +5,14 @@ import { createReadStream, existsSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { ClothApi } from '@shared/api'
 import type { Services } from './services'
 import type { Secrets } from './core/context'
 import { errorMessage } from './core/context'
-import type { UsageService } from './core/usage'
-import type { ChatEvent, UsageSource, WorkflowEvent } from '@shared/types'
+import type { ChatEvent, WorkflowEvent } from '@shared/types'
 import { loadLoginShellPath } from './core/shell-env'
 import { configLocations } from './core/config-files'
+import { makeDispatch } from './dispatch'
+import { stopServices } from './stop'
 import { runPendingReset } from './core/reset'
 import type { ComputerController } from './computer/tool'
 import { openSplash, type Splash } from './splash'
@@ -136,17 +136,6 @@ function createWindow(hidden = false): void {
   })
   if (process.env.ELECTRON_RENDERER_URL) void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-}
-
-const IPC_SOURCE: Record<string, UsageSource> = { chat: 'chat', rag: 'knowledge', skills: 'skills', workflows: 'workflow', tools: 'tools', web: 'tools', mcp: 'mcp' }
-
-function makeDispatch(api: ClothApi, usage: UsageService) {
-  return async (path: string, args: unknown[]): Promise<unknown> => {
-    const [ns, method] = path.split('.') as [keyof ClothApi, string]
-    const fn = Object.hasOwn(api, ns) ? (api[ns] as Record<string, (...a: unknown[]) => Promise<unknown>>)[method] : undefined
-    if (typeof fn !== 'function' || !Object.hasOwn(api[ns], method)) throw new Error(`Unknown API ${path}`)
-    return usage.run({ source: IPC_SOURCE[ns] ?? 'other' }, () => fn(...(args ?? [])))
-  }
 }
 
 function registerIpc(dispatch: (path: string, args: unknown[]) => Promise<unknown>): void {
@@ -334,12 +323,7 @@ else {
     quitting = true
     tray?.show(false)
     void computer?.release()
-    services.workflows.stopScheduler()
-    services.boardHub.stop()
-    services.lsp.disposeAll()
-    services.panel.terminals.killAll()
-    services.panel.disposeWatchers()
-    void Promise.allSettled([services.mcp.stop(), services.web.stop(), services.remote.stop(), services.swatches.stop(), services.containers.stopAll(), services.mcpClients.stopAll(), services.runs.stopAll(), services.lemonade.stopAll(), services.providers.settle(), services.background.stopAll()]).finally(() => app.quit())
+    void stopServices(services).finally(() => app.quit())
   })
 }
 

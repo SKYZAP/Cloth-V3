@@ -30,6 +30,7 @@ The server listens on `<port>`, path `/remote`, with a maximum frame size of 64 
 (`listenOn`):
 - `0.0.0.0` when `remoteEnabled` is on;
 - `127.0.0.1` when it's off but a [VS Code](../vscode/README.md) editor is paired;
+- `127.0.0.1` on a free port, for one fixed key and nothing else, inside VS Code's own engine;
 - otherwise it doesn't run.
 
 ## Pairing

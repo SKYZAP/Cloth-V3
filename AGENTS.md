@@ -19,6 +19,8 @@ How each feature works is specified in `docs/cloth/<feature>/README.md`; start w
 - `src/renderer/src`: UI only, and also the phone app. It calls main through `lib/api.ts`.
 - `src/shared`: types and pure functions both sides use, imported as `@shared/…`.
 - `src/preload`: the `window.cloth` bridge, nothing else. `src/runner`: the separate runner app.
+- `src/engine`: the process that runs Cloth's agents for VS Code when the app isn't used. It starts `src/main`'s services;
+  `electron.ts` stands in for Electron there.
 - `src/vscode`: the VS Code extension (`extension` runs in VS Code, `webview` is its panel, `shared` is both). Its
   manifest is in `vscode/`.
 - `tests/`: Vitest in Node, one flat folder.

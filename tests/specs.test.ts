@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -41,6 +41,14 @@ describe('where specs are kept', () => {
     const specs = claimSpecsDir(config, repo)
     expect(claimSpecsDir(config, join(repo, 'packages'))).toBe(specs)
     expect(claimSpecsDir(config, tree)).toBe(specs)
+  })
+
+  it('knows a project however its path is written, as with a link or a short Windows name', () => {
+    const [config, real] = [folder(), folder()]
+    mkdirSync(join(real, 'shop'))
+    const link = join(folder(), 'link')
+    symlinkSync(real, link, 'junction')
+    expect(claimSpecsDir(config, join(real, 'shop'))).toBe(claimSpecsDir(config, join(link, 'shop')))
   })
 
   it('brings a spec that was started inside the project, once', async () => {

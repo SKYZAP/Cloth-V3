@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { cp, readdir } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { absent, absentSync } from '@shared/failures'
@@ -9,7 +9,11 @@ const SKILL_FOLDERS = ['.agents/skills', '.claude/skills', '.cursor/skills', '.p
 export const OLD_SPECS = 'docs/specs'
 
 const slashes = (path: string) => path.split(sep).join('/')
-const same = (a: string, b: string) => (process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase())
+const real = (path: string) => absentSync(() => realpathSync.native(path), path, 'reading where a project is')
+const same = (a: string, b: string) => {
+  const [x, y] = [real(a), real(b)]
+  return process.platform === 'linux' ? x === y : x.toLowerCase() === y.toLowerCase()
+}
 
 export function projectRoot(folder: string): string {
   for (let dir = resolve(folder); ; dir = dirname(dir)) {
