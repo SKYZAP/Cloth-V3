@@ -56,7 +56,7 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(Object.keys(sections)).toEqual(expect.arrayContaining(['bonsai-2-27b', 'bonsai-2.5-27b', 'qwen4-35b-a3b']))
     expect(sections['bonsai-2.5-27b']['spec-type']).toBe('draft-mtp')
     expect(sections['qwen4-35b-a3b']['lazy-mode']).toBe('on')
-    expect(sections['qwen4-35b-a3b']['override-tensor']).toBe('per_layer_token_embd=CPU')
+    expect(sections['qwen4-35b-a3b']['override-tensor']).toBeUndefined()
   })
 
   it('pins PrismML Bonsai 2 & Bonsai 2.5 in runs.list() and exposes Qwen 4 35B as a Featured Lemonade model', () => {
@@ -90,7 +90,7 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     const q4 = featured.find((f) => f.id === 'qwen4-35b-a3b')!
     expect(q4.llamacppArgs).toContain('--load-mode mmap')
     expect(q4.llamacppArgs).toContain('--lazy-mode on')
-    expect(q4.llamacppArgs).toContain('-ot per_layer_token_embd=CPU')
+    expect(q4.llamacppArgs).not.toMatch(/(^|\s)(-ot|--override-tensor|-ngl)\s/)
     expect(q4.llamacppArgs).toContain('-ctk q8_0 -ctv q8_0')
     expect(q4.llamacppArgs).toContain('--spec-type draft-mtp')
   })

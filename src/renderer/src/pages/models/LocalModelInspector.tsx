@@ -72,7 +72,7 @@ const BUILTIN_META: Record<RunnerBuiltin, BuiltinDisplayMeta> = {
 }
 
 const MTP_FLAGS = '--spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 2 --spec-draft-p-min 0.5 --spec-draft-sampling probabilistic'
-const ENGRAM_FLAGS = '--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU'
+const ENGRAM_FLAGS = '--load-mode mmap --lazy-mode on'
 
 function toggleExtraFlags(extra: string, enabled: boolean, removePatterns: RegExp[], addText: string): string {
   let next = extra
