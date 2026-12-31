@@ -40,7 +40,14 @@ export type Act =
   | { do: 'confirm'; message: string; detail: string; action: string }
   | { do: 'copy'; text: string }
   | { do: 'pair'; code: string }
+  | { do: 'useOwn' }
+  | { do: 'disconnect' }
   | { do: 'retry' }
+  | { do: 'addModels' }
+  | { do: 'pickDefaultModel' }
+  | { do: 'checkModels'; id: string }
+  | { do: 'changeKey'; id: string }
+  | { do: 'removeModels'; id: string }
 
 export type FromPanel = { t: 'ready' } | { t: 'call'; id: number; path: string; args: unknown[] } | { t: 'act'; id: number; act: Act }
 

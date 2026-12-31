@@ -203,8 +203,7 @@ export class ProviderService {
   update(id: string, input: Partial<ProviderInput>): Provider {
     this.notTransient(id)
     const cur = this.row(id)
-    const apiKey =
-      input.apiKey === undefined ? cur.api_key : input.apiKey === '' ? null : this.ctx.secrets.encrypt(input.apiKey)
+    const apiKey = input.apiKey === undefined ? cur.api_key : input.apiKey === '' ? null : this.ctx.secrets.encrypt(input.apiKey)
     this.ctx.db
       .prepare('UPDATE providers SET name = ?, kind = ?, base_url = ?, api_key = ?, headers = ?, enabled = ? WHERE id = ?')
       .run(
@@ -246,6 +245,7 @@ export class ProviderService {
   private invalidate(id: string): void {
     this.cache.delete(id)
     this.listCache = null
+    this.ctx.emit('providers', { type: 'changed', providerId: id } satisfies ProviderEvent)
     const rt = this.modelRuntime.current()
     if (rt) {
       try {

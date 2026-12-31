@@ -12,7 +12,7 @@ import { keySecrets } from '../src/engine/secrets'
 import { ENGINE_MAKE_WAY, ENGINE_NOTE, newerVersion, type EngineNote } from '../src/shared/engine'
 import type { PairingPayload } from '../src/shared/remote'
 import { RemoteClient } from '../src/shared/remote-client'
-import type { ChatSession, ChatSetup, Provider, UiMessage } from '../src/shared/types'
+import type { ChatSession, ChatSetup, Provider, ProviderEvent, UiMessage } from '../src/shared/types'
 import { Engine, newKeys } from '../src/vscode/extension/engine'
 import { REPO, until } from './helpers'
 
@@ -54,8 +54,8 @@ function emptied(): boolean {
   }
 }
 
-function screen(pairing: PairingPayload) {
-  const c = new RemoteClient(pairing, { name: 'Test window', platform: 'vscode', onEvent: () => {}, onState: () => {} })
+function screen(pairing: PairingPayload, onEvent: (channel: string, payload: unknown) => void = () => {}) {
+  const c = new RemoteClient(pairing, { name: 'Test window', platform: 'vscode', onEvent, onState: () => {} })
   clients.push(c)
   c.connect()
   return <T>(path: string, ...args: unknown[]) => c.call(path, args) as Promise<T>
@@ -112,6 +112,21 @@ describe('the engine VS Code runs without the app', () => {
     const names = (await call<ChatSetup>('chat.setup', chat.id)).tools.map((t) => t.name)
     expect(names).toEqual(expect.arrayContaining(['edit', 'ast_grep', 'publish_swatch']))
     for (const name of ['lsp', 'look_at_swatch', 'walk_test', 'look_at_mockup', 'automation_create', 'computer']) expect(names).not.toContain(name)
+  })
+
+  it('starts a sign-in, and gives the window the page to open', async () => {
+    let page = ''
+    const call = screen(await new Engine(script, dataDir, '2.0.0-alpha.3').connect(keys), (channel, payload) => {
+      const e = payload as ProviderEvent
+      if (channel !== 'providers' || e.type !== 'oauth') return
+      if (e.status === 'prompt' && e.options) void call('providers.submitOAuthInput', e.promptId, 'browser')
+      if (e.status === 'auth_url') page = e.url ?? ''
+    })
+    const over = expect(call('providers.loginOAuth', 'anthropic')).rejects.toThrow()
+    await until(() => page)
+    await call('providers.cancelOAuth', 'anthropic')
+    await over
+    expect(new URL(page).searchParams.get('redirect_uri')).toMatch(/^http:\/\/localhost:/)
   })
 
   it('keeps chats when it was killed, and keys only sealed', async () => {

@@ -1,14 +1,15 @@
 # Cloth for VS Code
 
-Your Cloth chats and agents, beside your code.
+AI agents that work on your code, with the models you choose.
 
-You need the Cloth desktop app on the same computer. Cloth runs the agents and keeps your chats, models and keys. This
-extension shows them in a side panel and adds a few buttons to the editor.
+## Start
 
-## Connect
+Open the Cloth panel and choose:
 
-1. Open Cloth and go to Settings › Code.
-2. Click **Connect VS Code**, then **Connect** in VS Code.
+- **Use it in VS Code only.** Then click **Add models**: sign in to a subscription, use an API key, or use a model server
+  on this computer. You don't need the Cloth app.
+- **Connect to the Cloth app.** The panel shows the chats, agents and models of the Cloth app on this computer. In Cloth,
+  go to Settings › Code and click **Connect VS Code**, then **Connect** in VS Code.
 
 If VS Code does not open, open the Cloth panel in VS Code and paste a code from Cloth.
 
@@ -26,8 +27,11 @@ The status bar shows when a chat is waiting for your answer.
 
 ## Privacy
 
-The extension only talks to Cloth on this computer, over an encrypted connection. It sends nothing anywhere else.
-Disconnect it in Cloth under Settings › Code, or with the command **Cloth: Disconnect from Cloth**.
+With the Cloth app, the extension only talks to Cloth on this computer, over an encrypted connection. Disconnect it in
+Cloth under Settings › Code, or with the command **Cloth: Disconnect from Cloth**.
+
+Without the app, your chats stay on this computer, and your keys are stored encrypted. Messages go to the model provider
+you choose.
 
 ## Limits
 

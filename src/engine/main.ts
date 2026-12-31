@@ -2,6 +2,8 @@ import './env'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
+import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth'
+import { registerLazyBedrockProvider } from '@earendil-works/pi-ai/lazy-bedrock-provider'
 import { ENGINE_BUSY, ENGINE_MAKE_WAY, ENGINE_NOTE, type EngineNote, type EngineStart } from '@shared/engine'
 import { warn, warned } from '@shared/failures'
 import { fromB64url } from '@shared/remote'
@@ -27,6 +29,8 @@ async function run(start: EngineStart): Promise<void> {
   const noteFile = join(dataDir, ENGINE_NOTE)
   rmSync(noteFile, { force: true })
   setVersion(version)
+  registerBunOAuthFlows()
+  registerLazyBedrockProvider()
 
   let live: Services | null = null
   const services = createServices({

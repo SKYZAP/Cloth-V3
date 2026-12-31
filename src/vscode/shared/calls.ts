@@ -1,4 +1,4 @@
-import type { Settings, Provider } from '@shared/types'
+import type { Provider, ProviderEvent, Settings } from '@shared/types'
 
 const CALLS = new Set([
   'chat.list',
@@ -39,9 +39,9 @@ const FIELDS: Record<string, { at: number; keys: Set<string> }> = {
 }
 
 export type EditorSettings = Pick<Settings, 'defaultModel' | 'defaultPermissions'>
-export type EditorProvider = Pick<Provider, 'id' | 'name' | 'enabled' | 'local' | 'models'>
+export type EditorProvider = Pick<Provider, 'id' | 'name' | 'enabled' | 'local' | 'models' | 'authType' | 'hasApiKey'>
 
-export const panelEvent = (channel: string): boolean => EVENTS.has(channel)
+export const panelEvent = (channel: string, payload: unknown): boolean => EVENTS.has(channel) && !(channel === 'providers' && (payload as ProviderEvent).type === 'oauth')
 
 export function checkCall(path: string, args: unknown[]): void {
   if (!CALLS.has(path)) throw new Error(`The Cloth panel can't use ${path}`)
@@ -57,7 +57,7 @@ export function forPanel(path: string, value: unknown): unknown {
     const { defaultModel, defaultPermissions } = value as Settings
     return { defaultModel, defaultPermissions } satisfies EditorSettings
   }
-  if (path === 'providers.list') return (value as Provider[]).map(({ id, name, enabled, local, models }): EditorProvider => ({ id, name, enabled, local, models }))
+  if (path === 'providers.list') return (value as Provider[]).map(({ id, name, enabled, local, models, authType, hasApiKey }): EditorProvider => ({ id, name, enabled, local, models, authType, hasApiKey }))
   if (path === 'skills.list') return (value as { name: string; description: string }[]).map(({ name, description }) => ({ name, description }))
   return value
 }

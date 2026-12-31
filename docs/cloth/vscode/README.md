@@ -1,8 +1,12 @@
 # Cloth for VS Code
 
-A side panel in VS Code for the chats and agents of the Cloth app on the same computer.
-- The extension is a **remote screen**, like the phone app. Cloth runs the agents and keeps the chats, models and keys.
-- It can also run Cloth [without the app](#without-the-app), in a process of its own. That is a preview.
+A side panel in VS Code for Cloth's chats and agents. At first start you choose how it runs:
+- **In VS Code only:** the extension runs Cloth [without the app](#without-the-app), in a process of its own, with its own
+  chats, agents and [models](#models-without-the-app).
+- **With the Cloth app** on the same computer: the extension is a **remote screen**, like the phone app. Cloth runs the
+  agents and keeps the chats, models and keys.
+
+Either way:
 - It talks to Cloth over the phone app's **encrypted WebSocket**, on `127.0.0.1` only.
 - It draws its own small interface with VS Code's theme colours, and shares the renderer's logic (`@/lib/*`).
 
@@ -14,6 +18,8 @@ A side panel in VS Code for the chats and agents of the Cloth app on the same co
 | `src/vscode/extension/link.ts` | `ClothLink`: `RemoteClient` to the app or the engine, and the keys for both in VS Code's secret storage |
 | `src/vscode/extension/engine.ts` | `Engine`: finds the running engine, or starts one |
 | `src/engine/` | The engine: `main` (start and stop), `lock`, `rest`, `secrets`, `electron` (stands in for Electron) |
+| `src/vscode/extension/models.ts` | `Models`: adding, checking and removing models, and signing in, without the app |
+| `src/vscode/extension/prompts.ts` | The questions `Models` asks, as VS Code's own lists, boxes and dialogs |
 | `src/vscode/extension/panel.ts` | `Panel`: the webview, its messages, creating chats in the open folder |
 | `src/vscode/extension/changes.ts` | `Changes`: a file's change in VS Code's diff view, and opening files |
 | `src/vscode/extension/swatches.ts` | `SwatchTabs`: swatches in editor tabs |
@@ -23,13 +29,13 @@ A side panel in VS Code for the chats and agents of the Cloth app on the same co
 | `src/vscode/shared/patch.ts` | Putting a diff on, or taking it off, the text of a file |
 | `src/vscode/shared/swatch-page.ts` | Which address a swatch tab shows, and the page around it |
 | `src/vscode/shared/messages.ts`, `refs.ts` | Messages between the two halves; labels and ready-made requests |
-| `src/vscode/webview/` | The panel: `Chat`, `Cards`, `Composer`, `Screens`, `AgentForms`; state in `lib/store.ts` |
+| `src/vscode/webview/` | The panel: `Connect`, `Chat`, `Cards`, `Composer`, `Screens`, `Models`, `AgentForms`; state in `lib/store.ts` |
 | `vscode/` | The extension's manifest, readme and icon |
 | `scripts/build-vscode.mjs` | Bundles both halves with esbuild, copies the icon and makes the `.vsix` files |
 | `scripts/build-engine.mjs` | Bundles the engine, and adds the native packages for one system |
 | `src/renderer/src/pages/settings/Editors.tsx` | Settings › Code › Connect VS Code |
 
-## Connecting
+## Connecting to the app
 
 1. Settings › Code › **Connect VS Code** calls `remote.connectEditor()`. It pairs a device of kind `editor`
    ([remote-and-mobile](../remote-and-mobile/README.md)) and opens `vscode://skyzap.cloth/pair?d=…`.
@@ -43,7 +49,7 @@ key stays in Cloth until it's removed there.
 
 ## Without the app
 
-**Cloth: Use Without the Cloth App (Preview)** starts the **engine**: the app's own services (`src/main`) in a background
+**Use it in VS Code only**, or the command **Cloth: Use Without the Cloth App**, starts the **engine**: the app's own services (`src/main`) in a background
 process, without Electron's windows. The panel, the link and the allowed calls are the same as with the app.
 
 - **One engine for all windows.** Each window looks for it in `engine.json` and starts one if none answers. An engine
@@ -63,16 +69,38 @@ process, without Electron's windows. The panel, the link and the allowed calls a
   agent runs don't see them.
 - `engine.log` holds what it printed.
 
-Only in the app: adding models (for now), computer use, automations, the agent looking at its own swatches, the pictures
+Only in the app: computer use, automations, the agent looking at its own swatches, the pictures
 inside 3D models, code intelligence (`lsp`) and the bundled Prettier. Agents there aren't offered those tools.
 
-**Cloth: Disconnect from Cloth** goes back to connecting to the app. The engine's data stays.
+**Models › Connect to the app instead**, or **Cloth: Disconnect from Cloth**, goes back to the choice. The engine's data
+stays.
+
+## Models without the app
+
+**Add models** (the panel, or the command **Cloth: Add Models**) asks its questions in VS Code's own lists and boxes, so
+an API key never reaches the panel.
+
+1. The providers the app knows ([models-and-providers](../models-and-providers/README.md)). Servers running on this
+   computer come first, then accounts set up in its environment.
+2. **Sign in**, or an API key. The address is asked only when there is no usual one. A server that needs a key and has
+   none asks for it after the first try.
+3. The connection is tested before anything is saved. A failed test offers another key or address, or **Add anyway**.
+4. The first time, which model new chats use.
+
+**Signing in** runs in the engine, and its events go to every window. Only the window that asked opens the page. When
+the browser comes back by itself, the box for pasting a code closes. A device code is copied before its page opens.
+
+The **Models** screen checks a provider, changes its key, removes it (and signs out) and sets the model for new chats.
+With the app, models are managed there. When models or the default model change, every connected screen loads them again.
 
 ## What the panel may do
 
 The webview never holds the pairing code. Each call goes through `checkCall`:
 - only the calls in `CALLS`: chats, agents, and reading skills, models and defaults;
 - only the fields in `FIELDS` when it creates or changes a chat or an agent, so it can't choose another folder.
+
+Changing models is not among them: the panel can only ask the extension to start one of the steps above, and only
+without the app.
 
 `forPanel` cuts settings, providers and skills down to what the panel shows, so no key or address reaches it. The
 extension itself also calls `projects.list`, `swatches.status` and `swatches.links`. The page allows no network, and scripts only with a nonce.
@@ -129,7 +157,8 @@ that it no longer fits, only the parts the diff holds are shown.
 
 - `tests/vscode.test.ts`: allowed calls and fields, what is cut from replies, patches, folders, labels, grouping steps,
   swatch tabs.
-- `tests/engine.test.ts`: the packaged engine as a real process: one for several windows, a chat with a command, a crash,
-  sealed keys, a wrong key, making way for a newer version, and when it rests.
+- `tests/vscode-models.test.ts`: adding, checking and removing models, and signing in, with scripted answers.
+- `tests/engine.test.ts`: the packaged engine as a real process: one for several windows, a chat with a command, starting a
+  sign-in, a crash, sealed keys, a wrong key, making way for a newer version, and when it rests.
 - `tests/remote.test.ts`: editor pairing, this computer only, and closing the port after the last editor.
 - The `editors` check of the settings journey: Connect VS Code, and disconnecting.

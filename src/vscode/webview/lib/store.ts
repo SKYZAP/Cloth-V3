@@ -9,7 +9,7 @@ import type { EditorProvider, EditorSettings } from '../../shared/calls'
 import type { Ask, EditorState, Link } from '../../shared/messages'
 import { act, keep, kept, onPush, ready } from './host'
 
-export type Screen = 'talk' | 'chats' | 'agents' | 'new-agent' | 'agent'
+export type Screen = 'talk' | 'chats' | 'agents' | 'new-agent' | 'agent' | 'models'
 
 export interface SkillInfo {
   name: string
@@ -90,6 +90,7 @@ export async function attempt<T>(run: () => Promise<T>): Promise<T | undefined> 
 export const chatOf = (s: State): ChatSession | null => s.chats.find((c) => c.id === s.chatId) ?? null
 export const agentOf = (s: State): Agent | null => s.agents.find((a) => a.id === (chatOf(s)?.agentId ?? (s.chatId ? null : s.next.agentId))) ?? null
 export const modelOf = (s: State): ModelRef | null => chatOf(s)?.model ?? s.next.model ?? agentOf(s)?.model ?? s.defaults.defaultModel
+export const canChat = (p: EditorProvider): boolean => p.enabled && p.models.some((m) => !m.embedding && !m.image)
 export const permissionsOf = (s: State): Permissions => chatOf(s)?.permissions ?? s.next.permissions ?? s.defaults.defaultPermissions
 export const isRunning = (s: State): boolean => !!s.chatId && s.running.has(s.chatId)
 
@@ -204,7 +205,7 @@ export async function send(raw = get().draft, files = get().files): Promise<void
     if (plan) await setPermissions('plan')
     const said = plan ? plan.rest : text
     if (!said && !files.length) return true
-    if (!modelOf(get())) throw new Error('Pick a model first')
+    if (!modelOf(get())) throw new Error(get().link?.own && !get().providers.some(canChat) ? 'Add a model first' : 'Pick a model first')
     const names = namesIn(said)
     const id = get().chatId ?? (await startChat())
     await api.chat.send(id, said, names.skills, files, names.agents)
@@ -356,7 +357,7 @@ export function start(): void {
       const was = get().link?.state
       set({ link: m.link })
       if (m.link.state === 'online' && was !== 'online')
-        void attempt(loadAll).then(() => {
+        void loadAll().catch((err: unknown) => say(errorMessage(err))).then(() => {
           asked.splice(0).forEach((ask) => void take(ask))
           void loadAttention().catch(warned('loading what waits for you'))
         })

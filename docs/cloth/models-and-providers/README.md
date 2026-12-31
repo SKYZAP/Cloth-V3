@@ -24,7 +24,7 @@ Local models that Cloth downloads and runs itself are in [run-local-models](../r
 | `src/renderer/src/pages/models/CheckPanel.tsx`, `agentCheck.ts` | The agent check's list, result and state |
 | `src/renderer/src/pages/models/tests.ts`, `TestSets.tsx`, `TestEditor.tsx` | Test sets: state, results and editor |
 | `src/renderer/src/pages/models/rows.ts` | One `Row` per model (provider models and runners), the filters, labels and the fetch times |
-| `src/renderer/src/pages/models/AddProvider.tsx`, `ProviderSignIn.tsx`, `provider-choices.ts`, `extras.tsx` | Add a provider; the price editor and the image playground |
+| `src/renderer/src/pages/models/AddProvider.tsx`, `ProviderSignIn.tsx`, `extras.tsx`, `src/shared/provider-choices.ts` | Add a provider; the price editor and the image playground |
 | `src/renderer/src/pages/Evals.tsx` | Test: Compare answers (page `arena`) and Run a test set (page `evals`) |
 | `src/main/evals.ts`, `src/shared/evals.ts` | Test sets, how an answer is checked, and running them |
 | `src/renderer/src/pages/chat/ComposerBar.tsx` | Model and effort picker in a chat |

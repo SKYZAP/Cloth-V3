@@ -3,10 +3,12 @@ import { Chat } from './Chat'
 import { Composer } from './Composer'
 import { act } from './lib/host'
 import { agentOf, chatOf, newChat, setAgent, show, useCloth } from './lib/store'
-import { Agents, Chats, CLOTH_ABOUT, Connect, Home } from './Screens'
+import { Connect } from './Connect'
+import { Models } from './Models'
+import { Agents, Chats, CLOTH_ABOUT, Home } from './Screens'
 import { Dropdown, Face, IconButton } from './ui'
 
-const TITLES = { chats: 'Chats', agents: 'Agents', 'new-agent': 'New agent', agent: 'Edit agent' } as const
+const TITLES = { chats: 'Chats', agents: 'Agents', 'new-agent': 'New agent', agent: 'Edit agent', models: 'Models' } as const
 
 function Header() {
   const s = useCloth()
@@ -71,6 +73,7 @@ export function App() {
       )}
       {s.screen === 'chats' && <Chats />}
       {s.screen === 'agents' && <Agents />}
+      {s.screen === 'models' && <Models />}
       {s.screen === 'new-agent' && <NewAgent />}
       {s.screen === 'agent' && s.editing && <AgentForm key={s.editing.id} agent={s.editing} />}
     </>

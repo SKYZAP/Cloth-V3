@@ -13,7 +13,7 @@ const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`
 describe('what the VS Code panel may call', () => {
   it('chats and agents, and nothing that reaches keys, files or settings', () => {
     expect(() => checkCall('chat.send', ['ses_1', 'hi'])).not.toThrow()
-    for (const path of ['settings.update', 'providers.update', 'app.reset', 'remote.revoke', 'chat.remove', 'agents.remove', 'panel.readFile']) expect(() => checkCall(path, []), path).toThrow(/can't use/)
+    for (const path of ['settings.update', 'providers.update', 'providers.create', 'providers.loginOAuth', 'app.reset', 'remote.revoke', 'chat.remove', 'agents.remove', 'panel.readFile']) expect(() => checkCall(path, []), path).toThrow(/can't use/)
   })
 
   it('cannot move a chat to another folder or give itself more access than the menus offer', () => {
@@ -29,10 +29,12 @@ describe('what the VS Code panel may call', () => {
 
   it('gets models without addresses or headers, and only two settings', () => {
     const provider = { id: 'p', name: 'Local', enabled: true, local: true, models: [], baseUrl: 'http://x', headers: { authorization: 'secret' }, hasApiKey: true }
-    expect(forPanel('providers.list', [provider])).toEqual([{ id: 'p', name: 'Local', enabled: true, local: true, models: [] }])
+    expect(forPanel('providers.list', [provider])).toEqual([{ id: 'p', name: 'Local', enabled: true, local: true, models: [], authType: undefined, hasApiKey: true }])
     expect(forPanel('settings.get', { defaultModel: null, defaultPermissions: 'manual', remotePort: 7812 })).toEqual({ defaultModel: null, defaultPermissions: 'manual' })
-    expect(panelEvent('chat')).toBe(true)
-    expect(panelEvent('remote')).toBe(false)
+    expect(panelEvent('chat', { type: 'start' })).toBe(true)
+    expect(panelEvent('remote', {})).toBe(false)
+    expect(panelEvent('providers', { type: 'changed', providerId: 'p' })).toBe(true)
+    expect(panelEvent('providers', { type: 'oauth', providerId: 'p', status: 'auth_url', url: 'https://x' })).toBe(false)
   })
 })
 

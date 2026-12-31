@@ -13,6 +13,7 @@ export { DEFAULT_AGENT_TIERS, DEFAULT_SETTINGS }
 export const DEFAULT_SUBAGENTS: SubagentSettings = DEFAULT_SETTINGS.subagents
 
 const STATE_KEYS = ['examplesLoaded', 'examplesHash', 'chartModelSlots', 'onboarding'] as const satisfies readonly (keyof Settings)[]
+const CHAT_DEFAULTS = ['defaultModel', 'defaultPermissions'] as const satisfies readonly (keyof Settings)[]
 type StateKey = (typeof STATE_KEYS)[number]
 
 export const SETTINGS_FILE = 'settings.json'
@@ -153,6 +154,7 @@ export class SettingsService {
     this.prefs = { ...extra, ...rest }
     this.files.writeJson(SETTINGS_FILE, prefsToSave(this.prefs))
     if (JSON.stringify(mcpClients) !== JSON.stringify(this.clients)) this.writeMcp(mcpClients)
+    if (CHAT_DEFAULTS.some((k) => JSON.stringify(next[k]) !== JSON.stringify(prev[k]))) this.ctx.emit('settings', { type: 'changed' })
     for (const l of this.listeners) l(next, prev)
     return next
   }
