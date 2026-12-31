@@ -26,12 +26,17 @@
       { "command": "cloth.ask", "title": "Ask Cloth", "category": "Cloth" },
       { "command": "cloth.review", "title": "Review Changes with Cloth", "category": "Cloth", "icon": "$(search-sparkle)" },
       { "command": "cloth.fix", "title": "Fix with Cloth", "category": "Cloth" },
+      { "command": "cloth.swatchInBrowser", "title": "Open in Browser", "category": "Cloth", "icon": "$(link-external)" },
       { "command": "cloth.disconnect", "title": "Disconnect from Cloth", "category": "Cloth" }
     ],
     "keybindings": [{ "command": "cloth.ask", "key": "ctrl+alt+c", "mac": "cmd+alt+c" }],
     "menus": {
-      "commandPalette": [{ "command": "cloth.fix", "when": "false" }],
+      "commandPalette": [
+        { "command": "cloth.fix", "when": "false" },
+        { "command": "cloth.swatchInBrowser", "when": "activeWebviewPanelId == 'cloth.swatch'" }
+      ],
       "editor/context": [{ "command": "cloth.ask", "group": "1_cloth@1" }],
+      "editor/title": [{ "command": "cloth.swatchInBrowser", "group": "navigation", "when": "activeWebviewPanelId == 'cloth.swatch'" }],
       "scm/title": [{ "command": "cloth.review", "group": "navigation", "when": "scmProvider == git" }]
     }
   }

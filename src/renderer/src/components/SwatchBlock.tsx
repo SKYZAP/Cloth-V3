@@ -6,21 +6,11 @@ import {
   SquaresFour,
   Swatches as SwatchesIcon,
 } from "@phosphor-icons/react";
-import type { SwatchLink, SwatchTrace } from "@shared/swatches";
+import { SWATCH_KIND, type SwatchLink, type SwatchTrace } from "@shared/swatches";
 import { api, useEvent } from "@/lib/api";
 import { openSwatch, openSwatchInPanel, useSwatchNav } from "@/lib/swatchNav";
 import { Tooltip } from "./Tooltip";
 import { useThumbs } from "./MockupCanvas";
-
-const KIND: Record<SwatchTrace["format"], string> = {
-  html: "Page",
-  react: "App",
-  mermaid: "Diagram",
-  "3d": "3D model",
-  markdown: "Document",
-  svg: "Image",
-  mockup: "Mockup",
-};
 
 export function SwatchBlock({ swatch }: { swatch: SwatchTrace }) {
   if (swatch.format === "mockup") return <MockupCard swatch={swatch} />;
@@ -67,7 +57,7 @@ function PageBlock({ swatch }: { swatch: SwatchTrace }) {
           <div className="truncate text-micro text-dim">
             {gone
               ? "Deleted"
-              : `${KIND[swatch.format]} swatch${swatch.version > 1 ? ` · version ${swatch.version}` : ""}`}
+              : `${SWATCH_KIND[swatch.format]} swatch${swatch.version > 1 ? ` · version ${swatch.version}` : ""}`}
           </div>
         </div>
         {!gone && (

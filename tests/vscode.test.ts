@@ -3,6 +3,7 @@ import { makeDiff } from '../src/main/agent/workspace'
 import { checkCall, forPanel, panelEvent } from '../src/vscode/shared/calls'
 import { splitPatches, withPatch, withoutPatches } from '../src/vscode/shared/patch'
 import { fixRequest, refAttachment, refLabel, sameFolder } from '../src/vscode/shared/refs'
+import { framePage, localPage, pageMoved } from '../src/vscode/shared/swatch-page'
 import { diffsOf, partsOf, turnsOf } from '../src/vscode/webview/lib/turns'
 import { remoteAllowed } from '../src/shared/remote'
 import type { ToolTrace, UiBlock, UiMessage } from '../src/shared/types'
@@ -23,7 +24,7 @@ describe('what the VS Code panel may call', () => {
   })
 
   it('every call it may make is one the link allows', () => {
-    for (const path of ['chat.create', 'chat.useAgent', 'agents.generate', 'skills.list', 'providers.list', 'settings.get', 'projects.list']) expect(remoteAllowed(path)).toBe(true)
+    for (const path of ['chat.create', 'chat.useAgent', 'agents.generate', 'skills.list', 'providers.list', 'settings.get', 'projects.list', 'swatches.links', 'swatches.status']) expect(remoteAllowed(path)).toBe(true)
   })
 
   it('gets models without addresses or headers, and only two settings', () => {
@@ -110,6 +111,13 @@ describe('the transcript in the panel', () => {
     expect(partsOf([tool('1', 'read'), tool('2', 'present_plan', { plan }), tool('3', 'present_plan', { plan, status: 'error' })]).map((p) => p.kind)).toEqual(['steps', 'plan', 'steps'])
   })
 
+  it('gives a published swatch its own card, and leaves a failed one among the steps', () => {
+    const swatch = { id: 'sw0123456789abcdef', title: 'Orders', version: 2, format: 'html' as const }
+    const parts = partsOf([tool('1', 'read'), tool('2', 'publish_swatch', { swatch }), tool('3', 'publish_swatch', { swatch, status: 'error' })])
+    expect(parts.map((p) => p.kind)).toEqual(['steps', 'swatch', 'steps'])
+    expect(parts[1]).toEqual({ kind: 'swatch', swatch })
+  })
+
   it('puts replies under the message they answer and leaves out shortened ones', () => {
     const turns = turnsOf([message('old', 'user', [], { archived: true }), message('u1', 'user'), message('a1', 'assistant'), message('a2', 'assistant'), message('u2', 'user')])
     expect(turns.map((t) => [t.user?.id, t.replies.map((r) => r.id)])).toEqual([['u1', ['a1', 'a2']], ['u2', []]])
@@ -119,5 +127,31 @@ describe('the transcript in the panel', () => {
     const change = (path: string, diff: string, undone = false) => ({ path, diff, undone, kind: 'modify' as const, added: 1, removed: 0 })
     const traces = [tool('1', 'edit', { changes: [change('a', 'A1'), change('b', 'B1')] }), tool('2', 'edit', { changes: [change('a', 'A2', true)] }), tool('3', 'edit', { changes: [change('a', 'A3')] })].flatMap((b) => (b.type === 'tool' ? [b.trace] : []))
     expect(diffsOf(traces, 'a')).toEqual(['A1', 'A3'])
+  })
+})
+
+describe('a swatch in an editor tab', () => {
+  const up = { running: true, port: 7841, network: true, error: null }
+  const local = { label: 'This computer', url: 'http://127.0.0.1:7841/s/sw0123456789abcdef/key', kind: 'local' as const }
+
+  it('opens from this computer only, and says why when it cannot', () => {
+    expect(localPage(up, [{ label: 'Wi-Fi', url: 'http://192.168.1.4:7841/s/a/b', kind: 'lan' }, local]).href).toBe(local.url)
+    expect(() => localPage(up, [{ ...local, url: 'http://example.com/s/a/b' }])).toThrow(/no address/)
+    expect(() => localPage(up, [{ ...local, url: 'nonsense' }])).toThrow(/no address/)
+    expect(() => localPage({ ...up, running: false, error: 'Port 7841 is already in use.' }, [local])).toThrow('Port 7841 is already in use.')
+  })
+
+  it('frames only that address, and a title cannot add markup', () => {
+    const html = framePage('"><script>x</script>', new URL(local.url), 3)
+    expect(html).toContain('frame-src http://127.0.0.1:7841"')
+    expect(html).toContain(`src="${local.url}?load=3"`)
+    expect(html).not.toContain('<script>')
+  })
+
+  it('loads again when that swatch or its address changes, not for others', () => {
+    expect(pageMoved({ type: 'changed', id: 'a' }, 'a')).toBe(true)
+    expect(pageMoved({ type: 'changed', id: 'b' }, 'a')).toBe(false)
+    expect(pageMoved({ type: 'status', status: up }, 'a')).toBe(true)
+    expect(pageMoved({ type: 'thumbs', id: 'a' }, 'a')).toBe(false)
   })
 })

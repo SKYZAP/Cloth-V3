@@ -32,6 +32,7 @@ export interface Ask {
 export type Act =
   | { do: 'openDiff'; root: string | null; path: string; diffs: string[]; stage: 'proposed' | 'done' }
   | { do: 'openFile'; root: string | null; path: string; line?: number }
+  | { do: 'openSwatch'; id: string; title: string }
   | { do: 'pickFiles' }
   | { do: 'attach'; ref: EditorRef }
   | { do: 'confirm'; message: string; detail: string; action: string }

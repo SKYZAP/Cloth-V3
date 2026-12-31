@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { SWATCH_KIND, type SwatchTrace } from '@shared/swatches'
 import { plural } from '@shared/text'
 import type { ApprovalDecision, PendingApproval, PendingQuestion, PlanProposal, ToolTrace } from '@shared/types'
 import { changedFiles, todosOf } from '@/lib/activity'
@@ -19,6 +20,26 @@ export function Stat({ added, removed }: { added: number; removed: number }) {
     <span className="stat">
       <span className="added">+{added}</span> <span className="removed">−{removed}</span>
     </span>
+  )
+}
+
+export function SwatchCard({ swatch }: { swatch: SwatchTrace }) {
+  const boards = swatch.boards?.length ? ` · ${plural(swatch.boards.length, 'board')}` : ''
+  return (
+    <div className="card swatch" role="group" aria-label={`Swatch: ${swatch.title}`}>
+      <Icon name="page" />
+      <span className="grow">
+        <b>{swatch.title}</b>
+        <small>
+          {SWATCH_KIND[swatch.format]}
+          {boards}
+          {swatch.version > 1 && ` · version ${swatch.version}`}
+        </small>
+      </span>
+      <button type="button" className="primary" aria-label={`Preview ${swatch.title}`} onClick={() => void attempt(() => act({ do: 'openSwatch', id: swatch.id, title: swatch.title }))}>
+        Preview
+      </button>
+    </div>
   )
 }
 
