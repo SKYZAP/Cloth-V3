@@ -1,6 +1,7 @@
 import * as vscode from 'vscode'
 import { randomBytes } from 'node:crypto'
 import { errorMessage } from '@shared/failures'
+import { isCopyCode } from '@shared/settings-copy'
 import type { ChatSession, Project } from '@shared/types'
 import { checkCall, forPanel, panelEvent } from '../shared/calls'
 import type { Act, Ask, FromPanel, ToPanel } from '../shared/messages'
@@ -8,6 +9,7 @@ import { sameFolder } from '../shared/refs'
 import { openFile, type Changes } from './changes'
 import { attachRef, currentFolder, editorState, pickFiles } from './editor'
 import type { ClothLink } from './link'
+import type { CopyFromApp } from './settings-copy'
 import type { Models } from './models'
 import type { SwatchTabs } from './swatches'
 
@@ -25,7 +27,8 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     private link: ClothLink,
     private changes: Changes,
     private swatches: SwatchTabs,
-    private models: Models
+    private models: Models,
+    private copy: CopyFromApp
   ) {
     this.subs.push(
       link.onLink((l) => this.post({ t: 'link', link: l })),
@@ -124,11 +127,13 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     if (act.do === 'pickFiles') return pickFiles()
     if (act.do === 'attach') return attachRef(act.ref)
     if (act.do === 'copy') return vscode.env.clipboard.writeText(act.text)
-    if (act.do === 'pair') return this.link.pair(act.code)
+    if (act.do === 'pair') return isCopyCode(act.code) ? this.copy.fromCode(act.code) : this.link.pair(act.code)
     if (act.do === 'useOwn') return this.link.useOwn()
     if (act.do === 'disconnect') return this.link.forget()
     if (act.do === 'retry') return this.link.retry()
     if (act.do === 'addModels') return this.models.add()
+    if (act.do === 'copyFromApp') return this.copy.fromPanel()
+    if (act.do === 'signIn') return this.models.signInAgain(act.id)
     if (act.do === 'pickDefaultModel') return this.models.pickDefault()
     if (act.do === 'checkModels') return this.models.check(act.id)
     if (act.do === 'changeKey') return this.models.changeKey(act.id)

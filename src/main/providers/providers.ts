@@ -178,8 +178,7 @@ export class ProviderService {
     this.modelRuntime.unregisterClothProvider(id)
   }
 
-  create(input: ProviderInput): Provider {
-    const id = newId('prv_')
+  create(input: ProviderInput, id = newId('prv_')): Provider {
     const baseUrl = normalizeBaseUrl(input.baseUrl)
     this.ctx.db
       .prepare(

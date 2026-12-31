@@ -53,6 +53,19 @@ export class ClothLink implements vscode.Disposable {
     await this.secrets.store(USE, OWN)
   }
 
+  ready(): Promise<void> {
+    if (this.link.state === 'online') return Promise.resolve()
+    this.retry()
+    return new Promise((done, fail) => {
+      const watch = this.onLink(({ state, error }) => {
+        if (state === 'connecting') return
+        watch.dispose()
+        if (state === 'online') done()
+        else fail(new Error(error ?? 'Cloth didn’t start'))
+      })
+    })
+  }
+
   async forget(): Promise<void> {
     this.open(null)
     await this.secrets.delete(CODE)

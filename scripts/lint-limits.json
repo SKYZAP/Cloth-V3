@@ -78,7 +78,7 @@
     "src/main/boards/boards.ts": 1387,
     "src/main/agent/tools.ts": 1300,
     "src/renderer/src/pages/models/LocalModelInspector.tsx": 1299,
-    "src/main/providers/providers.ts": 1083
+    "src/main/providers/providers.ts": 1082
   },
   "tests/no-fixed-sleep": {
     "tests/tiers.test.ts": 6,

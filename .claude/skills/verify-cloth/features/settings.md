@@ -21,6 +21,7 @@ All preferences. Desktop: a window over the page you were on, with a menu of ele
 - `backup` Back up now, then Restore › Use the last backup shows what's in it; the journey cancels there, because restoring restarts Cloth.
 - `phone-pairing` Pair a phone shows a code inside Settings; Back cancels it.
 - `editors` (desktop) Code › Connect VS Code makes a code to copy, for when VS Code isn't installed. The extension itself isn't driven here.
+- `copySettings` (desktop) Code › Copy settings says what is copied, leaves API keys out unless switched on, makes a code, and Cancel ends it.
 - `programs` each program with Ready, Needs attention or Not installed.
 - `jump` the sidebar's "On in background" opens Settings at Keep running.
 

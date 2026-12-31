@@ -29,7 +29,7 @@ describe('what the VS Code panel may call', () => {
 
   it('gets models without addresses or headers, and only two settings', () => {
     const provider = { id: 'p', name: 'Local', enabled: true, local: true, models: [], baseUrl: 'http://x', headers: { authorization: 'secret' }, hasApiKey: true }
-    expect(forPanel('providers.list', [provider])).toEqual([{ id: 'p', name: 'Local', enabled: true, local: true, models: [], authType: undefined, hasApiKey: true }])
+    expect(forPanel('providers.list', [provider])).toEqual([{ id: 'p', name: 'Local', enabled: true, local: true, models: [], authType: undefined, hasApiKey: true, signedOut: false }])
     expect(forPanel('settings.get', { defaultModel: null, defaultPermissions: 'manual', remotePort: 7812 })).toEqual({ defaultModel: null, defaultPermissions: 'manual' })
     expect(panelEvent('chat', { type: 'start' })).toBe(true)
     expect(panelEvent('remote', {})).toBe(false)

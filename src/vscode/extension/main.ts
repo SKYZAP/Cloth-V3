@@ -8,6 +8,7 @@ import { ClothLink } from './link'
 import { Models } from './models'
 import { Panel, VIEW } from './panel'
 import { prompts } from './prompts'
+import { CopyFromApp } from './settings-copy'
 import { SwatchTabs } from './swatches'
 import { watchWaiting } from './waiting'
 
@@ -34,7 +35,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const changes = new Changes()
   const swatches = new SwatchTabs(vscode.Uri.joinPath(context.extensionUri, 'icon.png'), link)
   const models = new Models(link, prompts)
-  const panel = new Panel(vscode.Uri.joinPath(context.extensionUri, 'dist'), link, changes, swatches, models)
+  const copy = new CopyFromApp(link, prompts, version)
+  const panel = new Panel(vscode.Uri.joinPath(context.extensionUri, 'dist'), link, changes, swatches, models, copy)
 
   const pair = async (code: string) => {
     if (link.link.state === 'online' && (await vscode.window.showInformationMessage('VS Code is already connected to Cloth.', { modal: true, detail: 'Connect again with the new code?' }, 'Connect again')) !== 'Connect again') return
@@ -48,6 +50,7 @@ export function activate(context: vscode.ExtensionContext): void {
     await panel.show()
   }
   const fromLink = async (uri: vscode.Uri) => {
+    if (uri.path === '/import' && (await copy.fromLink(`cloth://import?${uri.query}`))) return panel.show()
     if (uri.path !== '/pair') return
     const ok = await vscode.window.showInformationMessage('Connect VS Code to Cloth on this computer?', { modal: true, detail: 'Cloth will read and change files in the folders you open here, the same as in its own app. Continue only if you just clicked Connect VS Code in Cloth.' }, 'Connect')
     if (ok === 'Connect') await pair(`cloth://pair?${uri.query}`)
@@ -78,6 +81,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('cloth.swatchInBrowser', says(() => swatches.openInBrowser())),
     vscode.commands.registerCommand('cloth.useOwn', says(useOwn)),
     vscode.commands.registerCommand('cloth.addModels', says(() => models.add())),
+    vscode.commands.registerCommand('cloth.copySettings', says(async () => (await copy.fromPanel()) && panel.show())),
     vscode.commands.registerCommand('cloth.disconnect', says(() => link.forget())),
     watchWaiting(link, (n) => panel.showWaiting(n))
   )

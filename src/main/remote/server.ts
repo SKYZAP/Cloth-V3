@@ -19,6 +19,7 @@ import {
   type ClientFrame,
   type ServerFrame
 } from '@shared/remote'
+import { TAKE_SETTINGS } from '@shared/settings-copy'
 import { errorMessage, newId, type Ctx } from '../core/context'
 import { nodeSessionCipher } from './cipher'
 import type { SettingsService } from '../core/settings'
@@ -40,6 +41,7 @@ interface StoredDevice {
   lastSeenAt: number | null
   pending: boolean
   expiresAt: number | null
+  withKeys?: boolean
 }
 
 interface Client {
@@ -58,6 +60,8 @@ const COALESCE_MS = 80
 const MAX_ENTRIES = 3000
 const THIS_COMPUTER = '127.0.0.1'
 
+const NAMES: Record<RemoteDeviceKind, string> = { phone: 'New phone', editor: 'VS Code', copy: 'VS Code' }
+
 const kindOf = (d: StoredDevice): RemoteDeviceKind => d.kind ?? 'phone'
 const isThisComputer = (address: string | undefined) => !!address && /^(::ffff:)?127\.|^::1$/.test(address)
 
@@ -71,15 +75,17 @@ export class RemoteHost {
   private op: Promise<unknown> = Promise.resolve()
   private version = ''
   private own: OwnScreen | null = null
+  private packSettings: ((withKeys: boolean) => unknown) | null = null
 
   constructor(
     private ctx: Ctx,
     private settings: SettingsService
   ) {}
 
-  attach(opts: { dispatch: Dispatch; keepAwake?: (on: boolean) => void; version?: string; own?: OwnScreen }): void {
+  attach(opts: { dispatch: Dispatch; keepAwake?: (on: boolean) => void; version?: string; own?: OwnScreen; packSettings?: (withKeys: boolean) => unknown }): void {
     this.dispatch = opts.dispatch
     this.own = opts.own ?? null
+    this.packSettings = opts.packSettings ?? null
     this.version = opts.version ?? ''
     if (opts.keepAwake) this.keepAwake = opts.keepAwake
   }
@@ -125,7 +131,7 @@ export class RemoteHost {
     this.ctx.emit('remote', this.status())
   }
 
-  async pair(kind: RemoteDeviceKind = 'phone'): Promise<RemotePairing> {
+  async pair(kind: RemoteDeviceKind = 'phone', withKeys = false): Promise<RemotePairing> {
     if (kind === 'phone' && !this.settings.get().remoteEnabled) this.settings.update({ remoteEnabled: true })
     const key = randomBytes(32)
     const id = newId('dev_')
@@ -133,13 +139,14 @@ export class RemoteHost {
     const device: StoredDevice = {
       id,
       kind,
-      name: kind === 'editor' ? 'VS Code' : 'New phone',
+      name: NAMES[kind],
       platform: 'unknown',
       key: Buffer.from(this.ctx.secrets.encrypt(b64url(key))).toString('base64'),
       createdAt: Date.now(),
       lastSeenAt: null,
       pending: true,
-      expiresAt
+      expiresAt,
+      ...(withKeys ? { withKeys } : {})
     }
     this.saveDevices([...this.devices().filter((d) => !d.pending), device])
     await this.op
@@ -148,7 +155,7 @@ export class RemoteHost {
       this.cancelPairing(id)
       throw new Error(this.error ?? 'The connection server is not running')
     }
-    const hosts: RemoteHostAddress[] = kind === 'editor' ? [{ address: THIS_COMPUTER, label: 'This computer', kind: 'other' }] : hostAddresses()
+    const hosts: RemoteHostAddress[] = kind !== 'phone' ? [{ address: THIS_COMPUTER, label: 'This computer', kind: 'other' }] : hostAddresses()
     const link = encodePairing({ v: REMOTE_VERSION, id, k: b64url(key), port: this.settings.get().remotePort, h: hosts.map((h) => h.address), n: hostname() })
     return { deviceId: id, link, expiresAt, hosts }
   }
@@ -169,7 +176,7 @@ export class RemoteHost {
   private listenOn(): string | null {
     if (this.own) return THIS_COMPUTER
     if (this.settings.get().remoteEnabled) return '0.0.0.0'
-    return this.devices().some((d) => kindOf(d) === 'editor') ? THIS_COMPUTER : null
+    return this.devices().some((d) => kindOf(d) !== 'phone') ? THIS_COMPUTER : null
   }
 
   private stopIfUnused(): void {
@@ -285,7 +292,7 @@ export class RemoteHost {
     const device = own ? null : this.devices().find((d) => d.id === deviceId)
     if (!own && !device) return void ws.close(4401, 'This phone is not paired with this computer')
     const kind = device ? kindOf(device) : 'editor'
-    if (kind === 'editor' && !local) return void ws.close(4401, 'Editors connect from the computer Cloth runs on')
+    if (kind !== 'phone' && !local) return void ws.close(4401, 'Editors connect from the computer Cloth runs on')
     const challenge = randomBytes(16)
     let channel: SecureChannel | null = null
     let client: Client | null = null
@@ -333,6 +340,7 @@ export class RemoteHost {
       this.touch(deviceId)
       this.updateKeepAwake()
       this.emitStatus()
+      if (kind === 'copy') this.stopIfUnused()
     })
     ws.on('error', () => ws.terminate())
   }
@@ -346,7 +354,7 @@ export class RemoteHost {
     const d = list.find((x) => x.id === deviceId)
     if (!d) return
     d.lastSeenAt = Date.now()
-    if (auth) {
+    if (auth && kindOf(d) !== 'copy') {
       if (d.pending) d.name = auth.name.slice(0, 60) || d.name
       d.platform = auth.platform
       d.pending = false
@@ -358,6 +366,7 @@ export class RemoteHost {
   private async call(client: Client, frame: Extract<ClientFrame, { t: 'call' }>): Promise<void> {
     const path = String(frame.path)
     let reply: ServerFrame
+    if (client.kind === 'copy') return this.handOver(client, frame.id, path)
     try {
       if (!remoteAllowed(path)) throw new Error(`${path} is only available on the desktop`)
       if (!this.dispatch) throw new Error('Cloth is still starting')
@@ -367,6 +376,17 @@ export class RemoteHost {
     }
     this.flush(client)
     this.send(client, reply)
+  }
+
+  private handOver(client: Client, id: number, path: string): void {
+    const device = this.devices().find((d) => d.id === client.deviceId)
+    if (path !== TAKE_SETTINGS || !device || !this.packSettings) return client.ws.close(4403, 'This code only copies settings, once')
+    this.saveDevices(this.devices().filter((d) => d.id !== device.id))
+    try {
+      this.send(client, { t: 'result', id, ok: true, value: this.packSettings(!!device.withKeys) })
+    } catch (err) {
+      this.send(client, { t: 'result', id, ok: false, error: errorMessage(err) })
+    }
   }
 
   broadcast(channel: string, payload: unknown): void {
@@ -379,6 +399,7 @@ export class RemoteHost {
     else if (channel === 'ingest' && typeof p?.collectionId === 'string') coalesceKey = `ingest:${p.collectionId}`
 
     for (const c of this.clients) {
+      if (c.kind === 'copy') continue
       if (coalesceKey) {
         if (c.ws.bufferedAmount > MAX_BUFFERED_DROP) continue
         if (channel === 'terminal' && typeof p.data === 'string') {

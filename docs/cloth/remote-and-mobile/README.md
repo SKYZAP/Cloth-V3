@@ -29,7 +29,7 @@ The Cloth Android app drives the desktop over the home network or Tailscale.
 The server listens on `<port>`, path `/remote`, with a maximum frame size of 64 MB. The address depends on what is paired
 (`listenOn`):
 - `0.0.0.0` when `remoteEnabled` is on;
-- `127.0.0.1` when it's off but a [VS Code](../vscode/README.md) editor is paired;
+- `127.0.0.1` when it's off but a [VS Code](../vscode/README.md) editor is paired, or settings wait to be copied there;
 - `127.0.0.1` on a free port, for one fixed key and nothing else, inside VS Code's own engine;
 - otherwise it doesn't run.
 
@@ -56,6 +56,15 @@ The server listens on `<port>`, path `/remote`, with a maximum frame size of 64 
 - removing the last one closes the port, unless phone access is on.
 
 Editors are listed under Settings › Code, not under Phone.
+
+### Copying settings
+
+`remote.copyToEditor(withKeys)` pairs a device of kind `copy`, on this computer only, like an editor. Its key works for
+one call, `take-settings`, which returns the [settings copy](../vscode/README.md#copying-settings-from-the-app):
+- the device is removed before the reply is sent, so a second call or connection is refused, and any other call closes
+  the connection;
+- it gets no events, and connecting doesn't extend its ten minutes;
+- phones and editors can't make the call, or `remote.copyToEditor` (`remoteAllowed`).
 
 ## The protocol
 

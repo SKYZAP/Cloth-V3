@@ -14,7 +14,9 @@ import type { PairingPayload } from '../src/shared/remote'
 import { RemoteClient } from '../src/shared/remote-client'
 import type { ChatSession, ChatSetup, Provider, ProviderEvent, UiMessage } from '../src/shared/types'
 import { Engine, newKeys } from '../src/vscode/extension/engine'
-import { REPO, until } from './helpers'
+import { packSettings } from '../src/main/settings-copy'
+import { ENGINE_ADD_SETTINGS } from '../src/shared/settings-copy'
+import { makeServices, REPO, until } from './helpers'
 
 const home = mkdtempSync(join(tmpdir(), 'cloth-engine-test-'))
 const script = join(home, 'dist', 'engine.js')
@@ -104,6 +106,18 @@ describe('the engine VS Code runs without the app', () => {
     })
     expect(words).toMatch(/undefined, undefined, true/)
     expect((await call<{ running: boolean; port: number }>('swatches.status')).running).toBe(true)
+  })
+
+  it('takes settings copied from the app, and trusts the network certificate among them', async () => {
+    const { services } = makeServices()
+    services.providers.create({ name: 'Copied', kind: 'openai-compatible', baseUrl: 'https://models.example/v1', apiKey: 'sk-copied' })
+    services.settings.update({ webResults: 7, webCaCertPath: join(home, 'missing.pem') })
+    const call = screen(await new Engine(script, dataDir, '2.0.0-alpha.3').connect(keys))
+    expect(await call(ENGINE_ADD_SETTINGS, packSettings(services, true))).toMatchObject({ providers: 1, needKeys: [] })
+    expect((await call<Provider[]>('providers.list')).find((p) => p.name === 'Copied')).toMatchObject({ hasApiKey: true })
+    expect(await call('settings.get')).toMatchObject({ webResults: 7 })
+    await until(() => readFileSync(join(dataDir, 'engine.log'), 'utf8').includes('the network certificate was not applied'))
+    await call('settings.update', { webCaCertPath: '' })
   })
 
   it('offers no tools that need the app', async () => {

@@ -14,12 +14,13 @@ Either way:
 
 | File | Role |
 |---|---|
-| `src/vscode/extension/main.ts` | Activation: commands, the light bulb, the `vscode://skyzap.cloth/pair` link |
+| `src/vscode/extension/main.ts` | Activation: commands, the light bulb, the `vscode://skyzap.cloth/pair` and `/import` links |
 | `src/vscode/extension/link.ts` | `ClothLink`: `RemoteClient` to the app or the engine, and the keys for both in VS Code's secret storage |
 | `src/vscode/extension/engine.ts` | `Engine`: finds the running engine, or starts one |
 | `src/engine/` | The engine: `main` (start and stop), `lock`, `rest`, `secrets`, `electron` (stands in for Electron) |
 | `src/vscode/extension/models.ts` | `Models`: adding, checking and removing models, and signing in, without the app |
-| `src/vscode/extension/prompts.ts` | The questions `Models` asks, as VS Code's own lists, boxes and dialogs |
+| `src/vscode/extension/settings-copy.ts` | `CopyFromApp`: fetching the app's settings and adding them to the engine |
+| `src/vscode/extension/prompts.ts` | The questions `Models` and `CopyFromApp` ask, as VS Code's own lists, boxes and dialogs |
 | `src/vscode/extension/panel.ts` | `Panel`: the webview, its messages, creating chats in the open folder |
 | `src/vscode/extension/changes.ts` | `Changes`: a file's change in VS Code's diff view, and opening files |
 | `src/vscode/extension/swatches.ts` | `SwatchTabs`: swatches in editor tabs |
@@ -33,7 +34,7 @@ Either way:
 | `vscode/` | The extension's manifest, readme and icon |
 | `scripts/build-vscode.mjs` | Bundles both halves with esbuild, copies the icon and makes the `.vsix` files |
 | `scripts/build-engine.mjs` | Bundles the engine, and adds the native packages for one system |
-| `src/renderer/src/pages/settings/Editors.tsx` | Settings › Code › Connect VS Code |
+| `src/renderer/src/pages/settings/Editors.tsx` | Settings › Code: Connect VS Code and Copy settings |
 
 ## Connecting to the app
 
@@ -92,6 +93,37 @@ the browser comes back by itself, the box for pasting a code closes. A device co
 
 The **Models** screen checks a provider, changes its key, removes it (and signs out) and sets the model for new chats.
 With the app, models are managed there. When models or the default model change, every connected screen loads them again.
+
+## Copying settings from the app
+
+Settings › Code › **Copy settings** in Cloth copies them once to VS Code, for use without the app. The dialog says what
+is copied and has **Include API keys**, off by default. Clicking **Copy to VS Code** is the approval.
+
+1. `remote.copyToEditor(withKeys)` pairs a device of kind `copy` ([remote-and-mobile](../remote-and-mobile/README.md))
+   and opens `vscode://skyzap.cloth/import?d=…`. The choice about keys is kept in Cloth, not in the link.
+2. VS Code asks before it copies, because any web page can open such a link. If it doesn't open, **Copy settings from the
+   Cloth app** in the panel, or the command **Cloth: Copy Settings from the Cloth App**, takes the code.
+3. `takeSettings` fetches the copy from `127.0.0.1`. The code works once, for ten minutes, and for nothing else.
+4. The engine adds it (`engine.addSettings`), and VS Code says what was copied and what is left to do.
+
+`src/main/settings-copy.ts` does both halves: `packSettings` in the app, `addSettings` in the engine.
+
+| Copied | How |
+|---|---|
+| Model providers | With their ids and models. Lemonade and models run by the app are left out |
+| Agents | Your own, and changes to the built-in ones. Knowledge collections are left out |
+| MCP servers | One whose key was left out is added turned off |
+| Coding rules | The files of the rules folder |
+| Settings | The ones in `COPIED_SETTINGS`. The network certificate is applied at once |
+
+- **Not copied:** chats, memories, knowledge, projects, automations, custom tools and the Hugging Face token.
+- **Accounts** aren't copied: their tokens change with use, so a copy could sign the app out. The provider is added with
+  **Sign in** on the Models screen, and models and agents that use it work after that.
+- **Without keys**, nothing the backup treats as a secret leaves Cloth ([backups](../onboarding-and-settings/README.md)).
+- **Copying again** updates what was copied before and keeps the rest. A key already in VS Code stays, unless the
+  provider's address changed.
+- A provider or account that VS Code already has is used instead of adding it twice. A model that isn't in VS Code is
+  cleared, and the default model applies.
 
 ## What the panel may do
 
@@ -158,7 +190,9 @@ that it no longer fits, only the parts the diff holds are shown.
 - `tests/vscode.test.ts`: allowed calls and fields, what is cut from replies, patches, folders, labels, grouping steps,
   swatch tabs.
 - `tests/vscode-models.test.ts`: adding, checking and removing models, and signing in, with scripted answers.
+- `tests/settings-copy.test.ts`: what is copied with and without keys, copying again, the one-time code and what it can't
+  do.
 - `tests/engine.test.ts`: the packaged engine as a real process: one for several windows, a chat with a command, starting a
   sign-in, a crash, sealed keys, a wrong key, making way for a newer version, and when it rests.
 - `tests/remote.test.ts`: editor pairing, this computer only, and closing the port after the last editor.
-- The `editors` check of the settings journey: Connect VS Code, and disconnecting.
+- The `editors` and `copySettings` checks of the settings journey.

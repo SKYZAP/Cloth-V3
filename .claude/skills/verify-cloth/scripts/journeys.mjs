@@ -2279,6 +2279,24 @@ const FEATURES = {
         await open('Phone')
         expect(!(await text()).includes('VS Code'), 'the editor is listed under Phone')
       })
+    if (phone) skip('copySettings', 'Copy settings to VS Code', 'VS Code runs on the computer only')
+    else
+      await check('copySettings', 'Copy settings to VS Code says what is copied, asks about keys, and makes a code', async () => {
+        const dialog = `[...document.querySelectorAll('[role="dialog"]')].at(-1)`
+        const inDialog = (label) => c.eval(`[...${dialog}.querySelectorAll('button')].find((b) => b.innerText.trim() === ${JSON.stringify(label)})?.click()`)
+        await open('Code')
+        await press('Copy settings')
+        await c.waitFor(`/Include API keys/.test(${dialog}.innerText)`, { what: 'the question about keys' })
+        expect((await c.eval(`${dialog}.querySelector('[role="switch"]').getAttribute('aria-checked')`)) === 'false', 'keys are included without asking')
+        await shot('copy-settings')
+        await inDialog('Copy to VS Code')
+        await c.waitFor(`/Copy code/.test(${dialog}.innerText)`, { what: 'the code to paste' })
+        await shot('copy-settings-code')
+        await inDialog('Cancel')
+        await sleep(400)
+        const status = await c.eval(`window.cloth.invoke('remote.status', [])`)
+        expect(!status.value.devices.some((d) => d.kind === 'copy'), 'the code still works after Cancel')
+      })
     await check('programs', 'Programs Cloth uses lists each program with its state', async () => {
       await open('Programs Cloth uses')
       await c.waitFor(`/Git/.test(document.querySelector('${box}').innerText) && /Ready|Needs attention|Not installed/.test(document.querySelector('${box}').innerText)`, { what: 'the programs', timeout: 15000 })

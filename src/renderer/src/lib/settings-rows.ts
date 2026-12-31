@@ -109,6 +109,7 @@ const ROWS = [
   { id: 'remotePort', tab: 'phone', section: 'Connection', name: 'Port for phones', hint: 'Paired phones need a new code if you change it', words: 'mobile android', track: 'remotePort', desktopOnly: true },
 
   { id: 'editors', tab: 'code', section: 'Editor', name: 'VS Code', hint: 'Chat with Cloth beside your code. Works on this computer only', words: 'vscode visual studio code editor extension ide connect pair cursor', desktopOnly: true },
+  { id: 'editorSettings', tab: 'code', section: 'Editor', name: 'Copy settings to VS Code', hint: 'To use Cloth in VS Code without this app', words: 'vscode visual studio code import export models keys agents', desktopOnly: true },
 
   { id: 'codeWhen', tab: 'code', section: 'Formatting & checks', name: 'When code changes', words: 'format formatter lint linter prettier eslint', track: 'codeChecks.when' },
   { id: 'codeFix', tab: 'code', section: 'Formatting & checks', name: 'Fix small problems', words: 'format lint', track: 'codeChecks.fix', when: (s: Settings) => s.codeChecks.when !== 'off' },

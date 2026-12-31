@@ -22,6 +22,7 @@ import { startAppearance } from './appearance'
 import { backupApi, privacyApi } from './backup-api'
 import { swatchFileName } from '@shared/swatches'
 import { editorLink } from '@shared/remote'
+import { copyCode, copyLink } from '@shared/settings-copy'
 import { copyFile, writeFile } from 'node:fs/promises'
 import type { Services } from './services'
 import { checkFreshness, updateChanged } from './rag/freshness'
@@ -757,6 +758,12 @@ export function createApi(s: Services): ClothApi {
         const pairing = await s.remote.pair('editor')
         await shell.openExternal(editorLink(pairing.link)).catch(warned('opening VS Code'))
         return pairing
+      },
+      copyToEditor: async (withKeys) => {
+        const pairing = await s.remote.pair('copy', withKeys === true)
+        const link = copyCode(pairing.link)
+        await shell.openExternal(copyLink(link)).catch(warned('opening VS Code'))
+        return { ...pairing, link }
       },
       cancelPairing: async (id) => s.remote.cancelPairing(id),
       revoke: async (id) => s.remote.revoke(id),

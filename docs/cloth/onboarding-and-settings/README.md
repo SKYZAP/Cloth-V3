@@ -95,7 +95,7 @@ Hand edits apply at once. See the config folder in [architecture](../architectur
 |---|---|---|
 | Models | `defaultModel`, `titleModel`, `embeddingModel`, `imageModel`, `aiTitles` | [models-and-providers](../models-and-providers/README.md) |
 | Chat | `defaultPermissions`, `defaultWorkspace`, `autoCompact`, `codeChecks`, `languages`, `chatTheme*` | [chat](../chat/README.md), [code-intelligence](../code-intelligence/README.md) |
-| Code editors | no setting: `remote.connectEditor` pairs VS Code | [vscode](../vscode/README.md) |
+| Code editors | no setting: `remote.connectEditor` pairs VS Code, `remote.copyToEditor` copies settings to it | [vscode](../vscode/README.md) |
 | Subagents and tiers | `subagents {…}`, `agentTiers` | [agents-and-subagents](../agents-and-subagents/README.md) |
 | Knowledge | `chunkSize`, `chunkOverlap` | [knowledge](../knowledge/README.md) |
 | Web and network | `webEngine`, `searxngUrl`, `obscuraPath`, `webResults`, `webAllowPrivate`, `webCaCertPath` | [web-search](../web-search/README.md) |

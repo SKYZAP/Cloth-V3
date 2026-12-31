@@ -29,6 +29,7 @@
       { "command": "cloth.swatchInBrowser", "title": "Open in Browser", "category": "Cloth", "icon": "$(link-external)" },
       { "command": "cloth.useOwn", "title": "Use Without the Cloth App", "category": "Cloth" },
       { "command": "cloth.addModels", "title": "Add Models", "category": "Cloth" },
+      { "command": "cloth.copySettings", "title": "Copy Settings from the Cloth App", "category": "Cloth" },
       { "command": "cloth.disconnect", "title": "Disconnect from Cloth", "category": "Cloth" }
     ],
     "keybindings": [{ "command": "cloth.ask", "key": "ctrl+alt+c", "mac": "cmd+alt+c" }],

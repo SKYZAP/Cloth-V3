@@ -1,5 +1,6 @@
 import { AGENT_TEMPLATES, DEFAULT_AGENT_SETUP, DESIGNER_SKILLS, type Agent, type AgentChangeOrigin, type AgentSnapshot, type AgentVersion, type AgentActivity, type AgentBuiltin, type AgentJobEvent, type AgentInput, type ModelRef, type ThinkingLevel } from '@shared/types'
 import { normalizeEffortOrNull } from '@shared/effort'
+import type { AgentCopy } from '@shared/settings-copy'
 import { cleanLook, randomLook, type AgentLook } from '@shared/agent-look'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -292,6 +293,26 @@ export class AgentService {
     this.record(id, 'edited', origin, snapshotOf(next))
     this.changed()
     return next
+  }
+
+  adopt(copies: AgentCopy[]): number {
+    const origin: AgentChangeOrigin = { source: 'app', note: 'Copied from the Cloth app' }
+    let count = 0
+    for (const { id, name, builtin, config } of copies) {
+      const cur = builtin ? this.list().find((a) => a.builtin === builtin) : this.find(id)
+      if (cur) {
+        const free = !builtin && !this.list().some((a) => a.id !== id && a.name.toLowerCase() === name.toLowerCase())
+        const patch = { ...pickConfig(config), name: free ? name : cur.name }
+        if (sameSnapshot(snapshotOf({ ...cur, ...patch }), snapshotOf(cur))) continue
+        this.update(cur.id, patch, origin)
+      } else if (!builtin) {
+        this.write({ id, name: this.uniqueName(name), builtin: null, config: { ...DEFAULTS, ...pickConfig(config) } })
+        this.record(id, 'created', origin, snapshotOf(this.get(id)))
+        this.changed()
+      } else continue
+      count++
+    }
+    return count
   }
 
   duplicate(id: string): Agent {
