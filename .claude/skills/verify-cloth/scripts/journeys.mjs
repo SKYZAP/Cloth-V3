@@ -240,14 +240,13 @@ async function searchLocal(text) {
   await until(() => c.eval(`!document.querySelector('[role=dialog] [role=searchbox]')?.parentElement.querySelector('.animate-spin') || null`), 20000)
 }
 
-async function openConfigure(tab) {
+async function openConfigure() {
   if (phone && (await has('button', 'Close', { exact: true, within: 'main' }))) {
     await click('button', 'Close', { exact: true, within: 'main' })
     await sleep(400)
   }
   await click('button', 'Configure', { exact: true, within: 'main' })
   await c.waitFor(`!!document.querySelector('[role=dialog]')`, { what: 'Configure' })
-  await click('button', tab, { exact: true, within: '[role=dialog]' })
 }
 
 /** Responsive/a11y health of the current page (recorded on phones, informational on desktop). */
@@ -537,7 +536,7 @@ const FEATURES = {
     }
     const openLog = async () => {
       if (await c.eval(`!!document.querySelector('section[aria-label=Logs]')`)) return
-      await openConfigure('Log')
+      await openConfigure()
       await c.waitFor(`!!document.querySelector('section[aria-label=Logs]')`, { what: 'log' })
     }
     /** The chat model picker's list, read from a new chat's composer. Returns its text. */
@@ -724,11 +723,11 @@ const FEATURES = {
     if (arg('kinds') && !arg('kinds').split(',').includes('runner')) return
     const RUNNER_SEARCH = 'Qwen3-0.6B'
     let runnerName = null
-    await check('runner-engine', 'llama.cpp: install the engine from Configure › llama.cpp', async () => {
+    await check('runner-engine', 'llama.cpp: install the engine from Configure › Runtimes › llama.cpp', async () => {
       await openLocal()
       const e = await c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value)`)
       if (e?.installed?.length) return 'already installed'
-      await openConfigure('llama.cpp')
+      await openConfigure()
       await c.waitLocate('button', 'Install', { exact: true, timeout: 20000 })
       await click('button', 'Install', { exact: true, within: '[role=dialog]' })
       const ok = await until(() => c.eval(`window.cloth.invoke('runs.checkEngines', []).then((r) => r.value?.installed?.length || null)`), 10 * 60_000)
@@ -1008,20 +1007,14 @@ const FEATURES = {
         return tabs.join(', ')
       })
     }
-    await check('configure', 'Local: Configure has Lemonade, llama.cpp and the log', async () => {
+    await check('configure', 'Local: Configure shows Runtimes with Logs beside them', async () => {
       await settle()
       if (phone) await modelsTab('Local')
-      await openConfigure('Lemonade')
+      await openConfigure()
       expect(await until(() => has('switch', 'Start with Cloth', { within: '[role=dialog]' }), 5000), 'no Start with Cloth')
-      await shot('configure-lemonade')
-      await click('button', 'llama.cpp', { exact: true, within: '[role=dialog]' })
-      expect(await until(() => c.eval(`!!document.querySelector('#engine-backend') || null`), 10000), 'no llama.cpp options')
+      expect(await until(() => c.eval(`!!document.querySelector('#engine-backend') && !!document.querySelector('section[aria-label="Logs"]') || null`), 10000), 'runtime settings and logs are not visible together')
       await sleep(400)
-      await shot('configure-llama')
-      await click('button', 'Log', { exact: true, within: '[role=dialog]' })
-      expect(await until(() => c.eval(`!!document.querySelector('section[aria-label=Logs]') || null`), 5000), 'no log')
-      await sleep(400)
-      await shot('configure-log')
+      await shot('configure-runtimes-and-logs')
       await settle()
     })
     await layoutCheck('models')

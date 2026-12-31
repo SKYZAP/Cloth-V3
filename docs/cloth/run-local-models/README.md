@@ -109,8 +109,8 @@ with no GPU.
 - **A model to download** shows its versions with sizes; the recommended one is chosen and one that is too big can't be
   downloaded.
 - **Add a file** adds a GGUF that is already on this device.
-- **Configure** has three tabs. **Lemonade:** on or off, version and update, start with Cloth, port, models loaded at
-  once. **llama.cpp:** below. **Log:** the running server's output.
+- **Configure** groups Lemonade and llama.cpp settings under **Runtimes**. The Logs panel stays visible on the right
+  by default, with source tabs for Lemonade Server and the selected runner.
 - **Downloads** start only from a button or a question that shows the size. That includes Lemonade Server itself
   (`lemonade.installInfo`).
 - **llama.cpp** (`LlamaPane.tsx`): an update banner, PrismML or Official, what it runs on (Vulkan, ROCm, CUDA,

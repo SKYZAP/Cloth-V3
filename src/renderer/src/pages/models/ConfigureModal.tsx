@@ -5,7 +5,7 @@ import type { LemonadeConfig } from '@shared/types'
 import { api } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
 import { attempt } from '@/lib/store'
-import { Button, Input, Modal, Segmented, Switch } from '@/components/ui'
+import { Button, Input, Modal, Switch } from '@/components/ui'
 import { ProgressBar, fileSize, live, stopped } from '../run/shared'
 import { LlamaPane } from './LlamaPane'
 import { LogDock } from './LogDock'
@@ -13,40 +13,40 @@ import { ToggleRow } from './inspector'
 import { isUp, useLemonade } from './lemonade'
 import { useLocal } from './local'
 import { installLemonade, switchLemonade } from './localActions'
-import { useModelsUi, type ConfigureTab } from './ui'
-
-const TABS: { value: ConfigureTab; label: string }[] = [
-  { value: 'lemonade', label: 'Lemonade' },
-  { value: 'llama', label: 'llama.cpp' },
-  { value: 'log', label: 'Log' }
-]
 
 export function ConfigureModal({ open, onClose }: { open: boolean; onClose(): void }) {
-  const first = useModelsUi((s) => s.configureTab)
-  const [tab, setTab] = useState<ConfigureTab>(first)
   useSyncEffect(() => {
-    if (!open) return
-    setTab(first)
-    void useLemonade.getState().refresh().catch(warned('reading the Lemonade state'))
-  }, [open, first])
+    if (open) void useLemonade.getState().refresh().catch(warned('reading the Lemonade state'))
+  }, [open])
   return (
-    <Modal open={open} onClose={onClose} title="Configure" width={600}>
-      <div className="grid min-h-[min(520px,60vh)] content-start gap-5">
-        <div>
-          <Segmented label="Runtimes" value={tab} onChange={setTab} items={TABS} />
-        </div>
-        {tab === 'lemonade' ? <LemonadePane /> : tab === 'llama' ? <LlamaPane /> : <LogPane />}
+    <Modal open={open} onClose={onClose} title="Configure" width="min(1120px, calc(100vw - 40px))">
+      <div className="grid h-[min(680px,70vh)] min-h-[420px] min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(340px,.95fr)] gap-4 max-[900px]:h-auto max-[900px]:min-h-0 max-[900px]:grid-cols-1">
+        <section aria-labelledby="runtime-options" className="min-h-0 min-w-0 overflow-y-auto overscroll-contain pr-1">
+          <h2 id="runtime-options" className="mb-3 px-1 text-micro font-semibold uppercase tracking-wider text-muted">
+            Runtimes
+          </h2>
+          <div className="grid content-start gap-5">
+            <LemonadePane />
+            <section aria-labelledby="llama-runtime-title" className="grid gap-2">
+              <h3 id="llama-runtime-title" className="px-1 text-micro font-semibold uppercase tracking-wider text-muted">
+                llama.cpp
+              </h3>
+              <LlamaPane />
+            </section>
+          </div>
+        </section>
+        <LogPane fill />
       </div>
     </Modal>
   )
 }
 
-function LogPane() {
+function LogPane({ fill = false }: { fill?: boolean }) {
   const runners = useLocal((s) => s.runners)
   const statuses = useLocal((s) => s.statuses)
   const status = useLemonade((s) => s.status)
   const running = (runners ?? []).find((r) => live(statuses[r.id] ?? stopped(r.id))) ?? (runners ?? []).find((r) => statuses[r.id]?.state === 'error') ?? null
-  return <LogDock runner={running ? { id: running.id, name: running.name } : null} prefer={running ? 'runner' : 'lemonade'} lemonade={isUp(status) || !!status?.installed} lemonadeExternal={status?.state === 'external'} />
+  return <LogDock runner={running ? { id: running.id, name: running.name } : null} prefer={running ? 'runner' : 'lemonade'} lemonade={isUp(status) || !!status?.installed} lemonadeExternal={status?.state === 'external'} fill={fill} />
 }
 
 const versionOf = (v: string | null | undefined) => v?.replace(/^v/, '') ?? null
@@ -146,7 +146,6 @@ function LemonadePane() {
               min={1}
               onSave={(n) => save({ maxLoadedModels: n ?? 0 })}
             />
-            {status?.managed && <p className="text-caption text-dim">Port and number of models change the next time Lemonade starts.</p>}
           </div>
         </div>
       </section>

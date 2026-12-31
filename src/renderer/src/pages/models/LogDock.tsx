@@ -29,7 +29,7 @@ function useRunnerLog(id: string | null): string[] {
   return lines
 }
 
-export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner: { id: string; name: string } | null; prefer: Source; lemonade: boolean; lemonadeExternal?: boolean }) {
+export function LogDock({ runner, prefer, lemonade, lemonadeExternal, fill = false }: { runner: { id: string; name: string } | null; prefer: Source; lemonade: boolean; lemonadeExternal?: boolean; fill?: boolean }) {
   const runnerLines = useRunnerLog(runner?.id ?? null)
   const lemonadeLines = useLemonade((s) => s.logs)
   const sources = useMemo(() => [...(lemonade ? (['lemonade'] as const) : []), ...(runner ? (['runner'] as const) : [])], [runner, lemonade])
@@ -76,7 +76,13 @@ export function LogDock({ runner, prefer, lemonade, lemonadeExternal }: { runner
   const label = (s: Source) => (s === 'runner' ? `${runner?.name ?? 'Model'} (PrismML)` : 'Lemonade Server')
 
   return (
-    <section aria-label="Logs" className="flex h-[min(460px,52vh)] min-w-0 shrink-0 flex-col overflow-hidden rounded-[12px] border border-line bg-panel">
+    <section
+      aria-label="Logs"
+      className={clsx(
+        'flex min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-panel',
+        fill ? 'h-[min(460px,52vh)] shrink-0 min-[901px]:h-full min-[901px]:min-h-[420px] min-[901px]:shrink' : 'h-[min(460px,52vh)] shrink-0'
+      )}
+    >
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line py-1.5 pl-2 pr-1.5">
         <div className="flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Log source">
           {sources.length === 0 && <span className="px-2 text-caption text-dim">Log</span>}

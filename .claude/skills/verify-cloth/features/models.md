@@ -21,7 +21,7 @@ Configure), Test, and Add provider.
 - `local-search` Search models opens a window that covers Lemonade and Hugging Face, or one of them; every result says
   its source (uses the network). Without a running Lemonade server only Hugging Face results are required.
 - `local-settings` a row opens its load options; Runtime & sampling › All options has every setting in sections.
-- `configure` Configure opens with Lemonade, llama.cpp and Log.
+- `configure` Configure shows Lemonade and llama.cpp settings together, with Logs visible on the right.
 
 ## How to get to it (user POV)
 
@@ -47,12 +47,12 @@ Preconditions:
   With no local model that check is SKIPPED.
 - **Search models.** `Search models` in `main`; results are `[role=dialog] section[aria-label="Results"] article`, the
   source buttons `[role=group][aria-label=Source]`. The arrow button on a row downloads it at once: never press it.
-- **Configure.** The dialog's tabs are `Lemonade`, `llama.cpp` and `Log`. Open them only: every control acts at once.
+- **Configure.** Lemonade and llama.cpp settings appear together under `Runtimes`; `Logs` is visible on the right by default. Open the dialog only: every control acts at once.
 
 ## Gotchas
 
 - Local may show a **Lemonade Server already running on this computer** (port 13305), even in the isolated instance: it is the user's own. Never press Load, Unload, Download,
-  Delete, or anything in Configure › Lemonade there. Its log says Cloth can't read an external server's output.
+  Delete, or anything in Configure › Runtimes there. Its log says Cloth can't read an external server's output.
 - The memory bar uses the live usage poll (every 5 s): a just-started model shows up a few seconds later.
 
 - Download buttons in Search models and in a model's panel fetch gigabytes; never press them.

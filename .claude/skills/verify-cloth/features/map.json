@@ -6,8 +6,12 @@
     "src/renderer/src/pages/models/LocalModels.tsx",
     "src/renderer/src/pages/models/LocalModelInspector.tsx",
     "src/renderer/src/pages/models/LemonadeCatalog.tsx",
+    "src/renderer/src/pages/models/MemoryBand.tsx",
+    "src/renderer/src/pages/models/LogDock.tsx",
     "src/renderer/src/pages/models/ConfigureModal.tsx",
     "src/renderer/src/pages/models/LlamaPane.tsx",
+    "src/renderer/src/pages/models/engineUpdates.tsx",
+    "src/renderer/src/pages/models/ui.ts",
     "src/renderer/src/pages/run/"
   ],
   "chat": ["src/renderer/src/pages/Chat.tsx", "src/renderer/src/components/chats/", "src/renderer/src/pages/chat/"],

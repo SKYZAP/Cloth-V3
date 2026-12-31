@@ -14,6 +14,7 @@ const COLORS = ['bg-ok', 'bg-series-7', 'bg-series-4', 'bg-series-3', 'bg-series
 
 export function MemoryBand({ now, preview }: { now: MemoryNow; preview: { name: string; gb: number } | null }) {
   const openDialog = useModelsUi((s) => s.open)
+  const serverStatus = useLemonade((s) => s.status)
   const { totalGB, freeGB, otherGB, loaded } = now
   const parts = [
     ...(otherGB > 0.05 ? [{ key: 'other', name: 'Other apps', gb: otherGB, color: 'bg-dim' }] : []),
@@ -54,9 +55,11 @@ export function MemoryBand({ now, preview }: { now: MemoryNow; preview: { name: 
           ))}
         </div>
       </div>
-      <Button icon={<SlidersHorizontal size={14} />} onClick={() => openDialog('configure')}>
-        Configure
-      </Button>
+      {!isUp(serverStatus) && (
+        <Button icon={<SlidersHorizontal size={14} />} onClick={() => openDialog('configure')}>
+          Configure
+        </Button>
+      )}
     </section>
   )
 }
@@ -64,9 +67,27 @@ export function MemoryBand({ now, preview }: { now: MemoryNow; preview: { name: 
 export function ServerNote() {
   const status = useLemonade((s) => s.status)
   const installing = useLemonade((s) => s.installProgress)
+  const openDialog = useModelsUi((s) => s.open)
   const [busy, setBusy] = useState(false)
   if (installing) return <ProgressBar p={installing} label="Installing Lemonade" onCancel={() => void api.lemonade.cancelInstall()} />
-  if (!status || isUp(status)) return null
+  if (!status) return null
+  if (isUp(status)) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Lemonade Server status" className="inline-flex min-h-9 flex-wrap items-center gap-2 rounded-[8px] border border-line bg-panel px-2 text-caption">
+          <span className="text-muted">Lemonade Server</span>
+          <span aria-hidden="true" className="h-3.5 border-l border-line-strong" />
+          <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5 text-ok">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ok" />
+            Running
+          </span>
+          <Button size="sm" variant="ghost" className="mobile:min-h-11 mobile:min-w-11" onClick={() => openDialog('configure')}>
+            Configure
+          </Button>
+        </div>
+      </div>
+    )
+  }
   const run = async () => {
     setBusy(true)
     await (status.installed ? switchLemonade(true) : installLemonade())

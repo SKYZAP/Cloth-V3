@@ -25,11 +25,11 @@ Per Lemonade kind (`<kind>` = reasoning, vision, embedding, reranking, image, up
 - `upscaling-not-generator` the upscaler is never an image-generation model.
 - `<kind>-unload` Unload: pill back to `On disk`, gone from `/health`.
 - `reranking-delete` Delete from disk (confirmed) removes the download (only when this run downloaded it).
-- `lemonade-log` the Lemonade log tab says Cloth can't read a server it didn't start.
+- `lemonade-log` Configure shows Logs on the right by default; the Lemonade Server source says Cloth can't read a server it didn't start.
 
 llama.cpp runner:
 
-- `runner-engine` Configure › llama.cpp › Install puts an engine build in this run's CLOTH_HOME.
+- `runner-engine` Configure › Runtimes › llama.cpp › Install puts an engine build in this run's CLOTH_HOME.
 - `runner-add` Local › Search models › `Qwen3-0.6B` › a Hugging Face row › Q4_K_M › Download <size>.
 - `runner-start` Load: Loaded, the log fills, the memory bar names it.
 - `runner-settings` Sampling › Temperature 0.6: the footer says "1 unsaved change: temperature"; Save and restart

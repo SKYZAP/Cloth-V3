@@ -1021,7 +1021,7 @@ function PrismModelPanel({ runner, status, download, usage }: { runner: Runner; 
               </Button>
             )
           ) : !runner.serverPath ? (
-            <Button size="sm" variant="primary" onClick={() => openDialog('configure', { tab: 'llama' })}>
+            <Button size="sm" variant="primary" onClick={() => openDialog('configure')}>
               Set up PrismML runtime
             </Button>
           ) : isLive ? (
