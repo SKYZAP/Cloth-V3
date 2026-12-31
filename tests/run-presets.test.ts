@@ -71,6 +71,7 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(b2Cmd.args.join(' ')).toContain('-np 1 -ctk q8_0 -ctv q8_0 --cache-reuse 256')
     expect(b2Cmd.args.join(' ')).toContain('--min-p 0')
     expect(b2Cmd.args).toContain('--reasoning-preserve')
+    expect(b2Cmd.args).toContain('--reasoning-max-tokens-floor')
 
     const b25 = all.find((r) => r.builtin === 'bonsai-2.5-27b')!
     const b25Mtp = buildCommand({ ...b25, modelPath: '/m/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf' }, '/bin/llama-server')
@@ -93,6 +94,7 @@ describe('Packaged llama.cpp presets (Bonsai 2 27B, Bonsai 2.5 27B, Qwen 4 35B)'
     expect(q4.llamacppArgs).not.toMatch(/(^|\s)(-ot|--override-tensor|-ngl)\s/)
     expect(q4.llamacppArgs).toContain('-ctk q8_0 -ctv q8_0')
     expect(q4.llamacppArgs).toContain('--spec-type draft-mtp')
+    expect(q4.llamacppArgs).not.toContain('--reasoning-max-tokens-floor')
   })
 
   it('self-heals stale missing modelPath (Bonsai 2 deleted HF cache) and detects models inside repo subfolders', () => {
