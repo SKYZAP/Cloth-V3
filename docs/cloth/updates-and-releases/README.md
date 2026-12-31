@@ -82,7 +82,8 @@ stateDiagram-v2
 
 **Test versions.** A version with a dash, such as `2.0.0-alpha.1`, is always marked as a pre-release, whatever the run was
 told. Copies on a stable version never update to one. Copies on a test version update to the next test version
-(`2.0.0-alpha.2`) and then to `2.0.0`. Their update file is `alpha.yml` or `beta.yml` instead of `latest.yml`.
+(`2.0.0-alpha.2`) and then to `2.0.0`. Their update file is
+still named `latest.yml`; the updater looks for `alpha.yml` first and then takes that one.
 
 **Signing is optional.** Without secrets the builds are unsigned, and SmartScreen and Gatekeeper warn.
 - macOS: `CSC_LINK`, `CSC_KEY_PASSWORD`, and notarisation secrets.
