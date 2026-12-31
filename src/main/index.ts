@@ -212,9 +212,9 @@ else {
       mainWindow?.once('ready-to-show', () => setTimeout(resolve, 50))
       setTimeout(resolve, 2000)
     })
-    const modules = Promise.all([import('./services'), import('./api'), import('./web/trust'), import('./computer/host'), import('electron-updater')])
+    const modules = Promise.all([import('./services'), import('./api'), import('./web/trust'), import('./computer/host'), import('electron-updater'), import('./settings-copy')])
     await loadLoginShellPath().catch(warned('reading the login shell PATH'))
-    const [{ createServices }, { createApi }, { applyNetworkCertificate }, { createComputer }, { default: electronUpdater }] = await modules
+    const [{ createServices }, { createApi }, { applyNetworkCertificate }, { createComputer }, { default: electronUpdater }, { packSettings }] = await modules
     mark('modules')
     splash?.step('Starting services…')
     const resources = app.isPackaged ? process.resourcesPath : null
@@ -257,7 +257,8 @@ else {
     markServicesReady(services)
     mark('api')
     splash?.step('Starting the MCP server and the remote link…')
-    services.remote.attach({ dispatch, keepAwake, version: app.getVersion() })
+    const cloth = services
+    services.remote.attach({ dispatch, keepAwake, version: app.getVersion(), packSettings: (withKeys) => packSettings(cloth, withKeys) })
     services.workflows.startScheduler()
     tray = new ClothTray({ resources: join(__dirname, '../../resources'), services, open: showWindow, quit: () => app.quit() })
     updateTray()

@@ -44,6 +44,8 @@ export type Act =
   | { do: 'disconnect' }
   | { do: 'retry' }
   | { do: 'addModels' }
+  | { do: 'copyFromApp' }
+  | { do: 'signIn'; id: string }
   | { do: 'pickDefaultModel' }
   | { do: 'checkModels'; id: string }
   | { do: 'changeKey'; id: string }

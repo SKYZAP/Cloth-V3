@@ -1,4 +1,4 @@
-export type RemoteDeviceKind = 'phone' | 'editor'
+export type RemoteDeviceKind = 'phone' | 'editor' | 'copy'
 
 export interface RemoteDevice {
   id: string

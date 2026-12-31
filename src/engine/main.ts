@@ -7,12 +7,15 @@ import { registerLazyBedrockProvider } from '@earendil-works/pi-ai/lazy-bedrock-
 import { ENGINE_BUSY, ENGINE_MAKE_WAY, ENGINE_NOTE, type EngineNote, type EngineStart } from '@shared/engine'
 import { warn, warned } from '@shared/failures'
 import { fromB64url } from '@shared/remote'
+import { ENGINE_ADD_SETTINGS, type SettingsCopy } from '@shared/settings-copy'
 import { createApi } from '../main/api'
 import { configLocations } from '../main/core/config-files'
 import { newId } from '../main/core/context'
 import { makeDispatch } from '../main/dispatch'
 import { createServices, type Services } from '../main/services'
+import { addSettings } from '../main/settings-copy'
 import { stopServices } from '../main/stop'
+import { applyNetworkCertificate } from '../main/web/trust'
 import { setVersion } from './electron'
 import { takeLock } from './lock'
 import { RestTimer } from './rest'
@@ -45,6 +48,12 @@ async function run(start: EngineStart): Promise<void> {
   })
   live = services
   services.settings.update({ swatchPort: 0 })
+  const trust = (path: string) => {
+    const error = applyNetworkCertificate(path, dataDir)
+    if (error) console.error(`[engine] the network certificate was not applied: ${error}`)
+  }
+  trust(services.settings.get().webCaCertPath)
+  services.settings.onChange((next, prev) => next.webCaCertPath !== prev.webCaCertPath && trust(next.webCaCertPath))
 
   let stopping = false
   const stop = async () => {
@@ -62,6 +71,7 @@ async function run(start: EngineStart): Promise<void> {
     version,
     own: { id, key: fromB64url(start.link) },
     dispatch: async (path, args) => {
+      if (path === ENGINE_ADD_SETTINGS) return addSettings(services, args[0] as SettingsCopy)
       if (path !== ENGINE_MAKE_WAY) return dispatch(path, args)
       if (services.chat.runningIds().length) return false
       setImmediate(() => void stop())

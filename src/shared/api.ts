@@ -586,6 +586,7 @@ export interface ClothApi {
     status(): Promise<RemoteStatus>
     pair(): Promise<RemotePairing>
     connectEditor(): Promise<RemotePairing>
+    copyToEditor(withKeys: boolean): Promise<RemotePairing>
     cancelPairing(deviceId: string): Promise<RemoteStatus>
     revoke(deviceId: string): Promise<RemoteStatus>
     rename(deviceId: string, name: string): Promise<RemoteStatus>

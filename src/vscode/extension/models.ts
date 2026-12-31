@@ -62,7 +62,17 @@ export class Models {
     const items = choices.toSorted((a, b) => how(b) - how(a))
     const choice = await this.ask.pick('Where are your models?', items.map((c) => ({ label: c.label, description: [undefined, 'Set up on this computer', 'Running on this computer'][how(c)], value: c })))
     const added = choice && (await this.connect(choice))
-    if (!added) return
+    if (added) await this.finish(added)
+  }
+
+  async signInAgain(id: string): Promise<void> {
+    const provider = await this.provider(id)
+    if (!provider.builtinProviderId) throw new Error(`${provider.name} has no account to sign in to`)
+    const added = await this.signIn(provider.builtinProviderId, provider.name)
+    if (added) await this.finish(added)
+  }
+
+  private async finish(added: Provider): Promise<void> {
     const { defaultModel } = await this.call<Settings>('settings.get')
     if (!defaultModel) await this.pickDefault(added.id)
     this.ask.done(`${added.name} is added, with ${plural(added.models.length, 'model')}.`)

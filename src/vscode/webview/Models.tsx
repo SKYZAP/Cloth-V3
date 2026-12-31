@@ -7,6 +7,8 @@ import { Icon } from './ui'
 
 const add = () => void attempt(() => act({ do: 'addModels' }))
 
+const copy = () => void attempt(() => act({ do: 'copyFromApp' }))
+
 export const AddModels = () => (
   <section className="card setup">
     <b>Add a model to start</b>
@@ -15,18 +17,40 @@ export const AddModels = () => (
       <Icon name="plus" size={14} />
       Add models
     </button>
+    <button type="button" className="quiet link start" onClick={copy}>
+      Copy settings from the Cloth app
+    </button>
   </section>
+)
+
+const RemoveButton = ({ provider: { id, name } }: { provider: EditorProvider }) => (
+  <button type="button" className="quiet push" aria-label={`Remove ${name}`} onClick={() => void attempt(() => act({ do: 'removeModels', id }))}>
+    Remove
+  </button>
 )
 
 function ProviderCard({ provider }: { provider: EditorProvider }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null)
-  const { id, name } = provider
+  const { id, name, signedOut } = provider
   const check = async () => {
     setBusy(true)
     setResult((await attempt(() => act<{ ok: boolean; message: string }>({ do: 'checkModels', id }))) ?? null)
     setBusy(false)
   }
+  if (signedOut)
+    return (
+      <section className="card provider">
+        <b>{name}</b>
+        <small>Not signed in here</small>
+        <footer>
+          <button type="button" className="secondary small" aria-label={`Sign in to ${name}`} onClick={() => void attempt(() => act({ do: 'signIn', id }))}>
+            Sign in
+          </button>
+          <RemoveButton provider={provider} />
+        </footer>
+      </section>
+    )
   const how = provider.authType === 'oauth' ? 'Signed in, ' : provider.hasApiKey ? 'API key, ' : ''
   return (
     <section className="card provider">
@@ -43,9 +67,7 @@ function ProviderCard({ provider }: { provider: EditorProvider }) {
             {provider.hasApiKey ? 'Change key' : 'Add key'}
           </button>
         )}
-        <button type="button" className="quiet push" aria-label={`Remove ${name}`} onClick={() => void attempt(() => act({ do: 'removeModels', id }))}>
-          Remove
-        </button>
+        <RemoveButton provider={provider} />
       </footer>
     </section>
   )
@@ -85,6 +107,12 @@ export function Models() {
       ))}
       <section className="group">
         <h2>Cloth app</h2>
+        <button type="button" className="row wrap" onClick={copy}>
+          <span className="grow">
+            Copy settings from the app
+            <small>Its models, agents, MCP servers, coding rules and settings.</small>
+          </span>
+        </button>
         <button type="button" className="row wrap" onClick={() => void act({ do: 'disconnect' })}>
           <span className="grow">
             Connect to the app instead

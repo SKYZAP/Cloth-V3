@@ -3,7 +3,7 @@ import type { RemoteDevice, RemotePairing } from '@shared/types'
 import { api, useAsync, useEvent } from '@/lib/api'
 import { timeAgo } from '@/lib/format'
 import { attempt } from '@/lib/store'
-import { Button, CopyButton, confirmAction } from '@/components/ui'
+import { Button, CopyButton, Modal, Switch, confirmAction } from '@/components/ui'
 import { Line, Row } from './parts'
 
 export function EditorsRow() {
@@ -49,5 +49,64 @@ export function EditorsRow() {
           </Line>
         ))}
     </>
+  )
+}
+
+export function CopySettingsRow() {
+  const [open, setOpen] = useState(false)
+  return (
+    <Row id="editorSettings">
+      <Button size="sm" onClick={() => setOpen(true)}>
+        Copy settings
+      </Button>
+      {open && <CopySettings onClose={() => setOpen(false)} />}
+    </Row>
+  )
+}
+
+function CopySettings({ onClose }: { onClose(): void }) {
+  const { data: status, setData } = useAsync(() => api.remote.status(), [], 'remote:status')
+  useEvent('remote', setData)
+  const [withKeys, setWithKeys] = useState(false)
+  const [offer, setOffer] = useState<RemotePairing | null>(null)
+  const waiting = !!offer && !!status?.devices.some((d) => d.id === offer.deviceId)
+  const copy = async () => {
+    const made = await attempt(() => api.remote.copyToEditor(withKeys))
+    if (made) setOffer(made)
+  }
+  const cancel = () => {
+    if (waiting) void attempt(() => api.remote.cancelPairing(offer.deviceId))
+    onClose()
+  }
+  return (
+    <Modal
+      open
+      onClose={cancel}
+      title="Copy settings to VS Code"
+      footer={
+        <>
+          <Button onClick={cancel}>{offer && !waiting ? 'Close' : 'Cancel'}</Button>
+          {!offer && (
+            <Button variant="primary" onClick={() => void copy()}>
+              Copy to VS Code
+            </Button>
+          )}
+        </>
+      }
+    >
+      {offer ? (
+        <div role="status" className="flex flex-col items-start gap-3 text-ui">
+          <p>{waiting ? 'VS Code should open and ask to copy the settings. If it doesn’t, open Cloth in VS Code, click Copy settings from the Cloth app and paste the code.' : 'The code is used or no longer works. VS Code says what was copied.'}</p>
+          {waiting && <CopyButton text={offer.link} label="Copy code" />}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 text-ui">
+          <p>Copies your model providers, agents, MCP servers, coding rules, and the settings for chats, helper agents, code and the web.</p>
+          <p className="text-muted">Chats, memories and projects stay here. In VS Code you sign in to your accounts again.</p>
+          <Switch checked={withKeys} onChange={setWithKeys} label="Include API keys" />
+          <p className="text-caption text-muted">VS Code keeps the keys encrypted on this computer.</p>
+        </div>
+      )}
+    </Modal>
   )
 }

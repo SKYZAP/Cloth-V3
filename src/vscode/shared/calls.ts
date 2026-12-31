@@ -39,7 +39,7 @@ const FIELDS: Record<string, { at: number; keys: Set<string> }> = {
 }
 
 export type EditorSettings = Pick<Settings, 'defaultModel' | 'defaultPermissions'>
-export type EditorProvider = Pick<Provider, 'id' | 'name' | 'enabled' | 'local' | 'models' | 'authType' | 'hasApiKey'>
+export type EditorProvider = Pick<Provider, 'id' | 'name' | 'enabled' | 'local' | 'models' | 'authType' | 'hasApiKey'> & { signedOut?: boolean }
 
 export const panelEvent = (channel: string, payload: unknown): boolean => EVENTS.has(channel) && !(channel === 'providers' && (payload as ProviderEvent).type === 'oauth')
 
@@ -57,7 +57,8 @@ export function forPanel(path: string, value: unknown): unknown {
     const { defaultModel, defaultPermissions } = value as Settings
     return { defaultModel, defaultPermissions } satisfies EditorSettings
   }
-  if (path === 'providers.list') return (value as Provider[]).map(({ id, name, enabled, local, models, authType, hasApiKey }): EditorProvider => ({ id, name, enabled, local, models, authType, hasApiKey }))
+  if (path === 'providers.list')
+    return (value as Provider[]).map(({ id, name, enabled, local, models, authType, hasApiKey, builtinProviderId }): EditorProvider => ({ id, name, enabled, local, models, authType, hasApiKey, signedOut: !!builtinProviderId && !hasApiKey && authType !== 'oauth' }))
   if (path === 'skills.list') return (value as { name: string; description: string }[]).map(({ name, description }) => ({ name, description }))
   return value
 }

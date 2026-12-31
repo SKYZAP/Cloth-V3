@@ -11,6 +11,9 @@ Open the Cloth panel and choose:
 - **Connect to the Cloth app.** The panel shows the chats, agents and models of the Cloth app on this computer. In Cloth,
   go to Settings › Code and click **Connect VS Code**, then **Connect** in VS Code.
 
+To take the app's models, agents and settings along, go to Settings › Code in Cloth and click **Copy settings**. API keys
+are copied only if you switch that on. Chats stay in the app.
+
 If VS Code does not open, open the Cloth panel in VS Code and paste a code from Cloth.
 
 ## What you can do

@@ -91,6 +91,22 @@ function setup(answers: Record<string, string | undefined | Answer>, own = true)
 }
 
 describe('adding models in VS Code', () => {
+  it('signs in again to an account copied from the app, and keeps the default model', async () => {
+    const t = setup({})
+    const { id } = t.services.providers.create({ name: 'My Claude', kind: 'anthropic', baseUrl: 'https://api.anthropic.com' })
+    t.services.ctx.kv.set(`provider.meta.${id}`, { builtinProviderId: 'anthropic' })
+    t.services.settings.update({ defaultModel: { providerId: id, modelId: 'opus' } })
+    const asked: string[] = []
+    t.overrides['providers.loginOAuth'] = (account: string) => {
+      asked.push(account)
+      return t.services.providers.get(id)
+    }
+    await t.models.signInAgain(id)
+    expect(asked).toEqual(['anthropic'])
+    expect((await t.settings()).defaultModel).toEqual({ providerId: id, modelId: 'opus' })
+    expect(t.said.at(-1)).toMatch(/My Claude is added/)
+  })
+
   it('adds a model server found on this computer without asking for an address or key, and new chats use the model picked', async () => {
     const t = setup({ 'Where are': ({ labels }) => (labels.slice(0, 2).join() === 'Ollama,Amazon Bedrock' ? 'Ollama' : undefined), 'Which model': 'mock-chat' })
     t.detected.push({ id: 'amazon-bedrock', name: 'Amazon Bedrock', kind: 'amazon-bedrock', baseUrl: '', source: 'environment', detail: '', alreadyConnected: false })
