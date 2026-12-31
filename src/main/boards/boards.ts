@@ -24,8 +24,10 @@ import {
   type TicketShip,
   type TrackerConnectInput,
   type TrackerConnection,
+  type TrackerKind,
   type TrackerState
 } from '@shared/boards'
+import { isSpecPath } from '@shared/spec-doc'
 import { openFix, type ModelRef, type ReviewFinding } from '@shared/types'
 import { errorMessage, type Ctx } from '../core/context'
 import type { SettingsService } from '../core/settings'
@@ -34,10 +36,12 @@ import type { ProjectService } from '../agent/projects'
 import { agentScope } from '../agent/session-config'
 import { type AgentRuntime } from '../agent/runtime'
 import type { ToolScope } from '../agent/tools'
-import { canonicalPath } from '../agent/worktrees'
+import { canonicalPath, cleanupWorkflow } from '../agent/worktrees'
 import { git, repoRoot } from '../panel/git'
-import { defaultStateMap, makeTracker, type RawTicket, type Tracker, type TrackerConfig } from './trackers'
-import { LOCAL_STATE_MAP, localTracker, type LocalTracker } from './local'
+import { boardSettings, changedSettings, type StoredSettings } from './project-settings'
+import { activeKind, boardChoices, savedBoard, saveBoard, trackerConfig, type StoredConn } from './connections'
+import { makeTracker, type RawTicket, type Tracker } from './trackers'
+import { localTracker, type LocalTracker } from './local'
 import { detailsBrief, ticketDetails } from './details'
 import { mergeConfidence } from '../agent/merge-confidence'
 import { feedbackPrompt, newSince, parseReplies, prFeedback, replyBody, reviewedSince, type GhInlineComment, type GhPrView } from './feedback'
@@ -47,40 +51,27 @@ import { CODE_REVIEWER, FIXER, RESPONDER } from './prompts'
 import { copyChanges, gitChanges } from './changes'
 import { checksReport, cleanLog, commitHeader, commitMessage, describe, exec, failedChecks, gitRun, installCommand, parseJson, prBody, prTitle, reviewOf, type FailedCheck, type RollupCheck } from './report'
 import { builtFrom, commitType, criteriaOf, notesIn, outOfScopeOf, readDocs, restoreDocs, runStage, stagePrompt, ticketSlug, trackerText, withGate, type ShipStage, type StageOutcome } from './ship'
+import { bringSpec, claimSpecsDir, specsDir, underSpecs } from '../agent/specs'
 import { indexSpec, logFindings } from '../agent/workflow'
-import { cleanupWorkflow } from '../agent/worktrees'
 import { plural } from '@shared/text'
 
-const K_CONN = 'boards.connection'
-const K_PROJECT = 'boards.project'
 const K_SETTINGS = 'boards.settings'
 const K_PIPES = 'boards.pipelines'
 const K_LINKS = 'boards.links'
 const K_DETAILS = 'boards.details'
 const K_DOCS = 'boards.docs'
-const FLOW = 3
 const SYNC_MS = 60_000
 const MAX_RUNNING = 2
-const REVIEW_ROUNDS = 2
-const CHECK_FIXES = 0
-const FEEDBACK_ROUNDS = 3
-const DEFAULT_COMMANDS = ['npm test', 'npm run', 'npx tsc', 'npx vitest', 'pnpm test', 'pnpm run', 'yarn test']
 const LOOK_COMMANDS = ['git diff', 'git status', 'git log', 'git show']
 const PACKAGE_COMMANDS = ['npm install', 'npm i', 'npm ci', 'npm view', 'pnpm install', 'pnpm add', 'pnpm view', 'yarn install', 'yarn add', 'yarn info']
-const clamp = (n: unknown, lo: number, hi: number, fallback: number) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback)
 
-interface StoredConn extends Omit<TrackerConfig, 'token' | 'kind'> {
-  kind: TrackerConfig['kind'] | 'cloth'
-  token: string
-}
 type StoredPipe = TicketPipeline & { projectId: string; key: string; title: string }
-type StoredSettings = Partial<BoardProjectSettings> & { flow?: number }
 const STEPS = {
   req: { run: 'grill', agent: 'planner', activity: 'Reading the code' },
   build: { run: 'build', agent: 'implementer', activity: 'Building' },
   rev: { run: 'review', agent: 'reviewer', activity: 'Checking the work' }
 } as const satisfies Record<string, { run: ShipStage; agent: keyof BoardAgents; activity: string }>
-const outsideSpecs = (path: string) => !path.startsWith('docs/specs/')
+const outsideSpecs = (path: string) => !isSpecPath(path)
 
 export interface BoardDeps {
   runtime: AgentRuntime
@@ -94,6 +85,7 @@ export class BoardService {
   private projects: BoardProject[] = []
   private states = new Map<string, TrackerState[]>()
   private raw = new Map<string, RawTicket[]>()
+  private loaded = false
   private syncedAt: number | null = null
   private syncError: string | undefined
   private timer: ReturnType<typeof setInterval> | null = null
@@ -105,13 +97,18 @@ export class BoardService {
 
   constructor(
     private ctx: Ctx,
-    private deps: BoardDeps
+    private deps: BoardDeps,
+    private kind: TrackerKind = activeKind(ctx.kv)
   ) {
-    const c = this.storedConn()
-    if (c) this.tracker = this.trackerFor(c)
+    const saved = savedBoard(ctx.kv, kind)
+    if (saved) {
+      this.tracker = this.trackerFor(saved.conn)
+      this.projects = saved.projects
+    }
     const pipes = this.pipes()
     let changed = false
-    for (const p of Object.values(pipes)) {
+    for (const [k, p] of Object.entries(pipes)) {
+      if (!k.startsWith(`${kind}:`)) continue
       if (p.status === 'running' || p.status === 'queued') {
         p.status = 'paused'
         p.note = 'Cloth closed during this step. Resume to run it again.'
@@ -127,8 +124,11 @@ export class BoardService {
 
   start(): void {
     if (this.timer) return
-    this.timer = setInterval(() => void this.sync().catch(warned('syncing the boards')), SYNC_MS)
-    void this.sync().catch(warned('syncing the boards'))
+    const tick = () => {
+      if (activeKind(this.ctx.kv) === this.kind || this.working()) void this.sync().catch(warned('syncing the boards'))
+    }
+    this.timer = setInterval(tick, SYNC_MS)
+    tick()
   }
 
   stop(): void {
@@ -137,8 +137,18 @@ export class BoardService {
     for (const a of this.running.values()) a.abort()
   }
 
+  private working(): boolean {
+    return Object.entries(this.pipes()).some(([k, p]) => k.startsWith(`${this.kind}:`) && (p.status === 'running' || p.status === 'queued'))
+  }
+
   private storedConn(): StoredConn | null {
-    return this.ctx.kv.get<StoredConn | null>(K_CONN, null)
+    return savedBoard(this.ctx.kv, this.kind)?.conn ?? null
+  }
+
+  private keep(patch: { projectId?: string | null; projects?: BoardProject[] }): void {
+    const saved = savedBoard(this.ctx.kv, this.kind)
+    if (patch.projects) this.projects = patch.projects
+    if (saved) saveBoard(this.ctx.kv, this.kind, { ...saved, ...patch })
   }
 
   private trackerFor(c: StoredConn): Tracker {
@@ -179,12 +189,7 @@ export class BoardService {
       if (!(await tracker.projects()).length) await tracker.createProject!('My board')
       stored = { kind: 'cloth', baseUrl: '', token: '' }
     } else {
-      const baseUrl = (input.baseUrl ?? '').trim()
-      if (!/^https?:\/\//i.test(baseUrl)) throw new Error('Enter the full address, starting with https://')
-      if (!input.token?.trim()) throw new Error('Enter the API token')
-      if (input.kind === 'plane' && !input.workspace?.trim()) throw new Error('Enter the workspace slug (the part after the address in Plane links)')
-      if (input.kind === 'jira' && !input.email?.trim()) throw new Error('Enter the email of the Jira account the token belongs to')
-      const config: TrackerConfig = { kind: input.kind, baseUrl, workspace: input.workspace?.trim(), email: input.email?.trim(), token: input.token.trim() }
+      const config = trackerConfig(input)
       tracker = makeTracker(config)
       stored = { ...config, token: Buffer.from(this.ctx.secrets.encrypt(config.token)).toString('base64') }
     }
@@ -192,10 +197,11 @@ export class BoardService {
     for (const a of this.running.values()) a.abort()
     this.running.clear()
     this.queue = []
-    this.ctx.kv.set(K_CONN, stored)
-    this.ctx.kv.set(K_PROJECT, projects[0]?.id ?? null)
+    const before = savedBoard(this.ctx.kv, this.kind)?.projectId
+    saveBoard(this.ctx.kv, this.kind, { conn: stored, projectId: projects.find((p) => p.id === before)?.id ?? projects[0]?.id ?? null, projects })
     this.tracker = tracker
     this.projects = projects
+    this.loaded = true
     this.states.clear()
     this.raw.clear()
     this.syncedAt = null
@@ -203,12 +209,13 @@ export class BoardService {
     return this.overview()
   }
 
-  async disconnect(): Promise<void> {
+  disconnect(): void {
     for (const a of this.running.values()) a.abort()
     this.running.clear()
     this.queue = []
-    this.ctx.kv.set(K_CONN, null)
-    this.ctx.kv.set(K_PROJECT, null)
+    saveBoard(this.ctx.kv, this.kind, null)
+    this.syncError = undefined
+    this.loaded = false
     this.tracker = null
     this.projects = []
     this.states.clear()
@@ -217,7 +224,7 @@ export class BoardService {
   }
 
   private projectId(): string | null {
-    return this.ctx.kv.get<string | null>(K_PROJECT, null)
+    return savedBoard(this.ctx.kv, this.kind)?.projectId ?? null
   }
 
   private project(id = this.projectId()): BoardProject | null {
@@ -225,30 +232,11 @@ export class BoardService {
   }
 
   private skey(projectId: string): string {
-    return `${this.storedConn()?.kind ?? 'none'}:${projectId}`
+    return `${this.kind}:${projectId}`
   }
 
   private settingsFor(projectId: string): BoardProjectSettings {
-    const saved = this.ctx.kv.get<Record<string, StoredSettings>>(K_SETTINGS, {})[this.skey(projectId)]
-    const mapped = (saved?.flow ?? 0) >= 2
-    const stateMap = this.isLocal()
-      ? { ...LOCAL_STATE_MAP }
-      : ({ ...defaultStateMap(this.states.get(projectId) ?? []), ...Object.fromEntries(Object.entries(saved?.stateMap ?? {}).filter(([k, v]) => v && (mapped || k !== 'rev'))) } as BoardProjectSettings['stateMap'])
-    const git = saved?.git === 'commit' || saved?.git === 'pr' ? saved.git : 'none'
-    return {
-      repo: saved?.repo ?? null,
-      stateMap,
-      git,
-      trackerUpdates: saved?.trackerUpdates === true,
-      approvals: saved?.approvals === true,
-      reviewRounds: clamp(saved?.reviewRounds, 1, 5, REVIEW_ROUNDS),
-      checkFixes: clamp(saved?.checkFixes, 0, 5, CHECK_FIXES),
-      feedbackRounds: clamp(saved?.feedbackRounds, 0, 5, FEEDBACK_ROUNDS),
-      prReplies: saved?.prReplies === true,
-      autoMerge: git === 'pr' && saved?.autoMerge === true,
-      agents: saved?.agents ?? { planner: null, reviewer: null, implementer: null },
-      commands: saved?.commands ?? DEFAULT_COMMANDS
-    }
+    return boardSettings(this.ctx.kv.get<Record<string, StoredSettings>>(K_SETTINGS, {})[this.skey(projectId)], this.isLocal() ? null : (this.states.get(projectId) ?? []))
   }
 
   async createProject(name: string, key?: string): Promise<BoardOverview> {
@@ -262,8 +250,7 @@ export class BoardService {
       if (why) throw new Error(why)
     }
     const p = await local.createProject!(name.trim(), chosen)
-    this.projects = [...this.projects, p]
-    this.ctx.kv.set(K_PROJECT, p.id)
+    this.keep({ projects: [...this.projects, p], projectId: p.id })
     await this.sync()
     return this.overview()
   }
@@ -275,7 +262,7 @@ export class BoardService {
     if (!next) throw new Error('Enter a name for the project')
     if (this.projects.some((p) => p.id !== id && p.name.trim().toLowerCase() === next.toLowerCase())) throw new Error(`There is already a project called “${next}”`)
     await local.renameProject(id, next)
-    this.projects = this.projects.map((p) => (p.id === id ? { ...p, name: next } : p))
+    this.keep({ projects: this.projects.map((p) => (p.id === id ? { ...p, name: next } : p)) })
     this.changed()
     return this.overview()
   }
@@ -298,7 +285,7 @@ export class BoardService {
       moved = true
     }
     if (moved) this.ctx.kv.set(K_PIPES, pipes)
-    this.projects = this.projects.map((p) => (p.id === id ? { ...p, key: next } : p))
+    this.keep({ projects: this.projects.map((p) => (p.id === id ? { ...p, key: next } : p)) })
     this.ctx.log('boards', `Changed ${project.name}'s ticket key from ${project.key} to ${next}`)
     await this.sync()
     return this.overview()
@@ -309,7 +296,7 @@ export class BoardService {
     if (!local) throw new Error('Delete projects in Plane or Jira itself')
     if (!this.projects.some((p) => p.id === id)) throw new Error('That project is no longer on the board')
     const s = this.settingsFor(id)
-    const prefix = `${this.storedConn()?.kind ?? 'none'}:`
+    const prefix = `${this.kind}:`
     const pipes = this.pipes()
     for (const [k, pipe] of Object.entries(pipes)) {
       if (pipe.projectId !== id || !k.startsWith(prefix)) continue
@@ -324,42 +311,35 @@ export class BoardService {
     delete all[this.skey(id)]
     this.ctx.kv.set(K_SETTINGS, all)
     await local.deleteProject(id)
-    this.projects = this.projects.filter((p) => p.id !== id)
+    const left = this.projects.filter((p) => p.id !== id)
     this.raw.delete(id)
     this.states.delete(id)
-    if (!this.projects.length) this.projects = [await local.createProject!('My board')]
-    if (this.projectId() === id || !this.project()) this.ctx.kv.set(K_PROJECT, this.projects[0].id)
+    this.keep({ projects: left.length ? left : [await local.createProject!('My board')] })
+    if (this.projectId() === id || !this.project()) this.keep({ projectId: this.projects[0].id })
     await this.sync()
     return this.overview()
   }
 
-  async selectProject(id: string): Promise<BoardOverview> {
-    if (!this.projects.some((p) => p.id === id)) throw new Error('That project is no longer in the tracker')
-    this.ctx.kv.set(K_PROJECT, id)
-    await this.sync()
-    return this.overview()
+  async choose(id: string): Promise<void> {
+    if (!this.projects.some((p) => p.id === id) && this.tracker) this.keep({ projects: await this.tracker.projects() })
+    if (!this.projects.some((p) => p.id === id)) throw new Error('That board is no longer in the tracker')
+    if (this.projectId() === id) return
+    await this.syncing
+    this.keep({ projectId: id })
   }
 
   saveSettings(projectId: string, patch: Partial<BoardProjectSettings>): BoardOverview {
     const all = this.ctx.kv.get<Record<string, BoardProjectSettings>>(K_SETTINGS, {})
-    const next = { ...this.settingsFor(projectId), ...patch }
-    if (patch.stateMap) next.stateMap = { ...this.settingsFor(projectId).stateMap, ...patch.stateMap }
-    if (patch.agents) next.agents = { ...this.settingsFor(projectId).agents, ...patch.agents }
-    if (patch.commands) next.commands = patch.commands.map((c) => c.trim()).filter(Boolean)
-    next.reviewRounds = clamp(next.reviewRounds, 1, 5, REVIEW_ROUNDS)
-    next.checkFixes = clamp(next.checkFixes, 0, 5, CHECK_FIXES)
-    next.feedbackRounds = clamp(next.feedbackRounds, 0, 5, FEEDBACK_ROUNDS)
-    if (next.git !== 'pr') next.autoMerge = false
-    all[this.skey(projectId)] = Object.assign(next, { flow: FLOW })
+    all[this.skey(projectId)] = changedSettings(this.settingsFor(projectId), patch)
     this.ctx.kv.set(K_SETTINGS, all)
     this.changed()
     return this.overview()
   }
 
   links(): Record<string, BoardLink> {
-    const kind = this.storedConn()?.kind
+    if (!this.storedConn()) return {}
     const all = this.ctx.kv.get<Record<string, BoardLink>>(K_LINKS, {})
-    return Object.fromEntries(Object.entries(all).filter(([id, l]) => l.kind === kind && this.deps.projects.find(id)))
+    return Object.fromEntries(Object.entries(all).filter(([id, l]) => l.kind === this.kind && this.deps.projects.find(id)))
   }
 
   async linkChatProject(chatProjectId: string): Promise<BoardLink> {
@@ -367,19 +347,19 @@ export class BoardService {
     const conn = this.storedConn()
     if (!this.tracker || !conn) throw new Error('Set up a board in Boards first: a Cloth board, Plane or Jira')
     const name = TRACKER_NAMES[conn.kind]
-    this.projects = await this.tracker.projects()
+    this.keep({ projects: await this.tracker.projects() })
     const want = cp.name.trim().toLowerCase()
     let bp = this.projects.find((p) => p.name.trim().toLowerCase() === want)
     if (!bp) {
       if (!this.tracker.createProject) throw new Error(`${name} has no project named “${cp.name}”. Create it in ${name}, then link again.`)
       bp = await this.tracker.createProject(cp.name.trim())
-      this.projects = [...this.projects, bp]
+      this.keep({ projects: [...this.projects, bp] })
       this.ctx.log('boards', `Created the ${name} project ${bp.name} (${bp.key}) for ${cp.name}`)
     }
     if (!this.settingsFor(bp.id).repo && cp.folder) this.saveSettings(bp.id, { repo: cp.folder })
     const link: BoardLink = { kind: conn.kind, projectId: bp.id, name: bp.name }
     this.ctx.kv.set(K_LINKS, { ...this.ctx.kv.get<Record<string, BoardLink>>(K_LINKS, {}), [chatProjectId]: link })
-    this.ctx.kv.set(K_PROJECT, bp.id)
+    this.keep({ projectId: bp.id })
     await this.sync()
     return link
   }
@@ -401,11 +381,14 @@ export class BoardService {
     const t = this.tracker
     if (!t) return
     try {
-      if (!this.projects.length) this.projects = await t.projects()
+      if (!this.loaded || !this.projects.length) {
+        this.keep({ projects: await t.projects() })
+        this.loaded = true
+      }
       let pid = this.projectId()
       if (!this.project(pid)) {
         pid = this.projects[0]?.id ?? null
-        this.ctx.kv.set(K_PROJECT, pid)
+        this.keep({ projectId: pid })
       }
       const p = this.project(pid)
       if (!p) return
@@ -467,7 +450,7 @@ export class BoardService {
       }
     const chatProjectId = p ? (Object.entries(this.links()).find(([, l]) => l.projectId === p.id)?.[0] ?? null) : null
     const repoGit = settings?.repo && existsSync(settings.repo) ? inGitRepo(settings.repo) : null
-    return { connection: conn, projects: this.projects, projectId: p?.id ?? null, states, settings, repoGit, tickets, done: done.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 20), syncedAt: this.syncedAt, chatProjectId, error: this.syncError }
+    return { boards: boardChoices(this.ctx.kv), connection: conn, projects: this.projects, projectId: p?.id ?? null, states, settings, repoGit, tickets, done: done.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 20), syncedAt: this.syncedAt, chatProjectId, error: this.syncError }
   }
 
   private publicPipe(p: StoredPipe): TicketPipeline {
@@ -582,6 +565,16 @@ export class BoardService {
     return this.overview()
   }
 
+  private specs(s: BoardProjectSettings): string | null {
+    return s.repo && existsSync(s.repo) ? specsDir(this.ctx.configDir, s.repo) : null
+  }
+
+  private freeSlug(specs: string, slug: string): string {
+    let free = slug
+    for (let n = 2; existsSync(join(specs, free)); n++) free = `${slug}-${n}`
+    return free
+  }
+
   private edits(projectId: string, ticketId: string): TicketDetailsEdit {
     return this.ctx.kv.get<Record<string, TicketDetailsEdit>>(K_DETAILS, {})[`${projectId}:${ticketId}`] ?? {}
   }
@@ -592,7 +585,7 @@ export class BoardService {
     if (!p || !t) throw new Error('That ticket is no longer on the board')
     const s = this.settingsFor(p.id)
     const pipe = this.pipes()[this.pkey(ticketId)]
-    return ticketDetails({ title: t.title, description: t.description, pipeline: pipe ? this.publicPipe(pipe) : null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, ticketId) })
+    return ticketDetails({ title: t.title, description: t.description, pipeline: pipe ? this.publicPipe(pipe) : null, folder: s.repo && existsSync(s.repo) ? s.repo : null, specs: this.specs(s), edits: this.edits(p.id, ticketId) })
   }
 
   async editDetails(ticketId: string, edit: TicketDetailsEdit): Promise<TicketDetails> {
@@ -650,7 +643,7 @@ export class BoardService {
   private scorePr(ticketId: string, repo: string, number: number, sha: string): void {
     if (this.scoring.has(number)) return
     this.scoring.add(number)
-    void mergeConfidence(repo, { pr: number })
+    void mergeConfidence(repo, { pr: number, specs: specsDir(this.ctx.configDir, repo) })
       .then((m) => {
         const cur = this.pipes()[this.pkey(ticketId)]
         if (cur?.pr?.number === number) this.update(ticketId, { pr: { ...cur.pr, confidence: { score: m.score, verdict: m.verdict, sha, signals: m.signals, summary: m.summary } } })
@@ -797,6 +790,8 @@ export class BoardService {
     delete pipes[this.pkey(ticketId)]
     this.ctx.kv.set(K_PIPES, pipes)
     this.setDocs(ticketId, null)
+    const specs = this.specs(s)
+    if (specs && pipe?.ship?.slug) await rm(join(specs, pipe.ship.slug), { recursive: true, force: true }).catch(warned('removing the spec'))
     await local.deleteTicket(p, ticketId)
     this.raw.set(p.id, (this.raw.get(p.id) ?? []).filter((x) => x.id !== ticketId))
     this.changed()
@@ -804,7 +799,7 @@ export class BoardService {
   }
 
   private pkey(ticketId: string): string {
-    return `${this.storedConn()?.kind ?? 'none'}:${ticketId}`
+    return `${this.kind}:${ticketId}`
   }
 
   private pipes(): Record<string, StoredPipe> {
@@ -904,15 +899,16 @@ export class BoardService {
 
   private async request(p: BoardProject, t: RawTicket, s: BoardProjectSettings, goal: string): Promise<string> {
     const written = t.description.includes('Written by Cloth agents.') ? '' : t.description.trim()
-    const facts = await ticketDetails({ title: t.title, description: written, pipeline: null, folder: s.repo && existsSync(s.repo) ? s.repo : null, edits: this.edits(p.id, t.id) }).catch(warned('gathering the ticket details', null))
+    const facts = await ticketDetails({ title: t.title, description: written, pipeline: null, folder: s.repo && existsSync(s.repo) ? s.repo : null, specs: this.specs(s), edits: this.edits(p.id, t.id) }).catch(warned('gathering the ticket details', null))
     const known = facts ? detailsBrief(facts) : ''
     return [`${t.key}: ${t.title}${t.url ? `\nLink: ${t.url}` : ''}`, `Goal: ${goal}`, written && written !== goal.trim() ? `As written in the tracker:\n${written}` : '', known && `What is known about it so far:\n${known}`].filter(Boolean).join('\n\n')
   }
 
-  private async workspace(t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, repo: string): Promise<{ root: string | null; project: string; dir: string; ship: TicketShip }> {
+  private async workspace(t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, repo: string): Promise<{ root: string | null; project: string; dir: string; specs: string; ship: TicketShip }> {
     const root = await repoRoot(repo)
     const fresh = !pipe.ship?.dir
-    const slug = pipe.ship?.slug || ticketSlug(t.key, t.title)
+    const specs = claimSpecsDir(this.ctx.configDir, repo)
+    const slug = pipe.ship?.slug || this.freeSlug(specs, ticketSlug(t.key, t.title))
     let dir = this.ticketDir(t.key)
     let project = dir
     let ship: TicketShip
@@ -934,8 +930,11 @@ export class BoardService {
       project = join(dir, relative(canonicalPath(root), canonicalPath(repo)))
       ship = this.patchShip(t.id, { slug, dir, from, base })
     }
-    if (!fresh) await restoreDocs(this.docs(t.id), join(project, 'docs', 'specs', slug))
-    return { root, project, dir, ship }
+    if (!fresh) {
+      await bringSpec(project, specs, slug)
+      await restoreDocs(this.docs(t.id), join(specs, slug))
+    }
+    return { root, project, dir, specs, ship }
   }
 
   private async touched(dir: string, base: string | undefined): Promise<string[]> {
@@ -949,12 +948,12 @@ export class BoardService {
 
   private async step(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, stage: 'req' | 'build' | 'rev', signal: AbortSignal): Promise<boolean> {
     if (!s.repo || !existsSync(s.repo)) {
-      this.patchShip(t.id, { slug: pipe.ship?.slug || ticketSlug(t.key, t.title), waiting: 'folder' })
+      this.patchShip(t.id, { slug: pipe.ship?.slug ?? '', waiting: 'folder' })
       this.update(t.id, { status: 'needsYou', note: 'Pick the code folder for this board, then resume.', activity: undefined })
       return false
     }
-    const { root, project, dir, ship } = await this.workspace(t, s, pipe, s.repo)
-    if (stage === 'rev' && ship.accepted) return this.deliver(p, t, s, root, project, dir, signal)
+    const { root, project, dir, specs, ship } = await this.workspace(t, s, pipe, s.repo)
+    if (stage === 'rev' && ship.accepted) return this.deliver(p, t, s, root, project, dir, specs, signal)
     const { run, agent, activity } = STEPS[stage]
     const { model, system, saved } = this.model(pipe.agents[agent])
     const extra = run === 'grill' ? '' : await this.installDeps(dir, project, t.key, (a) => this.update(t.id, { activity: a }))
@@ -967,21 +966,22 @@ export class BoardService {
       slug: ship.slug,
       base: ship.base,
       workspace: project,
+      specs,
       model,
       system,
       thinking: saved?.thinking ?? undefined,
       scope: run === 'grill' ? { ...scope, shell: false, webEnabled: true } : scope,
-      prompt: await stagePrompt({ stage: run, slug: ship.slug, workspace: project, request: await this.request(p, t, s, pipe.goal), said: ship.said, gates: ship.gates, base: ship.base, extra: extra.trim() }),
+      prompt: await stagePrompt({ stage: run, slug: ship.slug, workspace: project, specs, request: await this.request(p, t, s, pipe.goal), said: ship.said, gates: ship.gates, base: ship.base, extra: extra.trim() }),
       signal,
       autonomous: !s.approvals,
-      onEvent: (progress) => this.update(t.id, { ...(run === 'build' ? { files: progress.files.filter(outsideSpecs).length } : {}), ...(progress.current ? { activity: progress.current.summary || progress.current.tool } : {}) })
+      onEvent: (progress) => this.update(t.id, { ...(run === 'build' ? { files: progress.files.filter((f) => outsideSpecs(f) && !underSpecs(specs, f)).length } : {}), ...(progress.current ? { activity: progress.current.summary || progress.current.tool } : {}) })
     })
     if (signal.aborted) return false
-    this.setDocs(t.id, await readDocs(project, out.slug))
+    this.setDocs(t.id, await readDocs(specs, out.slug))
     if (run === 'grill') return this.specDone(p, t, s, pipe, out)
     if (run === 'build') return this.buildDone(t, ship, out, await this.touched(dir, ship.base))
     if (!(await this.reviewDone(p, t, s, pipe, ship, out))) return this.pipes()[this.pkey(t.id)]?.stage === 'build'
-    return this.deliver(p, t, s, root, project, dir, signal)
+    return this.deliver(p, t, s, root, project, dir, specs, signal)
   }
 
   private async specDone(p: BoardProject, t: RawTicket, s: BoardProjectSettings, pipe: StoredPipe, out: StageOutcome): Promise<boolean> {
@@ -1042,13 +1042,13 @@ export class BoardService {
     return false
   }
 
-  private async deliver(p: BoardProject, t: RawTicket, s: BoardProjectSettings, root: string | null, project: string, dir: string, signal: AbortSignal): Promise<boolean> {
+  private async deliver(p: BoardProject, t: RawTicket, s: BoardProjectSettings, root: string | null, project: string, dir: string, specs: string, signal: AbortSignal): Promise<boolean> {
     const pipe = this.pipes()[this.pkey(t.id)]
     const ship = pipe?.ship
     if (!pipe || !ship) return false
     this.update(t.id, { activity: 'Wrapping up' })
-    await indexSpec(project, ship.slug)
-    await logFindings(project, ship.slug, ship.gates.find((g) => g.stage === 'review')?.findings ?? [])
+    await indexSpec(specs, ship.slug)
+    await logFindings(specs, ship.slug, ship.gates.find((g) => g.stage === 'review')?.findings ?? [])
     const count = (await this.touched(dir, ship.base)).length
     const open = (ship.gates.find((g) => g.stage === 'review')?.findings ?? []).filter(openFix)
     const still = open.length ? ` The review left ${plural(open.length, 'problem')} open, listed under Review.` : ''

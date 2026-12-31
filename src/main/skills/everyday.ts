@@ -233,7 +233,7 @@ path, one mistake a person would make, and one thing nearby that must still work
 
 ## 2. Start it
 
-- If the project has \`docs/verify/README.md\`, follow it. Otherwise find the start command in the README or
+- If the project has a verification skill (\`verify-<app>\` in its skills folder, or \`docs/verify/README.md\`), follow it. Otherwise find the start command in the README or
   the package scripts.
 - Use test data and an empty test folder or account. Never use the user's real data, live accounts or a
   production address.

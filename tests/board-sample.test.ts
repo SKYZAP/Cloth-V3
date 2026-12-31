@@ -44,9 +44,9 @@ describe('the sample board', () => {
 
   it('never shows to someone with a board, open or closed', async () => {
     const { services, sample } = setup()
-    await services.boards.connect({ kind: 'cloth' })
+    await services.boardHub.connect({ kind: 'cloth' })
     expect(sample.state()).toMatchObject({ board: null, hasOwn: true })
-    services.boards.disconnect()
+    services.boardHub.disconnect()
     expect(sample.state()).toMatchObject({ board: null, hasOwn: true })
   })
 })

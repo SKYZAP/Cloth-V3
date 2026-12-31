@@ -106,11 +106,16 @@ with no GPU.
   `useInChats` for runners), **Runtime & sampling** (where it runs, KV cache, temperature, extra arguments, and **All
   options** with every setting), the agent check, Test it and Delete. **Load** first unloads other models, largest
   first, when that makes enough room, and says which (`makeRoom`).
-- **A model to download** shows its versions with sizes; the recommended one is chosen and one that is too big can't be
-  downloaded.
-- **Add a file** adds a GGUF that is already on this device.
-- **Configure** groups Lemonade and llama.cpp settings under **Runtimes**. The Logs panel stays visible on the right
-  by default, with source tabs for Lemonade Server and the selected runner.
+- **One row for each model:** the same model from several uploaders, and all its quantizations, share a row
+  (`groupFound`, `modelKey` in `find.ts`). Its panel reads up to four uploaders' files and lists every version with its
+  size, marks the installed ones, and names the uploader when there are several (`versionsOf`). The recommended one is
+  chosen and one that is too big can't be downloaded.
+- **Add a file** adds a GGUF that is already on this device. For Lemonade a vision file goes in as
+  `checkpoints: { main, mmproj }`: with a separate `mmproj`, Lemonade 2026 breaks a Windows path and keeps an entry that
+  can't load. Adding a model whose entry is broken makes a new one with the same options (`registerLocalGguf`).
+- **Configure** shows Lemonade Server and llama.cpp as two cards of the same kind (`RuntimeCard`, `RuntimeRow` in
+  `runtime.tsx`) under **Runtimes**. **Logs** is on the right, with a tab for Lemonade Server and one for the runner, a
+  filter, Following and Copy.
 - **Downloads** start only from a button or a question that shows the size. That includes Lemonade Server itself
   (`lemonade.installInfo`).
 - **llama.cpp** (`LlamaPane.tsx`): an update banner, PrismML or Official, what it runs on (Vulkan, ROCm, CUDA,

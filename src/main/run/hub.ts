@@ -4,6 +4,7 @@ import { reasoningKind } from './gguf'
 import { USER_AGENT, type Fetch } from './download'
 
 export const HF_BASE = 'https://huggingface.co'
+const BUSY = 'Hugging Face is getting too many requests from this computer. Try again in a few minutes.'
 const GB = 1024 ** 3
 
 interface ApiModel {
@@ -27,6 +28,7 @@ export async function searchHub(query: string, fetch: Fetch, base = HF_BASE, hfT
   else params.set('pipeline_tag', 'text-generation')
   for (const e of ['gguf', 'downloads', 'likes', 'gated', 'pipeline_tag']) params.append('expand[]', e)
   const res = await fetch(`${base}/api/models?${params}`, { headers: hfHeaders(hfToken), signal: AbortSignal.timeout(20_000) })
+  if (res.status === 429) throw new Error(BUSY)
   if (!res.ok) throw new Error(`Hugging Face search failed (HTTP ${res.status})`)
   return ((await res.json()) as ApiModel[]).map(toHubModel)
 }
@@ -117,6 +119,7 @@ export async function listRepoFiles(repo: string, fetch: Fetch, base = HF_BASE, 
   const res = await fetch(`${base}/api/models/${repo}/tree/main?recursive=true`, { headers: hfHeaders(hfToken), signal: AbortSignal.timeout(20_000) })
   if (res.status === 401 || res.status === 403)
     throw new Error(`${repo} requires accepting its licence on Hugging Face${hfToken ? ' (check your HF token permissions)' : ' — set a Hugging Face token in Settings or HF_TOKEN'}`)
+  if (res.status === 429) throw new Error(BUSY)
   if (!res.ok) throw new Error(`Couldn't list ${repo}'s files (HTTP ${res.status})`)
   const items = (await res.json()) as { type?: string; path: string; size?: number; lfs?: { size?: number } }[]
   return items.filter((i) => i.type !== 'directory').map((i) => ({ path: i.path, size: i.lfs?.size ?? i.size ?? 0 }))

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import clsx from 'clsx'
-import { ArrowsClockwise, FolderSimple, GearSix, Kanban, MagnifyingGlass, Plus, Rows } from '@phosphor-icons/react'
+import { ArrowsClockwise, FolderSimple, GearSix, Kanban, MagnifyingGlass, Plus, PlugsConnected, Rows } from '@phosphor-icons/react'
 import { BOARD_KEY_RULE, boardKeyError, normaliseBoardKey, suggestBoardKey } from '@shared/board-key'
 import { TRACKER_NAMES, type BoardOverview, type BoardTicket } from '@shared/boards'
 import { api, useAsync, useEvent } from '@/lib/api'
@@ -8,8 +8,9 @@ import { timeAgo } from '@/lib/format'
 import { recall, remember } from '@/lib/prefs'
 import { attempt, useApp } from '@/lib/store'
 import { ContextMenu } from '@/components/ContextMenu'
-import { Button, Empty, Field, IconButton, Input, Modal, PageHeader, PageTitle, Spinner } from '@/components/ui'
+import { Button, Empty, Field, IconButton, Input, Modal, PageHeader, PageTitle, Segmented, Spinner } from '@/components/ui'
 import { BoardColumns, BoardList } from './boards/Columns'
+import { ConnectForm } from './boards/ConnectForm'
 import { DoneDrawer } from './boards/Done'
 import { BoardHeader } from './boards/Header'
 import { NewTicketModal } from './boards/NewTicket'
@@ -42,7 +43,7 @@ export function BoardsPage() {
 
   if (!data || !sample.data) return <div className="flex h-full items-center justify-center">{error ?? sample.error ? <p role="alert" className="text-ui text-danger-hi">{error ?? sample.error}</p> : <Spinner />}</div>
   const { settings, connection } = data
-  const fresh = connection ? !!settings && !settings.repo && !data.tickets.length && !data.done.length : !sample.data.hasOwn
+  const fresh = connection ? !!settings && !settings.repo && !data.tickets.length && !data.done.length && data.boards.length < 2 : !sample.data.hasOwn
   if (setup ?? fresh) {
     if (looking && sample.data.board) return <SampleView board={sample.data.board} onState={sample.setData} onOwn={() => setLooking(false)} />
     const look = async () => {
@@ -69,7 +70,7 @@ function Board({ data: o, setData, run }: { data: BoardOverview; setData(o: Boar
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState<string | null>(null)
   const [list, setList] = useState(() => recall(VIEW_KEY) === 'list')
-  const [open, setOpen] = useState<'ticket' | 'settings' | 'board' | null>(null)
+  const [open, setOpen] = useState<'ticket' | 'settings' | 'board' | 'connect' | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [syncing, setSyncing] = useState(false)
   const kind = o.connection!.kind
@@ -94,7 +95,7 @@ function Board({ data: o, setData, run }: { data: BoardOverview; setData(o: Boar
     <div className="relative flex h-full flex-col">
       <BoardHeader
         title={project?.name ?? 'Boards'}
-        onSwitch={local || o.projects.length > 1 ? setMenu : undefined}
+        onSwitch={setMenu}
         query={query}
         onQuery={setQuery}
         onNew={() => setOpen('ticket')}
@@ -134,8 +135,13 @@ function Board({ data: o, setData, run }: { data: BoardOverview; setData(o: Boar
           label="Switch board"
           onClose={() => setMenu(null)}
           entries={[
-            ...o.projects.map((p) => ({ kind: 'item' as const, label: p.name, icon: <Kanban size={14} />, hint: p.key, checked: p.id === o.projectId, run: () => { if (p.id === o.projectId) return; setSelected(null); void run(() => api.boards.selectProject(p.id)) } })),
-            ...(local ? [{ kind: 'sep' as const }, { kind: 'item' as const, label: 'New board', icon: <Plus size={14} />, run: () => setOpen('board') }] : [])
+            ...o.boards.map((b) => {
+              const here = b.kind === kind && b.projectId === o.projectId
+              return { kind: 'item' as const, label: b.name, icon: <Kanban size={14} />, hint: b.kind === 'cloth' ? 'Local' : TRACKER_NAMES[b.kind], checked: here, run: () => { if (here) return; setSelected(null); setOpen(null); void run(() => api.boards.open(b.kind, b.projectId)) } }
+            }),
+            { kind: 'sep' as const },
+            { kind: 'item' as const, label: 'New local board', icon: <Plus size={14} />, run: () => setOpen('board') },
+            { kind: 'item' as const, label: 'Connect Plane or Jira', icon: <PlugsConnected size={14} />, run: () => setOpen('connect') }
           ]}
         />
       )}
@@ -147,8 +153,21 @@ function Board({ data: o, setData, run }: { data: BoardOverview; setData(o: Boar
           {open === 'ticket' && <NewTicketModal name={project.name} agent={agent} noFolder={!settings.repo} onClose={() => setOpen(null)} onCreate={(input) => run(() => api.boards.createTicket(input), input.auto ? `${agent} is on it` : 'Ticket added')} />}
         </>
       )}
-      {open === 'board' && <NewBoardModal taken={o.projects.map((p) => p.key)} onClose={() => setOpen(null)} onCreate={(name, key) => run(() => api.boards.createProject(name, key))} />}
+      {open === 'board' && <NewBoardModal taken={local ? o.projects.map((p) => p.key) : []} onClose={() => setOpen(null)} onCreate={(name, key) => run(async () => (local || (await api.boards.connect({ kind: 'cloth' })), api.boards.createProject(name, key)))} />}
+      {open === 'connect' && <ConnectModal onClose={() => setOpen(null)} onConnected={(next) => { setSelected(null); setOpen(null); setData(next) }} />}
     </div>
+  )
+}
+
+function ConnectModal({ onClose, onConnected }: { onClose(): void; onConnected(o: BoardOverview): void }) {
+  const [kind, setKind] = useState<'plane' | 'jira'>('plane')
+  return (
+    <Modal open onClose={onClose} title="Connect Plane or Jira" width={460}>
+      <div className="grid gap-4">
+        <Segmented label="Tracker" value={kind} onChange={setKind} items={(['plane', 'jira'] as const).map((value) => ({ value, label: TRACKER_NAMES[value] }))} />
+        <ConnectForm key={kind} kind={kind} onConnected={onConnected} />
+      </div>
+    </Modal>
   )
 }
 

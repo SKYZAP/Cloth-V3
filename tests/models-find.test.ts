@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { localPlan } from '../src/shared/local-plan'
-import type { Hardware, HubModel, LemonadeModel, LemonadeStatus, SystemUsage } from '../src/shared/types'
-import { foundKey, joinFound, searchHits } from '../src/renderer/src/pages/models/find'
+import type { Hardware, HubFiles, HubModel, LemonadeModel, LemonadeStatus, SystemUsage } from '../src/shared/types'
+import { foundKey, joinFound, modelKey, quantIn, reposOf, searchHits, versionsOf } from '../src/renderer/src/pages/models/find'
 import { makeRoom, memoryNow } from '../src/renderer/src/pages/models/room'
 import { hubTags, lemonadeTags } from '../src/renderer/src/pages/models/tags'
 
@@ -15,8 +15,7 @@ describe('searching Lemonade and Hugging Face at once', () => {
   it('shows a model that is on both once, with both sources', () => {
     const found = join('qwen', [lemon('Qwen3-4B-GGUF', { checkpoint: 'unsloth/Qwen3-4B-GGUF:Q4_K_M' })], [hub('unsloth/Qwen3-4B-GGUF', { reasoning: 'toggle' }), hub('bartowski/Qwen3-4B-GGUF')])
     expect(found.map((f) => [f.name, f.on, f.maker])).toEqual([
-      ['Qwen3-4B', ['Lemonade', 'Hugging Face'], 'unsloth'],
-      ['Qwen3-4B', ['Hugging Face'], 'bartowski']
+      ['Qwen3-4B', ['Lemonade', 'Hugging Face'], 'unsloth']
     ])
     expect(found[0]).toMatchObject({ sizeGB: 3, tags: ['chat', 'tools', 'thinking'] })
   })
@@ -34,6 +33,40 @@ describe('searching Lemonade and Hugging Face at once', () => {
   it('marks a model as too big only when even a small version would not fit', () => {
     const found = join('llama', [], [hub('meta/Llama-405B-GGUF', { params: 405e9 }), hub('meta/Llama-8B-GGUF', { params: 8e9 }), hub('meta/Llama-X-GGUF', { params: null })])
     expect(found.map((f) => f.place)).toEqual(['too-big', null, null])
+  })
+})
+
+describe('one model, all its versions', () => {
+  const file = (quant: string, size: number, over = {}) => ({ quant, files: [{ path: `${quant}.gguf`, size }], size, fit: 'gpu' as const, needGB: 1, recommended: false, ...over })
+  const files = (repo: string, groups: HubFiles['groups']): HubFiles => ({ repo, groups, projectors: [] })
+
+  it('reads the version out of a name, and treats names that differ only by it as one model', () => {
+    expect(['unsloth/Qwen3.5-9B-GGUF:Qwen3.5-9B-UD-Q4_K_XL.gguf', 'Qwen3.5-9B-Q4-K-M', 'a:Q4_0', 'Bonsai-2-27B-PTQ1_0', 'x-F16.gguf', 'Qwen3-4B'].map(quantIn)).toEqual(['UD-Q4_K_XL', 'Q4_K_M', 'Q4_0', 'PTQ1_0', 'F16', null])
+    expect(new Set(['Qwen3.5-9B-GGUF', 'Qwen3.5 9B', 'user.Qwen3.5-9B-Q4-K-M', 'Qwen_Qwen3.5-9B-GGUF'].map(modelKey)).size).toBe(1)
+    expect(new Set(['Qwen3.5-9B', 'Qwen3-9B', 'Qwen3.5-9B-Coder', 'Qwen3.5-0.9B'].map(modelKey)).size).toBe(4)
+  })
+
+  it('lists the versions of every uploader once, smallest first, and marks the installed one', () => {
+    const [found] = join('qwen', [lemon('Qwen3-4B-GGUF', { checkpoint: 'unsloth/Qwen3-4B-GGUF:Q4_K_M' })], [hub('unsloth/Qwen3-4B-GGUF'), hub('bartowski/Qwen_Qwen3-4B-GGUF')])
+    const repos = reposOf(found)
+    expect(repos.map((r) => r.id)).toEqual(['unsloth/Qwen3-4B-GGUF', 'bartowski/Qwen_Qwen3-4B-GGUF'])
+    const here = [{ key: 'l:mine', name: 'Qwen3-4B-Q8-0', tags: [], on: [], onDisk: true, downloading: false, quant: 'Q8_0' }]
+    const versions = versionsOf(found, [
+      { hub: repos[0], files: files(repos[0].id, [file('Q4_K_M', 3 * 1024 ** 3), file('Q8_0', 5 * 1024 ** 3)]) },
+      { hub: repos[1], files: files(repos[1].id, [file('Q2_K', 1024 ** 3), file('Q8_0', 5 * 1024 ** 3)]) }
+    ], here)
+    expect(versions.map((v) => [v.name, v.maker, v.installed, v.best])).toEqual([
+      ['Q2_K', 'bartowski', null, false],
+      ['Q4_K_M', 'unsloth', null, true],
+      ['Q8_0', 'unsloth', 'l:mine', false]
+    ])
+  })
+
+  it('puts an installed version and the ones to download in one result', () => {
+    const offers = join('qwen', [], [hub('unsloth/Qwen3-4B-GGUF')])
+    const hits = searchHits({ here: [{ key: 'l:Qwen3-4B-Q8-0', name: 'Qwen3-4B-Q8-0', tags: ['chat'], on: ['Lemonade'], onDisk: true, downloading: false }], offers, words: 'qwen', source: 'all', started: {} })
+    expect(hits).toHaveLength(1)
+    expect(hits[0]).toMatchObject({ on: ['Lemonade', 'Hugging Face'], here: [{ key: 'l:Qwen3-4B-Q8-0' }], found: { hub: { id: 'unsloth/Qwen3-4B-GGUF' } } })
   })
 })
 

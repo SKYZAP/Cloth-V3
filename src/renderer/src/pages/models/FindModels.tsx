@@ -3,11 +3,10 @@ import clsx from 'clsx'
 import { CaretLeft, CaretRight, CheckCircle, DownloadSimple, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { useFocusOnOpen, useWindowKey } from '@/lib/hooks'
 import { Button, IconButton, Input, Modal, Segmented, Spinner } from '@/components/ui'
-import { ProgressBar, active, progressKey } from '../run/shared'
-import { fitting, foundKey, joinFound, searchHits, type Found, type FoundOn, type Hit, type Source } from './find'
+import { ProgressBar } from '../run/shared'
+import { fitting, foundKey, joinFound, quantIn, searchHits, type Found, type FoundOn, type Hit, type Source } from './find'
 import { GetPanel } from './GetPanel'
 import { isUp, useLemonade } from './lemonade'
-import { useLocal } from './local'
 import { cancelDownload, downloadCatalog, downloadChoice } from './localActions'
 import { localTags, percentOf, type LocalRow } from './localRows'
 import { ROW_BOX, RowName, RowProgress, SourceTags, TagChips, rowTone } from './ModelRow'
@@ -22,6 +21,7 @@ const SOURCES: { value: Source; label: string }[] = [
   { value: 'Lemonade', label: 'Lemonade' }
 ]
 
+const rowQuant = (r: LocalRow) => (r.kind === 'lemonade' ? (quantIn(r.model.checkpoint) ?? quantIn(r.name)) : (r.runner.source?.quant ?? quantIn(r.runner.modelPath)))
 const rowOn = (r: LocalRow): FoundOn[] => (r.kind === 'lemonade' ? ['Lemonade'] : r.runner.builtin ? ['Hugging Face'] : [])
 
 async function downloadFound(f: Found): Promise<string | null> {
@@ -34,8 +34,6 @@ async function downloadFound(f: Found): Promise<string | null> {
 export function FindModels({ onClose, onOpen }: { onClose(): void; onOpen(key: string): void }) {
   const catalog = useLemonade((s) => s.models)
   const status = useLemonade((s) => s.status)
-  const pulls = useLemonade((s) => s.pulls)
-  const progress = useLocal((s) => s.progress)
   const plan = useLocalPlan()
   const { rows } = useLocalRows()
   const [query, setQuery] = useState('')
@@ -49,21 +47,20 @@ export function FindModels({ onClose, onOpen }: { onClose(): void; onOpen(key: s
 
   const words = query.trim().toLowerCase()
   const offers = useMemo(() => (words ? joinFound({ query: words, catalog, hub: search.hub, plan }) : plan ? fitting(plan, catalog) : []), [words, catalog, search.hub, plan])
-  const downloading = (f: Found) => !!(f.choice?.source === 'runner' ? active(progress[progressKey('model', f.choice.id)]) : f.catalog && active(pulls[f.catalog.id]))
-  const here = rows.map((r) => ({ key: r.key, name: r.name, tags: localTags(r), on: rowOn(r), onDisk: r.onDisk, downloading: !!r.dl }))
-  const hits = searchHits({ here, offers: offers.filter((f) => !downloading(f)), words, source, started })
+  const here = rows.map((r) => ({ key: r.key, name: r.name, tags: localTags(r), on: rowOn(r), onDisk: r.onDisk, downloading: !!r.dl, quant: rowQuant(r) }))
+  const hits = searchHits({ here, offers, words, source, started })
   const current = hits.find((h) => h.key === picked) ?? hits[0] ?? null
 
-  const currentRow = rows.find((r) => r.key === current?.key)
+  const rowsOf = (h: Hit) => rows.filter((r) => h.here.some((x) => x.key === r.key))
 
-  const begun = (key: string, on: FoundOn[]) => {
+  const begun = (key: string, on: FoundOn[], hit: string) => {
     setStarted((s) => ({ ...s, [key]: on }))
-    setPicked(key)
+    setPicked(hit)
   }
-  const get = async (f: Found) => {
-    setBusy(f.key)
+  const get = async (h: Hit, f: Found) => {
+    setBusy(h.key)
     const key = await downloadFound(f)
-    if (key) begun(key, f.on)
+    if (key) begun(key, f.on, h.key)
     setBusy(null)
   }
   const canGet = (f: Found) => !!f.sizeGB && (f.choice?.source === 'runner' || isUp(status) || !!status?.installed)
@@ -130,7 +127,7 @@ export function FindModels({ onClose, onOpen }: { onClose(): void; onOpen(key: s
           <section aria-label="Results" className={clsx('min-w-0 flex-1 overflow-y-auto border-line @min-[720px]:border-r', picked && '@max-[720px]:hidden')}>
             <h2 className="px-4 pb-1.5 pt-3 text-caption font-medium text-dim">{words ? `${hits.length} ${hits.length === 1 ? 'model' : 'models'}` : 'Suggested'}</h2>
             {hits.map((h) => (
-              <HitRow key={h.key} hit={h} row={rows.find((r) => r.key === h.key)} selected={current?.key === h.key} busy={busy === h.key} canGet={!!h.found && canGet(h.found)} onPick={() => setPicked(h.key)} onGet={() => h.found && void get(h.found)} />
+              <HitRow key={h.key} hit={h} rows={rowsOf(h)} selected={current?.key === h.key} busy={busy === h.key} canGet={!!h.found && canGet(h.found)} onPick={() => setPicked(h.key)} onGet={() => h.found && void get(h, h.found)} />
             ))}
             {search.error && source !== 'Lemonade' && (
               <div role="alert" className="flex flex-wrap items-center gap-3 px-4 py-3 text-ui text-muted">
@@ -148,18 +145,29 @@ export function FindModels({ onClose, onOpen }: { onClose(): void; onOpen(key: s
           </section>
           {current && (
             <div className={clsx('flex w-[340px] shrink-0 flex-col @max-[720px]:w-full', !picked && '@max-[720px]:hidden')}>
-              <div className="grid shrink-0 gap-2.5 px-5 pb-3 pt-4">
+              <div className="grid shrink-0 grid-cols-[minmax(0,1fr)] gap-2.5 px-5 pb-3 pt-4">
                 <div className="hidden @max-[720px]:block">
                   <Button size="sm" variant="ghost" icon={<CaretLeft size={13} />} onClick={() => setPicked(null)}>
                     Back
                   </Button>
                 </div>
-                <h2 className="text-[17px] font-semibold leading-snug text-fg [overflow-wrap:anywhere]" translate="no">
+                <h2 className="truncate text-[17px] font-semibold leading-snug text-fg" translate="no" title={current.name}>
                   {current.name}
                 </h2>
                 <TagChips tags={current.tags} />
               </div>
-              {current.found ? <GetPanel key={current.key} found={current.found} onStarted={(key) => begun(key, current.on)} /> : currentRow && <Installed row={currentRow} onOpen={() => onOpen(current.key)} />}
+              {current.found ? (
+                <GetPanel
+                  key={current.key}
+                  found={current.found}
+                  here={current.here.filter((h) => h.onDisk && !h.downloading)}
+                  top={rowsOf(current).some((r) => r.dl || r.error) && <Progress rows={rowsOf(current)} />}
+                  onStarted={(key) => begun(key, current.found?.on ?? current.on, current.key)}
+                  onOpen={onOpen}
+                />
+              ) : (
+                <Installed name={current.name} rows={rowsOf(current)} onOpen={onOpen} />
+              )}
             </div>
           )}
         </div>
@@ -168,10 +176,11 @@ export function FindModels({ onClose, onOpen }: { onClose(): void; onOpen(key: s
   )
 }
 
-function HitRow({ hit, row, selected, busy, canGet, onPick, onGet }: { hit: Hit; row?: LocalRow; selected: boolean; busy: boolean; canGet: boolean; onPick(): void; onGet(): void }) {
+function HitRow({ hit, rows, selected, busy, canGet, onPick, onGet }: { hit: Hit; rows: LocalRow[]; selected: boolean; busy: boolean; canGet: boolean; onPick(): void; onGet(): void }) {
   const { found } = hit
+  const row = rows.find((r) => r.dl) ?? rows.find((r) => r.onDisk) ?? rows[0]
   const percent = row?.dl ? percentOf(row.dl) : null
-  const size = found?.sizeGB ?? row?.gbUsed ?? null
+  const size = row?.gbUsed ?? found?.sizeGB ?? null
   const says = row?.dl ? (percent === null ? 'Starting' : `${percent}%`) : row?.error ? 'Stopped' : found?.place === 'too-big' ? 'Too big' : size ? gb(size) : ''
   return (
     <article aria-label={hit.name} className={clsx(ROW_BOX, rowTone(selected), 'grid-cols-[minmax(0,1fr)_auto_60px_32px] border-t')}>
@@ -202,24 +211,42 @@ function HitRow({ hit, row, selected, busy, canGet, onPick, onGet }: { hit: Hit;
   )
 }
 
-function Installed({ row, onOpen }: { row: LocalRow; onOpen(): void }) {
+function Progress({ rows }: { rows: LocalRow[] }) {
   return (
-    <section aria-label={`${row.name} details`} className="flex min-h-0 flex-1 flex-col">
-      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 pb-5 pt-1">
-        {row.dl && <ProgressBar p={row.dl} onCancel={() => cancelDownload(row)} />}
-        {row.error && (
-          <p role="alert" className="selectable break-words text-ui text-danger-hi">
+    <>
+      {rows.map((row) =>
+        row.dl ? (
+          <ProgressBar key={row.key} p={row.dl} onCancel={() => cancelDownload(row)} />
+        ) : row.error ? (
+          <p key={row.key} role="alert" className="selectable break-words text-ui text-danger-hi">
             {row.error}
           </p>
-        )}
-        {!row.dl && !row.error && <p className="text-ui text-muted">Installed</p>}
-      </div>
-      {!row.dl && (
-        <div className="grid shrink-0 border-t border-line px-5 pb-4 pt-3.5">
-          <Button className="h-9" onClick={onOpen}>
-            Load options
-          </Button>
-        </div>
+        ) : null
+      )}
+    </>
+  )
+}
+
+function Installed({ name, rows, onOpen }: { name: string; rows: LocalRow[]; onOpen(key: string): void }) {
+  return (
+    <section aria-label={`${name} details`} className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto px-5 pb-5 pt-1">
+      <Progress rows={rows} />
+      {rows.some((r) => !r.dl && !r.error) && (
+        <ul aria-label="Installed" className="grid gap-1">
+          {rows
+            .filter((r) => !r.dl && !r.error)
+            .map((r) => (
+              <li key={r.key} className="flex min-h-11 min-w-0 items-center gap-3">
+                <span className="min-w-0 flex-1 truncate font-mono text-caption" translate="no" title={r.name}>
+                  {rowQuant(r) ?? r.name}
+                </span>
+                <span className="shrink-0 text-caption text-ok">Installed</span>
+                <Button size="sm" aria-label={`Load options for ${r.name}`} onClick={() => onOpen(r.key)}>
+                  Load options
+                </Button>
+              </li>
+            ))}
+        </ul>
       )}
     </section>
   )

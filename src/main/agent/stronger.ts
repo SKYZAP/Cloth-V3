@@ -7,7 +7,7 @@ import { hostOf, isLocalUrl } from '../providers/catalog'
 import type { ProviderService } from '../providers/providers'
 import { stuckTitle, type StuckSignal } from './stuck'
 import { isLocalModel } from './private-chat'
-import { confine } from './workspace'
+import { confine } from './confine'
 
 const MAX_FILES = 4
 const MAX_FILE_CHARS = 24_000

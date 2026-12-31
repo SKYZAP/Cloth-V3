@@ -54,7 +54,7 @@ export interface McpHostDeps {
   usage?: UsageService
   agents?: AgentService
   workflows?: WorkflowService
-  boards?: BoardService
+  boards?: () => BoardService
   runs?: RunService
   lemonade?: LemonadeService
   swatches?: SwatchService
@@ -635,7 +635,7 @@ export class McpHost {
         },
         (args) =>
           logged('board_overview', args, async () => {
-            const ov = boards.overview()
+            const ov = boards().overview()
             const tickets = ov.tickets.map((t) => ({
               key: t.key,
               title: t.title,

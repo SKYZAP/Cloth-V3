@@ -6,13 +6,14 @@ describe('Spec → Ship handover', () => {
   it('carries each stage result, what the person said and the change, not the conversation', () => {
     const text = handoverText({
       slug: 'flag-casing',
-      gates: [{ stage: 'grill', summary: ['Spec written'], files: ['docs/specs/flag-casing/spec.md'] }, { stage: 'review', summary: ['2 findings'], findings: [{ axis: 'spec', fix: true, title: 'AC-2 untested', where: 'AC-2' }] }],
+      specs: '~/.cloth/shop/specs',
+      gates: [{ stage: 'grill', summary: ['Spec written'], files: ['~/.cloth/shop/specs/flag-casing/spec.md'] }, { stage: 'review', summary: ['2 findings'], findings: [{ axis: 'spec', fix: true, title: 'AC-2 untested', where: 'AC-2' }] }],
       said: ['Make --Flag work like --flag', 'Keep the old flag working too'],
       base: 'abc1234',
       changed: ['src/flags.ts']
     })
-    expect(text).toContain('Feature folder: docs/specs/flag-casing/')
-    expect(text).toContain('Grill reported:\n- Spec written\n- Files: docs/specs/flag-casing/spec.md')
+    expect(text).toContain('Feature folder: ~/.cloth/shop/specs/flag-casing/')
+    expect(text).toContain('Grill reported:\n- Spec written\n- Files: ~/.cloth/shop/specs/flag-casing/spec.md')
     expect(text).toContain('- Finding (spec, fix before shipping): AC-2 untested (AC-2)')
     expect(text).toContain('as they wrote it')
     expect(text).toContain('> Make --Flag work like --flag')

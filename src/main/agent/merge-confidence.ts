@@ -1,7 +1,11 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { git, repoRoot } from '../panel/git'
 
 import type { MergeConfidence, MergeSignal } from '@shared/merge'
+import { absent } from '@shared/failures'
 import { plural } from '@shared/text'
 export type { MergeConfidence, MergeSignal }
 
@@ -13,6 +17,7 @@ interface FileChange {
   oldRanges: [number, number][]
   isNew: boolean
   isDeleted: boolean
+  logic: number
 }
 
 const SAFE_REF = /^(?!-)[\w./~^@{}:+-]+$/
@@ -20,6 +25,18 @@ const DAY = 86_400_000
 
 const TEST_FILE = /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$/i
 const DOC_FILE = /\.(md|mdx|txt|rst|adoc)$/i
+const LOOK_FILE = /\.(css|scss|sass|less|styl|pcss|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|json|jsonc|json5|ya?ml|toml|ini|cfg|conf|properties|env|lock|po|pot|strings|ftl|xml|plist)$|(^|\/)(Dockerfile|Makefile|\.[^/]+|go\.(mod|sum)|[^/]+\.config\.[cm]?[jt]s|(locales?|i18n|translations)\/.+)$/i
+const MARKUP_FILE = /\.(tsx|jsx|vue|svelte|html?|astro|hbs|ejs)$/i
+const LOGIC = /=>|&&|\|\||\?\?|\?.*:|\bon[A-Z]\w*=|@\w+=|\bv-(if|for|on|model)|\{[#:@]|<script|<\?|\w\(|\b(if|else|for|while|switch|case|return|const|let|var|function|class|await|async|throw|try|catch|export|new)\b(?=[^"'`]*(?:["'`][^"'`]*["'`][^"'`]*)*$)/
+
+function logicIn(path: string, line: string): number {
+  if (LOOK_FILE.test(path) || !line.trim()) return 0
+  if (!MARKUP_FILE.test(path)) return 1
+  if (/^\s*(import\b|\/\/|\*|\/\*|<!--)/.test(line)) return 0
+  const text = line.replace(/\b(className|class|style|title|alt|placeholder|aria-label)=("[^"]*"|'[^']*'|\{\{[^}]*\}\})/g, '').replace(/>[^<>{}]*</g, '><')
+  return LOGIC.test(text) && !/^\s*[A-Z][^<>{}=;()]*$/.test(text) ? 1 : 0
+}
+
 const RISKY: [RegExp, string][] = [
   [/(^|\/)(auth|login|session|permission|acl|security|crypto|secret)s?[^/]*(\/|$)|(auth|permission|crypto)[\w-]*\.[a-z]+$/i, 'authentication, permissions or crypto'],
   [/(^|\/)(migrations?|schema)(\/|\.)|\.sql$/i, 'database schema or migrations'],
@@ -44,7 +61,7 @@ export function parsePatch(patch: string): FileChange[] {
   for (const line of patch.split('\n')) {
     if (line.startsWith('diff --git ')) {
       const m = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(line)
-      cur = { path: m?.[2] ?? '', oldPath: m?.[1] ?? null, added: 0, removed: 0, oldRanges: [], isNew: false, isDeleted: false }
+      cur = { path: m?.[2] ?? '', oldPath: m?.[1] ?? null, added: 0, removed: 0, oldRanges: [], isNew: false, isDeleted: false, logic: 0 }
       files.push(cur)
     } else if (!cur) continue
     else if (line.startsWith('new file mode')) cur.isNew = true
@@ -55,8 +72,11 @@ export function parsePatch(patch: string): FileChange[] {
       const start = Number(m?.[1] ?? 0)
       const len = m?.[2] === undefined ? 1 : Number(m[2])
       if (len > 0) cur.oldRanges.push([start, start + len - 1])
-    } else if (line.startsWith('+') && !line.startsWith('+++')) cur.added++
-    else if (line.startsWith('-') && !line.startsWith('---')) cur.removed++
+    } else if ((line.startsWith('+') && !line.startsWith('+++')) || (line.startsWith('-') && !line.startsWith('---'))) {
+      if (line[0] === '+') cur.added++
+      else cur.removed++
+      cur.logic += logicIn(cur.path, line.slice(1))
+    }
   }
   return files.filter((f) => f.path)
 }
@@ -68,7 +88,22 @@ async function defaultBase(root: string): Promise<string | null> {
   return null
 }
 
-export async function mergeConfidence(folder: string, opts: { base?: string; pr?: number; now?: number } = {}): Promise<MergeConfidence> {
+async function newLines(root: string, file: string, count: number): Promise<string> {
+  if (!count || count > 5000 || !MARKUP_FILE.test(file)) return '+x\n'.repeat(count)
+  const text = await readFile(join(root, file), 'utf8').catch(absent(''))
+  return text.replace(/\r?\n$/, '').split(/\r?\n/).map((l) => `+${l.startsWith('++') ? ` ${l}` : l}\n`).join('')
+}
+
+async function describedIn(specs: string | null | undefined, names: string[]): Promise<boolean> {
+  if (!specs || !existsSync(specs)) return false
+  for (const slug of await readdir(specs)) {
+    const text = await readFile(join(specs, slug, 'as-built.md'), 'utf8').catch(absent(''))
+    if (names.some((n) => text.includes(n))) return true
+  }
+  return false
+}
+
+export async function mergeConfidence(folder: string, opts: { base?: string; pr?: number; now?: number; specs?: string | null } = {}): Promise<MergeConfidence> {
   const root = await repoRoot(folder)
   if (!root) throw new Error('This folder is not in a git repository, so there is no change to score.')
   const now = opts.now ?? Date.now()
@@ -102,7 +137,7 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
     const untracked = (await run(['ls-files', '--others', '--exclude-standard'])).split('\n').map((s) => s.trim()).filter(Boolean)
     for (const f of untracked.slice(0, 500)) {
       const lines = (await git(root, ['diff', '--no-index', '--numstat', '--', '/dev/null', f])).stdout.trim().split(/\s+/)[0]
-      patch += `\ndiff --git a/${f} b/${f}\nnew file mode 100644\n${'+\n'.repeat(Math.min(Number(lines) || 0, 100_000))}`
+      patch += `\ndiff --git a/${f} b/${f}\nnew file mode 100644\n${await newLines(root, f, Math.min(Number(lines) || 0, 100_000))}`
     }
     commits = mb ? Number((await run(['rev-list', '--count', `${mb}..HEAD`])).trim()) || 0 : 0
     subject = base ? `${base}...HEAD${patch.trim() ? ' with the uncommitted work' : ''}` : 'the uncommitted work'
@@ -166,10 +201,19 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
 
   const code = files.filter((f) => !TEST_FILE.test(f.path) && !DOC_FILE.test(f.path)).reduce((n, f) => n + f.added + f.removed, 0)
   const tests = files.filter((f) => TEST_FILE.test(f.path)).reduce((n, f) => n + f.added + f.removed, 0)
+  const logic = files.filter((f) => !TEST_FILE.test(f.path) && !DOC_FILE.test(f.path)).reduce((n, f) => n + f.logic, 0)
   push({
     key: 'tests', label: 'Tests',
-    detail: code ? `${tests} test lines for ${code} code lines changed.` : 'No code changed.',
-    penalty: code > 20 && !tests ? 15 : code > 20 && tests / code < 0.2 ? 5 : 0
+    detail: !code
+      ? 'No code changed.'
+      : tests
+        ? `${tests} test lines for ${logic} testable lines changed.`
+        : logic > 20
+          ? `No tests for ${logic} lines that tests could cover.`
+          : logic
+            ? `No tests, but only ${plural(logic, 'line')} could have one; the rest is styling, layout, settings or wording.`
+            : 'No tests, and none expected: only styling, layout, settings or wording changed.',
+    penalty: logic > 20 ? (!tests ? 25 : tests / logic < 0.2 ? 5 : 0) : code > 20 && !tests ? 3 : 0
   })
 
   if (pr) {
@@ -194,11 +238,12 @@ export async function mergeConfidence(folder: string, opts: { base?: string; pr?
 
   const asBuiltInDiff = files.some((f) => /(^|\/)as-built\.md$/i.test(f.path))
   let described = asBuiltInDiff
+  const names = files.filter((f) => !TEST_FILE.test(f.path) && !DOC_FILE.test(f.path)).map((f) => f.path.split('/').pop()!)
+  if (!described && code) described = await describedIn(opts.specs, names)
   if (!described && code) {
     const docs = (await git(root, ['ls-files', '*as-built.md'])).stdout.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 50)
-    const codeFiles = files.filter((f) => !TEST_FILE.test(f.path) && !DOC_FILE.test(f.path)).map((f) => f.path.split('/').pop()!)
     for (const d of docs) {
-      const r = await git(root, ['grep', '-c', '-F', ...codeFiles.slice(0, 30).flatMap((c) => ['-e', c]), 'HEAD', '--', d])
+      const r = await git(root, ['grep', '-c', '-F', ...names.slice(0, 30).flatMap((c) => ['-e', c]), 'HEAD', '--', d])
       if (r.code === 0 && r.stdout.trim()) { described = true; break }
     }
   }

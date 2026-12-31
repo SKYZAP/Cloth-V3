@@ -4,7 +4,7 @@ import type { CodeChecks } from '@shared/formatters'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { glob, lstat, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { glob, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { structuredPatch } from 'diff'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
@@ -47,61 +47,13 @@ import {
 } from './lsp'
 import { ruleNotes } from './rules'
 import { git, repoRoot } from '../panel/git'
+import { underSpecs } from './specs'
+import { confine } from './confine'
 import { formatMergeConfidence, mergeConfidence } from './merge-confidence'
-import { absent, warned } from '@shared/failures'
+import { warned } from '@shared/failures'
 
 const IGNORED_DIRS = ['node_modules', '.git', 'dist', 'out', 'build', '.next', 'target', '.venv', '__pycache__']
 const MAX_DIFF_LINES = 600
-
-export const DEPENDENCY_DIRS = ['node_modules']
-
-export async function confine(root: string, p: string, opts: { read?: boolean; extraRoots?: string[] } = {}): Promise<string> {
-  const tryRoot = async (base: string): Promise<string | null> => {
-    const rootReal = await realpath(base)
-    const abs = isAbsolute(p) ? resolve(p) : resolve(rootReal, p)
-    let probe = abs
-    const rest: string[] = []
-    while (!existsSync(probe)) {
-      const parent = dirname(probe)
-      if (parent === probe) break
-      rest.unshift(probe.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)))
-      probe = parent
-    }
-    const real = join(existsSync(probe) ? await realpath(probe) : probe, ...rest)
-    const inside = (a: string, b: string) => {
-      const rel = relative(b, a)
-      return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
-    }
-    const rootAbs = resolve(base)
-    if (!inside(real, rootReal) && !inside(abs, rootReal) && !inside(abs, rootAbs)) return null
-    if (!inside(real, rootReal)) {
-      if (opts.read && (await throughDependencyLink(rootReal, inside(abs, rootReal) ? abs : resolve(rootReal, relative(base, abs))))) return real
-      throw new Error(`"${p}" resolves through a link to a location outside the workspace.`)
-    }
-    return real
-  }
-  const primary = await tryRoot(root)
-  if (primary !== null) return primary
-  if (opts.read && opts.extraRoots?.length && isAbsolute(p)) {
-    for (const extra of opts.extraRoots) {
-      if (!extra?.trim() || !existsSync(extra)) continue
-      const match = await tryRoot(extra)
-      if (match !== null) return match
-    }
-  }
-  throw new Error(`"${p}" is outside the workspace (${root}). Only files inside the workspace can be accessed.`)
-}
-
-async function throughDependencyLink(rootReal: string, abs: string): Promise<boolean> {
-  let dir = rootReal
-  for (const part of relative(rootReal, abs).split(sep).filter(Boolean)) {
-    dir = join(dir, part)
-    const st = await lstat(dir).catch(absent(null))
-    if (!st) return false
-    if (st.isSymbolicLink()) return DEPENDENCY_DIRS.includes(part)
-  }
-  return false
-}
 
 export class ApprovalService {
   private pending = new Map<string, { approval: PendingApproval; done: (d: ApprovalDecision) => void }>()
@@ -287,6 +239,7 @@ const call = new AsyncLocalStorage<CallState>()
 export interface WorkspaceOptions {
   root: string
   extraRoots?: string[]
+  specsDir?: string | null
   sessionId: string | null
   access: FileAccess
   shell: boolean
@@ -445,8 +398,9 @@ export function describeWorkspaceTools(): BuiltinToolInfo[] {
 }
 
 export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
-  const inside = (p: string) => confine(o.root, p)
-  const readable = (p: string) => confine(o.root, p, { read: true, extraRoots: o.extraRoots })
+  const inside = (p: string) => confine(o.root, p, { specs: o.specsDir })
+  const readable = (p: string) => confine(o.root, p, { read: true, extraRoots: o.extraRoots, specs: o.specsDir })
+  const specsReal = async () => (o.specsDir && existsSync(o.specsDir) ? realpath(o.specsDir) : null)
   const commandShell: 'bash' | 'powershell' = o.shellExec || process.platform !== 'win32' ? 'bash' : 'powershell'
   const riskContext = async (cwd: string, shell: 'bash' | 'powershell'): Promise<RiskContext> => ({ root: await realpath(o.root), cwd, shell, home: homedir() })
   const commandRiskOf = async (command: string, cwd: string, shell: 'bash' | 'powershell'): Promise<AskRisk> => {
@@ -492,17 +446,19 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
 
   const commit = async (files: { abs: string; before: string | null; after: string }[], kind: 'write' | 'edit') => {
     const rootReal = await realpath(o.root)
+    const specs = await specsReal()
     const planned = files
       .filter((f) => f.before !== f.after)
       .map((f) => {
-        const rel = relative(rootReal, f.abs).split(sep).join('/')
-        return { ...f, rel, ...makeDiff(rel, f.before, f.after) }
+        const spec = underSpecs(specs, f.abs)
+        const rel = (spec ? f.abs : relative(rootReal, f.abs)).split(sep).join('/')
+        return { ...f, rel, spec, ...makeDiff(rel, f.before, f.after) }
       })
     if (!planned.length) return []
-    if (o.docsOnly?.() && !planned.every((p) => isDocPath(p.rel))) throw new Error(DOCS_ONLY_REFUSAL)
+    if (o.docsOnly?.() && !planned.every((p) => p.spec || isDocPath(p.rel))) throw new Error(DOCS_ONLY_REFUSAL)
     const added = planned.reduce((n, p) => n + p.added, 0)
     const removed = planned.reduce((n, p) => n + p.removed, 0)
-    const reasons = o.checkRisk && !o.shellExec ? await Promise.all(planned.map(async (p) => ({ why: await pathRiskResolved(rootReal, p.abs, 'write'), part: p.rel }))) : []
+    const reasons = o.checkRisk && !o.shellExec ? await Promise.all(planned.filter((p) => !p.spec).map(async (p) => ({ why: await pathRiskResolved(rootReal, p.abs, 'write'), part: p.rel }))) : []
     const risky = reasons.flatMap((r) => (r.why ? [{ why: r.why, part: r.part }] : []))
     await ask({ kind, path: planned.length === 1 ? planned[0].rel : `${planned.length} files`, diff: planned.map((p) => p.diff).join('\n'), added, removed }, { text: risky[0]?.why ?? null, risks: describeRisks(risky) })
     const state = call.getStore()
@@ -513,10 +469,11 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
         await writeFile(p.abs, p.after)
       })
     )
+    const code = planned.filter((p) => !p.spec)
     const cc = o.codeChecks?.()
     let formatNotes: string[] = []
-    if (state && cc && cc.checks.when === 'cloth') {
-      formatNotes = await checkChanged(rootReal, planned.map((p) => p.abs), cc.checks, { toolsDir: cc.toolsDir }).catch(warned('running the format checks', []))
+    if (state && code.length && cc && cc.checks.when === 'cloth') {
+      formatNotes = await checkChanged(rootReal, code.map((p) => p.abs), cc.checks, { toolsDir: cc.toolsDir }).catch(warned('running the format checks', []))
     }
     for (const p of planned) {
       const finalAfter = cc && cc.checks.when === 'cloth' ? await readFile(p.abs, 'utf8').catch(() => p.after) : p.after
@@ -528,7 +485,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
       changes.push(change)
     }
     if (state) {
-      const lspTargets = o.lsp ? planned.filter((x) => lspLanguage(x.abs)).slice(0, 5) : []
+      const lspTargets = o.lsp ? code.filter((x) => lspLanguage(x.abs)).slice(0, 5) : []
       const [lspNotes, rNotes] = await Promise.all([
         Promise.all(
           lspTargets.map(async (p) => {
@@ -542,7 +499,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
             }
           })
         ),
-        ruleNotes(rootReal, o.rulesDir ?? null, planned).catch(warned<string[]>('checking the coding rules', []))
+        ruleNotes(rootReal, o.rulesDir ?? null, code).catch(warned<string[]>('checking the coding rules', []))
       ])
       for (const n of lspNotes) if (n) state.notes.push(n)
       state.notes.push(...rNotes, ...formatNotes)
@@ -698,7 +655,7 @@ export function buildWorkspaceTools(o: WorkspaceOptions): AgentTool<any>[] {
     }),
     async execute(_id, params) {
       const p = params as { base?: string; pr?: number }
-      const m = await mergeConfidence(await realpath(o.root), { base: p.base, pr: p.pr })
+      const m = await mergeConfidence(await realpath(o.root), { base: p.base, pr: p.pr, specs: o.specsDir })
       return { content: [{ type: 'text', text: formatMergeConfidence(m) }], details: m }
     }
   }

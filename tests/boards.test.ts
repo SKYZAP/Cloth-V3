@@ -9,7 +9,8 @@ import { makeServices } from './helpers'
 import { checksReport, cleanLog, installCommand, commitHeader, commitMessage, describe as describeTicket, failedChecks, parseJson, prBody, prTitle } from '../src/main/boards/report'
 import { adfToText, defaultStateMap, htmlToText, projectIdentifiers, textToAdf, textToHtml } from '../src/main/boards/trackers'
 import { goalOf, type TrackerState } from '../src/shared/boards'
-import { buildIt, reviewIt, settled, specText, useModel, writeSpec } from './helpers-boards'
+import { BoardHub } from '../src/main/boards/hub'
+import { buildIt, reviewIt, settled, specsOf, specText, useModel, writeSpec, type Services } from './helpers-boards'
 
 let faux: ReturnType<typeof registerFauxProvider> | null = null
 afterEach(() => {
@@ -105,7 +106,7 @@ describe('boards', () => {
     const plane = fakePlane()
     const { services } = makeServices()
     useModel(services)
-    await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: ' secret-tok-123 ' })
+    await services.boardHub.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: ' secret-tok-123 ' })
     services.boards.saveSettings('p-1', { trackerUpdates: true, repo: await gitRepo() })
 
     const o = services.boards.overview()
@@ -116,7 +117,7 @@ describe('boards', () => {
 
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     services.boards.saveSettings(o.projectId!, { approvals: true })
-    faux.setResponses(writeSpec('cl-2-pin-chats', specText(['Pins stay on top'], { out: ['Drag to reorder'] })))
+    faux.setResponses(writeSpec(specsOf(services), 'cl-2-pin-chats', specText(['Pins stay on top'], { out: ['Drag to reorder'] })))
     await services.boards.createTicket({ title: 'Pin chats', goal: 'Important chats stay at the top.', auto: true })
     const t = await settled(services, 'Pin chats')
     expect(t.pipeline).toMatchObject({ stage: 'req', status: 'needsYou', requirements: ['Pins stay on top'], outOfScope: ['Drag to reorder'], ship: { waiting: 'spec' } })
@@ -132,7 +133,7 @@ describe('boards', () => {
   it('links a chat project to the Plane project with its name, or creates one', async () => {
     const plane = fakePlane()
     const { services } = makeServices()
-    await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
+    await services.boardHub.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
 
     const same = services.projects.create({ name: 'cloth APP', folder: null })
     expect(await services.boards.linkChatProject(same.id)).toEqual({ kind: 'plane', projectId: 'p-1', name: 'Cloth app' })
@@ -149,10 +150,41 @@ describe('boards', () => {
     services.boards.stop()
   })
 
+  it('keeps every connected board and switches between them, by itself or after a restart', async () => {
+    fakePlane()
+    const { services } = makeServices()
+    const local = await services.boardHub.connect({ kind: 'cloth' })
+    services.boards.saveSettings(local.projectId!, { repo: 'E:/code/mine' })
+    const plane = await services.boardHub.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
+    expect(plane).toMatchObject({ connection: { kind: 'plane' }, projectId: 'p-1' })
+    expect(plane.boards).toEqual([{ kind: 'cloth', projectId: local.projectId, name: 'My board' }, { kind: 'plane', projectId: 'p-1', name: 'Cloth app' }])
+    expect(JSON.stringify(plane)).not.toContain('secret-tok')
+
+    expect(await services.boardHub.open('cloth', local.projectId!)).toMatchObject({ connection: { kind: 'cloth' }, projectId: local.projectId, settings: { repo: 'E:/code/mine' } })
+    const again = new BoardHub(services.ctx, { runtime: services.runtime, agents: services.agents, settings: services.settings, projects: services.projects })
+    expect(again.active.overview()).toMatchObject({ connection: { kind: 'cloth' }, boards: plane.boards })
+    expect(await again.open('plane', 'p-1')).toMatchObject({ connection: { kind: 'plane' }, tickets: [{ key: 'CL-1' }] })
+    expect(await again.disconnect()).toMatchObject({ connection: { kind: 'cloth' }, boards: [{ kind: 'cloth' }] })
+    await expect(again.open('plane', 'p-1')).rejects.toThrow(/no longer connected/)
+  })
+
+  it('brings over the one connection an earlier Cloth saved, and the local board behind it', async () => {
+    fakePlane()
+    const { services } = makeServices()
+    await services.boardHub.connect({ kind: 'cloth' })
+    await services.boardHub.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
+    services.ctx.kv.set('boards.connections', {})
+    services.ctx.kv.set('boards.project', 'p-1')
+    const hub = new BoardHub(services.ctx, { runtime: services.runtime, agents: services.agents, settings: services.settings, projects: services.projects })
+    await hub.active.sync()
+    expect(hub.active.overview()).toMatchObject({ connection: { kind: 'plane' }, projectId: 'p-1' })
+    expect(hub.active.overview().boards.map((b) => b.kind)).toEqual(['cloth', 'plane'])
+  })
+
   it('starts with commits, PRs and ticket updates off, and keeps the other settings in range', async () => {
     fakePlane()
     const { services } = makeServices()
-    await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
+    await services.boardHub.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
     expect(services.boards.overview().settings).toMatchObject({ git: 'none', trackerUpdates: false, approvals: false, reviewRounds: 2, checkFixes: 0, autoMerge: false })
     expect(services.boards.saveSettings('p-1', { autoMerge: true, reviewRounds: 9, checkFixes: -1 }).settings).toMatchObject({ autoMerge: false, reviewRounds: 5, checkFixes: 0 })
     expect(services.boards.saveSettings('p-1', { git: 'pr', autoMerge: true }).settings).toMatchObject({ git: 'pr', autoMerge: true })
@@ -164,12 +196,12 @@ describe('boards', () => {
     const plane = fakePlane()
     const { services } = makeServices()
     useModel(services)
-    await services.boards.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
+    await services.boardHub.connect({ kind: 'plane', baseUrl: 'https://plane.test', workspace: 'team', token: 'secret-tok-123' })
     await expect(services.boards.createTicket({ title: 'New one', goal: 'g', auto: true })).rejects.toThrow(/Ticket updates are off/)
 
     services.boards.saveSettings('p-1', { repo: await gitRepo(), approvals: true })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses(writeSpec('cl-1-old-ticket', specText(['Keeps it'])))
+    faux.setResponses(writeSpec(specsOf(services), 'cl-1-old-ticket', specText(['Keeps it'])))
     services.boards.handToAgents('i-1')
     const t = await settled(services, 'Old ticket')
     expect(t.pipeline).toMatchObject({ stage: 'req', status: 'needsYou', requirements: ['Keeps it'] })
@@ -199,12 +231,12 @@ async function gitRepo(): Promise<string> {
 
 describe('the Cloth board', () => {
   const SLUG = 'mb-1-add-notes'
-  const buildResponses = () => [...writeSpec(SLUG), ...buildIt(SLUG), ...reviewIt()]
+  const buildResponses = (services: Services) => [...writeSpec(specsOf(services), SLUG), ...buildIt(specsOf(services), SLUG), ...reviewIt()]
 
   async function board() {
     const { services } = makeServices()
     useModel(services)
-    const o = await services.boards.connect({ kind: 'cloth' })
+    const o = await services.boardHub.connect({ kind: 'cloth' })
     return { services, projectId: o.projectId! }
   }
 
@@ -227,14 +259,14 @@ describe('the Cloth board', () => {
     expect(more.projects.map((p) => p.name)).toEqual(['My board', 'Side project'])
     expect(more.projectId).not.toBe(projectId)
     await expect(services.boards.createProject('side PROJECT')).rejects.toThrow(/already/)
-    await services.boards.selectProject(projectId)
+    await services.boardHub.open('cloth', projectId)
     const manual = services.boards.overview().tickets.find((x) => x.title === 'Manual one')!
     expect((await services.boards.setGoal(manual.id, 'Something useful.')).tickets.find((x) => x.id === manual.id)?.description).toContain('Something useful.')
     expect((await services.boards.closeTicket(manual.id)).tickets.map((x) => x.title)).toEqual(['Agent one'])
     expect((await services.boards.deleteTicket(t.id)).tickets).toEqual([])
 
-    await services.boards.disconnect()
-    await services.boards.connect({ kind: 'cloth' })
+    await services.boardHub.disconnect()
+    await services.boardHub.connect({ kind: 'cloth' })
     expect(services.boards.overview().projects).toHaveLength(2)
     services.boards.stop()
   })
@@ -244,7 +276,7 @@ describe('the Cloth board', () => {
     const repo = await gitRepo()
     services.boards.saveSettings(projectId, { repo })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses(buildResponses())
+    faux.setResponses(buildResponses(services))
     await services.boards.createTicket({ title: 'Add notes', goal: 'Notes exist.', auto: true })
     const t = await settled(services, 'Add notes')
     expect(t.pipeline?.note ?? '').not.toMatch(/error/i)
@@ -276,7 +308,7 @@ describe('the Cloth board', () => {
     services.boards.saveSettings(projectId, { repo })
     expect(services.boards.overview().repoGit).toBe(false)
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses(buildResponses())
+    faux.setResponses(buildResponses(services))
     await services.boards.createTicket({ title: 'Add notes', goal: 'Notes exist.', auto: true })
     const t = await settled(services, 'Add notes')
     expect(t.pipeline?.note ?? '').not.toMatch(/error/i)
@@ -306,7 +338,7 @@ describe('the Cloth board', () => {
     await expect(services.boards.createProject('Docs', 'mb')).rejects.toThrow(/already uses MB/)
     expect((await services.boards.createProject('Mobile build')).projects.find((p) => p.name === 'Mobile build')?.key).toBe('MB2')
 
-    await services.boards.selectProject(projectId)
+    await services.boardHub.open('cloth', projectId)
     await services.boards.createTicket({ title: 'First', goal: '', auto: false })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
     faux.setResponses([])
@@ -330,7 +362,7 @@ describe('the Cloth board', () => {
     expect((await services.boards.renameProject(projectId, 'Main work')).projects.map((p) => p.name)).toEqual(['Main work', 'Side project'])
     await expect(services.boards.renameProject(projectId, 'side PROJECT')).rejects.toThrow(/already/)
     await expect(services.boards.renameProject(projectId, '  ')).rejects.toThrow(/name/)
-    await services.boards.selectProject(projectId)
+    await services.boardHub.open('cloth', projectId)
     await services.boards.createTicket({ title: 'Doomed', goal: '', auto: false })
     const after = await services.boards.deleteProject(projectId)
     expect(after.projects.map((p) => p.name)).toEqual(['Side project'])
@@ -346,7 +378,7 @@ describe('the Cloth board', () => {
     const repo = await gitRepo()
     services.boards.saveSettings(projectId, { repo, git: 'commit' })
     faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })
-    faux.setResponses(buildResponses())
+    faux.setResponses(buildResponses(services))
     await services.boards.createTicket({ title: 'Add notes', goal: 'Notes exist.', auto: true })
     const t = await settled(services, 'Add notes')
     expect(t.pipeline).toMatchObject({ status: 'needsYou', branch: 'boards/mb-1', local: { mode: 'commit', branch: 'boards/mb-1', base: 'main' } })

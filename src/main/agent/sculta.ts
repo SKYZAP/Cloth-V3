@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { ScultaEngine, ScultaExportFormat, ScultaSession, ScultaUnit, ScultaView } from 'sculta-3d'
-import { confine } from './workspace'
+import { confine } from './confine'
 import { warn } from '@shared/failures'
 
 export const SCULTA_VIEWS = ['quad', 'front', 'back', 'right', 'left', 'top', 'iso'] as const

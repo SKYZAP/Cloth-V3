@@ -5,8 +5,8 @@ A kanban of tickets that Cloth's agents work on. A ticket goes through the same 
 finish on its own. With **Stop for approvals** on, **You approve it** comes after Spec. The spec with its state machine, the questions, what was built, the findings and the changed files
 are kept on the ticket.
 
-Tickets come from one connected tracker (**Plane** or **Jira**), or from a **Cloth board** kept offline on this
-computer.
+Tickets come from a **Cloth board** kept offline on this computer, or from **Plane** or **Jira**. All three can be set up
+at once; the page shows one board at a time.
 
 ## The page
 
@@ -24,13 +24,14 @@ computer.
 - **Board** (`pages/boards/Columns.tsx`): **To do**, **Working**, **Needs you** and **Done** (`boardColumn` in
   `shared/boards.ts`). A card shows the title, who works on it, one line of status (`ticketSub`) and one button:
   Start, or what it needs from you (`askWord`). Done shows the latest 20 (`overview().done`). The list view shows the
-  same groups in rows and is kept in `cloth.boards.view`. The header switches boards and searches titles, keys and
+  same groups in rows and is kept in `cloth.boards.view`. The board's name in the header opens a list of every
+  board with where it is from (Local, Plane or Jira) and switches to the one you pick. The header also searches titles, keys and
   branches.
 - **Ticket drawer** (`pages/boards/Ticket.tsx`), opening on what needs you:
   - **Ticket:** the agent's questions (each with its suggestion picked), the goal, what you said, the details, and the
     activity.
   - **Spec:** the state machine drawn, the spec, and what was built.
-  - **Changes:** each changed file with its diff, code first and `docs/specs` last.
+  - **Changes:** each changed file with its diff, code first and older `docs/specs` files last.
   - **Review:** the pull request's checks and merge confidence, then the findings and what the build and review did.
   - The footer holds the next step: Start, Pause, Resume, Approve and build, Send back (with a note), Finish anyway,
     Approve, or Open the pull request. The rest is in the menu at the top.
@@ -49,7 +50,7 @@ computer.
 | Goal | the description (`goalOf`) | the title |
 | Acceptance criteria | an "Acceptance criteria" section or a checklist | the spec's acceptance criteria |
 | Links | URLs in the description | |
-| Earlier specs | | `docs/specs/<slug>` whose name or title shares keywords with the ticket |
+| Earlier specs | | `<specs>/<slug>` whose name or title shares keywords with the ticket |
 | Likely files | | file names in the code folder that share keywords (tests and docs last) |
 
 The spec's criteria win over the tracker's, and your edits (`boards.details` in `kv`) win over both. The agent that
@@ -73,6 +74,9 @@ writes the spec gets the details (`detailsBrief`), marked by where they came fro
 | File | Role |
 |---|---|
 | `src/main/boards/boards.ts` | `BoardService`: connection, projects, settings, sync, the pipeline (`drive` → `step`), PRs, apply and close |
+| `src/main/boards/hub.ts` | `BoardHub`: one `BoardService` for each tracker, and which one is showing. Work on the others carries on |
+| `src/main/boards/connections.ts` | The saved boards: each tracker's connection, its projects and the one chosen last |
+| `src/main/boards/project-settings.ts` | A board's settings: defaults and limits |
 | `src/main/boards/ship.ts` | Runs one Spec → Ship stage for a ticket (`runStage`) and reads the spec: criteria, scope, state machine |
 | `src/main/boards/changes.ts` | The changed files and diffs of a ticket's worktree, branch or copy |
 | `src/main/boards/report.ts` | Commit messages, PR titles and descriptions, reading checks and logs |
@@ -89,8 +93,9 @@ writes the spec gets the details (`detailsBrief`), marked by where they came fro
 
 | Key | Holds |
 |---|---|
-| `boards.connection` | The tracker connection: kind, URL, workspace; the token **encrypted** (base64). Empty for a Cloth board |
-| `boards.project` | The selected tracker project |
+| `boards.connections` | Each tracker that is set up: its connection (kind, URL, workspace; the token **encrypted**, base64), its projects and the one chosen last |
+| `boards.connection` | The connection of the board that is showing |
+| `boards.project` | The selected project from before boards could be switched; read once and moved to `boards.connections` |
 | `boards.settings` | `BoardProjectSettings` per project |
 | `boards.pipelines` | `TicketPipeline` per ticket handed to agents |
 | `boards.links` | Chat project ↔ board project |
@@ -138,11 +143,11 @@ After each stage the ticket's documents are read into `boards.docs`, so they sta
 
 | Step | Stage | Agent | Ends with |
 |---|---|---|---|
-| **Spec** (`req`) | `grill`, no shell | planner | Questions for you, or `docs/specs/<slug>/spec.md`. With `approvals` it waits for **Approve and build**. The acceptance criteria become the ticket's requirements; with `trackerUpdates` the spec goes into the tracker's ticket, with the state machine as a list of moves |
+| **Spec** (`req`) | `grill`, no shell | planner | Questions for you, or `<specs>/<slug>/spec.md`. With `approvals` it waits for **Approve and build**. The acceptance criteria become the ticket's requirements; with `trackerUpdates` the spec goes into the tracker's ticket, with the state machine as a list of moves |
 | **Build** (`build`) | `build` | implementer | Changed files (dependencies are installed first by lockfile) and `as-built.md` |
 | **Review** (`rev`) | `review` | reviewer | Findings. Open must-fix findings go back to Build up to `reviewRounds`, then the ticket waits for you, or goes on with them listed when `approvals` is off |
 
-Then `deliver` lists the spec in `docs/specs/README.md`, logs the findings in `docs/specs/FINDINGS.md`, and by `git`:
+Then `deliver` lists the spec in `<specs>/README.md`, logs the findings in `<specs>/FINDINGS.md` (`<specs>` is `~/.cloth/<project>/specs`, outside the code folder, so a pull request never has the spec's files), and by `git`:
 
 | Mode | Result |
 |---|---|

@@ -720,8 +720,10 @@ export class LemonadeService {
     await this.ensureRunning()
     const baseName = lemonadeUserModelName(input.name?.trim() || basename(input.path))
     const res = await this.deps.fetch(`${this.baseUrl()}/models?show_all=true`, { signal: AbortSignal.timeout(10_000) }).catch(warned('listing the Lemonade models', null))
-    const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string; checkpoints?: Record<string, string> }[] }).data ?? []) : []
-    const existing = known.find((m) => m.checkpoint === input.path || m.checkpoints?.main === input.path)
+    const known = res?.ok ? (((await res.json()) as { data?: { id: string; checkpoint?: string; checkpoints?: Record<string, string>; downloaded?: boolean; recipe_options?: Record<string, string | number> }[] }).data ?? []) : []
+    const same = known.filter((m) => m.checkpoint === input.path || m.checkpoints?.main === input.path)
+    const existing = same.find((m) => m.downloaded !== false && (!input.mmprojPath || m.checkpoints?.mmproj === input.mmprojPath))
+    const recipeOptions = { ...input.recipeOptions, ...same.find((m) => m.downloaded === false)?.recipe_options }
     if (existing) {
       await this.syncProvider().catch(warned('syncing the Lemonade models'))
       this.emitStatus()
@@ -743,13 +745,12 @@ export class LemonadeService {
       modelName: name,
       recipe: 'llamacpp',
       source: 'local_path',
-      checkpoint: input.path,
-      ...(input.mmprojPath ? { mmproj: input.mmprojPath, vision: true } : {}),
+      ...(input.mmprojPath ? { checkpoints: { main: input.path, mmproj: input.mmprojPath }, vision: true } : { checkpoint: input.path }),
       ...(labels.length ? { labels } : {}),
       ...(input.reasoning ? { reasoning: true } : {}),
       ...(input.embedding ? { embedding: true } : {}),
       ...(input.reranking ? { reranking: true } : {}),
-      ...(input.recipeOptions ? { recipeOptions: input.recipeOptions } : {})
+      ...(Object.keys(recipeOptions).length ? { recipeOptions } : {})
     })
     return name
   }

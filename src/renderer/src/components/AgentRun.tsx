@@ -8,9 +8,8 @@ import { recentSteps, runNow, runState, runStepCount, runToolIds, type RunState 
 import { runAbout, runCardId, runName } from '@/lib/workbar'
 import { openAgentRun } from '@/pages/chat/setupNav'
 import { useSince } from '@/lib/since'
-import { ThinkingRow, ToolRow } from './Activity'
+import { StepList } from './Activity'
 import { liveStep, toolVerb } from '@/lib/tool-verbs'
-import { ToolTraceCard } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 const RECENT = 5
@@ -34,7 +33,6 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
   const running = state === 'running'
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
-  const [rows, setRows] = useState<Set<string>>(new Set())
   const ids = useMemo(() => runToolIds(run.blocks), [run.blocks])
   const waiting = awaiting.has(trace.id) || ids.some((id) => awaiting.has(id))
   const shown = open || waiting
@@ -45,12 +43,6 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
   const cost = run.usage?.cost ?? 0
   const stepWord = `${count} step${count === 1 ? '' : 's'}`
   const numbers = running ? `${stepWord} · ${timer}` : [stepWord, trace.durationMs !== null ? duration(trace.durationMs) : '', cost > 0 ? formatCost(cost) : ''].filter(Boolean).join(' · ')
-  const toggleRow = (id: string) =>
-    setRows((cur) => {
-      const next = new Set(cur)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
   const step = now.kind === 'tool' ? (now.trace.status === 'running' ? liveStep(now.trace) : toolVerb(now.trace)) : null
 
   return (
@@ -99,20 +91,7 @@ export function AgentRunLine({ trace, fresh, awaiting, onUndo }: { trace: ToolTr
                   {earlier ? `… ${earlier} earlier step${earlier === 1 ? '' : 's'}` : '… earlier thinking'}
                 </button>
               )}
-              {steps.map((b, i) =>
-                b.type === 'thinking' ? (
-                  <ThinkingRow key={`think:${offset + i}`} text={b.text} />
-                ) : b.type === 'tool' ? (
-                  <div key={b.trace.id}>
-                    <ToolRow trace={b.trace} open={rows.has(b.trace.id)} awaiting={awaiting.has(b.trace.id)} onToggle={() => toggleRow(b.trace.id)} />
-                    {rows.has(b.trace.id) && (
-                      <div className="mb-2 ml-[26px] [&>div]:mb-0">
-                        <ToolTraceCard trace={b.trace} awaiting={awaiting.has(b.trace.id)} onUndo={onUndo} compact defaultOpen />
-                      </div>
-                    )}
-                  </div>
-                ) : null
-              )}
+              <StepList blocks={steps} offset={offset} awaiting={awaiting} onUndo={onUndo} />
               <button onClick={() => openAgentRun(trace.id)} className="mt-1 flex items-center gap-1.5 text-caption text-dim transition-colors hover:text-fg">
                 <SidebarSimple size={12} />
                 Open in the Agents tab

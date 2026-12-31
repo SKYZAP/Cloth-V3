@@ -14,7 +14,7 @@
     "src/renderer/src/pages/models/ui.ts",
     "src/renderer/src/pages/run/"
   ],
-  "chat": ["src/renderer/src/pages/Chat.tsx", "src/renderer/src/components/chats/", "src/renderer/src/pages/chat/"],
+  "chat": ["src/renderer/src/pages/Chat.tsx", "src/renderer/src/components/chats/", "src/renderer/src/pages/chat/", "src/renderer/src/components/Activity.tsx", "src/renderer/src/components/StepDetails.tsx", "src/renderer/src/components/ToolTrace.tsx"],
   "knowledge": ["src/renderer/src/pages/Knowledge.tsx", "src/renderer/src/pages/knowledge/", "src/renderer/src/pages/Memories.tsx", "src/renderer/src/pages/memories/", "src/renderer/src/components/KnowledgeHeader.tsx"],
   "skills": ["src/renderer/src/pages/Skills.tsx", "src/renderer/src/pages/skills/"],
   "agents": ["src/renderer/src/pages/Agents.tsx", "src/renderer/src/pages/agents/", "src/renderer/src/components/LibraryHeader.tsx"],

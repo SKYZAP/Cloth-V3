@@ -9,8 +9,8 @@ export function PanelHead({ name, tags, starKey, onClose }: { name: string; tags
   const starred = useApp((s) => !!starKey && !!s.settings?.starredModels.includes(starKey))
   return (
     <div className="flex shrink-0 items-start gap-1 pb-3 pl-5 pr-[max(12px,var(--window-controls))] pt-2.5">
-      <div className="grid min-w-0 flex-1 gap-2.5">
-        <h2 className="text-[17px] font-semibold leading-snug text-fg [overflow-wrap:anywhere]" translate="no">
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2.5">
+        <h2 className="truncate text-[17px] font-semibold leading-snug text-fg" translate="no" title={name}>
           {name}
         </h2>
         <TagChips tags={tags} />

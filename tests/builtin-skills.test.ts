@@ -41,10 +41,14 @@ describe('built-in skills', () => {
     expect(await seedBuiltinSkills(f.skills, f.kv)).toEqual(names)
   })
 
-  it('ships a verification guide skill with the sections the workflow relies on', () => {
-    const guide = BUILTIN_SKILLS.find((s) => s.name === 'verify-guide')!
-    expect(guide.description).toContain('docs/verify/README.md')
-    for (const part of ['Launch', 'Doctor', 'Drive', 'Evidence', 'Cleanup', 'Gotchas', 'Prove it']) expect(guide.body).toContain(part)
+  it('ships the proof and verification skills the workflow loads, with their licence', () => {
+    const skill = (name: string) => BUILTIN_SKILLS.find((s) => s.name === name)!
+    expect(skill('principle-prove-it-works').body).toContain('checking the real thing directly')
+    for (const part of ['Launch', 'Doctor', 'Drive', 'Evidence', 'Cleanup', 'Gotchas', 'features/README.md']) expect(skill('create-verification-skill').body).toContain(part)
+    for (const name of ['principle-prove-it-works', 'create-verification-skill']) {
+      expect(skill(name).files?.find((f) => f.path === 'LICENSE')?.content).toContain('Lauren Tan')
+      expect(skill(name).frontmatter).not.toHaveProperty('disable-model-invocation')
+    }
   })
 
   it('ships a 3d-modeling expert skill wired to the Sculta built-in tools', () => {

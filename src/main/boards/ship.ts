@@ -7,6 +7,7 @@ import type { ModelRef, QuestionRound, SpecWorkflow, StageGate, ThinkingLevel } 
 import type { AgentRuntime, RunProgress } from '../agent/runtime'
 import type { ToolScope } from '../agent/tools'
 import { diagramIn, handoverText, stageNote, workflowSection } from '../agent/workflow'
+import { verificationSkill } from '../agent/specs'
 import { git, repoRoot } from '../panel/git'
 
 export type ShipStage = 'grill' | 'build' | 'review'
@@ -18,7 +19,8 @@ const OFF = ['finish_stage', 'ask_questions']
 export const TICKET_NOTE = `## This is a board ticket
 The workflow runs for one ticket on a board, in a separate copy of the project, and nobody is watching. Where it says "chat", read "ticket".
 - Don't commit, push, make branches or open a pull request: Cloth does what the board is set to when Review is finished.
-- Add a package with the project's package manager (\`npm install name@version\` or the like), so the lockfile updates too.`
+- Add a package with the project's package manager (\`npm install name@version\` or the like), so the lockfile updates too.
+- Only package scripts run here, not bare \`node\`: give the verification skill's own scripts a package script (\`npm run verify\` or the like) and run them through it.`
 
 const ANSWERS_NOTE =
   '- There is no `ask_user`. In Grill, ask with `ask_questions`: the person answers on the ticket, and approves the spec there. In Build and Review, settle small calls yourself and list them under "Assumed".'
@@ -75,8 +77,8 @@ export function trackerText(goal: string, docs: Pick<TicketDocs, 'spec' | 'diagr
   return ['## Goal', goal.trim(), '', spec, ...(moves.length ? ['', '## State machine', ...moves.map((m) => `- ${m}`)] : []), '', 'Written by Cloth agents.'].join('\n').replace(/\n{3,}/g, '\n\n')
 }
 
-export async function readDocs(workspace: string, slug: string): Promise<TicketDocs> {
-  const text = (name: string) => readFile(join(workspace, 'docs', 'specs', slug, name), 'utf8').catch(absent(null))
+export async function readDocs(specs: string, slug: string): Promise<TicketDocs> {
+  const text = (name: string) => readFile(join(specs, slug, name), 'utf8').catch(absent(null))
   const [spec, built] = await Promise.all([text('spec.md'), text('as-built.md')])
   return { spec, built, diagram: spec ? diagramIn(spec) : null }
 }
@@ -117,6 +119,7 @@ export interface StagePrompt {
   stage: ShipStage
   slug: string
   workspace: string
+  specs: string
   request: string
   said: string[]
   gates: StageGate[]
@@ -125,8 +128,8 @@ export interface StagePrompt {
 }
 
 export async function stagePrompt(o: StagePrompt): Promise<string> {
-  const again = o.stage === 'grill' && existsSync(join(o.workspace, 'docs', 'specs', o.slug, 'spec.md'))
-  const note = again ? `Carry on with the spec: work the person's latest answers and requests into docs/specs/${o.slug}/spec.md, then finish the stage.` : stageNote(o.stage, o.slug)
+  const again = o.stage === 'grill' && existsSync(join(o.specs, o.slug, 'spec.md'))
+  const note = again ? `Carry on with the spec: work the person's latest answers and requests into ${o.specs}/${o.slug}/spec.md, then finish the stage.` : stageNote(o.stage, o.slug, false, o.specs)
   if (o.stage === 'grill') {
     const said = o.said.length ? `\n\nWhat the person said on the ticket, oldest first:\n${o.said.map((s) => `- ${s.replace(/\n/g, '\n  ')}`).join('\n')}` : ''
     return [note, `Use "${o.slug}" as the slug.`, `The ticket:\n${o.request}${said}`, o.extra ?? ''].filter(Boolean).join('\n\n')
@@ -139,7 +142,8 @@ export async function stagePrompt(o: StagePrompt): Promise<string> {
     gates: o.gates,
     said: [o.request, ...o.said],
     ...(o.stage === 'review' && o.base ? { base: o.base, changed } : {}),
-    verifyGuide: existsSync(join(o.workspace, 'docs', 'verify', 'README.md'))
+    specs: o.specs,
+    verify: await verificationSkill(o.workspace)
   })
   return [handover, note, o.extra ?? ''].filter(Boolean).join('\n\n')
 }
@@ -150,6 +154,7 @@ export interface StageRun {
   slug: string
   base?: string
   workspace: string
+  specs: string
   model: ModelRef
   system: string | null
   thinking?: ThinkingLevel
@@ -169,8 +174,8 @@ export interface StageOutcome {
 async function missing(o: StageRun, out: StageOutcome): Promise<string | null> {
   if (out.questions) return null
   if (!out.gate) return `You stopped without finishing the stage. Carry on from where you are, and end by calling \`finish_stage\`${o.stage === 'grill' && !o.autonomous ? ', or `ask_questions` when the person must decide something first' : ''}.`
-  if (o.stage !== 'grill' || (await readDocs(o.workspace, out.slug)).spec?.trim()) return null
-  return `There is no docs/specs/${out.slug}/spec.md. Write the spec there, then call \`finish_stage\` again.`
+  if (o.stage !== 'grill' || (await readDocs(o.specs, out.slug)).spec?.trim()) return null
+  return `There is no ${o.specs}/${out.slug}/spec.md. Write the spec there, then call \`finish_stage\` again.`
 }
 
 export async function runStage(o: StageRun): Promise<StageOutcome> {
@@ -179,6 +184,8 @@ export async function runStage(o: StageRun): Promise<StageOutcome> {
   const out: StageOutcome = { slug: o.slug, gate: null, questions: null }
   const scope: ToolScope = {
     ...o.scope,
+    specsDir: o.specs,
+    skillsEnabled: true,
     subagents: true,
     disabledTools: o.scope.disabledTools?.filter((t) => !OFF.includes(t)),
     workflow: () => flow,
@@ -191,7 +198,7 @@ export async function runStage(o: StageRun): Promise<StageOutcome> {
     refused: () => ++refusals,
     unattended: () => o.autonomous
   }
-  const systemPrompt = [o.system, workflowSection(flow), o.autonomous ? TICKET_NOTE : `${TICKET_NOTE}\n${ANSWERS_NOTE}`].filter(Boolean).join('\n\n')
+  const systemPrompt = [o.system, workflowSection(flow, o.specs), o.autonomous ? TICKET_NOTE : `${TICKET_NOTE}\n${ANSWERS_NOTE}`].filter(Boolean).join('\n\n')
   let prompt = o.prompt
   let history: Parameters<AgentRuntime['run']>[0]['history']
   for (let go = 1; ; go++) {

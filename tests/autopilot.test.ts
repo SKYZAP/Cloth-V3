@@ -61,14 +61,14 @@ describe('the review stage', () => {
     expect(text).toContain('At most two rounds')
     expect(text).toContain('Work on your own.')
     expect(stageNote('done', 'x')).toContain('Report in a short message')
-    expect(stageNote('done', 'x')).toContain('docs/specs/FINDINGS.md')
+    expect(stageNote('done', 'x')).toContain('specs/FINDINGS.md')
   })
 
-  it('tells Build and Review whether the project has its verification guide', () => {
-    expect(handoverText({ slug: 'x', gates: [], said: [], verifyGuide: false })).toContain("docs/verify/README.md doesn't exist")
-    expect(handoverText({ slug: 'x', gates: [], said: [], verifyGuide: true })).toContain('Verification guide: docs/verify/README.md (use it')
-    expect(handoverText({ slug: 'x', gates: [], said: [] })).not.toContain('Verification guide')
-    expect(workflowSection(flow({ stage: 'build' }))).toContain('when that guide is missing, add a short one')
+  it('tells Build and Review whether the project has a verification skill', () => {
+    expect(handoverText({ slug: 'x', gates: [], said: [], verify: null })).toContain('Verification skill: none yet')
+    expect(handoverText({ slug: 'x', gates: [], said: [], verify: '.agents/skills/verify-app/SKILL.md' })).toContain('Verification skill: .agents/skills/verify-app/SKILL.md (read it')
+    expect(handoverText({ slug: 'x', gates: [], said: [] })).not.toContain('Verification skill')
+    expect(workflowSection(flow({ stage: 'build' }))).toMatch(/principle-prove-it-works[\s\S]*create-verification-skill/)
   })
 
   it("hands the review's proof, fixes and attention notes on to the wrap-up", () => {

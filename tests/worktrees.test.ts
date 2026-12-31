@@ -267,7 +267,7 @@ describe('cleaning up when Spec → Ship is done', () => {
     expect(line).toContain(c.unmerged[0].commit)
     mkdirSync(join(root, 'docs', 'specs', 'feat'), { recursive: true })
     writeFileSync(join(root, 'docs', 'specs', 'feat', 'log.md'), '| stage | decision | why | evidence |\n| --- | --- | --- | --- |')
-    await appendFeatureLog(root, 'feat', line)
+    await appendFeatureLog(join(root, 'docs', 'specs'), 'feat', line)
     expect(readFileSync(join(root, 'docs', 'specs', 'feat', 'log.md'), 'utf8').trimEnd().split('\n').at(-1)).toBe(line)
     expect(cleanupLogLine({ trees: 0, merged: [], unmerged: [], left: [] })).toBeNull()
   }, 60_000)

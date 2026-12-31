@@ -106,7 +106,7 @@ function ProjectDialog({
 
   const openBoard = async () => {
     if (!link) return
-    const ok = await attempt(() => api.boards.selectProject(link.projectId))
+    const ok = await attempt(() => api.boards.open(link.kind, link.projectId))
     if (!ok) return
     onClose()
     useApp.getState().setPage('boards')

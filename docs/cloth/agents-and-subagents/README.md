@@ -322,7 +322,7 @@ else `main` or `master`); `base` picks another; `pr` scores a GitHub pull reques
 | Spread | top-level areas touched | 4 over 3, 8 over 6 |
 | Legacy code | `git blame` of the lines it replaces | 5 when over 20% are a year old, 10 over 50% |
 | Blast radius | other files naming a changed file (`git grep`) | 5 over 10, 10 over 30 |
-| Tests | test lines against code lines | 15 with none, 5 under 1 in 5 |
+| Tests | test lines against code lines | 25 when code that can be tested has none, 5 under 1 in 5, 3 when nothing changed is normally tested (styles, text, configuration) |
 | CI | the PR's checks | 25 failed, 5 still running |
 | Risky areas | auth, schema, dependencies, CI, secrets, payments | 5 each, at most 15 |
 | Spec coverage | an `as-built.md` that names the changed files | 5 for over 100 code lines with none |
@@ -371,4 +371,4 @@ reviewer and release / DevOps.
   Review → Done with the current stage lit, who is on it now ("Priya and Ben are asking") and who takes over next.
   In Grill the composer says who to answer.
 - **Estimate**, **Stand-up** and **Retro** (`SQUAD_RITUALS`) open a chat with the squad in its instructions and a
-  first message to edit and send. Retro adds the agreed changes to `docs/specs/FINDINGS.md`.
+  first message to edit and send. Retro adds the agreed changes to `FINDINGS.md` in the project's specs folder.

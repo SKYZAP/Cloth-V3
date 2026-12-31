@@ -1,3 +1,8 @@
+export const SPECS_PATH = '@specs'
+export const OLD_SPECS_PATH = 'docs/specs'
+
+export const isSpecPath = (path: string) => path.startsWith(`${OLD_SPECS_PATH}/`) || /(^|\/)\.cloth(-dev)?\/[^/]+\/specs\//.test(path)
+
 export interface SpecOutline {
   title: string | null
   leftOut: string[]

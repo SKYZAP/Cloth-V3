@@ -18,7 +18,7 @@ Plan, Swatches**.
 | `pages/chat/AgentsPanel.tsx`, `SwatchesPanel.tsx` | The other tabs; see their own specs |
 | `pages/chat/SpecTab.tsx`, `PlansHome.tsx`, `PlanView.tsx`, `PlanParts.tsx`, `usePlanWork.ts` | Plan tab: what is open, the list, one opened item, the shared rows and icons, a build's or change's live progress |
 | `lib/planItems.ts`, `lib/planFiles.ts` | Plan tab: names, ticket and task rows, groups and reading a plan or glossary (pure); loading a build's or change's files |
-| `src/main/agent/plans.ts`, `src/main/panel/builds.ts` | The plans Plan mode saved in `~/.cloth/plans`; the builds in the folder's `docs/specs` (`api.panel.builds`) |
+| `src/main/agent/plans.ts`, `src/main/panel/builds.ts` | The plans Plan mode saved in `~/.cloth/plans`; the builds in `~/.cloth/<project>/specs` and the folder's older `docs/specs` (`api.panel.builds`) |
 
 ## Plan tab
 
@@ -28,7 +28,7 @@ pop-ups, and no file paths under names.
 - **Card at the top** (`chatItem`): what this chat is working on. A running OpenSpec change, else a running Build, else
   the chat's newest plan, else its finished Build. It shows the name, how many tickets or tasks are done, a bar and the
   current one. Before there are tickets it counts the mode's own steps.
-- **Groups:** Plans (all chats, newest first, with dates), Builds (every folder of `docs/specs` with a spec, mockup or
+- **Groups:** Plans (all chats, newest first, with dates), Builds (every spec folder in `~/.cloth/<project>/specs` and `docs/specs` with a spec, mockup or
   tickets), OpenSpec (changes) and Specs (finished OpenSpec specs). Unfinished ones show a ring with the count, finished
   ones Done. A long group shows 3 and **Show N more**. **Find a plan** searches names in every group.
 - **Names** come from the plan's title or the spec's heading, else from the folder's name (`humanName`).

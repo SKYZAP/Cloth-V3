@@ -1,5 +1,6 @@
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai'
 import type { BoardTicket } from '@shared/boards'
+import { specsDir } from '../src/main/agent/specs'
 import { until, type makeServices } from './helpers'
 
 export type Services = ReturnType<typeof makeServices>['services']
@@ -22,14 +23,20 @@ export const specText = (criteria: string[], opts: { diagram?: boolean; out?: st
 
 export const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: 'toolUse' })
 
-export const writeSpec = (slug: string, text = specText(['Given the project, when it is built, then notes.txt exists'])) => [
-  call('write', { path: `docs/specs/${slug}/spec.md`, content: text }),
+export const specsOf = (services: Services) => {
+  const { settings } = services.boards.overview()
+  return specsDir(services.ctx.configDir, settings!.repo!)
+}
+
+export const writeSpec = (specs: string, slug: string, text = specText(['Given the project, when it is built, then notes.txt exists'])) => [
+  call('write', { path: `${specs}/${slug}/spec.md`, content: text }),
   call('finish_stage', { slug, summary: ['One criterion.', 'Assumed: plain text', 'Unverified: nothing'] })
 ]
 
-export const buildIt = (slug: string, content = 'from the agent\n') => [
+export const buildIt = (specs: string, slug: string, content = 'from the agent\n') => [
   call('write', { path: 'notes.txt', content }),
-  call('write', { path: `docs/specs/${slug}/as-built.md`, content: '# As built\nnotes.txt holds the notes.\n' }),
+  call('write', { path: `${specs}/${slug}/as-built.md`, content: '# As built\nnotes.txt holds the notes.\n' }),
+  call('write', { path: `${specs}/${slug}/proof.md`, content: '# Proof\nAC-1: read notes.txt, it says so.\nNo verification skill: a folder of notes has nothing to run.\n' }),
   call('finish_stage', { summary: ['Added notes.txt.', 'npm test: passed', 'Assumed: nothing', 'Unverified: nothing'] })
 ]
 

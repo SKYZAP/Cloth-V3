@@ -7,6 +7,7 @@ import type { BuildFolder, GitBranch, GitRepo, GitStatus, GitWorktree, Workspace
 import type { ChatService } from '../agent/chat'
 import type { ContainerService } from '../agent/containers'
 import type { ProviderService } from '../providers/providers'
+import { SPECS_PATH } from '@shared/spec-doc'
 import { listBuilds } from './builds'
 import { inside, invalidateWorkspaceIndex, listDir, readWorkspaceFile, searchWorkspaceFiles } from './files'
 import { diffForMessage, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitDiscard, gitInit, gitLog, gitPull, gitPush, gitStage, gitStatus, gitSwitch, gitUnstage, gitWorktrees, repoRoot } from './git'
@@ -74,15 +75,23 @@ export class PanelService {
     return root
   }
 
+  private place(sessionId: string, path: string): { root: string; rel: string; at: string } {
+    if (path !== SPECS_PATH && !path.startsWith(`${SPECS_PATH}/`)) return { root: this.files(sessionId), rel: path, at: '' }
+    const specs = this.chat.specsOf(sessionId)
+    if (!specs) throw new Error('This chat has no folder')
+    return { root: specs, rel: path.slice(SPECS_PATH.length + 1), at: `${SPECS_PATH}/` }
+  }
+
   async list(sessionId: string, dir: string) {
-    const root = this.files(sessionId)
+    const { root, rel, at } = this.place(sessionId, dir)
+    if (at) return existsSync(root) ? (await listDir(root, rel)).map((e) => ({ ...e, path: `${at}${e.path}` })) : []
     if (dir === '') invalidateWorkspaceIndex(root)
     return listDir(root, dir)
   }
 
   async builds(sessionId: string): Promise<BuildFolder[]> {
     const { path } = this.root(sessionId)
-    return path ? listBuilds(path) : []
+    return path ? listBuilds(path, this.chat.specsOf(sessionId)) : []
   }
 
   async searchFiles(sessionId: string, query: string, includeDirs = false, limit = 20): Promise<string[]> {
@@ -92,11 +101,13 @@ export class PanelService {
   }
 
   async read(sessionId: string, path: string) {
-    return readWorkspaceFile(this.files(sessionId), path)
+    const { root, rel } = this.place(sessionId, path)
+    return { ...(await readWorkspaceFile(root, rel)), path }
   }
 
   absolute(sessionId: string, path: string): string {
-    return inside(this.files(sessionId), path)
+    const { root, rel } = this.place(sessionId, path)
+    return inside(root, rel)
   }
 
   watchFiles(sessionId: string): void {

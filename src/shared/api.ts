@@ -375,8 +375,8 @@ export interface ClothApi {
     finish(ticketId: string): Promise<import('./boards').BoardOverview>
     closeTicket(ticketId: string): Promise<import('./boards').BoardOverview>
     deleteTicket(ticketId: string): Promise<import('./boards').BoardOverview>
-    disconnect(): Promise<void>
-    selectProject(id: string): Promise<import('./boards').BoardOverview>
+    disconnect(): Promise<import('./boards').BoardOverview>
+    open(kind: import('./boards').TrackerKind, projectId: string): Promise<import('./boards').BoardOverview>
     saveSettings(projectId: string, patch: Partial<import('./boards').BoardProjectSettings>): Promise<import('./boards').BoardOverview>
     sync(): Promise<import('./boards').BoardOverview>
     createTicket(input: import('./boards').NewTicketInput): Promise<import('./boards').BoardOverview>

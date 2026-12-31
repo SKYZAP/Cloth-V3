@@ -128,7 +128,7 @@ function Rows({ overview: o, agents, onAgents, onData, onFolder, onClose, run }:
   )
   const leave = async () => {
     if (!(await confirmAction(`Agents working on ${tracker} tickets stop. The tickets stay in ${tracker}.`, { title: `Disconnect ${tracker}?`, confirmLabel: 'Disconnect', danger: true }))) return
-    if (await run(async () => (await api.boards.disconnect(), api.boards.connect({ kind: 'cloth' })), `Disconnected ${tracker}`)) onClose()
+    if (await run(async () => { const next = await api.boards.disconnect(); return next.connection ? next : api.boards.connect({ kind: 'cloth' }) }, `Disconnected ${tracker}`)) onClose()
   }
   const remove = async () => {
     if (!(await confirmAction('Its tickets, specs and changes you haven’t approved are deleted. Your code folder stays as it is.', { title: `Delete ${project.name}?`, confirmLabel: 'Delete board', danger: true }))) return
@@ -186,12 +186,12 @@ function Rows({ overview: o, agents, onAgents, onData, onFolder, onClose, run }:
           name="Tickets from"
           sub={local ? 'This computer' : (o.connection?.label ?? tracker)}
           open={part === 'from'}
-          control={local ? <Button size="sm" aria-expanded={part === 'from'} onClick={() => setPart(part === 'from' ? null : 'from')}>Use Plane or Jira</Button> : <Button size="sm" variant="danger" onClick={() => void leave()}>Disconnect</Button>}
+          control={local ? <Button size="sm" aria-expanded={part === 'from'} onClick={() => setPart(part === 'from' ? null : 'from')}>Connect Plane or Jira</Button> : <Button size="sm" variant="danger" onClick={() => void leave()}>Disconnect</Button>}
         >
           <div className="grid grid-cols-2 gap-2">
             {(['plane', 'jira'] as const).map((k) => <Button key={k} aria-pressed={connecting === k} className={clsx(connecting === k && 'border-crimson-line')} onClick={() => setConnecting(k)}>{TRACKER_NAMES[k]}</Button>)}
           </div>
-          {connecting && <ConnectForm key={connecting} kind={connecting} current={kind} onConnected={(next) => { onData(next); onClose() }} />}
+          {connecting && <ConnectForm key={connecting} kind={connecting} onConnected={(next) => { onData(next); onClose() }} />}
         </Row>
         {!local && (
           <Row icon={Path} name={`Update ${tracker}`} sub={s.trackerUpdates ? 'Moves tickets and adds the spec' : 'Off, Cloth only reads tickets'} control={<><Switch checked={s.trackerUpdates} onChange={(v) => void save({ trackerUpdates: v })} ariaLabel={`Update ${tracker}`} />{more('stages', `${tracker} states`)}</>} open={part === 'stages'}>

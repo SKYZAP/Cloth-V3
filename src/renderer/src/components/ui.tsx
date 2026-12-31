@@ -111,7 +111,7 @@ const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/sv
 
 export const RowLabel = createContext<string | undefined>(undefined)
 
-export function Switch({ checked, onChange, label, ariaLabel, disabled }: { checked: boolean; onChange(v: boolean): void; label?: ReactNode; ariaLabel?: string; disabled?: boolean }) {
+export function Switch({ checked, onChange, label, ariaLabel, disabled, tone = 'accent' }: { tone?: 'accent' | 'ok'; checked: boolean; onChange(v: boolean): void; label?: ReactNode; ariaLabel?: string; disabled?: boolean }) {
   const rowLabel = useContext(RowLabel)
   ariaLabel ??= label ? undefined : rowLabel
   return (
@@ -123,7 +123,7 @@ export function Switch({ checked, onChange, label, ariaLabel, disabled }: { chec
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={clsx("relative h-[18px] w-8 rounded-full transition-colors before:absolute before:-inset-y-2 before:-left-2 before:right-0 before:content-['']", checked ? 'bg-crimson' : 'bg-line-strong')}
+        className={clsx("relative h-[18px] w-8 rounded-full transition-colors before:absolute before:-inset-y-2 before:-left-2 before:right-0 before:content-['']", checked ? (tone === 'ok' ? 'bg-ok' : 'bg-crimson') : 'bg-line-strong')}
       >
         <span className={clsx('absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all', checked ? 'left-[16px]' : 'left-[2px]')} />
       </button>

@@ -19,7 +19,7 @@ async function seedBoard(s: Services, outDir: string): Promise<void> {
   const repo = join(outDir, 'board-repo')
   mkdirSync(join(repo, 'src', 'billing'), { recursive: true })
   writeFileSync(join(repo, 'src', 'billing', 'invoice-export.ts'), 'export {}\n')
-  await s.boards.connect({ kind: 'cloth' })
+  await s.boardHub.connect({ kind: 'cloth' })
   const o = s.boards.overview()
   s.boards.saveSettings(o.projectId!, { repo })
   const titles = [

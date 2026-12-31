@@ -9,6 +9,7 @@ const HERE_ONLY_KV = ['mcpToken', 'mcpApps', 'mcp.appKeys', 'mcp.appKeysMoved', 
 const DROP_KV = ['mcp.secrets', 'backup.settings', ...HERE_ONLY_KV]
 const OAUTH_KV = 'mcp.oauth.'
 const BOARD_KV = 'boards.connection'
+const BOARDS_KV = 'boards.connections'
 const SECRET_KEY = /^(.*token|.*secret|.*api[-_]?key|.*password|authorization|credentials?)$/i
 const SECRET_FLAG = /^--?[\w-]*(token|key|secret|password|auth)[\w-]*$/i
 const SECRET_FLAG_VALUE = /^(--?[\w-]*(?:token|key|secret|password|auth)[\w-]*=).+/i
@@ -119,6 +120,16 @@ export function keepKeysOfThisComputer(current: Db, stagedFile: string, mcp: { c
       const board = json<Bag>(kvOf(current, BOARD_KV), {})
       const nextBoard = json<Bag>(kvOf(staged, BOARD_KV), {})
       if (board.token && JSON.stringify({ ...board, token: '' }) === JSON.stringify({ ...nextBoard, token: '' })) setKv(staged, BOARD_KV, JSON.stringify(board))
+      const boards = json<Bag>(kvOf(current, BOARDS_KV), {})
+      const nextBoards = json<Bag>(kvOf(staged, BOARDS_KV), {})
+      const conn = (all: Bag, kind: string): Bag => (isBag(all[kind]) && isBag((all[kind] as Bag).conn) ? ((all[kind] as Bag).conn as Bag) : {})
+      const kept = Object.fromEntries(
+        Object.entries(nextBoards).map(([kind, next]) => {
+          const mine = conn(boards, kind)
+          return [kind, isBag(next) && mine.token && JSON.stringify({ ...mine, token: '' }) === JSON.stringify({ ...conn(nextBoards, kind), token: '' }) ? { ...next, conn: mine } : next]
+        })
+      )
+      if (Object.keys(kept).length) setKv(staged, BOARDS_KV, JSON.stringify(kept))
       keepAppKeys(current, staged, mcp)
     })
   } finally {

@@ -52,7 +52,8 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { RunService, type RunDeps } from './run/run'
 import { LemonadeService, type LemonadeDeps } from './run/lemonade'
 import { UpdateService, type UpdateDeps } from './updates'
-import { BoardService } from './boards/boards'
+import type { BoardService } from './boards/boards'
+import { BoardHub } from './boards/hub'
 import { DependencyService } from './deps'
 import { setOpenSpecHomes } from './agent/openspec'
 
@@ -97,7 +98,8 @@ export interface Services {
   lemonade: LemonadeService
   updates: UpdateService
   approvals: ApprovalService
-  boards: BoardService
+  boardHub: BoardHub
+  readonly boards: BoardService
   deps: DependencyService
 }
 
@@ -212,8 +214,8 @@ ${files['components.css'] ?? ''}` }
   const panel = new PanelService(chat, providers, terminals, containers, ctx.emit)
   const workflows = new WorkflowService(ctx, { providers, rag, skills, runtime, settings, web, custom, agents, containers })
   runtime.attachHub(buildHubAdmin({ chat, projects, agents, workflows, settings, providers }))
-  const boards = new BoardService(ctx, { runtime, agents, settings, projects })
-  const mcp = new McpHost(ctx, settings, { rag, skills, web, custom, usage: providers.usage, agents, workflows, boards, runs, lemonade, swatches })
+  const boardHub = new BoardHub(ctx, { runtime, agents, settings, projects })
+  const mcp = new McpHost(ctx, settings, { rag, skills, web, custom, usage: providers.usage, agents, workflows, boards: () => boardHub.active, runs, lemonade, swatches })
   const remote = new RemoteHost(ctx, settings)
   const tc = opts.exportToolchain ?? {}
   const exporter = new FlowExporter(
@@ -288,5 +290,5 @@ ${files['components.css'] ?? ''}` }
   const updates = new UpdateService(ctx, { version: opts.updates?.version ?? '0.0.0', updater: opts.updates?.updater ?? null, channelFile: opts.updates?.channelFile, fetch: opts.updates?.fetch ?? ((...a) => fetch(...a)) })
   const worktrees = new ChatWorktrees(ctx, chat)
   runtime.attachWorktrees({ offered: (id) => worktrees.offered(id), start: (id) => worktrees.isolate(id) })
-  return { ctx, sent, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, agentPacks, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, agentCheck, lsp, images, remote, swatches, exporter, runs, lemonade, approvals, updates, boards, deps: new DependencyService(ctx, () => cli.resolve()) }
+  return { ctx, sent, settings, providers, rag, examples, skills, skillInsights, registry, web, custom, runtime, memories, sessionSearch, background, chat, worktrees, squads, agents, agentPacks, projects, containers, ports, panel, mcpClients, designs, workflows, mcp, dashboard, evals, agentCheck, lsp, images, remote, swatches, exporter, runs, lemonade, approvals, updates, boardHub, get boards() { return boardHub.active }, deps: new DependencyService(ctx, () => cli.resolve()) }
 }

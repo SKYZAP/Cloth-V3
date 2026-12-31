@@ -330,7 +330,8 @@ describe('Lemonade Server integration', () => {
   it('registers local GGUFs into Lemonade idempotently via source: local_path', async () => {
     const { services } = makeServices()
     const pulls: Record<string, unknown>[] = []
-    const known = [{ id: 'Existing-Model', checkpoint: '/models/existing.gguf', recipe: 'llamacpp', downloaded: true, labels: [] }]
+    const known = [{ id: 'Existing-Model', checkpoint: '/models/existing.gguf', recipe: 'llamacpp', downloaded: true, labels: [] },
+      { id: 'Broken-Model', checkpoint: 'C:\\models\\broken.gguf', checkpoints: { main: 'C:\\models\\broken.gguf', mmproj: 'C:C:\\models\\mmproj.gguf' }, recipe: 'llamacpp', downloaded: false, labels: [], recipe_options: { ctx_size: 8192 } }]
     const mockFetch: typeof fetch = async (input, init) => {
       const url = String(input)
       if (url.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok', version: '9.2.0', all_models_loaded: [] }), { status: 200 })
@@ -358,11 +359,15 @@ describe('Lemonade Server integration', () => {
       model_name: 'user.Qwen3-14B',
       recipe: 'llamacpp',
       source: 'local_path',
-      checkpoint: '/models/qwen3-14b.gguf',
-      mmproj: '/models/mmproj.gguf',
+      checkpoints: { main: '/models/qwen3-14b.gguf', mmproj: '/models/mmproj.gguf' },
       vision: true,
       reasoning: true,
       recipe_options: { ctx_size: 32768, llamacpp_args: '-fa on -ctk q8_0 -ctv q8_0' }
     })
+    expect(pulls[0]).not.toHaveProperty('mmproj')
+
+    const again = await lem.registerLocalGguf({ path: 'C:\\models\\broken.gguf', mmprojPath: 'C:\\models\\mmproj.gguf', name: 'Broken Model', recipeOptions: { ctx_size: 32768 } })
+    expect(again).toBe('user.Broken-Model-2')
+    expect(pulls[1]).toMatchObject({ checkpoints: { main: 'C:\\models\\broken.gguf', mmproj: 'C:\\models\\mmproj.gguf' }, recipe_options: { ctx_size: 8192 } })
   })
 })

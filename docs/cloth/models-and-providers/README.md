@@ -181,16 +181,22 @@ One title, **Models**, with three tabs: **All** (page `providers`, opened by the
 **Local** is in [run-local-models](../run-local-models/README.md#in-the-models-section).
 
 **All** (`Library.tsx`):
-- **Filters:** Find a model (name, id, provider and tags); Show (All, Local, Favourites); a button that refreshes the providers' lists.
-- **Default models:** what chats, images and search use. Each opens Settings › Models and spending.
-- **Lists,** one for each group: This Device, one for each provider (`byProvider`, by name) and Ready to download. A row has the name, its **tags** (Chat, Tools,
-  Images, Thinking, Search, Speech), one line with its state, size or context, and what Cloth uses it for. Images
-  means it reads or makes pictures. Models in use come first, then favourites, then loaded ones. A group shows 12
-  rows (8 for a provider or to download), then **Show more**. Models that are too big show only in a search.
-- **A row's panel:** a cloud model has context, price (editable), **Available from** (the same model elsewhere), the
-  last test, **Make default** (asks first), **Compare answers**, **Run a test set**, the agent check and the
-  provider's connection. A local model has the same load options as on Local; one to download has its versions.
-- Star a model in its panel or in any model picker. The first model starred, when none was, becomes the default
+- **Default models** (`Defaults.tsx`): a panel across the top with the model used for chats, images and document search,
+  its provider and context. It only shows them; you set one from the list.
+- **Filters:** Find a model (name, id, provider and tags); Tools, Images, Thinking, Makes images, Document search and
+  Favourites; the order (Name or Largest context); a button that refreshes the providers' lists.
+- **One list** grouped by where models come from: This Device, each provider (`byProvider`, by name) and Ready to
+  download. The group's name stays at the top while you scroll, and **Jump to** on the left goes to one. Models that are
+  too big show only in a search.
+- **A row** (`FamilyRow.tsx`) has the name, what it can do, its context, size or state, and what it is the default for.
+  Versions of one model from one provider (`:free`, `-preview`, a date) share a row (`families` in `table.ts`).
+- **A row opens in place:** its versions, who made it or what it runs on, the cost, **Compare answers**, **Run a test
+  set** and **Set as default for chats**, **images** or **document search**. **More** opens the side panel with the
+  price (editable), **Available from**, the agent check and the connection; for a local model it is **Load options**.
+- **A rejected key** marks the provider after a refresh fails with it: **Key rejected**, **Change key**, and its models say
+  to change the key instead of offering to be the default (`badKeys` in `ui.ts`, kept until the app closes).
+- A dashed crimson line marks what is in use.
+- Star a model in its row or in any model picker. The first model starred, when none was, becomes the default
   model for new chats (`SettingsService.update`).
 
 **Test** (`Evals.tsx`) has two modes:

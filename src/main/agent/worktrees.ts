@@ -350,18 +350,18 @@ export function cleanupLogLine(c: WorkflowCleanup): string | null {
   return `| Done | Deleted worker branches whose work never merged: ${list} | The change is in the chat's folder; these were superseded or abandoned during Build or Review | Restore one with \`git branch <name> <commit>\` |`
 }
 
-export async function appendFeatureLog(workspace: string, slug: string | null, line: string): Promise<void> {
+export async function appendFeatureLog(specs: string, slug: string | null, line: string): Promise<void> {
   if (!slug) return
-  const file = join(workspace, 'docs', 'specs', slug, 'log.md')
+  const file = join(specs, slug, 'log.md')
   if (!existsSync(file)) return
   await appendFile(file, `${readFileSync(file, 'utf8').endsWith('\n') ? '' : '\n'}${line}\n`)
 }
 
-export async function tidyWorkflow(workspace: string, slug: string | null, log: (what: string, detail: string) => void): Promise<void> {
+export async function tidyWorkflow(workspace: string, specs: string, slug: string | null, log: (what: string, detail: string) => void): Promise<void> {
   try {
     const cleanup = await cleanupWorkflow(workspace, slug)
     const note = cleanup && cleanupLogLine(cleanup)
-    if (note) await appendFeatureLog(workspace, slug, note)
+    if (note) await appendFeatureLog(specs, slug, note)
     if (cleanup?.left.length) log(`workflow clean-up: ${cleanup.left.length} folder(s) still in use, retried later`, cleanup.left.join(', '))
   } catch (err) {
     log('workflow clean-up failed', errorMessage(err))

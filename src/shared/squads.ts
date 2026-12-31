@@ -187,12 +187,12 @@ export const SQUAD_RITUALS = {
   standup: {
     label: 'Stand-up',
     hint: 'What moved, what is next, what is blocked',
-    message: (squad: string) => `${squad}, stand-up. From the git log of the last day or two, the open specs in docs/specs and the board's tickets you know of: what moved, what is next and what is blocked, one short line per member.`
+    message: (squad: string) => `${squad}, stand-up. From the git log of the last day or two, the open specs in your spec folder (outside the project) and the board's tickets you know of: what moved, what is next and what is blocked, one short line per member.`
   },
   retro: {
     label: 'Retro',
     hint: 'After a feature: what to keep and change',
-    message: (squad: string) => `${squad}, retro on the last feature. Read its spec folder (as-built.md and log.md) and docs/specs/FINDINGS.md. Each of you: what went well, what didn't, and one change for next time. Then add the agreed changes to docs/specs/FINDINGS.md under a "Retro" heading with today's date.`
+    message: (squad: string) => `${squad}, retro on the last feature. Read its spec folder (as-built.md, proof.md and log.md) and FINDINGS.md beside it. Each of you: what went well, what didn't, and one change for next time. Then add the agreed changes to that FINDINGS.md under a "Retro" heading with today's date.`
   }
 } as const
 

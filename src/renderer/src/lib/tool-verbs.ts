@@ -28,6 +28,8 @@ export function summarize(t: Trace): string {
     return `${String(a.action ?? '').replace(/_/g, ' ')}${from}${at}${a.scroll_direction ? ` ${a.scroll_direction}` : ''}${text}`
   }
   if (t.name === 'ask_user') return String(a.question ?? '')
+  if (t.name === 'mcp_discover') return [a.server, a.query].filter(Boolean).join(' · ')
+  if (t.name === 'load_tools') return Array.isArray(a.packs) ? a.packs.join(', ') : ''
   if (t.name === 'rag_index') return `→ ${a.collection ?? ''}${a.title ? ` · ${a.title}` : Array.isArray(a.urls) && a.urls.length ? ` · ${a.urls[0]}` : ''}`
   if (t.name === 'skill_create' || t.name === 'tool_create') return String(a.name ?? '')
   if (t.name === 'lsp') return [a.action, a.symbol ?? a.query, a.newName ? `→ ${a.newName}` : '', a.path ? `· ${a.path}${a.line ? `:${a.line}` : ''}` : ''].filter(Boolean).join(' ')
@@ -76,7 +78,9 @@ const VERBS: Record<string, string> = {
   agent_mention: 'Handed to',
   ask_user: 'Asked',
   git_diff: 'Read the changes',
-  computer: 'Used computer'
+  computer: 'Used computer',
+  mcp_discover: 'Discovered tools',
+  load_tools: 'Loaded tools'
 }
 
 export function toolVerb(t: Trace): { verb: string; target: string } {
@@ -145,6 +149,8 @@ const LIVE: Record<string, string> = {
   mcp_server_add: 'Adding an MCP server',
   provider_add: 'Adding a provider',
   automation_create: 'Creating an automation',
+  mcp_discover: 'Finding tools in',
+  load_tools: 'Loading tools',
   notify: 'Sending a notification',
   openspec_step: 'Updating the spec'
 }

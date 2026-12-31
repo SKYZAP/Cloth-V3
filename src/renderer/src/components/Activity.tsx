@@ -1,14 +1,17 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowCounterClockwise, Brain, CaretRight, Check, CircleNotch, FileText, WarningCircle, Wrench } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Brain, CaretRight, Check, CircleNotch, FileText, MagnifyingGlass, WarningCircle, Wrench } from '@phosphor-icons/react'
 import type { ToolTrace, UiBlock } from '@shared/types'
 import { duration, formatCost, formatTokens } from '@/lib/format'
-import { activityStats, changedFiles } from '@/lib/activity'
+import { plural } from '@shared/text'
+import { activityStats, changedFiles, spanMs } from '@/lib/activity'
+import { exploredText, stepRows, thoughtLine } from '@/lib/step-details'
 import { blocksKey, startOf, useSince } from '@/lib/since'
 import { useHarness } from '@/lib/harness'
 import { liveStep, toolVerb } from '@/lib/tool-verbs'
-import { describeTools, ICONS, ToolTraceCard } from './ToolTrace'
+import { StepDetails, UnderStep } from './StepDetails'
+import { describeTools, ICONS } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 
@@ -50,26 +53,18 @@ export const ActivityGroup = memo(function ActivityGroup({
 }) {
   const density = useHarness((s) => s.density)
   const [openOverride, setOpenOverride] = useState<boolean | null>(null)
-  const [rows, setRows] = useState<Set<string>>(new Set())
   const traces = useMemo(() => blocks.flatMap((b) => (b.type === 'tool' ? [b.trace] : [])), [blocks])
   const stats = useMemo(() => activityStats(traces), [traces])
   const waiting = traces.some((t) => awaiting.has(t.id))
   const defaultOpen = density === 'verbose'
   const shown = waiting || (openOverride !== null ? openOverride : defaultOpen)
   const setOpen = (next: boolean) => setOpenOverride(next)
-  const toggleRow = (id: string) =>
-    setRows((cur) => {
-      const next = new Set(cur)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
 
   const chevron = (
     <motion.span animate={{ rotate: shown ? 90 : 0 }} transition={{ duration: 0.18, ease: EASE }} className="flex shrink-0 text-dim">
       <CaretRight size={11} />
     </motion.span>
   )
-  const failed = traces.some((t) => t.status === 'error')
 
   return (
     <motion.div initial={fresh ? { opacity: 0, y: 6 } : false} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 28 }} className="mb-3.5 mt-0.5">
@@ -80,18 +75,20 @@ export const ActivityGroup = memo(function ActivityGroup({
           type="button"
           onClick={() => setOpen(!shown)}
           aria-expanded={shown}
-          className="group -ml-2 inline-flex max-w-full items-center gap-2 rounded-lg border border-transparent px-2 py-1 text-left text-caption text-dim transition-colors hover:border-line hover:bg-panel hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
+          className="group flex min-h-9 w-full items-center gap-2.5 rounded-[10px] border border-line-strong px-3 py-1.5 text-left text-ui text-fg transition-colors hover:bg-panel mobile:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line"
         >
-          {failed ? <WarningCircle size={13} className="shrink-0 text-danger-hi" /> : <Check size={12} weight="bold" className="shrink-0 text-ok" />}
-          <span className="min-w-0 truncate">
+          {stats.failed ? <WarningCircle size={15} className="shrink-0 text-danger-hi" aria-hidden="true" /> : <Check size={14} className="shrink-0 text-ok" aria-hidden="true" />}
+          <span className="min-w-0 flex-1 truncate">
             {!traces.length ? (
               'Thought it through'
             ) : stats.ms > 0 ? (
               <>
                 Worked for {duration(stats.ms)}
                 <span aria-hidden="true"> · </span>
-                {lowerFirst(describeTools(traces))}
+                {stats.failed ? `${plural(stats.failed, 'step')} failed` : lowerFirst(describeTools(traces))}
               </>
+            ) : stats.failed ? (
+              `${plural(stats.failed, 'step')} failed`
             ) : (
               describeTools(traces)
             )}
@@ -107,21 +104,8 @@ export const ActivityGroup = memo(function ActivityGroup({
       <AnimatePresence initial={false}>
         {shown && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25, ease: EASE }} className="overflow-hidden">
-            <div className="mt-1.5 space-y-0.5 rounded-[10px] border border-line bg-panel p-1.5">
-              {blocks.map((b, i) =>
-                b.type === 'thinking' ? (
-                  <ThinkingRow key={`think:${i}`} text={b.text} />
-                ) : b.type === 'tool' ? (
-                  <div key={b.trace.id} className={clsx('rounded-md', (density === 'verbose' || rows.has(b.trace.id)) && 'bg-bg/45')}>
-                    <ToolRow trace={b.trace} open={density === 'verbose' || rows.has(b.trace.id)} awaiting={awaiting.has(b.trace.id)} onToggle={() => toggleRow(b.trace.id)} />
-                    {(density === 'verbose' || rows.has(b.trace.id)) && (
-                      <div className="px-2 pb-1.5 pt-0.5 [&>div]:mb-0">
-                        <ToolTraceCard trace={b.trace} awaiting={awaiting.has(b.trace.id)} onUndo={onUndo} compact defaultOpen />
-                      </div>
-                    )}
-                  </div>
-                ) : null
-              )}
+            <div className="pt-1">
+              <StepList blocks={blocks} awaiting={awaiting} onUndo={onUndo} verbose={density === 'verbose'} />
             </div>
           </motion.div>
         )}
@@ -160,63 +144,105 @@ const plainThought = (text: string) =>
     .filter((l) => !/^\s*(\.{3}|…)?\s*$/.test(l))
     .join('\n')
 
-export function ThinkingRow({ text: raw }: { text: string }) {
-  const text = useMemo(() => plainThought(raw), [raw])
-  const [full, setFull] = useState(false)
-  const toggle = () => {
-    if (window.getSelection()?.toString()) return
-    setFull(!full)
+const ROW = 'flex min-h-9 w-full items-center gap-2.5 rounded-[10px] border border-line-strong px-3 py-1.5 text-left text-ui text-muted transition-colors hover:bg-elev/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-line mobile:min-h-11'
+
+const Caret = ({ open }: { open: boolean }) => <CaretRight size={12} className={clsx('shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden="true" />
+
+export function StepList({ blocks, awaiting, onUndo, verbose, offset }: { blocks: UiBlock[]; awaiting: Set<string>; onUndo?(toolCallId: string): Promise<void>; verbose?: boolean; offset?: number }) {
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const rows = useMemo(() => stepRows(blocks, awaiting, offset), [blocks, awaiting, offset])
+  const toggle = (key: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+  const tool = (t: ToolTrace) => {
+    const open = !!verbose !== picked.has(t.id)
+    return (
+      <div key={t.id}>
+        <ToolRow trace={t} open={open} awaiting={awaiting.has(t.id)} onToggle={() => toggle(t.id)} />
+        {open && (
+          <UnderStep>
+            <StepDetails trace={t} onUndo={onUndo} />
+          </UnderStep>
+        )}
+      </div>
+    )
   }
   return (
-    <div className="flex items-start gap-2 rounded-md px-2 py-1.5 text-caption transition-colors hover:bg-elev/60">
-      <span className="mt-0.5 flex shrink-0 text-dim">
-        <Brain size={13} />
-      </span>
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={full}
-        onClick={toggle}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            setFull(!full)
-          }
-        }}
-        className={clsx('selectable min-w-0 flex-1 cursor-pointer whitespace-pre-wrap italic text-dim', !full && 'line-clamp-2')}
-      >
-        {text}
-      </div>
+    <div className="space-y-1">
+      {rows.map((r) => {
+        if (r.kind === 'thinking') return <ThinkingRow key={r.key} text={r.text} />
+        if (r.kind === 'tool') return tool(r.trace)
+        const open = !!verbose !== picked.has(r.key)
+        return (
+          <div key={r.key}>
+            <button type="button" aria-expanded={open} onClick={() => toggle(r.key)} className={ROW}>
+              <MagnifyingGlass size={15} className="shrink-0" aria-hidden="true" />
+              <span className="shrink-0 font-medium text-fg">Explored</span>
+              <span className="min-w-0 flex-1 truncate">{exploredText(r.traces)}</span>
+              <span className="shrink-0 font-mono text-caption tabular-nums">{duration(spanMs(r.traces))}</span>
+              <Caret open={open} />
+            </button>
+            {open && (
+              <UnderStep>
+                <div className="space-y-1">{r.traces.map(tool)}</div>
+              </UnderStep>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
 
-export const ToolRow = memo(function ToolRow({ trace, open, awaiting, onToggle }: { trace: ToolTrace; open: boolean; awaiting: boolean; onToggle(): void }) {
+function ThinkingRow({ text: raw }: { text: string }) {
+  const text = useMemo(() => plainThought(raw), [raw])
+  const [open, setOpen] = useState(false)
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={ROW}>
+        <Brain size={15} className="shrink-0" aria-hidden="true" />
+        <span className="shrink-0 font-medium text-fg">Thought</span>
+        <span className="min-w-0 flex-1 truncate">{!open && thoughtLine(raw)}</span>
+        <Caret open={open} />
+      </button>
+      {open && (
+        <UnderStep>
+          <div className="selectable whitespace-pre-wrap break-words text-ui text-muted">{text}</div>
+        </UnderStep>
+      )}
+    </div>
+  )
+}
+
+const ToolRow = memo(function ToolRow({ trace, open, awaiting, onToggle }: { trace: ToolTrace; open: boolean; awaiting: boolean; onToggle(): void }) {
   const Icon = ICONS[trace.name] ?? Wrench
   const { verb, target } = trace.status === 'running' ? liveStep(trace) : toolVerb(trace)
   const failed = trace.status === 'error'
+  const { added, removed, changed } = activityStats([trace])
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      className={clsx('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-caption text-muted transition-colors hover:bg-elev/60', open && 'text-fg')}
-    >
-      <span className={clsx('flex shrink-0', failed ? 'text-danger-hi' : 'text-dim')}>
-        <Icon size={13} />
+    <button type="button" onClick={onToggle} aria-expanded={open} className={ROW}>
+      <Icon size={15} className={clsx('shrink-0', failed && 'text-danger-hi')} aria-hidden="true" />
+      <span className="shrink-0 font-medium text-fg first-letter:uppercase">{verb}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-caption" title={target || undefined}>
+        {target}
       </span>
-      <span className="shrink-0 font-medium text-fg">{verb}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-dim">{target}</span>
       {awaiting ? (
         <span className="shrink-0 rounded-full bg-warn/10 px-2 py-px text-micro text-warn">{trace.name === 'ask_user' ? 'waiting for you' : 'awaiting approval'}</span>
       ) : trace.status === 'running' ? (
-        <CircleNotch size={12} className="shrink-0 animate-spin text-dim motion-reduce:animate-none" />
-      ) : (
-        <span className={clsx('shrink-0 font-mono tabular-nums', failed ? 'text-danger-hi' : 'text-dim')}>
-          {failed ? `failed${trace.durationMs !== null ? ` · ${duration(trace.durationMs)}` : ''}` : duration(trace.durationMs)}
+        <CircleNotch size={13} className="shrink-0 animate-spin motion-reduce:animate-none" />
+      ) : failed ? (
+        <span className="shrink-0 font-mono text-caption tabular-nums text-danger-hi">failed{trace.durationMs !== null ? ` · ${duration(trace.durationMs)}` : ''}</span>
+      ) : changed ? (
+        <span className="shrink-0 font-mono text-caption tabular-nums">
+          <span className="text-ok">+{added}</span> <span className="text-danger-hi">-{removed}</span>
         </span>
+      ) : (
+        <span className="shrink-0 font-mono text-caption tabular-nums">{duration(trace.durationMs)}</span>
       )}
-      <CaretRight size={11} className={clsx('shrink-0 text-dim transition-transform duration-150', open && 'rotate-90')} aria-hidden="true" />
+      <Caret open={open} />
     </button>
   )
 })

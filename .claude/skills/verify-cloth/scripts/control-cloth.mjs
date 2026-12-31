@@ -25,7 +25,7 @@ const stateFile = join(base, 'current.json')
 const SDK = process.env.ANDROID_HOME ?? join(homedir(), 'Library/Android/sdk')
 const ADB = join(SDK, 'platform-tools/adb')
 const EMULATOR = join(SDK, 'emulator/emulator')
-const CHROME = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME = process.env.CHROME_BIN ?? (process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:/Program Files', 'Google/Chrome/Application/chrome.exe') : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 
 // Ports chosen to never collide with the user's own Cloth (MCP 7811, phone 7812, swatches 7841).
 export const PORTS = { cdpDesktop: 9333, cdpMobileWeb: 9334, cdpAndroidBase: 9340, mcp: 7911, remote: 7912, swatch: 7941, mock: 5155, mobileVite: 5290 }
@@ -200,7 +200,7 @@ async function mobileUp() {
   const st = load()
   if (!st) throw new Error('run `up` first')
   const viteLog = openSync(join(st.dir, 'mobile-vite.log'), 'a')
-  const vite = spawn(join(root, 'node_modules/.bin/vite'), ['--config', 'vite.mobile.config.ts', '--port', String(PORTS.mobileVite), '--strictPort'], { cwd: root, detached: true, stdio: ['ignore', viteLog, viteLog] })
+  const vite = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--config', 'vite.mobile.config.ts', '--port', String(PORTS.mobileVite), '--strictPort'], { cwd: root, detached: true, stdio: ['ignore', viteLog, viteLog] })
   vite.unref()
   let end = Date.now() + 40000
   while (Date.now() < end) { try { if ((await fetch(`http://127.0.0.1:${PORTS.mobileVite}/mobile.html`)).ok) break } catch {} await sleep(400) }

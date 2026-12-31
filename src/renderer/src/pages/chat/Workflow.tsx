@@ -7,6 +7,7 @@ import type { QuestionRound, StageGate, UiMessage, WorkflowStage } from '@shared
 import { FINDING_AXES, FLOW_STAGES, flowIndex, openFix } from '@shared/types'
 import { Markdown } from '@/components/Markdown'
 import { api, useAsync } from '@/lib/api'
+import { SPECS_PATH } from '@shared/spec-doc'
 import { NO_DOCS, loadSpecDocs, type DocFile, type SpecDocs } from '@/lib/planFiles'
 import { isMobile } from '@/lib/platform'
 import { AXIS_NAME, fixMessage, isNothing, problemsMessage, splitSummary } from '@/lib/stageGate'
@@ -170,7 +171,7 @@ function SpecCard({ gate, actionable, onApprove, onRevise, docs }: GateProps) {
       <Modal open={open === 'spec' && !!spec} onClose={() => setOpen(null)} width={760} title={title}>
         {spec && (
           <div className="text-ui">
-            <p className="mb-2 font-mono text-caption text-dim">{spec.path}</p>
+            <p className="mb-2 font-mono text-caption text-dim">{spec.path.replace(`${SPECS_PATH}/`, '')}</p>
             <Markdown text={spec.text} />
           </div>
         )}
