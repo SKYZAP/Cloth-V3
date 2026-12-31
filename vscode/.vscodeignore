@@ -6,3 +6,5 @@
 !dist/extension.js
 !dist/webview.js
 !dist/webview.css
+!dist/engine.js
+!dist/node_modules/**

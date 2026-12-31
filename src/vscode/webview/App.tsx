@@ -1,6 +1,7 @@
 import { AgentForm, NewAgent } from './AgentForms'
 import { Chat } from './Chat'
 import { Composer } from './Composer'
+import { act } from './lib/host'
 import { agentOf, chatOf, newChat, setAgent, show, useCloth } from './lib/store'
 import { Agents, Chats, CLOTH_ABOUT, Connect, Home } from './Screens'
 import { Dropdown, Face, IconButton } from './ui'
@@ -54,7 +55,12 @@ export function App() {
       <Header />
       {state !== 'online' && (
         <p className="offline" role="status">
-          {state === 'offline' ? 'Cloth isn’t running. Open it to carry on.' : 'Connecting to Cloth again'}
+          {state !== 'offline' ? (s.link?.own ? 'Starting Cloth again' : 'Connecting to Cloth again') : s.link?.own ? s.link.error : 'Cloth isn’t running. Open it to carry on.'}
+          {state === 'offline' && s.link?.own && (
+            <button type="button" className="quiet link" onClick={() => void act({ do: 'retry' })}>
+              Try again
+            </button>
+          )}
         </p>
       )}
       {s.screen === 'talk' && (

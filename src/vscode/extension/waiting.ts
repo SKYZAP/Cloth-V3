@@ -11,9 +11,9 @@ export function watchWaiting(link: ClothLink, show: (count: number) => void): vs
   item.name = 'Cloth'
   item.command = 'cloth.open'
   const paint = (count: number) => {
-    const { state } = link.link
+    const { state, own } = link.link
     item.text = count ? `$(comment-discussion) Cloth: ${count} waiting` : '$(comment-discussion) Cloth'
-    item.tooltip = count ? 'Cloth is waiting for your answer' : state === 'online' ? 'Open Cloth' : state === 'none' || state === 'unpaired' ? 'Connect to Cloth' : 'Cloth isn’t running'
+    item.tooltip = count ? 'Cloth is waiting for your answer' : state === 'online' ? 'Open Cloth' : state === 'none' || state === 'unpaired' ? 'Connect to Cloth' : own ? 'Cloth is starting' : 'Cloth isn’t running'
     item.backgroundColor = count ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined
     show(count)
   }

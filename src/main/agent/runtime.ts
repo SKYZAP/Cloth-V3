@@ -191,7 +191,7 @@ export class AgentRuntime {
     private skills: SkillService,
     private web: WebService,
     private custom: CustomToolService,
-    readonly ws: { dataDir?: string; approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals; memories?: MemoryStore; sessionSearch?: SessionSearchIndex } = {}
+    readonly ws: { dataDir?: string; approvals?: ApprovalService; checkpoints?: CheckpointStore; lsp?: LspManager; rulesDir?: string; plansDir?: string; formattersDir?: string; images?: ImageService; settings?: SettingsService; mcp?: McpClientService; agents?: AgentService; computer?: ComputerController | null; hub?: HubAdmin; swatches?: SwatchService; background?: BackgroundShells; terminals?: ChatTerminals; memories?: MemoryStore; sessionSearch?: SessionSearchIndex; leaveOutTools?: string[] } = {}
   ) {}
 
   get background(): BackgroundShells | undefined {
@@ -393,7 +393,7 @@ export class AgentRuntime {
               ...this.formattingLines(scope.workspace, !!shell)
             ]
           : []),
-        ...(scope.codeIntel !== false && code ? ['Use `lsp` for code intelligence (TypeScript/JavaScript, Python, and Go, Rust or C/C++ when their server is installed): go to definition, find references, hover types, outline symbols, and check diagnostics. After you change such files, type errors are reported in the edit or write result — fix them before finishing; don’t run `lsp` diagnostics on a file you just changed, the result already checked it.'] : []),
+        ...(this.ws.lsp && scope.codeIntel !== false && code ? ['Use `lsp` for code intelligence (TypeScript/JavaScript, Python, and Go, Rust or C/C++ when their server is installed): go to definition, find references, hover types, outline symbols, and check diagnostics. After you change such files, type errors are reported in the edit or write result — fix them before finishing; don’t run `lsp` diagnostics on a file you just changed, the result already checked it.'] : []),
         ...(shell
           ? [
               scope.container
@@ -491,7 +491,7 @@ export class AgentRuntime {
     this.seal(parent.scope)
     this.packs.loaded(parent.scope)
     const scope: ToolScope = { ...parent.scope, vision: parent.scope.vision ?? this.modelHasVision(parent.model) }
-    const off = new Set(scope.disabledTools ?? [])
+    const off = new Set([...(scope.disabledTools ?? []), ...(this.ws.leaveOutTools ?? [])])
     const only = scope.onlyTools ? new Set(scope.onlyTools) : null
     const all = [
       ...buildTools({ rag: this.rag, skills: this.skills, web: this.web, custom: this.custom, blackboard: this.blackboard, ...(usage ? { usage: this.providers.usage } : {}), ...this.ws }, scope),

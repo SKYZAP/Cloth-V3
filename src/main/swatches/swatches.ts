@@ -1,5 +1,6 @@
 import { absentSync, warnedSync } from '@shared/failures'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -580,7 +581,7 @@ export class SwatchService {
       })
       srv.listen(port, network ? '0.0.0.0' : '127.0.0.1', () => {
         this.server = srv
-        this.boundPort = port
+        this.boundPort = (srv.address() as AddressInfo).port
         resolve()
       })
     })

@@ -3,6 +3,7 @@ import { errorMessage, warned } from '@shared/failures'
 import { fixRequest, REVIEW_REQUEST } from '../shared/refs'
 import { Changes } from './changes'
 import { attachRef, currentEditor, refOf } from './editor'
+import { Engine } from './engine'
 import { ClothLink } from './link'
 import { Panel, VIEW } from './panel'
 import { SwatchTabs } from './swatches'
@@ -25,7 +26,9 @@ class Fixes implements vscode.CodeActionProvider {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const link = new ClothLink(context.secrets, String((context.extension.packageJSON as { version?: string }).version ?? ''))
+  const version = String((context.extension.packageJSON as { version?: string }).version ?? '')
+  const engine = new Engine(context.asAbsolutePath('dist/engine.js'), vscode.Uri.joinPath(context.globalStorageUri, 'engine').fsPath, version)
+  const link = new ClothLink(context.secrets, engine, version)
   const changes = new Changes()
   const swatches = new SwatchTabs(vscode.Uri.joinPath(context.extensionUri, 'icon.png'), link)
   const panel = new Panel(vscode.Uri.joinPath(context.extensionUri, 'dist'), link, changes, swatches)
@@ -33,6 +36,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const pair = async (code: string) => {
     if (link.link.state === 'online' && (await vscode.window.showInformationMessage('VS Code is already connected to Cloth.', { modal: true, detail: 'Connect again with the new code?' }, 'Connect again')) !== 'Connect again') return
     await link.pair(code)
+    await panel.show()
+  }
+  const useOwn = async () => {
+    const detail = 'VS Code then runs the agents itself, with its own chats, agents and settings. Your Cloth app stays as it is. This is a preview: you can’t add models yet.'
+    if ((await vscode.window.showInformationMessage('Use Cloth in VS Code without the app?', { modal: true, detail }, 'Use without the app')) !== 'Use without the app') return
+    await link.useOwn()
     await panel.show()
   }
   const fromLink = async (uri: vscode.Uri) => {
@@ -64,6 +73,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('cloth.fix', says(fix)),
     vscode.commands.registerCommand('cloth.review', says(() => panel.ask({ text: REVIEW_REQUEST, attachments: [], agent: 'reviewer', fresh: true, send: true }))),
     vscode.commands.registerCommand('cloth.swatchInBrowser', says(() => swatches.openInBrowser())),
+    vscode.commands.registerCommand('cloth.useOwn', says(useOwn)),
     vscode.commands.registerCommand('cloth.disconnect', says(() => link.forget())),
     watchWaiting(link, (n) => panel.showWaiting(n))
   )

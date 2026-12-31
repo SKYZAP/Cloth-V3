@@ -120,6 +120,7 @@ export function createServices(opts: {
   convertFlows?: boolean
   updates?: Partial<UpdateDeps>
   openUrl?: (url: string) => void
+  leaveOutTools?: string[]
 }): Services {
   const db = openDb(opts.dbFile ?? join(opts.dataDir, 'cloth.db'))
   const ctx: Ctx = {
@@ -184,7 +185,7 @@ export function createServices(opts: {
   const background = new BackgroundShells()
   const memories = new MemoryStore(ctx)
   const sessionSearch = new SessionSearchIndex(ctx)
-  const runtime = new AgentRuntime(providers, rag, skills, web, custom, { dataDir: opts.dataDir, approvals, checkpoints, lsp, rulesDir, plansDir: join(ctx.configDir, PLANS_DIR), formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background, memories, sessionSearch })
+  const runtime = new AgentRuntime(providers, rag, skills, web, custom, { dataDir: opts.dataDir, approvals, checkpoints, lsp: opts.leaveOutTools?.includes('lsp') ? undefined : lsp, rulesDir, plansDir: join(ctx.configDir, PLANS_DIR), formattersDir: join(opts.dataDir, 'formatters'), images, settings, mcp: mcpClients, agents, swatches, background, memories, sessionSearch, leaveOutTools: opts.leaveOutTools })
   const designs = new DesignService(ctx, providers)
   const projects: ProjectService = new ProjectService(ctx, () => chat, designs, () => settings.get().defaultDesignId)
   const cli = runtimeCli(() => settings.get().containerRuntime ?? 'auto')

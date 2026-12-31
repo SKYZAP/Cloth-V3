@@ -154,8 +154,8 @@ export function Connect() {
       <div className="connect" role="status">
         <Face size={52} />
         <div>
-          <h1>{link.state === 'offline' ? 'Open Cloth to carry on' : 'Connecting to Cloth'}</h1>
-          <p className="muted">{link.state === 'offline' ? 'The Cloth app isn’t running on this computer. This panel connects as soon as it opens.' : 'This takes a moment.'}</p>
+          <h1>{link.own ? (link.state === 'offline' ? 'Cloth didn’t start' : 'Starting Cloth') : link.state === 'offline' ? 'Open Cloth to carry on' : 'Connecting to Cloth'}</h1>
+          <p className="muted">{link.state !== 'offline' ? 'This takes a moment.' : link.own ? link.error : 'The Cloth app isn’t running on this computer. This panel connects as soon as it opens.'}</p>
         </div>
         {link.state === 'offline' && (
           <button type="button" className="secondary start" onClick={() => void act({ do: 'retry' })}>

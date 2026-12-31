@@ -27,6 +27,7 @@
       { "command": "cloth.review", "title": "Review Changes with Cloth", "category": "Cloth", "icon": "$(search-sparkle)" },
       { "command": "cloth.fix", "title": "Fix with Cloth", "category": "Cloth" },
       { "command": "cloth.swatchInBrowser", "title": "Open in Browser", "category": "Cloth", "icon": "$(link-external)" },
+      { "command": "cloth.useOwn", "title": "Use Without the Cloth App (Preview)", "category": "Cloth" },
       { "command": "cloth.disconnect", "title": "Disconnect from Cloth", "category": "Cloth" }
     ],
     "keybindings": [{ "command": "cloth.ask", "key": "ctrl+alt+c", "mac": "cmd+alt+c" }],
