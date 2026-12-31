@@ -44,6 +44,16 @@ function alive(pid: number): boolean {
   }
 }
 
+function emptied(): boolean {
+  try {
+    rmSync(home, { recursive: true, force: true })
+    return true
+  } catch (err) {
+    if ((err as { code?: string }).code === 'EBUSY') return false
+    throw err
+  }
+}
+
 function screen(pairing: PairingPayload) {
   const c = new RemoteClient(pairing, { name: 'Test window', platform: 'vscode', onEvent: () => {}, onState: () => {} })
   clients.push(c)
@@ -70,7 +80,7 @@ afterAll(async () => {
     process.kill(pid)
     await until(() => !alive(pid))
   }
-  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  await until(emptied, { timeout: 30_000, every: 250 })
 }, 60_000)
 
 describe('the engine VS Code runs without the app', () => {
