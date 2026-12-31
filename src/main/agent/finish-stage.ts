@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { ReviewFinding, SpecWorkflow, StageGate } from '@shared/types'
 import { runGate, type GateResult } from './gate'
 import type { Ctx, ToolDetails } from './tools'
-import { docsOnly, earlierSpec, openTickets, specGap } from './workflow'
+import { docsOnly, earlierSpec, openTickets, proofGap, specGap } from './workflow'
 
 interface FinishParams {
   summary: string[]
@@ -30,25 +30,29 @@ export async function finishStage(p: FinishParams, ctx: Ctx): Promise<{ text: st
   const summary = (p.summary ?? []).map((x) => String(x).trim()).filter(Boolean)
   if (!summary.length) throw new Error('Say what the stage produced')
   const slug = p.slug?.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-  if (slug && slug !== w.slug && ctx.scope.workspace && (await earlierSpec(ctx.scope.workspace, slug)))
-    throw new Error(`docs/specs/${slug} is an earlier, finished spec. Give this feature its own new slug; if it changes that feature, name the earlier spec and its criteria under "Changes to earlier specs".`)
+  const specs = ctx.scope.specsDir ?? null
+  if (slug && slug !== w.slug && specs && (await earlierSpec(specs, slug)))
+    throw new Error(`${specs}/${slug} is an earlier, finished spec. Give this feature its own new slug; if it changes that feature, name the earlier spec and its criteria under "Changes to earlier specs".`)
   if (slug) ctx.scope.setWorkflowSlug?.(slug)
   const named = slug || w.slug
   if (docsOnly(w)) {
-    if (!named) throw new Error('Grill ends with the spec written: give its slug (the folder under docs/specs/)')
-    const gap = ctx.scope.workspace ? await specGap(ctx.scope.workspace, named) : null
+    if (!named) throw new Error('Grill ends with the spec written: give its slug (the folder the spec is in)')
+    const gap = specs ? await specGap(specs, named) : null
     if (gap && (ctx.scope.refused?.() ?? GIVE_WAY) < GIVE_WAY) throw new Error(gap)
   }
-  if (w.stage === 'build' && w.slug && ctx.scope.workspace) {
+  if (w.stage === 'build' && w.slug && specs) {
     const unfinished = new Set((p.unfinished ?? []).map((n) => String(n).replace(/\D/g, '').padStart(2, '0')))
-    const open = (await openTickets(join(ctx.scope.workspace, 'docs', 'specs', w.slug, 'tickets'))).filter((n) => !unfinished.has(n))
+    const open = (await openTickets(join(specs, w.slug, 'tickets'))).filter((n) => !unfinished.has(n))
     if (open.length)
       throw new Error(
         `${open.length === 1 ? 'Ticket' : 'Tickets'} ${open.join(', ')} still ${open.length === 1 ? 'has' : 'have'} unticked criteria. Tick each criterion that is met in its ticket file (- [x]); list a ticket left partly done in \`unfinished\` and say what is left in the summary.`
       )
   }
+  const unproven = w.stage === 'build' && w.slug && specs && ctx.scope.workspace ? await proofGap(specs, w.slug, ctx.scope.workspace) : null
   const checked = await doneGate(w, ctx)
-  if (checked?.refusal && (ctx.scope.refused?.() ?? GIVE_WAY) < GIVE_WAY) throw new Error(checked.refusal)
+  const refusal = [checked?.refusal, unproven].filter(Boolean).join('\n\n')
+  if (refusal && (ctx.scope.refused?.() ?? GIVE_WAY) < GIVE_WAY) throw new Error(refusal)
+  const problems = [...(checked?.problems ?? []), ...(unproven ? [unproven.split('. ')[0]] : [])]
   const files = [...new Set((p.files ?? []).map((f) => String(f).trim().replace(/\\/g, '/')).filter(Boolean))]
   const axes: ReviewFinding['axis'][] = ['spec', 'break', 'safety', 'standards']
   const findings: ReviewFinding[] =
@@ -76,7 +80,7 @@ export async function finishStage(p: FinishParams, ctx: Ctx): Promise<{ text: st
     ...(findings.length ? { findings } : {}),
     ...(rounds ? { rounds } : {}),
     ...(attention.length ? { attention } : {}),
-    ...(checked?.problems.length ? { problems: checked.problems } : {}),
+    ...(problems.length ? { problems } : {}),
     ...(checked?.ignoresAdded.length ? { ignores: checked.ignoresAdded } : {})
   }
   ctx.scope.stageFinished?.(gate)

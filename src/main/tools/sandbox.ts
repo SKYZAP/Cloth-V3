@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
-import { confine } from '../agent/workspace'
+import { confine } from '../agent/confine'
 
 export interface ToolEnv {
   workspace?: {

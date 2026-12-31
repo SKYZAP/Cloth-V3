@@ -1,15 +1,16 @@
 import { join } from 'node:path'
 import { squadModel, squadPrompt } from './squads'
 import { existsSync } from 'node:fs'
-import { git, repoRoot } from '../panel/git'
 import { getCurrentSystemMessage, isContextOverflow, isRecoverableLength, isRetryableAssistantError, retryDelayMs, type AssistantMessage, type ImageContent, type SystemMessage, type TextContent, type UserMessage } from '@earendil-works/pi-ai'
 import { Agent, type AgentMessage } from '@earendil-works/pi-agent-core'
-import type { ChatOrigin, ChatWorktree, ContainerSettings, Permissions, SharedSkills, SkillMode, SpecWorkflow, StageGate } from '@shared/types'
-import { finishedAnyway, stageGates, workflowSaid, handoverText, indexSpec, logFindings, nextFeatureNote, nextStage, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
-import { appendFeatureLog, createWorkerTree, tidyWorkflow } from './worktrees'
+import { contextIsGuess, type ChatOrigin, type ChatWorktree, type ContainerSettings, type Permissions, type SharedSkills, type SkillMode, type SpecWorkflow, type StageGate } from '@shared/types'
+import { stageGates, workflowSaid, handoverText, nextFeatureNote, nextStage, stageNote, stageText, WORKFLOW_SECTION, workflowSection } from './workflow'
+import { PROOF_SKILL, VERIFY_SKILL } from '../skills/pstack'
+import { bringSpec, claimSpecsDir, specsDir } from './specs'
+import { closeStage, stageFacts } from './stage-facts'
+import { createWorkerTree, tidyWorkflow } from './worktrees'
 import { maskStaleObservations, stripToolResults } from './strip'
 import type { MemoryScopeRef } from '@shared/memory'
-import { contextIsGuess } from '@shared/types'
 import { hasLegacyCaps, isPermissions, legacyPermissions, permissionCaps } from '@shared/permissions'
 import { agentSlug } from '@shared/mention'
 import type { Agent as SavedAgent, ApprovalDecision, ChatAttachment, ChatEvent, ChatSession, ChatSetup, ContextSlice, ContextSliceKey, ContextUsage, FileChange, ModelRef, PendingApproval, PendingQuestion, UiMessage } from '@shared/types'
@@ -855,6 +856,11 @@ export class ChatService {
     return scope
   }
 
+  specsOf(id: string): string | null {
+    const { workspace } = this.get(id)
+    return workspace ? specsDir(this.ctx.configDir, workspace) : null
+  }
+
   private scope(id: string): ToolScope {
     const session = this.get(id)
     const caps = permissionCaps(session.permissions)
@@ -864,12 +870,13 @@ export class ChatService {
     return {
       collectionIds: session.collectionIds,
       knowledgeEnabled: session.knowledgeEnabled,
-      skillsEnabled: session.skillsEnabled,
+      skillsEnabled: session.skillsEnabled || (!!session.workflow && session.workflow.stage !== 'done'),
       privateChat: session.privateChat,
       webEnabled: session.webEnabled,
       customTools: session.customTools,
       workspace: session.workspace,
       extraWorkspaces: session.extraWorkspaces,
+      specsDir: this.specsOf(id),
       fileAccess: caps.fileAccess,
       shell: caps.shell,
       sessionId: id,
@@ -884,7 +891,7 @@ export class ChatService {
         stop: () => this.abort(id)
       },
       disabledTools: session.disabledTools,
-      skillsOff: session.skillsOff,
+      skillsOff: session.workflow && session.workflow.stage !== 'done' ? session.skillsOff?.filter((s) => s !== PROOF_SKILL && s !== VERIFY_SKILL) : session.skillsOff,
       skillsAlways: session.skillsAlways,
       agentId: session.agentId,
       autoTiers: session.autoTiers,
@@ -945,14 +952,15 @@ export class ChatService {
     if (this.busy(id)) throw new Error('This chat is already running')
     const cur = this.get(id)
     if (!cur.workspace) throw new Error('Build needs a folder: choose one for this chat first')
+    const specs = claimSpecsDir(this.ctx.configDir, cur.workspace)
     const prev = cur.workflow
-    if (prev?.stage === 'done') this.handOver(id, nextFeatureNote(prev.slug, this.saidSinceDone(id)))
+    if (prev?.stage === 'done') this.handOver(id, nextFeatureNote(prev.slug, this.saidSinceDone(id), specs))
     const squad = squadId ?? prev?.squadId ?? null
     const workflow: SpecWorkflow = { kind: 'spec-ship', stage: 'grill', slug: null, ...(this.settings.get().buildAutonomous ? { autonomous: true } : {}), ...(squad ? { squadId: squad } : {}) }
     const model = squad && this.agents ? squadModel(this.ctx.kv, this.agents, squad, 'grill') : null
     const session = this.update(id, { workflow, ...(cur.permissions === 'plan' ? { permissions: cur.access ?? 'manual' } : {}), ...(model ? { model } : {}) })
     const text = idea?.trim()
-    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote('grill', null) }, { type: 'text', text: text || stageText('grill') }], timestamp: Date.now() }, text ? text.slice(0, 60) : '')
+    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote('grill', null, false, specs) }, { type: 'text', text: text || stageText('grill') }], timestamp: Date.now() }, text ? text.slice(0, 60) : '')
     return session
   }
 
@@ -962,25 +970,17 @@ export class ChatService {
     if (!w || w.stage === 'done') throw new Error('This chat is not running a Build')
     const stage = nextStage(w.stage)
     const workspace = this.get(id).workspace
-    const root = workspace && (stage === 'build' || stage === 'review') ? await repoRoot(workspace) : null
-    const base = stage === 'build' && root ? (await git(root, ['rev-parse', '--short', 'HEAD'])).stdout.trim() || undefined : w.base
-    const names = async (args: string[]) => (root ? (await git(root, args)).stdout.split('\n').map((f) => f.trim()).filter(Boolean) : [])
-    const changed = stage === 'review' && base ? [...(await names(['diff', '--name-only', base])), ...(await names(['ls-files', '--others', '--exclude-standard'])).map((f) => `${f} (new, uncommitted)`)] : undefined
+    const specs = workspace ? claimSpecsDir(this.ctx.configDir, workspace) : undefined
+    if (workspace && specs) await bringSpec(workspace, specs, w.slug)
+    const { base, changed, verify } = await stageFacts(workspace, stage, w.base)
     const gates = stageGates(this.messages(id))
-    const verifyGuide = workspace && (stage === 'build' || stage === 'review') ? existsSync(join(workspace, 'docs', 'verify', 'README.md')) : undefined
-    if (stage !== 'grill') this.handOver(id, handoverText({ slug: w.slug, gates, said: workflowSaid(this.messages(id)), ...(stage === 'review' && base ? { base, changed } : {}), ...(verifyGuide !== undefined ? { verifyGuide } : {}) }))
-    if (stage === 'done' && workspace && w.slug) {
-      await indexSpec(workspace, w.slug).catch((err) => this.ctx.log('chat', 'spec index failed', errorMessage(err)))
-      const findings = gates.find((g) => g.stage === 'review')?.findings ?? []
-      await logFindings(workspace, w.slug, findings).catch((err) => this.ctx.log('chat', 'findings log failed', errorMessage(err)))
-    }
-    const anyway = gates.find((g) => g.stage === w.stage)?.problems ?? []
-    if (anyway.length && workspace) await appendFeatureLog(workspace, w.slug, finishedAnyway(w.stage, anyway, w.autonomous)).catch(warned('writing the feature log'))
+    if (stage !== 'grill') this.handOver(id, handoverText({ slug: w.slug, gates, said: workflowSaid(this.messages(id)), ...(changed ? { base, changed } : {}), ...(verify !== undefined ? { verify } : {}), ...(specs ? { specs } : {}) }))
+    if (specs) await closeStage(specs, w, stage, gates, (what, detail) => this.ctx.log('chat', what, detail))
     const model = w.squadId && this.agents ? squadModel(this.ctx.kv, this.agents, w.squadId, stage) : null
     const { refusals: _, ...kept } = w
     const session = this.update(id, { workflow: { ...kept, stage, ...(base ? { base } : {}) }, ...(model ? { model } : {}) })
     if (stage === 'done') this.wrapping.add(id)
-    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug, w.autonomous) }, { type: 'text', text: stageText(stage, w.autonomous) }], timestamp: Date.now() }, '')
+    await this.run(id, { role: 'user', content: [{ type: 'text', text: stageNote(stage, w.slug, w.autonomous, specs) }, { type: 'text', text: stageText(stage, w.autonomous) }], timestamp: Date.now() }, '')
     return session
   }
 
@@ -1120,7 +1120,7 @@ export class ChatService {
     }
     tell(PERMISSIONS_SECTION, permissionSection(this.permissionsOf(id), { workspace: session.workspace, container: session.container }))
     const squad = session.workflow?.squadId && this.agents ? squadPrompt(this.ctx.kv, this.agents, session.workflow.squadId, session.workflow.stage) : null
-    tell(WORKFLOW_SECTION, [workflowSection(session.workflow), squad].filter(Boolean).join('\n\n') || null)
+    tell(WORKFLOW_SECTION, [workflowSection(session.workflow, this.specsOf(id) ?? undefined), squad].filter(Boolean).join('\n\n') || null)
     tell(OPENSPEC_SECTION, openspecSection(session.openspec, session.workspace))
     const tree = session.worktree
     tell('worktree', tree ? `This chat works in its own git worktree: a separate checkout on branch \`${tree.branch}\` (started from \`${tree.base}\`), so its changes stay apart from ${tree.origin} until the user merges them back or opens a pull request from the chat's branch menu. Work and commit here as usual; don't switch branches, and don't merge into ${tree.base} yourself.` : null)
@@ -1355,7 +1355,7 @@ export class ChatService {
       }
       const wrapped = flow?.stage === 'done' && this.wrapping.delete(id)
       if (wrapped && this.get(id).workspace) {
-        await tidyWorkflow(this.get(id).workspace!, flow.slug, (what, detail) => this.ctx.log('chat', what, detail))
+        await tidyWorkflow(this.get(id).workspace!, this.specsOf(id)!, flow.slug, (what, detail) => this.ctx.log('chat', what, detail))
       }
       const report = workflowReport({ error, finished, onward, wrapped: !!wrapped, slug: flow?.slug ?? null, reply: lastReplyText(this.rawMessages(id)) })
       if (report) this.ctx.emit('chat', { sessionId: id, type: 'report', ...report } satisfies ChatEvent)

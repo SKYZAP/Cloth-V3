@@ -269,7 +269,7 @@ else {
     })
     powerMonitor.on('resume', () => services?.workflows.wake())
     void services.worktrees.sweep()
-    services.boards.start()
+    services.boardHub.start()
     void services.updates.checkIfDue()
     await Promise.all([services.mcp.restart(), services.remote.restart(), services.swatches.restart()])
     void services.mcpClients.startAll()

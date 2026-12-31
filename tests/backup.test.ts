@@ -12,7 +12,7 @@ import { plainSecrets } from '../src/main/core/context'
 import { createServices, type Services } from '../src/main/services'
 
 const PASSWORD = 'correct horse battery'
-const SECRETS = ['sk-live-provider-key', 'Bearer header-secret', 'mcp-env-secret', 'flag-secret', 'hf_secret_token', 'tool-header-secret', 'pair-secret', 'board-secret']
+const SECRETS = ['sk-live-provider-key', 'Bearer header-secret', 'mcp-env-secret', 'flag-secret', 'hf_secret_token', 'tool-header-secret', 'pair-secret', 'board-secret', 'jira-secret']
 
 function home(): { dataDir: string; services: Services; backups: BackupService } {
   const dataDir = mkdtempSync(join(tmpdir(), 'cloth-backup-'))
@@ -34,6 +34,10 @@ function fill(s: Services, dataDir: string): string {
   s.ctx.kv.set('lemonade.config', { hfToken: 'hf_secret_token', port: 1 })
   s.ctx.kv.set('remoteDevices', [{ id: 'd', key: 'pair-secret' }])
   s.ctx.kv.set('boards.connection', { kind: 'plane', baseUrl: 'https://plane.example', token: 'board-secret' })
+  s.ctx.kv.set('boards.connections', { jira: { conn: { kind: 'jira', baseUrl: 'https://jira.example', token: 'jira-secret' }, projects: [], projectId: null } })
+  mkdirSync(join(s.ctx.configDir, 'shop', 'specs', 'order-search'), { recursive: true })
+  writeFileSync(join(s.ctx.configDir, 'shop', 'project.json'), JSON.stringify({ folder: '/code/shop' }))
+  writeFileSync(join(s.ctx.configDir, 'shop', 'specs', 'order-search', 'spec.md'), '# Order search')
   mkdirSync(join(dataDir, 'skills', 'greet'), { recursive: true })
   writeFileSync(join(dataDir, 'skills', 'greet', 'SKILL.md'), '# Greet')
   writeFileSync(join(dataDir, 'skills', 'greet', '.env'), 'KEY=mcp-env-secret')
@@ -74,6 +78,7 @@ describe('a backup', () => {
     expect(after.services.settings.get().theme).toBe('light')
     expect(readFileSync(join(to.dataDir, 'skills', 'greet', 'SKILL.md'), 'utf8')).toBe('# Greet')
     expect(readFileSync(join(to.dataDir, 'images', 'img_1.png')).length).toBe(3 * 1024 * 1024)
+    expect(readFileSync(join(after.services.ctx.configDir, 'shop', 'specs', 'order-search', 'spec.md'), 'utf8')).toBe('# Order search')
     expect(after.backups.status().previous).not.toBeNull()
   })
 
@@ -96,6 +101,7 @@ describe('a backup', () => {
     const provider = after.services.providers.list().find((p) => p.name === 'Cloud')
     expect(after.services.providers.apiKey(provider?.id ?? '')).toBe('sk-live-provider-key')
     expect(after.services.settings.get().mcpClients[0].env).toMatchObject({ API_KEY: 'mcp-env-secret', MODE: 'fast' })
+    expect(after.services.ctx.kv.get('boards.connections', {})).toMatchObject({ jira: { conn: { token: 'jira-secret' } } })
     from = { dataDir: dir, ...after }
   })
 

@@ -16,6 +16,7 @@ replies that cite knowledge sources, a chat list with filter, and (desktop) the 
 - `composer-menus` Mode (Chat, Plan, Build) and Permissions (Manual, Auto, Private chat) menus open.
 - `approvals-off` a Build with `Stop for approvals` off, in the strip, runs to Done without asking and leaves its files uncommitted;
   the side panel's Plan tab › Decisions (desktop) lists only the records that name this spec.
+- `step-details` (desktop) a finished group says how long it took and how many steps failed; a failed command opens to a terminal card with the failing line in red.
 - `current-step` (desktop) while a task list runs, the strip names only the current task, with its place in front (`2/3`); `Show the steps` lists them all.
 - `stopped` (desktop) a reply you stop says `Stopped` in its stats line, with no failure card.
 - `worktree-return` (desktop) a chat that leaves its worktree and comes back still has `Merge back`.
@@ -54,6 +55,7 @@ Preconditions:
 - **Menus.** `Mode:` and `Permissions:` buttons (match by aria-label prefix) open menus with Chat/Plan/Build and Manual/Auto/Private chat.
 - **Approvals off.** On a temp git repo pick Build, turn the `Stop for approvals` switch on the strip off and send `Make order-search`:
   the mock LLM writes the spec, builds and reviews. The workflow reaches `done` and `git log` has only the first commit.
+- **Step details.** In an Auto chat on a temp folder send `Run this command: node fail.js`; open `Worked for`, then `Ran`.
 - **Current step.** In an Auto chat send `Make a to-do list, then wait: A; B; C`: the mock LLM writes the list with B in progress and waits 6 s.
   `section[aria-label=Progress]` has B and neither A nor C until `Show the steps` is tapped.
 - **Stopped.** Send the same to-do message and tap `Stop` while the strip shows a step. The transcript has the line `Stopped` and no `[role=alert]`.
@@ -78,7 +80,7 @@ Preconditions:
 - **Approval.** In a Manual chat on a temp folder send `Run this command: mkdir made && npm install ./cloth-nowhere && git push`
   (the mock LLM calls the shell with it). The card says `that does 2 things`; the safe part makes `made` only. Send another and tap `Deny`: the
   `Denied.` row appears and nothing ran.
-- **Plans.** In a chat on a temp folder with `docs/specs/*`, `docs/adr`, `GLOSSARY.md` and `openspec/`, open the Plan tab. Rows are `[data-item="<kind>:<id>"]`
+- **Plans.** In a chat on a temp folder with older `docs/specs/*`, `docs/adr`, `GLOSSARY.md` and `openspec/`, open the Plan tab. Rows are `[data-item="<kind>:<id>"]`
   (`plan:`, `build:`, `change:`, `spec:`); the chat's own running Build is `build:` with no id. Open one, a ticket, then each row under `Documents`;
   `All plans` goes back. OpenSpec rows come last: its CLI takes a second or two.
 - **Failed model.** Send `Fail with 401: mock key refused`; the mock answers with that status.

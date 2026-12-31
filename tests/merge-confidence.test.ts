@@ -43,13 +43,38 @@ describe('merge confidence', () => {
     const by = Object.fromEntries(m.signals.map((s) => [s.key, s]))
     expect(Object.keys(by).sort()).toEqual(['blast', 'ci', 'legacy', 'revert', 'review', 'risky', 'size', 'spec', 'spread', 'tests'])
     expect(by.legacy.penalty).toBe(10)
-    expect(by.tests.penalty).toBe(15)
+    expect(by.tests.penalty).toBe(25)
+    expect(by.tests.detail).toContain('lines that tests could cover')
     expect(by.risky.detail).toContain('dependencies')
     expect(by.blast.detail).toMatch(/1 other file/)
     expect(by.revert.detail).toMatch(/merges cleanly/i)
     expect(m.score).toBe(100 - m.signals.reduce((n, s) => n + s.penalty, 0))
     expect(m.verdict).toBe(m.score >= 80 ? 'high' : m.score >= 60 ? 'medium' : 'low')
     expect(formatMergeConfidence(m)).toContain(`${m.score}/100`)
+  }, 30_000)
+
+  it('takes off only a little for missing tests when the change is styling, layout, settings or wording', async () => {
+    const { dir } = repo()
+    writeFileSync(join(dir, 'src', 'app.css'), '.a { color: red }\n'.repeat(60))
+    writeFileSync(join(dir, 'settings.json'), '{\n"a": 1\n}\n')
+    writeFileSync(join(dir, 'src', 'Hero.tsx'), `export const Hero = () => (\n${'  <div className="flex gap-2">\n    <h1 className="text-xl">Welcome back</h1>\n  </div>\n'.repeat(20)})\n`)
+    const tests = (await mergeConfidence(dir, { base: 'main' })).signals.find((s) => s.key === 'tests')!
+    expect(tests.penalty).toBe(3)
+    expect(tests.detail).toContain('styling, layout, settings or wording')
+
+    writeFileSync(join(dir, 'src', 'Form.tsx'), '  const total = items.filter((i) => i.on).length\n'.repeat(30))
+    expect((await mergeConfidence(dir, { base: 'main' })).signals.find((s) => s.key === 'tests')!.penalty).toBe(25)
+  }, 30_000)
+
+  it('counts a spec kept outside the project as describing the change', async () => {
+    const { dir } = repo()
+    writeFileSync(join(dir, 'src', 'big.ts'), 'export const x = 1\n'.repeat(150))
+    const specs = mkdtempSync(join(tmpdir(), 'cloth-mc-specs-'))
+    const spec = async () => (await mergeConfidence(dir, { base: 'main', specs })).signals.find((s) => s.key === 'spec')!.penalty
+    expect(await spec()).toBe(5)
+    mkdirSync(join(specs, 'big'))
+    writeFileSync(join(specs, 'big', 'as-built.md'), 'big.ts holds it.\n')
+    expect(await spec()).toBe(0)
   }, 30_000)
 
   it('says there is nothing to score when nothing changed', async () => {

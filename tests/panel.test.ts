@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inside, listDir, readWorkspaceFile } from '../src/main/panel/files'
 import { gitInit, parseStatus } from '../src/main/panel/git'
+import { claimSpecsDir } from '../src/main/agent/specs'
 import { makeServices } from './helpers'
 
 function repo(): string {
@@ -53,6 +54,15 @@ describe('chat side panel', () => {
       { slug: 'order-status', title: 'Order status', built: false, done: 1, total: 2 }
     ])
     expect(await services.panel.builds(services.chat.create({}).id)).toEqual([])
+
+    const specs = claimSpecsDir(services.ctx.configDir, dir)
+    mkdirSync(join(specs, 'order-status', 'tickets'), { recursive: true })
+    writeFileSync(join(specs, 'order-status', 'spec.md'), '# Spec: Order status, kept outside\n')
+    writeFileSync(join(specs, 'order-status', 'tickets', '01-a.md'), '# 01: A\n- [x] one\n')
+    expect((await services.panel.builds(chat.id)).find((b) => b.slug === 'order-status')).toMatchObject({ title: 'Order status, kept outside', done: 1, total: 1 })
+    expect((await services.panel.list(chat.id, '@specs/order-status')).map((e) => e.path).sort()).toEqual(['@specs/order-status/spec.md', '@specs/order-status/tickets'])
+    expect(await services.panel.read(chat.id, '@specs/order-status/spec.md')).toMatchObject({ path: '@specs/order-status/spec.md' })
+    await expect(services.panel.read(chat.id, '@specs/../project.json')).rejects.toThrow()
   })
 
   it.skipIf(!hasGit)('initialises a folder as a git repository without committing', async () => {

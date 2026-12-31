@@ -2,7 +2,7 @@ import type { Services } from './services'
 
 export async function stopServices(s: Services): Promise<void> {
   s.workflows.stopScheduler()
-  s.boards.stop()
+  s.boardHub.stop()
   s.lsp.disposeAll()
   s.panel.terminals.killAll()
   s.panel.disposeWatchers()

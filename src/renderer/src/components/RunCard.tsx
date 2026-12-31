@@ -6,11 +6,11 @@ import type { ToolTrace, UiBlock } from '@shared/types'
 import { duration } from '@/lib/format'
 import { activityStats, currentStep, type RunPlan, type RunStep } from '@/lib/activity'
 import { blocksKey, startOf, useSince } from '@/lib/since'
-import { ThinkingRow, ToolRow } from './Activity'
+import { StepList } from './Activity'
 import { AgentRunLine } from './AgentRun'
 import { BackgroundJobLine } from './JobLine'
 import { liveStep } from '@/lib/tool-verbs'
-import { describeTools, ToolTraceCard } from './ToolTrace'
+import { describeTools } from './ToolTrace'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 const RECENT = 3
@@ -243,37 +243,29 @@ function StepRow({
 }
 
 function StepBlocks({ blocks, indices, awaiting, onUndo }: { blocks: UiBlock[]; indices: number[]; awaiting: Set<string>; onUndo?(toolCallId: string): Promise<void> }) {
-  const [rows, setRows] = useState<Set<string>>(new Set())
-  const toggle = (id: string) =>
-    setRows((cur) => {
-      const next = new Set(cur)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
+  const runs: ({ at: number; steps: UiBlock[] } | { at: number; agent: ToolTrace })[] = []
+  for (const i of indices) {
+    const b = blocks[i]
+    if (b?.type === 'tool' && b.trace.subagent) {
+      runs.push({ at: i, agent: b.trace })
+      continue
+    }
+    if (b?.type !== 'tool' && b?.type !== 'thinking') continue
+    const last = runs.at(-1)
+    if (last && 'steps' in last) last.steps.push(b)
+    else runs.push({ at: i, steps: [b] })
+  }
   return (
-    <>
-      {indices.map((i) => {
-        const b = blocks[i]
-        if (!b) return null
-        if (b.type === 'thinking') return <ThinkingRow key={`think:${i}`} text={b.text} />
-        if (b.type !== 'tool') return null
-        if (b.trace.subagent)
-          return (
-            <div key={b.trace.id} className="my-1">
-              {b.trace.subagent?.chatId ? <BackgroundJobLine trace={b.trace} /> : <AgentRunLine trace={b.trace} awaiting={awaiting} onUndo={onUndo} />}
-            </div>
-          )
-        return (
-          <div key={b.trace.id}>
-            <ToolRow trace={b.trace} open={rows.has(b.trace.id)} awaiting={awaiting.has(b.trace.id)} onToggle={() => toggle(b.trace.id)} />
-            {rows.has(b.trace.id) && (
-              <div className="mb-2 ml-[26px] [&>div]:mb-0">
-                <ToolTraceCard trace={b.trace} awaiting={awaiting.has(b.trace.id)} onUndo={onUndo} compact defaultOpen />
-              </div>
-            )}
-          </div>
+    <div className="space-y-1">
+      {runs.map((r) =>
+        'steps' in r ? (
+          <StepList key={r.at} blocks={r.steps} offset={r.at} awaiting={awaiting} onUndo={onUndo} />
+        ) : r.agent.subagent?.chatId ? (
+          <BackgroundJobLine key={r.agent.id} trace={r.agent} />
+        ) : (
+          <AgentRunLine key={r.agent.id} trace={r.agent} awaiting={awaiting} onUndo={onUndo} />
         )
-      })}
-    </>
+      )}
+    </div>
   )
 }

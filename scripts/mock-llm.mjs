@@ -23,8 +23,8 @@ function textOf(content) {
 }
 
 // A ticket on a board, or an order search in a chat: ask one question (when it may), write the spec, build a file, review it.
-function boardTicket(slug, question, done, asks) {
-  const dir = `docs/specs/${slug}`
+function boardTicket(specs, slug, question, done, asks) {
+  const dir = `${specs}/${slug}`
   const spec = [
     '# Search the orders', '## Problem', 'People scroll to find an order.', '## Acceptance criteria',
     '- **AC-1**: Given orders exist, when a person types a name, then only matching orders show', '- **AC-2**: Given nothing matches, when a person types, then the page says so',
@@ -34,7 +34,7 @@ function boardTicket(slug, question, done, asks) {
   const write = (path, content) => ({ tool: { name: 'write', args: { path, content } } })
   const finish = (summary, more = {}) => ({ tool: { name: 'finish_stage', args: { summary: [...summary, 'Assumed: nothing', 'Unverified: nothing'], ...more } } })
   if (/Review it now/.test(question)) return done ? { text: 'Reviewed.' } : finish(['Both criteria hold.'], { findings: [{ axis: 'break', fix: true, title: 'A space before the name found nothing', where: 'search.js:1', status: 'fixed' }], rounds: 1, attention: [] })
-  if (/Build it now/.test(question)) return [write('search.js', 'export const search = (orders, text) => orders.filter((o) => o.name.includes(text.trim()))\n'), write(`${dir}/as-built.md`, '# As built\nsearch.js filters the orders by name.\n'), finish(['Added the search.'])][done] ?? { text: 'Built.' }
+  if (/Build it now/.test(question)) return [write('search.js', 'export const search = (orders, text) => orders.filter((o) => o.name.includes(text.trim()))\n'), write(`${dir}/as-built.md`, '# As built\nsearch.js filters the orders by name.\n'), write(`${dir}/proof.md`, '# Proof\nRan the search with a name and saw only its orders.\n\nNo verification skill: one function and nothing to run\n'), finish(['Added the search.'])][done] ?? { text: 'Built.' }
   if (asks && !/What the person said/.test(question)) return done ? { text: 'Asked.' } : { tool: { name: 'ask_questions', args: { round: 1, questions: [{ title: 'What should people search by?', recommendation: 'The name of the customer' }] } } }
   return [write(`${dir}/spec.md`, spec), finish(['People find an order by name.'], { slug })][done] ?? { text: 'Written.' }
 }
@@ -102,12 +102,13 @@ function plan(body) {
       }
     }
   }
-  const slug = msgs.some((m) => /This is a board ticket/.test(textOf(m.content))) ? /docs\/specs\/([\w-]+)|Use "([\w-]+)" as the slug/.exec(question) : null
+  const slug = msgs.some((m) => /This is a board ticket/.test(textOf(m.content))) ? /\/specs\/([a-z][\w-]*)(?=[/.\s])|Use "([\w-]+)" as the slug/.exec(question) : null
+  const specs = /^Documents: (.+?)\/<slug>\/spec\.md/m.exec(msgs.map((m) => textOf(m.content)).join('\n'))?.[1] ?? 'docs/specs'
   const calls = afterUser.filter((m) => m.role === 'tool').length
-  if (slug && tools.includes('finish_stage')) return boardTicket(slug[1] ?? slug[2], question, calls, tools.includes('ask_questions'))
-  if (/order-search/.test(question) && tools.includes('finish_stage')) return boardTicket('order-search', question, calls, false)
+  if (slug && tools.includes('finish_stage')) return boardTicket(specs, slug[1] ?? slug[2], question, calls, tools.includes('ask_questions'))
+  if (/order-search/.test(question) && tools.includes('finish_stage')) return boardTicket(specs, 'order-search', question, calls, false)
   // Spec → Ship: finish the stage, and try again while the Done gate refuses.
-  if (tools.includes('finish_stage') && (!toolMsg || /cannot finish yet/.test(textOf(toolMsg.content)))) {
+  if (tools.includes('finish_stage') && (!toolMsg || /cannot finish yet|Nothing shows the change works/.test(textOf(toolMsg.content)))) {
     return { tool: { name: 'finish_stage', args: { summary: ['Built the change', 'Unverified: nothing'] } } }
   }
   if (!toolMsg && tools.includes('web_search') && /\bweb\b|latest|online/i.test(question)) {

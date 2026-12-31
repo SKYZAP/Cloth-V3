@@ -155,7 +155,7 @@ Does the skill load for the right requests?
 
 ## Built-in skills
 
-`BUILTIN_SKILLS` currently holds **`verify-guide`**, **`3d-modeling`**, **`threejs-environments`**, **`3d-webgl-environments`**, and **`3d-game-toolkit`** (combining Sculta `.glb` props, eroded terrains, Poly Haven CC0 assets, PBR baking, glTF optimization, offline WAV synthesis, Rapier heightfields, and `look_at_swatch`).
+`BUILTIN_SKILLS` currently holds **`principle-prove-it-works`** and **`create-verification-skill`** (both from pstack by Lauren Tan, MIT, with the license file; Build in [Spec → Ship](../spec-to-ship/README.md) uses them), **`3d-modeling`**, **`threejs-environments`**, **`3d-webgl-environments`**, and **`3d-game-toolkit`** (combining Sculta `.glb` props, eroded terrains, Poly Haven CC0 assets, PBR baking, glTF optimization, offline WAV synthesis, Rapier heightfields, and `look_at_swatch`).
 
 `threejs-environments` builds interiors with the toolkit (`texture_generate`, `level_layout`, `decal_place`,
 `light_bake`, `reflection_capture`, `walk_test`; see [3D toolkit](../3d-toolkit/README.md)). For rooms a page makes at

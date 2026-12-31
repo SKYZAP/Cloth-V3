@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { localPlan } from '../src/shared/local-plan'
 import type { Hardware } from '../src/shared/types'
-import { byProvider, rowOrder, offerRows, priceCell, sameModel, type Row } from '../src/renderer/src/pages/models/table'
+import { byProvider, canDo, costText, families, jobOf, rowOrder, offerRows, priceCell, sameModel, type Row } from '../src/renderer/src/pages/models/table'
 
 const row = (id: string, provider: string, over: Partial<Row> = {}): Row =>
   ({ key: `${provider}:${id}`, id, name: id, kind: 'cloud', caps: ['tools'], ctx: 128_000, price: { input: 1, output: 2 }, free: false, provider: { name: provider, enabled: true }, ...over }) as Row
@@ -34,5 +34,23 @@ describe('the All models page', () => {
     const model = (id: string, sizeGB: number, downloaded = false) => ({ id, sizeGB, recipe: 'llamacpp', downloaded, loaded: false, suggested: true, labels: ['tool-calling'] })
     const rows = offerRows(localPlan({ hardware, runners: [], featured: [], lemonade: [model('Small-GGUF', 4), model('Huge-GGUF', 40), model('Here-GGUF', 4, true)] }))
     expect(rows.map((r) => [r.name, r.choice?.place === 'too-big', r.choice?.downloadGB])).toEqual([['Small', false, 4], ['Huge', true, 40]])
+  })
+})
+
+describe('one row for each model', () => {
+  it('puts the versions of a model behind one row, the plain one first', () => {
+    const at = (id: string) => ({ ...row(id, 'OpenRouter'), provider: { id: 'p', name: 'OpenRouter' } as Row['provider'] })
+    const list = families([at('qwen/coder:free'), at('qwen/coder'), at('qwen/coder-2026-09'), at('qwen/coder-30b'), at('claude-opus-5-6')])
+    expect(list.map((f) => [f.name, f.versions.map((v) => v.label)])).toEqual([
+      ['qwen/coder', ['Standard', '2026-09', 'Free']],
+      ['qwen/coder-30b', ['Standard']],
+      ['claude-opus-5-6', ['Standard']]
+    ])
+  })
+
+  it('says what a model is for, what it can do and what it costs', () => {
+    expect([jobOf(row('a', 'A')), jobOf(row('b', 'A', { caps: ['image'] })), jobOf(row('c', 'A', { caps: ['embedding'] }))]).toEqual(['chats', 'images', 'document search'])
+    expect([canDo(row('a', 'A', { caps: ['reasoning', 'tools'] })), canDo(row('a', 'A', { caps: [] }))]).toEqual(['Tools, Thinking', 'Chat only'])
+    expect([costText(row('a', 'A')), costText(row('a', 'A', { price: null })), costText(row('a', 'A', { free: true }))]).toEqual(['$1.00 in, $2.00 out per 1M tokens', 'Paid by use', 'Free'])
   })
 })

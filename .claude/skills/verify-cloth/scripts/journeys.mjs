@@ -56,6 +56,12 @@ async function until(fn, timeout = 6000) {
   while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(200) }
   return v
 }
+/** The spec folders Cloth keeps for a project, in its own folder and never in the project. */
+const specsOf = (folder) => {
+  const roots = [st.home, join(st.home, 'config')].filter(existsSync).flatMap((d) => readdirSync(d).map((n) => join(d, n)))
+  const mine = roots.find((d) => { const f = join(d, 'project.json'); return existsSync(f) && JSON.parse(readFileSync(f, 'utf8')).folder?.toLowerCase().endsWith(folder.split(/[\\/]/).pop().toLowerCase()) })
+  return mine ? readdirSync(join(mine, 'specs')).map((n) => join(mine, 'specs', n)) : []
+}
 const shot = async (name) => writeFileSync(join(out, `${feature}-${name}.png`), await c.screenshot())
 
 async function check(id, what, fn) {
@@ -832,20 +838,23 @@ const FEATURES = {
       await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat') && !document.querySelector('[role=dialog]')`, { timeout: 20000, what: 'mock models listed' })
       return 'Mock LLM added'
     })
-    await check('make-default', 'Make default (with confirmation) sets the default chat model', async () => {
-      expect(await tapLabel('mock-chat', 'main'), 'no mock-chat row')
-      await sleep(300)
-      if (!(await has('button', 'Make default', { exact: true, within: 'main' }))) {
-        const d0 = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId ?? null)`)
-        expect(d0 === 'mock-chat', `no Make default button and default is ${d0}`)
-        return 'already the default (button hidden)'
-      }
-      await click('button', 'Make default', { exact: true, within: 'main' })
-      await c.waitFor(`!!document.querySelector('[role=dialog], [role=alertdialog]')`, { what: 'confirm' })
-      await click('button', 'Make default', { exact: true, within: '[role=dialog], [role=alertdialog]' })
-      await sleep(600)
-      const d = await c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId ?? null)`)
-      expect(d === 'mock-chat', `defaultModel ${d}`)
+    const openModel = async (name) => {
+      const row = `main article[aria-label=${JSON.stringify(name)}]`
+      await c.waitFor(`!!document.querySelector(${JSON.stringify(row)})`, { what: `the ${name} row` })
+      await c.eval(`(() => { const b = document.querySelector(${JSON.stringify(`${row} h3 button`)}); if (b.getAttribute('aria-expanded') !== 'true') b.click() })()`)
+      await c.waitFor(`!!document.querySelector(${JSON.stringify(`${row} ${detailsOf(name)}`)})`, { what: `${name} opened in place` })
+      return row
+    }
+    const defaultsText = () => c.eval(`document.querySelector('section[aria-label="Default models"]')?.innerText ?? ''`)
+    await check('make-default', 'Opening a model in the list and setting it as default changes the panel at the top', async () => {
+      const row = await openModel('mock-chat')
+      if (await has('button', 'Set as default for chats', { exact: true, within: row })) await click('button', 'Set as default for chats', { exact: true, within: row })
+      const d = await until(() => c.eval(`window.cloth.invoke('settings.get', []).then((r) => r.value.defaultModel?.modelId === 'mock-chat' || null)`), 5000)
+      expect(d, 'mock-chat is not the default')
+      expect(await until(async () => /mock-chat/.test(await defaultsText()) || null, 5000), `the panel says: ${await defaultsText()}`)
+      expect(await until(async () => /Default for chats/.test(await c.text(row)) || null, 5000), 'the row does not say it is the default')
+      expect(!(await c.eval(`!!document.querySelector('section[aria-label="Default models"] button')`)), 'the panel has buttons')
+      await shot('default')
     })
     await check('library', 'All lists the Mock LLM provider and its models', async () => {
       await c.waitFor(`document.querySelector('main').innerText.includes('mock-chat')`, { what: 'mock-chat in the list' })
@@ -864,59 +873,53 @@ const FEATURES = {
       await fill('textbox', 'Find a model', '', { within: 'main' })
       await sleep(300)
     })
-    await check('details', 'Choosing a model opens its details', async () => {
-      expect(await tapLabel('mock-chat', 'main'), 'no mock-chat row')
-      await sleep(500)
-      expect(await has('button', 'Compare answers', { exact: true }), 'no details panel actions')
+    await check('details', 'Choosing a model opens it in place, with what it costs and what you can do', async () => {
+      const row = await openModel('mock-chat')
+      expect(await has('button', 'Compare answers', { exact: true, within: row }), 'no Compare answers')
+      expect(/Cost/.test(await c.text(row)), 'no cost')
       await shot('details')
-      await settle()
+      await c.eval(`document.querySelector(${JSON.stringify(`${row} h3 button`)}).click()`)
     })
     if (!phone) {
-      await check('show', 'All has a group for each provider; Local and Favourites each show their part', async () => {
+      await check('show', 'All groups by provider, Jump to goes to one, versions share a row, and filters narrow the list', async () => {
         await c.eval(`(async () => {
           const call = (name, ...args) => window.cloth.invoke(name, args).then((r) => r.value)
           if ((await call('providers.list')).some((p) => p.name === 'Far Cloud')) return
-          for (const [name, n] of [['Far Cloud', 20], ['Other Cloud', 2]]) {
+          for (const [name, n] of [['Far Cloud', 30], ['Other Cloud', 12]]) {
             const p = await call('providers.create', { name, kind: 'openai-compatible', baseUrl: 'https://models.invalid/v1' })
-            await call('providers.setModels', p.id, Array.from({ length: n }, (_, i) => ({ id: name.split(' ')[0].toLowerCase() + '-' + (i + 1), name: name.split(' ')[0].toLowerCase() + '-' + (i + 1), contextWindow: 128000 })))
+            const word = name.split(' ')[0].toLowerCase()
+            const ids = Array.from({ length: n }, (_, i) => word + '-' + (i + 1) + 'b')
+            await call('providers.setModels', p.id, [...ids, ids[0] + ':free', ids[0] + '-preview'].map((id) => ({ id, name: id, contextWindow: 128000 })))
           }
         })()`)
         await c.eval(`setTimeout(() => location.reload(), 50)`)
         await sleep(400)
         await c.waitFor(`!!document.querySelector('main section[aria-label="Other Cloud"]')`, { what: 'the two cloud providers' })
-        const groups = () => c.eval(`[...document.querySelectorAll('main section[aria-label] > h2')].map((h) => h.parentElement.getAttribute('aria-label'))`)
-        const seen = {}
-        for (const part of ['All', 'Local', 'Favourites']) {
-          await click('button', part, { exact: true, within: '[role=group][aria-label=Show]' })
-          await sleep(300)
-          seen[part] = await groups()
-        }
-        await shot('favourites')
-        await click('button', 'All', { exact: true, within: '[role=group][aria-label=Show]' })
-        expect(seen.All.includes('Far Cloud') && seen.All.includes('Other Cloud') && !seen.All.includes('Cloud'), `groups: ${JSON.stringify(seen)}`)
-        expect(!seen.Local.includes('Far Cloud') && !seen.Favourites.includes('Ready to download'), JSON.stringify(seen))
-        expect(!(await c.eval(`!!document.querySelector('main select[aria-label=Provider]')`)), 'the provider menu is still there')
-        return JSON.stringify(seen)
-      })
-      await check('show-more', 'Show more adds the next models to its group', async () => {
-        const at = `[...document.querySelectorAll('main section[aria-label]')].find((s) => s.getAttribute('aria-label') === 'Far Cloud')`
-        const before = await c.eval(`(() => { const s = ${at}; return s ? { group: s.getAttribute('aria-label'), n: s.querySelectorAll('article').length, last: !!s.querySelector('article')?.parentElement.lastElementChild.matches('button') } : null })()`)
-        expect(before?.last, 'Show more is not the last row of its group')
-        await c.eval(`(${at}).scrollIntoView({ block: 'start' })`)
-        await shot('show-more')
-        await click('button', `more from ${before.group}`, { within: 'main' })
-        await c.waitFor(`(${at}).querySelectorAll('article').length > ${before.n}`, { what: 'more rows' })
-        const after = await c.eval(`(${at}).querySelectorAll('article').length`)
+        const groups = () => c.eval(`[...document.querySelectorAll('main section[data-provider]')].map((g) => g.getAttribute('aria-label'))`)
+        const all = await groups()
+        expect(all.includes('Far Cloud') && all.includes('Other Cloud') && !all.includes('Cloud'), `groups: ${all.join(', ')}`)
+        const row = await openModel('far-1b')
+        await click('button', 'Preview', { exact: true, within: `${row} [role=group][aria-label=Version]` })
+        await shot('versions')
+        expect(/3 versions/.test(await c.text(row)), 'the versions are not on one row')
+        await c.eval(`[...document.querySelectorAll('nav[aria-label="Jump to a provider"] button')].find((b) => /Other Cloud/.test(b.innerText)).click()`)
+        const top = await until(() => c.eval(`(() => { const s = document.querySelector('main section[aria-label="Other Cloud"]'); return s.getBoundingClientRect().top - s.parentElement.getBoundingClientRect().top < s.parentElement.clientHeight / 2 || null })()`), 3000)
+        expect(top, 'Jump to did not move the list')
+        await shot('jump')
+        await click('button', 'Document search', { exact: true, within: '[role=group][aria-label="Show models with"]' })
+        const left = await until(async () => { const g = await groups(); return g.includes('Far Cloud') ? null : g }, 3000)
+        expect(left, 'the filter did not narrow the list')
+        await click('button', 'Document search', { exact: true, within: '[role=group][aria-label="Show models with"]' })
         await c.eval(`window.cloth.invoke('providers.list', []).then((r) => Promise.all(r.value.filter((p) => / Cloud$/.test(p.name)).map((p) => window.cloth.invoke('providers.remove', [p.id]))).then(() => { setTimeout(() => location.reload(), 50) }))`)
         await sleep(400)
         await c.waitFor(`document.querySelectorAll('main article').length > 0`, { what: 'the page after a reload' })
-        return `${before.group}: from ${before.n} to ${after}`
+        return all.join(', ')
       })
-      await check('status', 'All: every model says its state or its provider, and has tags', async () => {
-        const all = await c.eval(`[...document.querySelectorAll('main article')].map((a) => ({ name: a.getAttribute('aria-label'), state: a.querySelector('[data-status]')?.innerText.trim() ?? '', on: a.innerText, tags: a.querySelectorAll('ul li').length }))`)
-        const bad = all.filter((x) => !x.state && !/Lemonade|Hugging Face/.test(x.on))
+      await check('status', 'All: every model says how much it remembers, its size or its state', async () => {
+        const all = await c.eval(`[...document.querySelectorAll('main article')].map((a) => ({ name: a.getAttribute('aria-label'), state: a.querySelector('[data-status]')?.innerText.trim() ?? '' }))`)
+        const bad = all.filter((x) => !x.state)
         expect(all.length && !bad.length, `rows that say nothing: ${bad.map((x) => x.name).join(', ')}`)
-        return `${all.length} models, ${all.filter((x) => x.tags).length} with tags`
+        return `${all.length} models`
       })
       await wideCheck('models')
     }
@@ -1060,7 +1063,7 @@ const FEATURES = {
       await sleep(600)
       const t = await body()
       await shot('slash')
-      expect(/verify-guide|3d-modeling|compact|clear|skill/i.test(t), 'no slash menu entries')
+      expect(/create-verification-skill|3d-modeling|compact|clear|skill/i.test(t), 'no slash menu entries')
       await fill('textbox', 'Ask anything', '')
       await c.press('Escape')
     })
@@ -1128,7 +1131,8 @@ const FEATURES = {
       const said = await c.text('[role=log]')
       expect(/Build done/.test(said) && !/steps/i.test(said.slice(0, 200)), 'no Build card')
       expect(git('log', '--format=%s') === 'base', `commits: ${git('log', '--format=%s')}`)
-      expect(existsSync(join(root, 'search.js')) && existsSync(join(root, 'docs/specs/order-search/spec.md')), 'the files are missing')
+      expect(existsSync(join(root, 'search.js')) && specsOf(root).some((d) => existsSync(join(d, 'spec.md')) && existsSync(join(d, 'proof.md'))), 'the files are missing')
+      expect(!git('status', '--porcelain').includes('docs/specs'), 'the spec is in the project')
       await c.eval(`window.cloth.invoke('settings.update', [{ buildAutonomous: false }])`)
       if (!phone) {
         if (await has('button', 'Open sidebar', { exact: true })) { await click('button', 'Open sidebar', { exact: true }); await sleep(500) }
@@ -1370,12 +1374,12 @@ const FEATURES = {
           await click('button', 'Run only the safe part')
           await until(() => existsSync(join(root, 'made')), 15000)
           await c.waitFor(`!document.querySelector('[aria-label="Stop"], [aria-label^="Stop "]') && (document.querySelector('[role=log]')?.innerText ?? '').includes('(mock-chat response)')`, { timeout: 40000, what: 'the reply after the safe part' })
+          await ask('mkdir denied; npm install ./cloth-nowhere && git push')
         }
-        await ask('mkdir denied; npm install ./cloth-nowhere && git push')
         await click('button', 'Deny')
         await c.waitFor(`/The command did not run\\.|The user declined to run this command/.test(document.querySelector('[role=log]')?.innerText ?? '')`, { what: 'the denied row' })
         await shot('approval-denied')
-        expect(!existsSync(join(root, 'denied')), 'the denied command ran')
+        expect(!existsSync(join(root, process.platform === 'win32' ? 'made' : 'denied')), 'the denied command ran')
         return 'both risks listed, denied in one click'
       })
       await check('current-step', 'While Cloth works through a task list, the strip names only the current task and its arrow lists them all', async () => {
@@ -1509,6 +1513,34 @@ const FEATURES = {
         expect(await until(async () => (await shown()) > 1, 5000), 'the raw error does not show')
         return 'one card, raw error on request'
       })
+      await check('step-details', 'A finished group says what failed; a command opens to its output with the failing line in red', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'cloth-steps-'))
+        writeFileSync(join(root, 'fail.js'), "console.log('> checking the speed')\nconsole.error('FAIL tests/player.test.js')\nconsole.error('Expected 3.5, received 2')\nprocess.exit(1)\n")
+        const title = `Step details ${Date.now() % 10000}`
+        const id = await c.eval(`window.cloth.invoke('chat.create', [{ workspace: ${JSON.stringify(root)}, permissions: 'auto', knowledgeEnabled: false }]).then((r) => r.value.id)`)
+        await c.eval(`window.cloth.invoke('chat.update', ['${id}', { title: ${JSON.stringify(title)} }])`)
+        if (await has('button', 'Quick jump')) await click('button', 'Quick jump')
+        else await c.press('k', { meta: true })
+        await c.waitFor(`document.activeElement?.matches('[role=dialog] input, [cmdk-input], [role=combobox]')`, { what: 'palette input focused' })
+        await c.send('Input.insertText', { text: title })
+        await sleep(500)
+        await c.press('Enter')
+        await c.waitFor(`(document.querySelector('main')?.innerText ?? '').includes(${JSON.stringify(title)})`, { what: 'the chat opens' })
+        await fill('textbox', 'Ask anything', 'Run this command: node fail.js')
+        await click('button', 'Send', { exact: true })
+        const group = `[...document.querySelectorAll('[role=log] button[aria-expanded]')].find((b) => /1 step failed/.test(b.innerText))`
+        await c.waitFor(`!!${group}`, { timeout: 30000, what: 'the summary with the failed step' })
+        await c.eval(`(${group}).click()`)
+        const row = `[...document.querySelectorAll('[role=log] button[aria-expanded]')].find((b) => /^Ran/.test(b.innerText.trim()))`
+        await c.waitFor(`!!${row}`, { what: 'the step' })
+        await c.eval(`(${row}).click()`)
+        const red = await until(() => c.eval(`[...document.querySelectorAll('[role=log] pre span.text-danger-hi')].map((e) => e.innerText).join(' ') || null`), 5000)
+        await sleep(500)
+        await shot('step-details')
+        expect(/FAIL tests\/player\.test\.js/.test(red ?? ''), `in red: ${red}`)
+        expect(await has('button', 'Copy the command and its output', { exact: true }), 'no Copy')
+        return 'failed step, terminal card, failing lines in red'
+      })
       await check('done-gate', 'Build: a change that adds a rule problem is refused twice, then the card offers Finish anyway', async () => {
         const root = join(tmpdir(), `cloth-done-gate-${Date.now()}`)
         const files = { 'sgconfig.yml': 'ruleDirs: [rules]\n', 'rules/no-console.yml': 'id: no-console\nlanguage: TypeScript\nseverity: warning\nmessage: Use the logger.\nrule:\n  pattern: console.log($$$ARGS)\n', 'a.ts': 'export const a = 1\n', 'docs/specs/x/log.md': '| stage | decision | why | evidence |\n' }
@@ -1536,7 +1568,7 @@ const FEATURES = {
         await click('button', 'Finish anyway', { exact: true })
         const stage = await until(() => c.eval(`window.cloth.invoke('chat.list', []).then((r) => r.value.find((s) => s.id === '${id}')?.workflow?.stage === 'review' || null)`), 15000)
         expect(stage, 'Finish anyway did not start Review')
-        expect(readFileSync(join(root, 'docs/specs/x/log.md'), 'utf8').includes('Finished anyway'), 'log.md has no Finish anyway line')
+        expect(specsOf(root).some((d) => existsSync(join(d, 'log.md')) && readFileSync(join(d, 'log.md'), 'utf8').includes('Finished anyway')), 'log.md has no Finish anyway line')
         await c.eval(`window.cloth.invoke('chat.stopWorkflow', ['${id}'])`)
         return 'refused twice, Finish anyway reached Review and wrote log.md'
       })
@@ -1602,7 +1634,7 @@ const FEATURES = {
     await c.eval(`(async () => { const has = (await window.cloth.invoke('skills.list', [])).value.some((s) => s.name === 'journey-style'); if (!has) await window.cloth.invoke('skills.create', [{ name: 'journey-style', description: 'How we name things. Use when writing for the journey.', body: '# House rules' }]) })()`)
     await go('Skills')
     const tiles = () => c.eval(`[...document.querySelectorAll('main [data-focus-key^="skill:"]')].map((b) => b.dataset.focusKey.slice(6))`)
-    const want = ['code-review', 'write-tests', 'release-notes', 'summarise-documents', 'check-my-app', '3d-modeling', 'verify-guide']
+    const want = ['code-review', 'write-tests', 'release-notes', 'summarise-documents', 'check-my-app', '3d-modeling', 'create-verification-skill']
     await check('list', 'The built-in skills are listed and have no switch', async () => {
       const seen = (await until(async () => { const x = await tiles(); return [...want, 'journey-style'].every((w) => x.includes(w)) ? x : null })) ?? (await tiles())
       const missing = want.filter((w) => !seen.includes(w))
@@ -1613,12 +1645,12 @@ const FEATURES = {
     })
     await check('search', 'Search filters skills, and says so when nothing matches', async () => {
       await fill('textbox', 'Search skills', 'release', { within: 'main' })
-      const t = (await until(async () => { const x = await tiles(); return x.includes('release-notes') && !x.includes('verify-guide') ? x : null })) ?? (await tiles())
-      expect(t.includes('release-notes') && !t.includes('verify-guide'), 'search did not filter')
+      const t = (await until(async () => { const x = await tiles(); return x.includes('release-notes') && !x.includes('create-verification-skill') ? x : null })) ?? (await tiles())
+      expect(t.includes('release-notes') && !t.includes('create-verification-skill'), 'search did not filter')
       await fill('textbox', 'Search skills', 'zzzz-no-match', { within: 'main' })
       await c.waitFor(`/No skills match/.test(document.querySelector('main').innerText)`, { what: 'the no match line' })
       await fill('textbox', 'Search skills', '', { within: 'main' })
-      await c.waitFor(`!!document.querySelector('main [data-focus-key="skill:verify-guide"]')`, { what: 'every skill back' })
+      await c.waitFor(`!!document.querySelector('main [data-focus-key="skill:create-verification-skill"]')`, { what: 'every skill back' })
     })
     await check('usage-filter', 'All, Used and Never used narrow the list', async () => {
       const group = 'main [role=group][aria-label="Show"]'
@@ -1649,9 +1681,9 @@ const FEATURES = {
       return `${before} → ${mid} (kept after navigation) → ${restored}`
     })
     await check('open', 'A skill opens in the drawer with its instructions; a built-in can’t be deleted', async () => {
-      await c.eval(`document.querySelector('main [data-focus-key="skill:verify-guide"]').click()`)
-      const drawer = '[role=dialog][aria-label="verify-guide"]'
-      await c.waitFor(`/verification guide|docs\\/verify/i.test(document.querySelector('${drawer}')?.innerText ?? '')`, { what: 'the skill in the drawer' })
+      await c.eval(`document.querySelector('main [data-focus-key="skill:create-verification-skill"]').click()`)
+      const drawer = '[role=dialog][aria-label="create-verification-skill"]'
+      await c.waitFor(`/Create a verification skill/i.test(document.querySelector('${drawer}')?.innerText ?? '')`, { what: 'the skill in the drawer' })
       await sleep(500)
       await shot('detail')
       expect(!(await c.eval(`!!document.querySelector('${drawer} [title^="Delete"]')`)), 'a built-in skill can be deleted')
@@ -1873,11 +1905,12 @@ const FEATURES = {
         await shot('review')
         expect(/A space before the name/.test(await drawer()), 'no finding')
       })
-      await check('approve', 'Approve puts the change and its spec in the folder', async () => {
+      await check('approve', 'Approve puts the change in the folder and keeps the spec in Cloth’s own folder', async () => {
         await click('button', 'Approve', { exact: true })
         expect(await until(async () => /Find an order/.test(await inColumn('Done')), 10000), 'not in Done')
-        const specs = existsSync(join(folder, 'docs', 'specs')) ? readdirSync(join(folder, 'docs', 'specs')) : []
-        expect(existsSync(join(folder, 'search.js')) && specs.some((d) => existsSync(join(folder, 'docs', 'specs', d, 'spec.md'))), `folder has: ${readdirSync(folder)}; specs: ${specs}`)
+        const kept = specsOf(folder)
+        expect(existsSync(join(folder, 'search.js')) && !existsSync(join(folder, 'docs', 'specs')), `folder has: ${readdirSync(folder)}`)
+        expect(kept.some((d) => existsSync(join(d, 'spec.md'))), `specs: ${kept}`)
       })
       await check('done', 'A done ticket still opens with its spec and state machine', async () => {
         await click('button', 'Find an order')
@@ -1919,6 +1952,25 @@ const FEATURES = {
       const missing = ['Folder', 'Open pull requests', 'Tickets from', 'Stop for approvals'].filter((x) => !t.includes(x))
       expect(!missing.length, `missing: ${missing}`)
       await settle()
+    })
+    await check('switch-board', 'The board’s name opens a list of every board with where it is from, and picks another', async () => {
+      const name = () => c.eval(`document.querySelector('main button[title="Switch board"]')?.innerText.trim() ?? null`)
+      const first = await until(name, 5000)
+      expect(first, 'the title is not a button')
+      await c.eval(`window.cloth.invoke('boards.overview', []).then((r) => r.value.boards?.length > 1 ? null : window.cloth.invoke('boards.createProject', ['Side work']))`)
+      const at = await until(async () => { const n = await name(); return n === 'Side work' ? n : null }, 3000)
+      if (!at) await c.eval(`setTimeout(() => location.reload(), 50)`).then(() => sleep(1500))
+      await c.waitFor(`!!document.querySelector('main button[title="Switch board"]')`, { what: 'the board again' })
+      await c.eval(`document.querySelector('main button[title="Switch board"]').click()`)
+      await c.waitFor(`document.querySelectorAll('[role=menu] [role^=menuitem]').length > 1`, { what: 'the list of boards' })
+      await sleep(300)
+      await shot('switch-board')
+      const items = await c.eval(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim())`)
+      expect(items.filter((x) => /local$/i.test(x)).length > 1, `the list says: ${items.join(' | ')}`)
+      const now = await name()
+      await c.eval(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => /local$/i.test(x.innerText.trim()) && x.innerText.split('\\n')[0].trim() !== document.querySelector('main button[title="Switch board"]').innerText.trim()).click()`)
+      expect(await until(async () => (await name()) !== now || null, 5000), 'the board did not change')
+      return items.join(' | ')
     })
     await layoutCheck('boards')
   },

@@ -7,6 +7,7 @@ import { jsonOrNull, warnedSync } from '@shared/failures'
 import { backupHeader, DAMAGED, filesUnder, portableFiles, readBackupFile, writeBackupFile, type PackedFile } from './backup-file'
 import { keepKeysOfThisComputer, removeFileSecrets, removeSecrets } from './backup-secrets'
 import { stripJsonComments } from './config-files'
+import { isSpecProject } from '../agent/specs'
 import { newId, type Ctx } from './context'
 import { LATEST_VERSION } from './db'
 import { previousData, RESTORE_DIR, scheduleSwap, takeRestoreFailure, type SwapItem } from './restore-swap'
@@ -17,6 +18,8 @@ const DB_FILE = 'cloth.db'
 const DATA_DIRS = ['images', 'swatches', 'automations']
 const CONFIG_FILES = ['settings.json', 'mcp.json']
 const CONFIG_DIRS = ['agents', 'rules', 'plans']
+const specProjects = (configDir: string): string[] => foldersIn(configDir).filter((n) => !CONFIG_DIRS.includes(n) && isSpecProject(join(configDir, n)))
+const specFile = (first: string, rest: string[]) => !!first && !first.startsWith('.') && (rest[0] === 'specs' ? rest.length > 1 : rest.length === 1 && rest[0] === 'project.json')
 const LAST_KV = 'backup.last'
 const SPARE_BYTES = 200 * 1024 * 1024
 
@@ -37,7 +40,7 @@ const skipInSkills = (rel: string) => rel.split('/').some((part) => part === 'no
 const accepted = (path: string): boolean => {
   const [root, first, ...rest] = path.split('/')
   if (root === 'data') return first === DB_FILE ? !rest.length : DATA_DIRS.includes(first) && rest.length > 0
-  if (root === 'config') return CONFIG_FILES.includes(first) ? !rest.length : CONFIG_DIRS.includes(first) && rest.length > 0
+  if (root === 'config') return CONFIG_FILES.includes(first) ? !rest.length : CONFIG_DIRS.includes(first) ? rest.length > 0 : specFile(first, rest)
   return root === 'skills' && rest.length > 0
 }
 
@@ -140,6 +143,7 @@ export class BackupService {
       items: [
         ...[DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, ...DATA_DIRS].map((n) => item('data', this.ctx.dataDir, n)),
         ...[...CONFIG_FILES, ...CONFIG_DIRS].map((n) => item('config', this.ctx.configDir, n)),
+        ...specProjects(join(dir, 'config')).map((n) => item('config', this.ctx.configDir, n)),
         ...foldersIn(join(dir, 'skills')).map((n) => item('skills', this.ctx.skillsDir, n))
       ]
     })
@@ -174,6 +178,7 @@ export class BackupService {
           files.push({ path: `config/${name}`, from: join(work, name) })
         }
         for (const d of CONFIG_DIRS) files.push(...(await filesUnder(join(this.ctx.configDir, d), `config/${d}`)))
+        for (const d of specProjects(this.ctx.configDir)) files.push(...(await filesUnder(join(this.ctx.configDir, d), `config/${d}`)).filter((f) => accepted(f.path)))
         const skills = await filesUnder(this.ctx.skillsDir, 'skills', skipInSkills)
         files.push(...skills.filter((f) => accepted(f.path)))
         const portable = portableFiles(files)

@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
-import { confine } from '../agent/workspace'
+import { confine } from '../agent/confine'
 
 export interface ToolkitImage {
   data: string

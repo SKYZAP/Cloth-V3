@@ -454,9 +454,9 @@ export function createApi(s: Services): ClothApi {
       sample: async () => sample.state(),
       playSample: async (action) => sample.play(action),
       restoreSample: async () => sample.restore(),
-      connect: (input) => s.boards.connect(input),
-      disconnect: () => s.boards.disconnect(),
-      selectProject: (id) => s.boards.selectProject(id),
+      connect: (input) => s.boardHub.connect(input),
+      disconnect: () => s.boardHub.disconnect(),
+      open: (kind, id) => s.boardHub.open(kind, id),
       saveSettings: async (projectId, patch) => s.boards.saveSettings(projectId, patch),
       sync: async () => {
         await s.boards.sync()
@@ -485,7 +485,7 @@ export function createApi(s: Services): ClothApi {
       finish: (id) => s.boards.finish(id),
       closeTicket: (id) => s.boards.closeTicket(id),
       deleteTicket: (id) => s.boards.deleteTicket(id),
-      links: async () => s.boards.links(),
+      links: async () => s.boardHub.links(),
       linkChatProject: (id) => s.boards.linkChatProject(id),
       unlinkChatProject: async (id) => s.boards.unlinkChatProject(id)
     },

@@ -14,10 +14,11 @@ board, where each ticket goes through Spec → Ship and keeps its spec, state ma
 - `question` the agent's question waits on the ticket; Send answer carries on.
 - `spec` the spec waits for approval with its state machine drawn.
 - `changes` Build and Review end with the changed files and the findings.
-- `approve` Approve puts the change and `docs/specs/<slug>/spec.md` in the folder.
+- `approve` Approve puts the change in the folder; the spec stays in Cloth's own `<home>/<project>/specs/<slug>/`, never in the folder.
 - `new-ticket` New ticket adds a ticket to To do.
 - `search` Search filters the tickets; Show as a list changes the layout.
 - `settings` Board settings open in a drawer.
+- `switch-board` the board's name opens a list of every board with Local, Plane or Jira beside it, and picks another.
 
 ## How to get to it (user POV)
 
@@ -38,6 +39,9 @@ Preconditions:
 - **With approvals.** `Board settings` › `Show reviews and retries` › `Stop for approvals`; add a second ticket.
 - **Ticket.** Under Needs you, open the second ticket; `Send answer`; wait for the spec; `Approve and build`; wait for the
   changes; `Approve`; open it again under Done.
+
+- **Switch board.** `button[title="Switch board"]` in the header (shown once a board exists); rows are in `[role=menu]`. The journey makes
+  a second Cloth board, `Side work`.
 
 ## Gotchas
 

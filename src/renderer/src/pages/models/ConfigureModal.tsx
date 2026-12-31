@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import clsx from 'clsx'
+import { HardDrives } from '@phosphor-icons/react'
 import { warned } from '@shared/failures'
 import type { LemonadeConfig } from '@shared/types'
 import { api } from '@/lib/api'
@@ -9,49 +9,44 @@ import { Button, Input, Modal, Switch } from '@/components/ui'
 import { ProgressBar, fileSize, live, stopped } from '../run/shared'
 import { LlamaPane } from './LlamaPane'
 import { LogDock } from './LogDock'
-import { ToggleRow } from './inspector'
 import { isUp, useLemonade } from './lemonade'
 import { useLocal } from './local'
 import { installLemonade, switchLemonade } from './localActions'
+import { RuntimeCard, RuntimeRow } from './runtime'
 
 export function ConfigureModal({ open, onClose }: { open: boolean; onClose(): void }) {
   useSyncEffect(() => {
     if (open) void useLemonade.getState().refresh().catch(warned('reading the Lemonade state'))
   }, [open])
   return (
-    <Modal open={open} onClose={onClose} title="Configure" width="min(1120px, calc(100vw - 40px))">
-      <div className="grid h-[min(680px,70vh)] min-h-[420px] min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(340px,.95fr)] gap-4 max-[900px]:h-auto max-[900px]:min-h-0 max-[900px]:grid-cols-1">
-        <section aria-labelledby="runtime-options" className="min-h-0 min-w-0 overflow-y-auto overscroll-contain pr-1">
-          <h2 id="runtime-options" className="mb-3 px-1 text-micro font-semibold uppercase tracking-wider text-muted">
+    <Modal open={open} onClose={onClose} title="Configure" width="min(1120px, calc(100vw - 40px))" footer={<Button onClick={onClose}>Done</Button>}>
+      <div className="grid h-[min(640px,64vh)] min-h-[420px] min-w-0 grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)] gap-4 max-[900px]:h-auto max-[900px]:min-h-0 max-[900px]:grid-cols-1">
+        <section aria-labelledby="runtime-options" className="min-h-0 min-w-0 overflow-y-auto overscroll-contain">
+          <h2 id="runtime-options" className="mb-2 text-body font-semibold text-fg">
             Runtimes
           </h2>
-          <div className="grid content-start gap-5">
-            <LemonadePane />
-            <section aria-labelledby="llama-runtime-title" className="grid gap-2">
-              <h3 id="llama-runtime-title" className="px-1 text-micro font-semibold uppercase tracking-wider text-muted">
-                llama.cpp
-              </h3>
-              <LlamaPane />
-            </section>
+          <div className="grid content-start gap-3">
+            <LemonadeCard />
+            <LlamaPane />
           </div>
         </section>
-        <LogPane fill />
+        <LogPane />
       </div>
     </Modal>
   )
 }
 
-function LogPane({ fill = false }: { fill?: boolean }) {
+function LogPane() {
   const runners = useLocal((s) => s.runners)
   const statuses = useLocal((s) => s.statuses)
   const status = useLemonade((s) => s.status)
   const running = (runners ?? []).find((r) => live(statuses[r.id] ?? stopped(r.id))) ?? (runners ?? []).find((r) => statuses[r.id]?.state === 'error') ?? null
-  return <LogDock runner={running ? { id: running.id, name: running.name } : null} prefer={running ? 'runner' : 'lemonade'} lemonade={isUp(status) || !!status?.installed} lemonadeExternal={status?.state === 'external'} fill={fill} />
+  return <LogDock runner={running ? { id: running.id, name: running.name } : null} runnerLive={!!running && live(statuses[running.id] ?? stopped(running.id))} prefer={running ? 'runner' : 'lemonade'} lemonadeLive={isUp(status) && status?.state !== 'external'} lemonadeExternal={status?.state === 'external'} />
 }
 
 const versionOf = (v: string | null | undefined) => v?.replace(/^v/, '') ?? null
 
-function LemonadePane() {
+function LemonadeCard() {
   const status = useLemonade((s) => s.status)
   const config = useLemonade((s) => s.config)
   const installing = useLemonade((s) => s.installProgress)
@@ -70,86 +65,54 @@ function LemonadePane() {
   }
   const word = !status ? 'Checking…' : outside ? 'Running, started outside Cloth' : up ? 'Running' : status.state === 'starting' ? 'Starting…' : status.installed ? 'Off' : 'Not installed'
   return (
-    <div className="space-y-5">
-      <section aria-label="Server and updates">
-        <h3 className="mb-2 px-1 text-micro font-semibold uppercase tracking-wider text-muted">Server &amp; updates</h3>
-        <div className="grid gap-4 rounded-xl border border-line bg-card p-4">
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-ui font-semibold text-fg">Lemonade server</div>
-              <div className={clsx('text-caption', up ? 'text-ok' : 'text-dim')} aria-live="polite">
-                {word}
-              </div>
-            </div>
-            {status && !status.installed && !up ? (
-              !installing && (
-                <Button size="sm" variant="primary" loading={busy === 'install'} onClick={() => void run('install', installLemonade)}>
-                  Install
-                </Button>
-              )
-            ) : (
-              <Switch ariaLabel="Run the Lemonade server" checked={up || status?.state === 'starting'} disabled={!status || status.state === 'starting' || busy === 'switch'} onChange={(on) => void run('switch', () => switchLemonade(on))} />
-            )}
-          </div>
-          {installing && <ProgressBar p={installing} label="Installing Lemonade" onCancel={() => void api.lemonade.cancelInstall()} />}
-          {status?.error && (
-            <p role="alert" className="break-words text-caption text-danger-hi">
-              {status.error}
-            </p>
-          )}
-          {version && (
-            <div className="flex min-h-9 flex-wrap items-center gap-3 border-t border-line pt-3">
-              <span className="min-w-0 flex-1 text-ui font-semibold text-fg">
-                Version{' '}
-                <span className="ml-1 font-mono text-caption font-normal text-muted" translate="no">
-                  {version}
-                </span>
-              </span>
-              {newest && <span className="text-caption text-dim">{newest.version === version ? 'This is the newest' : `${newest.version} is out${newest.bytes ? `, ${fileSize(newest.bytes)}` : ''}`}</span>}
-              {newest && newest.version !== version && !outside ? (
-                <Button size="sm" variant="primary" loading={busy === 'install'} onClick={() => void run('install', installLemonade)}>
-                  Update
-                </Button>
-              ) : (
-                !newest && (
-                  <Button size="sm" loading={busy === 'check'} onClick={() => void run('check', async () => setNewest((await attempt(() => api.lemonade.installInfo())) ?? null))}>
-                    Check for an update
-                  </Button>
-                )
-              )}
-            </div>
-          )}
+    <RuntimeCard
+      icon={HardDrives}
+      name="Lemonade server"
+      state={word}
+      tone={up ? 'ok' : 'off'}
+      action={
+        status && !status.installed && !up ? (
+          !installing && (
+            <Button size="sm" variant="primary" loading={busy === 'install'} onClick={() => void run('install', installLemonade)}>
+              Install
+            </Button>
+          )
+        ) : (
+          <Switch tone="ok" ariaLabel="Run the Lemonade server" checked={up || status?.state === 'starting'} disabled={!status || status.state === 'starting' || busy === 'switch'} onChange={(on) => void run('switch', () => switchLemonade(on))} />
+        )
+      }
+    >
+      {installing && (
+        <div className="border-t border-line py-3">
+          <ProgressBar p={installing} label="Installing Lemonade" onCancel={() => void api.lemonade.cancelInstall()} />
         </div>
-      </section>
-
-      <section aria-label="Startup and limits">
-        <h3 className="mb-2 px-1 text-micro font-semibold uppercase tracking-wider text-muted">Startup &amp; limits</h3>
-        <div className="grid gap-4 rounded-xl border border-line bg-card p-4">
-          <ToggleRow title="Start with Cloth" checked={!!config?.autoStart} onChange={(autoStart) => void save({ autoStart })} />
-          <div className="grid gap-4 border-t border-line pt-3">
-            <NumberRow
-              id="lemonade-port"
-              label="Port"
-              range="1–65,535"
-              value={config?.port ?? 13305}
-              min={1}
-              max={65535}
-              required
-              onSave={(n) => save({ port: n ?? 13305 })}
-            />
-            <NumberRow
-              id="lemonade-loaded"
-              label="Models loaded at once"
-              range="1+"
-              placeholder="Default"
-              value={config?.maxLoadedModels ?? null}
-              min={1}
-              onSave={(n) => save({ maxLoadedModels: n ?? 0 })}
-            />
-          </div>
-        </div>
-      </section>
-    </div>
+      )}
+      {status?.error && (
+        <p role="alert" className="break-words border-t border-line py-2.5 text-caption text-danger-hi">
+          {status.error}
+        </p>
+      )}
+      {version && (
+        <RuntimeRow label="Version" value={version} note={newest && (newest.version === version ? 'This is the newest' : `${newest.version} is out${newest.bytes ? `, ${fileSize(newest.bytes)}` : ''}`)}>
+          {newest && newest.version !== version && !outside ? (
+            <Button size="sm" variant="primary" loading={busy === 'install'} onClick={() => void run('install', installLemonade)}>
+              Update
+            </Button>
+          ) : (
+            !newest && (
+              <Button size="sm" loading={busy === 'check'} onClick={() => void run('check', async () => setNewest((await attempt(() => api.lemonade.installInfo())) ?? null))}>
+                Check for update
+              </Button>
+            )
+          )}
+        </RuntimeRow>
+      )}
+      <RuntimeRow label="Start with Cloth">
+        <Switch tone="ok" ariaLabel="Start with Cloth" checked={!!config?.autoStart} onChange={(autoStart) => void save({ autoStart })} />
+      </RuntimeRow>
+      <NumberRow id="lemonade-port" label="Port" range="1 to 65535" value={config?.port ?? 13305} min={1} max={65535} required onSave={(n) => save({ port: n ?? 13305 })} />
+      <NumberRow id="lemonade-loaded" label="Models loaded at once" range="1 or more" placeholder="Default" value={config?.maxLoadedModels ?? null} min={1} onSave={(n) => save({ maxLoadedModels: n ?? 0 })} />
+    </RuntimeCard>
   )
 }
 
@@ -203,18 +166,16 @@ function NumberRow({
   }
   useSyncEffect(() => () => flushRef.current(), [])
   return (
-    <div className="grid gap-1">
-      <div className="flex items-center gap-3">
-        <label htmlFor={id} className="min-w-0 flex-1 text-ui font-medium text-fg">
-          {label}
-          <span className="ml-2 text-caption font-normal text-dim">{range}</span>
-        </label>
+    <>
+      <RuntimeRow label={label} htmlFor={id}>
         <Input
           id={id}
           inputMode="numeric"
           autoComplete="off"
           aria-invalid={!!error}
-          className="w-[110px] font-mono tabular-nums"
+          aria-describedby={error ? `${id}-error` : undefined}
+          title={`A whole number, ${range}`}
+          className="w-[170px] tabular-nums"
           placeholder={placeholder}
           value={draft ?? saved}
           onChange={(e) => {
@@ -232,12 +193,12 @@ function NumberRow({
             }
           }}
         />
-      </div>
+      </RuntimeRow>
       {error && (
-        <p role="alert" className="text-right text-caption text-danger-hi">
+        <p id={`${id}-error`} role="alert" className="pb-2 text-right text-caption text-danger-hi">
           {error}
         </p>
       )}
-    </div>
+    </>
   )
 }

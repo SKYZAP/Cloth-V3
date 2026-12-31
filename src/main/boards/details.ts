@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { goalOf, type Detail, type TicketDetails, type TicketDetailsEdit, type TicketPipeline } from '@shared/boards'
+import { OLD_SPECS } from '../agent/specs'
 import { git, repoRoot } from '../panel/git'
 
 const STOP = new Set('a an and are as at be by for from has have in into is it its of on or that the this to was were will with when add make fix use new can should not without show allow update support change'.split(' '))
@@ -33,19 +34,21 @@ export function linksIn(description: string): string[] {
   return [...new Set(description.match(/https?:\/\/[^\s)<>\]"']+/g) ?? [])].map((u) => u.replace(/[.,;:]+$/, '')).slice(0, 12)
 }
 
-export function relatedSpecs(folder: string, words: string[]): string[] {
-  const dir = join(folder, 'docs', 'specs')
-  if (!words.length || !existsSync(dir)) return []
+export function relatedSpecs(folder: string, words: string[], specs: string | null = null): string[] {
+  if (!words.length) return []
   const need = Math.min(2, words.length)
   const scored: [string, number][] = []
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (!e.isDirectory()) continue
-    const spec = join(dir, e.name, 'spec.md')
-    let head = e.name.replace(/-/g, ' ')
-    if (existsSync(spec)) head += ' ' + readFileSync(spec, 'utf8').slice(0, 600)
-    const text = head.toLowerCase()
-    const hits = words.filter((w) => text.includes(w)).length
-    if (hits >= need) scored.push([`docs/specs/${e.name}`, hits])
+  for (const [dir, shown] of [...(specs ? [[specs, specs]] : []), [join(folder, ...OLD_SPECS.split('/')), OLD_SPECS]]) {
+    if (!existsSync(dir)) continue
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue
+      const spec = join(dir, e.name, 'spec.md')
+      let head = e.name.replace(/-/g, ' ')
+      if (existsSync(spec)) head += ' ' + readFileSync(spec, 'utf8').slice(0, 600)
+      const text = head.toLowerCase()
+      const hits = words.filter((w) => text.includes(w)).length
+      if (hits >= need) scored.push([`${shown}/${e.name}`, hits])
+    }
   }
   return scored.sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p]) => p)
 }
@@ -70,7 +73,7 @@ export async function likelyFiles(folder: string, words: string[]): Promise<stri
   return scored.sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).slice(0, 8).map(([p]) => p)
 }
 
-export async function ticketDetails(input: { title: string; description: string; pipeline: TicketPipeline | null; folder: string | null; edits?: TicketDetailsEdit }): Promise<TicketDetails> {
+export async function ticketDetails(input: { title: string; description: string; pipeline: TicketPipeline | null; folder: string | null; specs?: string | null; edits?: TicketDetailsEdit }): Promise<TicketDetails> {
   const { title, description, pipeline: p, folder, edits = {} } = input
   const you = <T>(value: T): Detail<T> => ({ value, source: 'you' })
   const fromTracker = goalOf(description)
@@ -80,7 +83,7 @@ export async function ticketDetails(input: { title: string; description: string;
   const acceptance: Detail<string[]> =
     edits.acceptance !== undefined ? you(edits.acceptance) : p?.requirements.length ? { value: p.requirements, source: 'inferred', from: 'the spec' } : written.length ? { value: written, source: 'tracker' } : { value: [], source: 'inferred' }
   const words = keywords(`${title} ${edits.goal ?? ''}`)
-  const specs: Detail<string[]> = edits.specs !== undefined ? you(edits.specs) : { value: folder ? relatedSpecs(folder, words) : [], source: 'inferred', from: 'earlier specs' }
+  const specs: Detail<string[]> = edits.specs !== undefined ? you(edits.specs) : { value: folder ? relatedSpecs(folder, words, input.specs) : [], source: 'inferred', from: 'earlier specs' }
   const files: Detail<string[]> = edits.files !== undefined ? you(edits.files) : { value: folder ? await likelyFiles(folder, words) : [], source: 'inferred', from: 'file names in the code folder' }
   return { goal, acceptance, links: { value: linksIn(description), source: 'tracker' }, specs, files }
 }

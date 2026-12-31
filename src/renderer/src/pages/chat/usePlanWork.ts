@@ -37,7 +37,7 @@ export function useBuildWork(session: ChatSession, messages: UiMessage[], item: 
       current: live ? currentStep(flow.stage === 'build' ? tickets : [], steps) : null,
       pages: data?.pages ?? [],
       finished: !live && (!!flow || !!data?.built || (progress.total > 0 && progress.done === progress.total)),
-      folder: slug ? `docs/specs/${slug}` : null,
+      folder: data?.folder ?? null,
       loading: !data
     }
   }, [data, flow, live, messages, slug])

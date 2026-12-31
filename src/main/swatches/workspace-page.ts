@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { confine } from '../agent/workspace'
+import { confine } from '../agent/confine'
 
 export function local(req: IncomingMessage): boolean {
   const a = req.socket.remoteAddress ?? ''

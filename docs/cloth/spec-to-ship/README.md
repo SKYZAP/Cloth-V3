@@ -11,8 +11,11 @@ Build is picked from the Mode button in the message box; OpenSpec with `/openspe
 | File | Role |
 |---|---|
 | `src/main/agent/workflow.ts` | Stage texts (`COMMON`, `STAGES`), `nextStage`, `docsOnly`/`isDocPath`, `workflowSection`, handover text, spec index line, findings log |
+| `src/main/agent/specs.ts` | Where a project's specs live, and finding its verification skill |
+| `src/main/agent/stage-facts.ts` | What a stage starts from (base, changed files, verification skill) and what is written down when one ends |
+| `src/main/skills/pstack.ts` | The two pstack skills Build uses |
 | `src/main/agent/chat-text.ts` | `autoAdvances`, `workflowReport` |
-| `src/main/agent/chat.ts` | `startWorkflow`, `advanceWorkflow`, `handOver`, `workflowGates`, `indexSpec`, `logFindings`, `setWorkflowAutonomous` |
+| `src/main/agent/chat.ts` | `startWorkflow`, `advanceWorkflow`, `handOver`, `workflowGates`, `setWorkflowAutonomous` |
 | `src/main/agent/tools.ts`, `finish-stage.ts` | `ask_questions`, `finish_stage` (its body in `finish-stage.ts`), `openspec`, `openspec_step` |
 | `src/main/agent/gate.ts`, `src/shared/limits.ts` | The Done gate (`runGate`) and per-project limits (`.cloth/limits.json`) |
 | `src/main/agent/worktrees.ts` | Worker worktrees: create, finish (bring the changes back), park, clean-up |
@@ -35,32 +38,39 @@ characters, and a small change uses no worker at all.
 | Field | Meaning |
 |---|---|
 | `stage` | `grill → build → review → done` (`FLOW_STAGES`). `spec` and `tickets` survive only in older chats: they follow Grill's text and go on to Build |
-| `slug` | The feature's folder name under `docs/specs/`, set when Grill finishes (it must: Grill writes the spec) |
+| `slug` | The feature's folder name in the specs folder, set when Grill finishes (it must: Grill writes the spec) |
 | `autonomous` | On when **Stop for approvals** is off: nothing waits for the person (below). A new Build takes it from the `buildAutonomous` setting, which remembers the last choice (off at first) |
 | `base` | The commit Build started from; Review and the Done gate diff against it |
 | `refusals` | How many times the Done gate refused `finish_stage` in this stage; cleared when the stage changes |
 
 Older chats may still carry `route` or `approveSpec`; both are ignored.
 
-### Documents it writes, in the chat's folder
+### Documents it writes
+
+`<specs>` is `~/.cloth/<project>/specs` (`specsDir` in `specs.ts`), never the project itself, so a spec can't end up in a
+commit or a pull request. Worktrees of one repository share it. `project.json` beside it names the folder it belongs
+to; a second project with the same name gets `<project>-2`. Glossary, decision records and the verification skill stay
+in the project. Specs from before are still read from `docs/specs`, and one a Build carries on with is copied over
+(`bringSpec`).
 
 | Path | What |
 |---|---|
 | `GLOSSARY.md` | Project terms (bold term, definition, "_Avoid_:" synonyms) |
 | `docs/adr/NNNN-slug.md` + `docs/adr/README.md` | Decision records, only for hard-to-reverse, surprising, real trade-offs. Each ends with a `Spec:` line naming its spec |
-| `docs/specs/<slug>/mockup.html` | When the feature changes the UI: the main screens and states |
-| `docs/specs/<slug>/spec.md` | Problem, Solution, acceptance criteria `AC-n` as Given / When / Then, a **State machine** (one `stateDiagram-v2`, with the states the change adds or alters outlined in red), Changes to earlier specs, Decisions, Testing seam, Out of scope, and a `- [ ] AC-n` checklist ticked during Build |
-| `docs/specs/<slug>/as-built.md` | Written at the end of Build from the code: how it works, the files, types and functions it added or changed, an `\| AC \| implemented in \| tested by \|` table, and where it differs from the spec. Review updates it when a fix changes it. Shown as the **As built** tab |
-| `docs/specs/<slug>/tickets/NN-slug.md` | Only when the work splits into parts that touch different files: What to build, Covers, Blocked by, checklist |
-| `docs/specs/<slug>/log.md` | Decision log: `\| stage \| decision \| why \| evidence \|`, real decisions only, append-only |
-| `docs/specs/README.md` | One line per spec; **Cloth** adds the line at Done (`indexSpec`) |
-| `docs/specs/FINDINGS.md` | Each finished review's findings, so repeats across specs show (`logFindings`) |
-| `docs/verify/README.md` | The verification guide: how to launch, drive and check the project. Build adds a short one when it's missing |
+| `<specs>/<slug>/mockup.html` | When the feature changes the UI: the main screens and states |
+| `<specs>/<slug>/spec.md` | Problem, Solution, acceptance criteria `AC-n` as Given / When / Then, a **State machine** (one `stateDiagram-v2`, with the states the change adds or alters outlined in red), Changes to earlier specs, Decisions, Testing seam, Out of scope, and a `- [ ] AC-n` checklist ticked during Build |
+| `<specs>/<slug>/as-built.md` | Written at the end of Build from the code: how it works, the files, types and functions it added or changed, an `\| AC \| implemented in \| tested by \|` table, and where it differs from the spec. Review updates it when a fix changes it. Shown as the **As built** tab |
+| `<specs>/<slug>/tickets/NN-slug.md` | Only when the work splits into parts that touch different files: What to build, Covers, Blocked by, checklist |
+| `<specs>/<slug>/log.md` | Decision log: `\| stage \| decision \| why \| evidence \|`, real decisions only, append-only |
+| `<specs>/README.md` | One line per spec; **Cloth** adds the line at Done (`indexSpec`) |
+| `<specs>/FINDINGS.md` | Each finished review's findings, so repeats across specs show (`logFindings`) |
+| `<specs>/<slug>/proof.md` | Written at the end of Build: what was run through the real entry point and what it showed |
+| `<skills>/verify-<app>/SKILL.md` | The project's verification skill: how to launch, drive and check it. It lives in the project's own skills folder, so it is part of the change. Build writes one with `create-verification-skill` when there is none |
 
 ### Docs-only stage
 
 During Grill (`docsOnly(w)`; also an older chat's Spec or Tickets), the chat may only write `GLOSSARY.md`,
-`GLOSSARY-MAP.md` and `docs/**`, and may run no commands. Anything else throws `DOCS_ONLY_REFUSAL`. Command-type
+`GLOSSARY-MAP.md`, `docs/**` and the specs folder, and may run no commands. Anything else throws `DOCS_ONLY_REFUSAL`. Command-type
 custom tools are also withheld.
 
 ### The stages
@@ -94,6 +104,12 @@ command output small; where the documents live; and end every summary with "Assu
 - A bug fix starts from one failing command on the exact symptom, then likely causes tested one at a time, then the
   regression test, then the fix.
 - Runs the tests it touches as it goes and the full suite once; uses the change once through the real entry point.
+- Proves it with the skill `principle-prove-it-works`: uses the change as its user would, with the project's
+  verification skill, and writes `proof.md`. A project with no verification skill gets one from
+  `create-verification-skill`, which is run once. Both skills come from pstack and are on for a Build even when skills
+  are off in the chat. `finish_stage` refuses Build until `proof.md` exists and there is a verification skill, or a line
+  `No verification skill: <why>` for a project with nothing to run (`proofGap`). It counts with the Done gate's refusals below, and
+  what is still missing is listed on the card as a problem.
 - Last, writes `as-built.md` from the code as it now is, for someone maintaining it without the chat.
 - Ticks the checklist (spec or tickets); `finish_stage` is refused while a ticket has unticked criteria and isn't
   listed in `unfinished`.
@@ -199,7 +215,7 @@ every access mode. Once the Build is Done the person can ask for a commit as usu
 2. Entering Build records `base = git rev-parse --short HEAD`.
 3. Entering Review lists changed files since `base`, plus untracked files marked "(new, uncommitted)".
 4. **Handover.** `handOver` moves the whole conversation to the archive, which the chat still shows. The next run
-   starts with `handoverText({slug, gates, said, base, changed, verifyGuide})` carried on its first message. This is
+   starts with `handoverText({slug, gates, said, base, changed, verify, specs})` carried on its first message. This is
    how each stage starts with a fresh context.
 5. Entering Done: index the spec and log the findings.
 6. Run the stage with its note and default text. The stage is also told through the `workflow` system section
@@ -314,6 +330,6 @@ The side panel's [Plan tab](../side-panel/README.md#plan-tab) lists the folder's
 
 ## Tests
 
-`workflow`, `stageGate`, `stages`, `handover`, `worktrees`, `checks`, `reviewer`, `openspec`, `tickets`,
+`specs`, `workflow`, `stageGate`, `stages`, `handover`, `worktrees`, `checks`, `reviewer`, `openspec`, `tickets`,
 `gate`, `done-gate`, `limits` and `autopilot` (all `tests/<name>.test.ts`). `src/main/probe-specship.ts` is a live probe (`CLOTH_PROBE`) that drives
 a whole workflow against a real model.

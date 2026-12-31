@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { buildWorkspaceTools, numberLines, READ_MAX_PATHS } from '../src/main/agent/workspace'
 import { earlierSpec } from '../src/main/agent/workflow'
 
@@ -62,27 +61,11 @@ describe('find', () => {
 })
 
 describe('earlierSpec', () => {
-  it('counts only a listed spec that is already committed', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'cloth-spec-'))
-    const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: root })
-    g('init', '-q')
-    mkdirSync(join(root, 'docs/specs/old'), { recursive: true })
-    writeFileSync(join(root, 'docs/specs/old/spec.md'), '# Old\n')
-    writeFileSync(join(root, 'docs/specs/README.md'), '- [old](old/spec.md)\n')
-    g('add', '-A')
-    g('commit', '-qm', 'old')
-    mkdirSync(join(root, 'docs/specs/new'), { recursive: true })
-    writeFileSync(join(root, 'docs/specs/new/spec.md'), '# New\n')
-    writeFileSync(join(root, 'docs/specs/README.md'), '- [old](old/spec.md)\n- [new](new/spec.md)\n')
-    expect(await earlierSpec(root, 'old')).toBe(true)
-    expect(await earlierSpec(root, 'new')).toBe(false)
-    expect(await earlierSpec(root, 'other')).toBe(false)
-  })
-
-  it('without git, a listed spec counts', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'cloth-spec-'))
-    mkdirSync(join(root, 'docs/specs'), { recursive: true })
-    writeFileSync(join(root, 'docs/specs/README.md'), '- [old](old/spec.md)\n')
-    expect(await earlierSpec(root, 'old')).toBe(true)
+  it('counts only a spec the index lists', async () => {
+    const specs = mkdtempSync(join(tmpdir(), 'cloth-spec-'))
+    writeFileSync(join(specs, 'README.md'), '- [old](old/spec.md)\n')
+    mkdirSync(join(specs, 'new'))
+    expect(await earlierSpec(specs, 'old')).toBe(true)
+    expect(await earlierSpec(specs, 'new')).toBe(false)
   })
 })

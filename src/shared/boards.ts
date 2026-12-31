@@ -277,7 +277,14 @@ export interface BoardLink {
   name: string
 }
 
+export interface BoardChoice {
+  kind: TrackerKind
+  projectId: string
+  name: string
+}
+
 export interface BoardOverview {
+  boards: BoardChoice[]
   connection: TrackerConnection | null
   projects: BoardProject[]
   projectId: string | null

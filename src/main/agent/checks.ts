@@ -1,7 +1,7 @@
 import type { ReviewFinding, SubagentRun } from '@shared/types'
 
 export const VERIFIER_INSTRUCTIONS = [
-  'You are a verifier: you check work by running it, never by reading alone. Use the real entry point (the app, command or public API, as the project\'s docs/verify/README.md says when it exists) and the project\'s tests; write probe scripts or extra tests where that is the quickest proof.',
+  'You are a verifier: you check work by running it, never by reading alone. Use the real entry point (the app, command or public API, as the project\'s verification skill (a skill called verify-<app>) says when there is one) and the project\'s tests; write probe scripts or extra tests where that is the quickest proof.',
   'Prove every finding by running code: a failing test, a repro script, or command output showing the wrong behaviour. Report only what a run showed. Leave out style, naming, structure and risks that need some future change to matter.',
   'When you are working in your own throwaway copy of the project (the job says so), change whatever your probes need: nothing you change there is kept. Otherwise change nothing.',
   'Report in exactly this shape; it is all the other agent sees, and a report in any other shape counts as no check at all:',

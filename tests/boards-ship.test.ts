@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai'
@@ -10,7 +10,7 @@ import { BoardService } from '../src/main/boards/boards'
 import { commitType, criteriaOf, movesIn, outOfScopeOf, ticketSlug } from '../src/main/boards/ship'
 import { diagramIn } from '../src/main/agent/workflow'
 import { makeServices, until } from './helpers'
-import { buildIt, call, DIAGRAM, reviewIt, settled, specText, useModel, writeSpec, type Services } from './helpers-boards'
+import { buildIt, call, DIAGRAM, reviewIt, settled, specsOf, specText, useModel, writeSpec, type Services } from './helpers-boards'
 
 let faux: ReturnType<typeof registerFauxProvider>
 beforeEach(() => void (faux = registerFauxProvider({ api: 'openai-completions', provider: 'faux' })))
@@ -24,7 +24,7 @@ async function board(settings: Parameters<Services['boards']['saveSettings']>[1]
   useModel(made.services)
   const repo = mkdtempSync(join(tmpdir(), 'cloth-ship-'))
   writeFileSync(join(repo, 'readme.md'), 'hello\n')
-  const o = await made.services.boards.connect({ kind: 'cloth' })
+  const o = await made.services.boardHub.connect({ kind: 'cloth' })
   made.services.boards.saveSettings(o.projectId!, { repo, ...settings })
   const start = () => made.services.boards.createTicket({ title: TITLE, goal: 'Notes exist.', auto: true })
   return { ...made, repo, start }
@@ -59,7 +59,7 @@ describe('reading a spec', () => {
 describe('a ticket through Spec → Ship', () => {
   it('waits for the spec to be approved, then builds, reviews and keeps every document on the ticket', async () => {
     const { services, repo, start } = await board({ approvals: true })
-    faux.setResponses([...writeSpec(SLUG), ...buildIt(SLUG), ...reviewIt([{ axis: 'break', fix: true, title: 'Empty file crashed it', status: 'fixed' }])])
+    faux.setResponses([...writeSpec(specsOf(services), SLUG), ...buildIt(specsOf(services), SLUG), ...reviewIt([{ axis: 'break', fix: true, title: 'Empty file crashed it', status: 'fixed' }])])
     await start()
     const waiting = await settled(services, TITLE)
     expect(waiting.pipeline).toMatchObject({ stage: 'req', status: 'needsYou', ship: { waiting: 'spec', slug: SLUG }, research: { assumptions: ['plain text'] } })
@@ -73,9 +73,10 @@ describe('a ticket through Spec → Ship', () => {
     expect(services.boards.docs(t.id).built).toContain('notes.txt holds the notes')
 
     await services.boards.applyChanges(t.id)
-    expect(readFileSync(join(repo, 'docs/specs', SLUG, 'spec.md'), 'utf8')).toContain('stateDiagram-v2')
-    expect(readFileSync(join(repo, 'docs/specs/README.md'), 'utf8')).toContain(`(${SLUG}/spec.md)`)
-    expect(readFileSync(join(repo, 'docs/specs/FINDINGS.md'), 'utf8')).toContain('Empty file crashed it')
+    expect(readFileSync(join(specsOf(services), SLUG, 'spec.md'), 'utf8')).toContain('stateDiagram-v2')
+    expect(readFileSync(join(specsOf(services), 'README.md'), 'utf8')).toContain(`(${SLUG}/spec.md)`)
+    expect(readFileSync(join(specsOf(services), 'FINDINGS.md'), 'utf8')).toContain('Empty file crashed it')
+    expect(readdirSync(repo).sort()).toEqual(['notes.txt', 'readme.md'])
     expect(services.boards.docs(t.id).spec).toContain('AC-1')
     services.boards.stop()
   }, 60_000)
@@ -83,7 +84,7 @@ describe('a ticket through Spec → Ship', () => {
   it('puts the agent’s questions on the ticket and carries on from the answers', async () => {
     const { services, start } = await board({ approvals: true })
     let heard = ''
-    const [write, finish] = writeSpec(SLUG)
+    const [write, finish] = writeSpec(specsOf(services), SLUG)
     faux.setResponses([
       call('ask_questions', { round: 1, questions: [{ title: 'Which format?', recommendation: 'Plain text' }, { title: 'Where?', recommendation: 'The top folder' }] }),
       (ctx) => ((heard = JSON.stringify(ctx.messages)), write),
@@ -104,8 +105,8 @@ describe('a ticket through Spec → Ship', () => {
     const { services, start } = await board({ approvals: true })
     const told: string[] = []
     const say = (answer: ReturnType<typeof call>) => (ctx: { messages: unknown[] }) => (told.push(JSON.stringify(ctx.messages.at(-1))), answer)
-    const [first, finish] = writeSpec(SLUG, specText(['A'], { diagram: false }))
-    const [second] = writeSpec(SLUG, specText(['A']))
+    const [first, finish] = writeSpec(specsOf(services), SLUG, specText(['A'], { diagram: false }))
+    const [second] = writeSpec(specsOf(services), SLUG, specText(['A']))
     faux.setResponses([first, fauxAssistantMessage('Done.'), say(finish), say(second), finish])
     await start()
     const t = await settled(services, TITLE)
@@ -120,8 +121,8 @@ describe('a ticket through Spec → Ship', () => {
     const { services, start } = await board({ approvals: true, reviewRounds: 2 })
     const open = [{ axis: 'spec', fix: true, title: 'Notes are empty', status: 'open' }]
     let brief = ''
-    const [again, ...rest] = buildIt(SLUG, 'second\n')
-    faux.setResponses([...writeSpec(SLUG), ...buildIt(SLUG), ...reviewIt(open), (ctx) => ((brief = JSON.stringify(ctx.messages)), again), ...rest, ...reviewIt(open)])
+    const [again, ...rest] = buildIt(specsOf(services), SLUG, 'second\n')
+    faux.setResponses([...writeSpec(specsOf(services), SLUG), ...buildIt(specsOf(services), SLUG), ...reviewIt(open), (ctx) => ((brief = JSON.stringify(ctx.messages)), again), ...rest, ...reviewIt(open)])
     await start()
     const spec = await settled(services, TITLE)
     const stuck = await next(services, () => services.boards.resume(spec.id))
@@ -134,12 +135,12 @@ describe('a ticket through Spec → Ship', () => {
 
   it('builds again from your note when you send finished work back', async () => {
     const { services, repo, start } = await board()
-    faux.setResponses([...writeSpec(SLUG), ...buildIt(SLUG), ...reviewIt()])
+    faux.setResponses([...writeSpec(specsOf(services), SLUG), ...buildIt(specsOf(services), SLUG), ...reviewIt()])
     await start()
     const done = await settled(services, TITLE)
     expect(() => services.boards.sendBack(done.id, ' ')).toThrow(/what should change/)
     let brief = ''
-    const [again, ...rest] = buildIt(SLUG, 'better\n')
+    const [again, ...rest] = buildIt(specsOf(services), SLUG, 'better\n')
     faux.setResponses([(ctx) => ((brief = JSON.stringify(ctx.messages)), again), ...rest, ...reviewIt()])
     const t = await next(services, () => services.boards.sendBack(done.id, 'Say it better'))
     expect(brief).toContain('After seeing the finished work: Say it better')
@@ -152,8 +153,8 @@ describe('a ticket through Spec → Ship', () => {
   it('runs from the request to finished work on its own, and says what the review left open', async () => {
     const { services, start } = await board({ reviewRounds: 1 })
     let offered = ''
-    const [write, finish] = writeSpec(SLUG)
-    faux.setResponses([(ctx) => ((offered = JSON.stringify(ctx.messages)), write), finish, ...buildIt(SLUG), ...reviewIt([{ axis: 'spec', fix: true, title: 'Notes are empty', status: 'open' }])])
+    const [write, finish] = writeSpec(specsOf(services), SLUG)
+    faux.setResponses([(ctx) => ((offered = JSON.stringify(ctx.messages)), write), finish, ...buildIt(specsOf(services), SLUG), ...reviewIt([{ axis: 'spec', fix: true, title: 'Notes are empty', status: 'open' }])])
     await start()
     const t = await settled(services, TITLE)
     expect(offered).toContain('Nobody stops to approve')
@@ -166,7 +167,7 @@ describe('a ticket through Spec → Ship', () => {
 
   it('uses the title as the goal when a started ticket has none', async () => {
     const { services } = await board()
-    faux.setResponses(writeSpec(SLUG))
+    faux.setResponses(writeSpec(specsOf(services), SLUG))
     await services.boards.createTicket({ title: TITLE, goal: ' ', auto: true })
     expect((await settled(services, TITLE)).pipeline?.goal).toBe(TITLE)
     services.boards.stop()

@@ -1,4 +1,4 @@
-import { memo, useContext, useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { MergeLedger } from './MergeLedger'
 import { AnimatePresence, motion } from 'motion/react'
@@ -34,17 +34,15 @@ import {
   type Icon
 } from '@phosphor-icons/react'
 import type { RagHit, ToolTrace as Trace } from '@shared/types'
-import { duration, formatCost, pretty } from '@/lib/format'
+import { duration, formatCost } from '@/lib/format'
 import { runAbout, runCardId, runName } from '@/lib/workbar'
 import { liveStep, summarize, toolVerb } from '@/lib/tool-verbs'
-import { DiffStat, DiffView } from './DiffView'
+import { DiffStat } from './DiffView'
 import { TodoList, todosOf } from './Planning'
 import { Markdown } from './Markdown'
 import { GeneratedImageCard } from './GeneratedImageCard'
 import { api } from '@/lib/api'
-import { relativeTo } from '@shared/file-links'
-import { FileLinks } from './FileLink'
-import { openWorkspaceFile } from '@/pages/chat/setupNav'
+import { ChangedPath, StepDetails } from './StepDetails'
 import { openSwatch, openSwatchInPanel, useSwatchNav } from '@/lib/swatchNav'
 import type { SwatchTrace } from '@shared/swatches'
 import { Tooltip } from './Tooltip'
@@ -86,24 +84,23 @@ const refLabel = (r: RagHit) => {
   return r.headingPath ? `${r.title} › ${r.headingPath.split(' › ').pop()}` : r.title
 }
 
-export const ToolTraceCard = memo(function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded, compact, defaultOpen }: { trace: Trace; fresh?: boolean; awaiting?: boolean; onUndo?(toolCallId: string): Promise<void>; superseded?: boolean; compact?: boolean; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(!!defaultOpen)
+export const ToolTraceCard = memo(function ToolTraceCard({ trace, fresh, awaiting, onUndo, superseded }: { trace: Trace; fresh?: boolean; awaiting?: boolean; onUndo?(toolCallId: string): Promise<void>; superseded?: boolean }) {
+  const [open, setOpen] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const changes = trace.changes ?? []
   const undone = changes.length > 0 && changes.every((c) => c.undone)
   const Icon = ICONS[trace.name] ?? Wrench
   const refs = trace.references
   const summary = useMemo(() => summarize(trace), [trace])
-  const formattedArgs = useMemo(() => (open ? pretty(trace.args) : ''), [open, trace.args])
   return (
     <motion.div
       id={trace.subagent ? runCardId(trace.id) : undefined}
       initial={fresh ? { opacity: 0, y: 8, scale: 0.98 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-      className={clsx(compact ? 'mb-1.5 rounded-[10px]' : 'mb-4 rounded-[14px]', 'overflow-hidden border bg-panel transition-colors', trace.status === 'error' ? 'border-danger-line' : 'border-line hover:border-line-strong')}
+      className={clsx('mb-4 overflow-hidden rounded-[14px] border bg-panel transition-colors', trace.status === 'error' ? 'border-danger-line' : 'border-line hover:border-line-strong')}
     >
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className={clsx('flex w-full items-center gap-2.5 px-3 text-left', compact ? 'py-1.5' : 'py-2.5')}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left">
         <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg bg-elev-2 text-muted">
           <Icon size={14} />
         </span>
@@ -241,33 +238,8 @@ export const ToolTraceCard = memo(function ToolTraceCard({ trace, fresh, awaitin
             exit={{ height: 0, transition: { type: 'spring', stiffness: 260, damping: 32 } }}
             className="overflow-hidden"
           >
-            <div className="space-y-2 pb-3 pl-12 pr-3">
-              {changes.length > 0 ? (
-                changes.map((c) => (
-                  <Section key={c.path} label={`${c.kind === 'create' ? 'Created' : 'Changed'} ${c.path}${c.undone ? ' (undone)' : ''}`}>
-                    <DiffView diff={c.diff} />
-                  </Section>
-                ))
-              ) : (
-                <Section label="Arguments">
-                  <pre className="selectable max-h-48 overflow-auto rounded-lg border border-line bg-bg p-2.5 font-mono text-caption text-muted">{formattedArgs}</pre>
-                </Section>
-              )}
-              {refs.length > 0 ? (
-                <Section label={`References (${refs.length})`}>
-                  <div className="space-y-1.5">
-                    {refs.map((r, i) => (
-                      <ReferenceCard key={r.chunkId} hit={r} n={i + 1} />
-                    ))}
-                  </div>
-                </Section>
-              ) : (
-                <Section label={trace.status === 'error' ? 'Error' : 'Result'}>
-                  <pre className={clsx('selectable max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-bg p-2.5 font-mono text-caption', trace.status === 'error' ? 'text-danger-hi' : 'text-muted')}>
-                    {trace.result || (trace.status === 'running' ? 'Running…' : '(empty)')}
-                  </pre>
-                </Section>
-              )}
+            <div className="pb-3 pl-12 pr-3">
+              <StepDetails trace={trace} bare />
             </div>
           </motion.div>
         )}
@@ -335,51 +307,6 @@ function SubagentBody({ trace }: { trace: Trace }) {
   )
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1 text-caption font-medium text-dim">{label}</div>
-      {children}
-    </div>
-  )
-}
-
-export function ReferenceCard({ hit, n }: { hit: RagHit; n?: number }) {
-  const [expanded, setExpanded] = useState(false)
-  const isUrl = /^https?:\/\//.test(hit.source)
-  return (
-    <div className="rounded-[10px] border border-line bg-bg px-3 py-2.5">
-      <div className="flex items-start gap-2">
-        {n !== undefined && <span className="mt-px flex h-4 min-w-4 items-center justify-center rounded-[5px] bg-elev-2 px-1 text-micro font-semibold text-muted">{n}</span>}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {isUrl ? <GlobeHemisphereWest size={12} className="shrink-0 text-dim" /> : <FileText size={12} className="shrink-0 text-dim" />}
-            <span className="truncate text-ui font-medium">{hit.title}</span>
-          </div>
-          {hit.headingPath && <div className="truncate text-caption text-dim">{hit.headingPath}</div>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1 font-mono text-micro text-dim">
-          {hit.bm25Rank !== null && <span title="BM25 rank">kw#{hit.bm25Rank}</span>}
-          {hit.vectorRank !== null && <span title="Vector rank">vec#{hit.vectorRank}</span>}
-          <span className="text-muted">{hit.score.toFixed(2)}</span>
-        </div>
-      </div>
-      <div className={clsx('selectable mt-1.5 whitespace-pre-wrap text-caption leading-relaxed text-muted', !expanded && 'line-clamp-3')} onClick={() => setExpanded(!expanded)}>
-        {hit.text}
-      </div>
-      {isUrl ? (
-        <button className="mt-1 block max-w-full truncate text-left font-mono text-micro text-dim hover:text-fg" title={hit.source} onClick={() => void api.app.openExternal(hit.source)}>
-          {hit.source}
-        </button>
-      ) : (
-        <div className="mt-1 truncate font-mono text-micro text-dim" title={hit.source}>
-          {hit.source}
-        </div>
-      )}
-    </div>
-  )
-}
-
 export function describeTools(traces: Trace[]): string {
   const count = (pred: (t: Trace) => boolean) => traces.filter(pred).length
   const files = (names: string[]) => new Set(traces.filter((t) => names.includes(t.name)).map((t) => String((t.args as { path?: unknown })?.path ?? ''))).size
@@ -411,17 +338,6 @@ export function describeTools(traces: Trace[]): string {
   if (other) parts.push(`${plural(other, 'other step')}`)
   const text = parts.join(', ') || `${plural(traces.length, 'step')}`
   return text[0].toUpperCase() + text.slice(1)
-}
-
-function ChangedPath({ path, undone }: { path: string; undone: boolean }) {
-  const ctx = useContext(FileLinks)
-  const rel = ctx && !undone ? relativeTo(ctx.root, path) : null
-  if (!rel) return <span className="font-mono text-muted">{path}</span>
-  return (
-    <button type="button" onClick={() => openWorkspaceFile(rel)} title={`Open ${rel} in the file viewer`} className="rounded font-mono text-muted underline decoration-dotted decoration-dim underline-offset-[3px] hover:text-fg hover:decoration-crimson-hi focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson-hi">
-      {path}
-    </button>
-  )
 }
 
 const SWATCH_KIND: Record<SwatchTrace['format'], string> = { html: 'Page', react: 'App', mermaid: 'Diagram', '3d': '3D model', markdown: 'Document', svg: 'Image', mockup: 'Mockup' }

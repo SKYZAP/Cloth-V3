@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react'
-import { CaretUpDown, MagnifyingGlass, Plus, X } from '@phosphor-icons/react'
+import { CaretDown, MagnifyingGlass, Plus, X } from '@phosphor-icons/react'
 import { useWindowKey } from '@/lib/hooks'
 import { Button, IconButton, Input, PageHeader, PageTitle } from '@/components/ui'
 
@@ -22,21 +22,25 @@ export function BoardHeader({ title, beside, onSwitch, query, onQuery, onNew, ne
     <PageHeader
       title={
         <span className="flex min-w-0 items-center gap-1.5">
-          <PageTitle>{title}</PageTitle>
-          {onSwitch && (
-            <IconButton
-              aria-label="Switch board"
-              title="Switch board"
-              aria-haspopup="menu"
-              className="shrink-0"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect()
-                onSwitch({ x: r.left, y: r.bottom + 4 })
-              }}
-            >
-              <CaretUpDown size={15} />
-            </IconButton>
-          )}
+          <PageTitle className={onSwitch && '-ml-2'}>
+            {onSwitch ? (
+              <button
+                type="button"
+                title="Switch board"
+                aria-haspopup="menu"
+                className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg px-2 outline-none transition-colors hover:bg-elev-2 focus-visible:ring-2 focus-visible:ring-crimson-line focus-visible:ring-inset"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect()
+                  onSwitch({ x: r.left, y: r.bottom + 4 })
+                }}
+              >
+                <span className="truncate">{title}</span>
+                <CaretDown size={13} aria-hidden className="shrink-0 text-muted" />
+              </button>
+            ) : (
+              title
+            )}
+          </PageTitle>
           {beside && <span className="ml-2 shrink-0">{beside}</span>}
         </span>
       }

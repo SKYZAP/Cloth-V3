@@ -10,7 +10,7 @@ function normalizeUrl(raw: string): string {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
 }
 
-export function ConnectForm({ kind, current, onConnected }: { kind: Exclude<TrackerKind, 'cloth'>; current?: TrackerKind; onConnected(o: BoardOverview): void }) {
+export function ConnectForm({ kind, onConnected }: { kind: Exclude<TrackerKind, 'cloth'>; onConnected(o: BoardOverview): void }) {
   const [baseUrl, setBaseUrl] = useState('')
   const [workspace, setWorkspace] = useState('')
   const [email, setEmail] = useState('')
@@ -57,7 +57,6 @@ export function ConnectForm({ kind, current, onConnected }: { kind: Exclude<Trac
       <Field label="API token" hint={kind === 'plane' ? 'Make one in Plane: Profile settings, API tokens.' : 'Make one at id.atlassian.com: Security, API tokens.'}>
         <SecretInput value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
       </Field>
-      {current && current !== kind && <p className="text-caption text-muted">Agents working on your {TRACKER_NAMES[current]} tickets stop. {current === 'cloth' ? 'The tickets stay on this computer.' : `The tickets stay in ${TRACKER_NAMES[current]}.`}</p>}
       {error && <p role="alert" className="text-caption text-danger-hi">{error}</p>}
       <Button type="submit" variant="primary" className="justify-self-end" disabled={!ready} loading={busy}>Connect {name}</Button>
     </form>

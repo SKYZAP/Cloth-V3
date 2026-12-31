@@ -1,23 +1,25 @@
 import { warned } from '@shared/failures'
 import { useState } from 'react'
-import { ArrowSquareOut } from '@phosphor-icons/react'
+import clsx from 'clsx'
+import { ArrowSquareOut, Cpu } from '@phosphor-icons/react'
 import type { EngineBackend, EngineBuild, EngineFlavour, EnginesState } from '@shared/types'
 import { api } from '@/lib/api'
 import { useSyncEffect } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
-import { Button, Input, Segmented, Select, Switch, confirmAction } from '@/components/ui'
+import { Button, Input, Select, Switch, confirmAction } from '@/components/ui'
 import { BACKEND, FLAVOUR, PLATFORM_BACKENDS, buildNumber, engineProgress, engineStatus, shortTag, tagLabel } from '../run/Engine'
 import { ProgressBar, fileSize, live, message } from '../run/shared'
 import { useLocal } from './local'
 import { updateEngine } from './engineUpdates'
 import { ago } from './rows'
+import { RuntimeCard, RuntimeRow } from './runtime'
 
-async function moveModels(path: string, flavour: EngineFlavour | null, engines: EnginesState): Promise<string[]> {
+async function moveModels(path: string, flavour: EngineFlavour | null, engines: EnginesState, leaving: string | null = null): Promise<string[]> {
   const ours = new Set(engines.installed.map((b) => b.path))
   const { runners, statuses } = useLocal.getState()
   const restarted: string[] = []
   for (const r of runners ?? []) {
-    if (r.serverPath === path || (r.serverPath && !ours.has(r.serverPath))) continue
+    if (r.serverPath === path || (r.serverPath && r.serverPath !== leaving && !ours.has(r.serverPath))) continue
     if (r.builtin && flavour !== 'prism') continue
     const was = live(statuses[r.id] ?? { id: r.id, state: 'stopped' })
     const next = await attempt(() => api.runs.update(r.id, { serverPath: path }))
@@ -42,6 +44,7 @@ export function LlamaPane() {
   const [backend, setBackend] = useState<EngineBackend>(PLATFORM_BACKENDS[0])
   const [checking, setChecking] = useState(false)
   const [own, setOwn] = useState('')
+  const [savedOwn, setSavedOwn] = useState('')
 
   useSyncEffect(() => {
     if (!engines) return
@@ -50,6 +53,7 @@ export function LlamaPane() {
     const ours = new Set(engines.installed.map((b) => b.path))
     const custom = [...new Set((runners ?? []).filter((r) => r.serverPath && !ours.has(r.serverPath)).map((r) => r.serverPath!))]
     setOwn(custom.length === 1 ? custom[0] : '')
+    setSavedOwn(custom.length === 1 ? custom[0] : '')
     if (!engines.latest) void check(false)
   }, [!engines])
 
@@ -66,9 +70,10 @@ export function LlamaPane() {
   const offered = PLATFORM_BACKENDS.filter((b) => !latest || latest.sizes[b] !== undefined)
   const downloading = engineProgress(progress, flavour)
   const curDownload = cur ? engineProgress(progress, cur.flavour) : null
+  const shownDownload = curDownload ?? downloading
 
   const builds = engines.installed.filter((b) => b.flavour === flavour && b.backend === backend).sort((a, b) => buildNumber(b.tag) - buildNumber(a.tag))
-  const inUse = (b: EngineBuild) => b.path === build?.path
+  const others = builds.filter((b) => b.path !== build?.path)
   const newest = builds[0]
   const offerLatest = latest && latest.sizes[backend] !== undefined && (!newest || newest.tag === 'local' || buildNumber(latest.tag) > buildNumber(newest.tag))
 
@@ -93,119 +98,106 @@ export function LlamaPane() {
     const e = await attempt(() => api.runs.removeEngine(b.path))
     if (e) setEngines(e)
   }
-  const useOwn = async () => {
-    const path = own.trim()
-    if (!path) return
-    const restarted = await moveModels(path, null, engines)
-    useApp.getState().toast(`Models use ${path} now${restarted.length ? `. Restarted ${restarted.join(', ')}.` : '.'}`, 'ok')
+  const useOwn = async (typed: string) => {
+    const path = typed.trim()
+    setOwn(path)
+    if (path === savedOwn) return
+    if (!path && !build) return useApp.getState().toast('Install a build first, then Cloth can go back to it.', 'error')
+    const restarted = await moveModels(path || build!.path, path ? null : build!.flavour, engines, savedOwn || null)
+    setSavedOwn(path)
+    useApp.getState().toast(`${path ? `Models use ${path} now` : 'Models use the default build again'}${restarted.length ? `. Restarted ${restarted.join(', ')}.` : '.'}`, 'ok')
   }
   const serverFilters = window.cloth.platform === 'win32' ? [{ name: 'llama-server', extensions: ['exe'] }] : undefined
 
   return (
-    <div className="grid gap-4">
-        {curDownload ? (
-          <div className="rounded-card border border-line bg-elev px-3.5 py-3">
-            <ProgressBar p={curDownload} label={`Updating llama.cpp${update ? ` to ${shortTag(update.tag)}` : ''}`} onCancel={() => void attempt(() => api.runs.cancelDownload(curDownload.id))} />
-          </div>
-        ) : (
-          update &&
-          build && (
-            <div className="flex flex-wrap items-center gap-3 rounded-card border border-warn/40 bg-warn/10 px-3.5 py-3">
-              <span className="min-w-0 flex-1 text-ui">
-                <span translate="no">{shortTag(update.tag)}</span> is available. You're on <span translate="no">{shortTag(build.tag)}</span>.
-              </span>
-              <Button variant="primary" onClick={() => void updateEngine()}>
-                Update
-              </Button>
-            </div>
-          )
-        )}
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="flex-1 text-ui font-semibold">Edition</span>
-          <Segmented value={flavour} onChange={setFlavour} items={(['prism', 'official'] as const).map((f) => ({ value: f, label: FLAVOUR[f].name, title: FLAVOUR[f].about }))} />
+    <RuntimeCard icon={Cpu} name="llama.cpp" state={shownDownload ? 'Downloading a build' : savedOwn ? 'Your own build in use' : build ? 'Build in use' : 'No build installed'} tone={build || savedOwn ? 'ok' : 'off'}>
+      {shownDownload && (
+        <div className="border-t border-line py-3">
+          <ProgressBar p={shownDownload} onCancel={() => void attempt(() => api.runs.cancelDownload(shownDownload.id))} />
         </div>
-
-        <div className="flex items-center gap-3">
-          <label htmlFor="engine-backend" className="min-w-0 flex-1 text-ui font-semibold">
-            Runs on
-          </label>
-          <Select id="engine-backend" className="w-[190px]" value={backend} onChange={(e) => setBackend(PLATFORM_BACKENDS.find((b) => b === e.target.value) ?? backend)}>
-            {offered.map((b) => (
-              <option key={b} value={b}>
-                {BACKEND[b]}
-                {hardware?.recommendedBackend === b ? ', recommended' : ''}
-              </option>
-            ))}
-          </Select>
+      )}
+      <RuntimeRow label="Edition" stack>
+        <div role="group" aria-label="Edition" className="flex gap-1.5">
+          {(['prism', 'official'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              title={FLAVOUR[f].about}
+              aria-pressed={flavour === f}
+              onClick={() => setFlavour(f)}
+              className={clsx('h-8 rounded-md border px-3 text-caption font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line mobile:h-11', flavour === f ? 'border-line-strong bg-elev-2 text-fg' : 'border-line text-muted hover:text-fg')}
+            >
+              {FLAVOUR[f].name}
+            </button>
+          ))}
         </div>
-
-        <div className="grid gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex-1 text-ui font-semibold">Versions</span>
-            <Button size="sm" variant="ghost" loading={checking} onClick={() => void check(true)}>
-              Check now
+      </RuntimeRow>
+      <RuntimeRow label="Runs on" htmlFor="engine-backend">
+        <Select id="engine-backend" className="w-[210px]" value={backend} onChange={(e) => setBackend(PLATFORM_BACKENDS.find((b) => b === e.target.value) ?? backend)}>
+          {offered.map((b) => (
+            <option key={b} value={b}>
+              {BACKEND[b]}
+              {hardware?.recommendedBackend === b ? ' · recommended' : ''}
+            </option>
+          ))}
+        </Select>
+      </RuntimeRow>
+      <RuntimeRow label="Installed build" value={build && cur ? `${FLAVOUR[cur.flavour].name} · ${BACKEND[cur.backend]} · ${build.tag === 'local' ? 'your own' : shortTag(build.tag)}` : undefined} note={!build ? 'None yet' : engines.checkedAt && !update ? `Checked ${ago(engines.checkedAt)}` : undefined}>
+        <Button size="sm" loading={checking} onClick={() => void check(true)}>
+          Check now
+        </Button>
+      </RuntimeRow>
+      {offerLatest && latest && !downloading && (
+        <RuntimeRow label={build ? 'Newest build' : 'Build to install'} value={`${FLAVOUR[flavour].name} · ${BACKEND[backend]} · ${shortTag(latest.tag)}`} note={`${ago(Date.parse(latest.publishedAt))}, ${fileSize(latest.sizes[backend]!)}`}>
+          <Button size="sm" variant="ghost" icon={<ArrowSquareOut size={13} aria-hidden="true" />} onClick={() => void api.app.openExternal(latest.url)} aria-label={`Release notes for ${latest.tag}`} title="Release notes" />
+          {update && cur?.flavour === flavour && cur.backend === backend ? (
+            <Button size="sm" variant="primary" onClick={() => void updateEngine()}>
+              Update
             </Button>
-          </div>
-          <ul className="divide-y divide-line rounded-card border border-line" aria-label="Versions">
-            {offerLatest && latest && (
-              <li className="flex flex-wrap items-center gap-2.5 px-3 py-2">
-                <span className="w-[86px] font-mono text-caption" translate="no">
-                  {shortTag(latest.tag)}
-                </span>
-                <span className="min-w-0 flex-1 text-caption text-dim">
-                  Latest, released {ago(Date.parse(latest.publishedAt))}
-                  {latest.sizes[backend] !== undefined && `, ${fileSize(latest.sizes[backend]!)}`}
-                </span>
-                <button type="button" onClick={() => void api.app.openExternal(latest.url)} aria-label={`Release notes for ${latest.tag}`} title="Release notes" className="grid h-7 w-7 place-items-center rounded-md text-dim hover:bg-elev-2 hover:text-fg">
-                  <ArrowSquareOut size={13} />
-                </button>
-                {downloading ? (
-                  <span className="text-caption tabular-nums text-dim">{downloading.state === 'extracting' ? 'Unpacking…' : `${downloading.total ? Math.floor((downloading.received / downloading.total) * 100) : 0}%`}</span>
-                ) : (
-                  <Button size="sm" variant="primary" onClick={() => void install()}>
-                    Install
-                  </Button>
-                )}
-              </li>
-            )}
-            {builds.map((b) => (
-              <li key={b.path} className="flex flex-wrap items-center gap-2.5 px-3 py-2" title={b.path}>
-                <span className="w-[86px] truncate font-mono text-caption" translate="no">
-                  {b.tag === 'local' ? 'your own' : shortTag(b.tag)}
-                </span>
-                <span className="min-w-0 flex-1 text-caption text-dim">
-                  {inUse(b) ? 'In use, installed' : 'Installed'} {ago(b.installedAt)}
-                </span>
-                {!inUse(b) && b.tag !== 'local' && (
-                  <Button size="sm" variant="danger" onClick={() => void remove(b)}>
-                    Remove
-                  </Button>
-                )}
-                <Button size="sm" disabled={inUse(b)} onClick={() => void use(b)}>
-                  {inUse(b) ? 'In use' : 'Use'}
-                </Button>
-              </li>
-            ))}
-            {!offerLatest && !builds.length && (
-              <li className="px-3 py-3 text-caption text-dim">{latest ? `No ${BACKEND[backend]} build in the latest release.` : checking ? 'Looking for builds…' : engines.checkError ? `Nothing installed, and the check failed: ${engines.checkError}.${/HTTP (403|429)/.test(engines.checkError) ? ' GitHub allows 60 checks an hour from one address, so try again later.' : ' Check your connection and try again.'}` : 'Nothing installed. Check now to see the latest build.'}</li>
-            )}
-          </ul>
-          {engines.checkedAt && <p className="text-caption text-dim">Last checked {ago(engines.checkedAt)}.</p>}
-        </div>
-
-        <Switch checked={engines.autoCheck} onChange={(v) => void attempt(() => api.runs.setEngineAutoCheck(v)).then((e) => e && setEngines(e))} label="Check for new builds every week" />
-
-        <label className="grid gap-1.5 text-caption text-dim">
-          Use your own llama-server
-          <div className="flex flex-wrap gap-2">
-            <Input className="min-w-[180px] flex-1 font-mono" placeholder="Path to llama-server" spellCheck={false} value={own} onChange={(e) => setOwn(e.target.value)} />
-            <Button onClick={() => void attempt(() => api.app.pickPaths({ title: 'Choose llama-server', filters: serverFilters })).then((p) => p?.[0] && setOwn(p[0]))}>Choose…</Button>
-            <Button disabled={!own.trim()} onClick={() => void useOwn()}>
-              Use for all models
+          ) : (
+            <Button size="sm" variant="primary" onClick={() => void install()}>
+              Install
             </Button>
-          </div>
-        </label>
-    </div>
+          )}
+        </RuntimeRow>
+      )}
+      {!offerLatest && !builds.length && (
+        <p className="border-t border-line py-2.5 text-caption text-dim">
+          {latest ? `No ${BACKEND[backend]} build in the latest release.` : checking ? 'Looking for builds…' : engines.checkError ? `The check failed: ${engines.checkError}.${/HTTP (403|429)/.test(engines.checkError) ? ' GitHub allows 60 checks an hour from one address, so try again later.' : ' Check your connection and try again.'}` : 'Check now to see the latest build.'}
+        </p>
+      )}
+      {others.map((b) => (
+        <RuntimeRow key={b.path} label="Also installed" value={`${FLAVOUR[b.flavour].name} · ${BACKEND[b.backend]} · ${b.tag === 'local' ? 'your own' : shortTag(b.tag)}`} note={ago(b.installedAt)}>
+          {b.tag !== 'local' && (
+            <Button size="sm" variant="ghost" onClick={() => void remove(b)}>
+              Remove
+            </Button>
+          )}
+          <Button size="sm" onClick={() => void use(b)}>
+            Use
+          </Button>
+        </RuntimeRow>
+      ))}
+      <RuntimeRow label="Check for new builds every week">
+        <Switch tone="ok" ariaLabel="Check for new builds every week" checked={engines.autoCheck} onChange={(v) => void attempt(() => api.runs.setEngineAutoCheck(v)).then((e) => e && setEngines(e))} />
+      </RuntimeRow>
+      <RuntimeRow label="Use your own llama-server" htmlFor="own-llama-server" stack>
+        <div className="flex gap-2">
+          <Input
+            id="own-llama-server"
+            className="min-w-0 flex-1 font-mono text-caption"
+            placeholder="Default build"
+            spellCheck={false}
+            value={own}
+            onChange={(e) => setOwn(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void useOwn(own)
+            }}
+          />
+          {own.trim() !== savedOwn && <Button onClick={() => void useOwn(own)}>{own.trim() ? 'Use' : 'Use default'}</Button>}
+          <Button onClick={() => void attempt(() => api.app.pickPaths({ title: 'Choose llama-server', filters: serverFilters })).then((p) => (p?.[0] ? useOwn(p[0]) : undefined))}>Choose…</Button>
+        </div>
+      </RuntimeRow>
+    </RuntimeCard>
   )
 }

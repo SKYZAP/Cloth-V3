@@ -3,7 +3,9 @@ import type { AutoApprove, ChatSession, FileAccess, FileChange, Permissions, Pla
 import type { SettingsService } from '../core/settings'
 import type { LspManager } from './lsp'
 import { asksBeforeRisky } from '@shared/permissions'
-import { buildWorkspaceTools, confine, describeWorkspaceTools, WORKSPACE_TOOL_NAMES, type ApprovalService, type CheckpointStore, type WorkspaceOptions } from './workspace'
+import { confine } from './confine'
+import { discoverText } from '../mcp/discover-text'
+import { buildWorkspaceTools, describeWorkspaceTools, WORKSPACE_TOOL_NAMES, type ApprovalService, type CheckpointStore, type WorkspaceOptions } from './workspace'
 import { terminalReadTool, type BackgroundShells, type ChatTerminals } from './shell'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type { UsageService } from '../core/usage'
@@ -92,6 +94,7 @@ export interface ToolScope extends Pick<ChatSession, 'privateChat'>, StageHooks 
   customTools?: boolean
   workspace: string | null
   extraWorkspaces?: string[]
+  specsDir?: string | null
   fileAccess?: FileAccess
   shell?: boolean
   sessionId?: string
@@ -336,7 +339,7 @@ export const BUILTINS: BuiltinSpec[] = [
     parameters: Type.Object({
       summary: Type.Array(Type.String(), { description: 'What this stage produced, one short line each' }),
       files: Type.Optional(Type.Array(Type.String(), { description: 'Files this stage wrote, relative to the workspace' })),
-      slug: Type.Optional(Type.String({ description: 'Grill: the feature folder name under docs/specs/ the spec was written to' })),
+      slug: Type.Optional(Type.String({ description: 'Grill: the name of the folder the spec was written to, without its path' })),
       unfinished: Type.Optional(Type.Array(Type.String(), { description: 'Build only: numbers of the tickets left partly done, with criteria still unticked' })),
       findings: Type.Optional(
         Type.Array(
@@ -906,26 +909,7 @@ export const BUILTINS: BuiltinSpec[] = [
         }
         if (loadedNew) ctx.scope.onToolsChanged?.()
       }
-      const lines: string[] = []
-      let sampleTool: string | undefined
-      for (const e of entries) {
-        lines.push(`### ${e.serverName} (${e.state}${e.loaded && load ? ', tools loaded' : ''})`)
-        if (!e.tools.length) lines.push('- (no matching tools)')
-        else {
-          for (const t of e.tools.slice(0, 40)) {
-            if (!sampleTool) sampleTool = t.toolName
-            lines.push(`- \`${t.toolName}\`: ${t.description || t.name}${t.readOnly ? ' [read-only]' : ''}`)
-          }
-          if (e.tools.length > 40) lines.push(`- … and ${e.tools.length - 40} more`)
-        }
-      }
-      const sampleHint = sampleTool ? ` (e.g. \`${sampleTool}\`)` : ''
-      if (loadedNew) {
-        lines.push('', `Loaded tools are now active and callable directly by their exact names above${sampleHint} on your next step. Do not call mcp_discover again for these servers.`)
-      } else if (alreadyLoaded) {
-        lines.push('', `These tools are ALREADY loaded and callable right now by their exact names above${sampleHint}. Call them directly instead of calling mcp_discover again.`)
-      }
-      return { text: lines.join('\n') }
+      return { text: discoverText(entries, { load, loadedNew, alreadyLoaded }) }
     }
   }),
   spec({
@@ -1264,6 +1248,7 @@ export function buildTools(deps: ToolDeps, scope: ToolScope): AgentTool<any, Too
       ...buildWorkspaceTools({
         root: scope.workspace,
         extraRoots: scope.extraWorkspaces,
+        specsDir: scope.specsDir,
         sessionId: scope.sessionId ?? null,
         access: writable ? 'write' : 'read',
         shell: !!scope.shell && (!!scope.sessionId || !!scope.commandAllow?.length || !!scope.container),

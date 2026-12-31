@@ -22,10 +22,10 @@ Preconditions:
 
 - Fresh instance (built-ins added on first start). `skills.create` adds `journey-style`, a skill of yours, for `toggle`.
 
-- **Search.** Fill `Search skills` with `release`; `release-notes` remains and `verify-guide` goes.
+- **Search.** Fill `Search skills` with `release`; `release-notes` remains and `create-verification-skill` goes.
 - **Filter.** In the group `Show`, `Never used` and `Used` split the list; `All` restores.
 - **Toggle.** Switch `Use journey-style in chats`: aria-checked flips, survives Agents → Skills, then flip back.
-- **Open.** Tap the tile `[data-focus-key="skill:verify-guide"]`; the drawer mentions the verification guide. Escape closes it.
+- **Open.** Tap the tile `[data-focus-key="skill:create-verification-skill"]`; the drawer has its title. Escape closes it.
 - **Write one.** Tap `Write one`; name/description/instructions fields appear; close.
 
 ## Gotchas

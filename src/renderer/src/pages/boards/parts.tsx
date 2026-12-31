@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { CaretDown, X } from '@phosphor-icons/react'
 import { type TicketChange, type TicketDocs } from '@shared/boards'
+import { isSpecPath } from '@shared/spec-doc'
 import type { QuestionRound } from '@shared/types'
 import { DiffStat, DiffView } from '@/components/DiffView'
 import { Diagram } from '@/components/Diagram'
@@ -165,7 +166,7 @@ export function ChangeList({ changes }: { changes: TicketChange[] }) {
       {changes.map((c, i) => (
         <li key={c.path}>
           <Fold
-            open={i < 5 && !c.path.startsWith('docs/specs/')}
+            open={i < 5 && !isSpecPath(c.path)}
             label={<span className="font-mono text-caption" title={c.path}>{c.path}</span>}
             sub={<span className="flex shrink-0 items-center gap-2 text-caption text-dim">{WORD[c.status]}<DiffStat added={c.added} removed={c.removed} /></span>}
           >

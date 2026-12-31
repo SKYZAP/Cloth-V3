@@ -10,6 +10,10 @@ interface ModelsUi {
   close(): void
   selected: string | null
   select(key: string | null): void
+  versions: Record<string, string>
+  pickVersion(family: string, key: string): void
+  badKeys: Record<string, boolean>
+  setBadKey(provider: string, bad: boolean): void
   arenaSeed: ModelRef[] | null
   setArenaSeed(models: ModelRef[] | null): void
 }
@@ -22,6 +26,10 @@ export const useModelsUi = create<ModelsUi>((set) => ({
   close: () => set({ dialog: null }),
   selected: null,
   select: (selected) => set({ selected }),
+  versions: {},
+  pickVersion: (family, key) => set((s) => ({ versions: { ...s.versions, [family]: key } })),
+  badKeys: {},
+  setBadKey: (provider, bad) => set((s) => ({ badKeys: { ...s.badKeys, [provider]: bad } })),
   arenaSeed: null,
   setArenaSeed: (arenaSeed) => set({ arenaSeed })
 }))

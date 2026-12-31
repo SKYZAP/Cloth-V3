@@ -1335,7 +1335,7 @@ export class RunService {
     if (!filePath || !existsSync(filePath)) throw new Error(`Model file not found: ${filePath || '(none chosen)'}`)
     const mmprojPath = input.mmprojPath?.trim() || null
     if (mmprojPath && !existsSync(mmprojPath)) throw new Error(`Vision projector not found: ${mmprojPath}`)
-    const cleanName = input.name?.trim() || basename(filePath).replace(/\.gguf$/i, '').replace(/[-_]+/g, ' ').trim()
+    const cleanName = input.name?.trim() || basename(filePath).replace(/(?:-\d{5}-of-\d{5})?\.gguf$/i, '').replace(/[-_]+/g, ' ').trim()
 
     if (isPrismTernaryGguf(filePath)) {
       const serverPath = this.bestEngineFor('bonsai-2-27b') ?? this.currentBuild()?.path ?? null

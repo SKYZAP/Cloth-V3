@@ -1,6 +1,6 @@
 import { api } from '@/lib/api'
 import { warned } from '@shared/failures'
-import { decisionsOf, specOutline } from '@shared/spec-doc'
+import { OLD_SPECS_PATH, SPECS_PATH, decisionsOf, specOutline } from '@shared/spec-doc'
 import { parseTicket, type Ticket } from '@shared/tickets'
 import { decisionOf, humanName, readTerms, splitTitle, type Term } from './planItems'
 
@@ -15,8 +15,9 @@ export interface SpecDocs {
   spec: DocFile | null
   built: DocFile | null
   tickets: Ticket[]
+  folder: string | null
 }
-export const NO_DOCS: SpecDocs = { glossary: null, adrs: [], mockup: null, spec: null, built: null, tickets: [] }
+export const NO_DOCS: SpecDocs = { folder: null, glossary: null, adrs: [], mockup: null, spec: null, built: null, tickets: [] }
 
 const LONGER = '\n\n*(The file is longer: open it in Files to read the rest.)*'
 
@@ -35,8 +36,10 @@ export async function loadSpecDocs(sessionId: string, slug: string | null): Prom
   const docs = root.some((e) => e.dir && e.name === 'docs') ? await lister(sessionId)('docs') : []
   const under = (dir: string) => (docs.some((e) => e.dir && e.path === dir) ? lister(sessionId)(dir) : [])
   const adrs = (await under('docs/adr')).filter(markdown)
-  const feature = slug && (await under('docs/specs')).some((e) => e.dir && e.name === slug) ? await lister(sessionId)(`docs/specs/${slug}`) : []
-  const tickets = feature.some((e) => e.dir && e.name === 'tickets') ? (await lister(sessionId)(`docs/specs/${slug}/tickets`)).filter(markdown) : []
+  const folder = async (base: string, entries: ReturnType<typeof under> | ReturnType<ReturnType<typeof lister>>) => ((await entries).some((e) => e.dir && e.name === slug) ? `${base}/${slug}` : null)
+  const home = slug ? ((await folder(SPECS_PATH, lister(sessionId)(SPECS_PATH))) ?? (await folder(OLD_SPECS_PATH, under(OLD_SPECS_PATH)))) : null
+  const feature = home ? await lister(sessionId)(home) : []
+  const tickets = feature.some((e) => e.dir && e.name === 'tickets') ? (await lister(sessionId)(`${home}/tickets`)).filter(markdown) : []
   const one = (entries: { name: string; path: string }[], name: string) => {
     const hit = entries.find((e) => e.name === name)
     return hit ? read(hit.path) : null
@@ -49,7 +52,7 @@ export async function loadSpecDocs(sessionId: string, slug: string | null): Prom
     one(feature, 'as-built.md'),
     Promise.all(tickets.map(async (e) => parseTicket(e.path, (await read(e.path)).text)))
   ])
-  return { glossary, adrs: records, mockup, spec, built, tickets: work }
+  return { glossary, adrs: records, mockup, spec, built, tickets: work, folder: home }
 }
 
 export type DocIcon = 'spec' | 'mockup' | 'decisions' | 'glossary' | 'built' | 'design'
@@ -69,6 +72,7 @@ export interface BuildView {
   built: boolean
   tickets: Ticket[]
   pages: PlanPage[]
+  folder: string | null
 }
 
 export async function loadBuild(sessionId: string, slug: string | null): Promise<BuildView> {
@@ -83,7 +87,7 @@ export async function loadBuild(sessionId: string, slug: string | null): Promise
     ...(words ? [{ id: 'glossary', label: 'Glossary', icon: 'glossary' as const, ...(terms.length ? { count: terms.length, terms } : { text: words }) }] : []),
     ...(d.built ? [{ id: 'built', label: 'As built', icon: 'built' as const, text: splitTitle(d.built.text).body }] : [])
   ]
-  return { title: d.spec ? specOutline(d.spec.text).title : null, built: !!d.built, tickets: d.tickets, pages }
+  return { title: d.spec ? specOutline(d.spec.text).title : null, built: !!d.built, tickets: d.tickets, pages, folder: d.folder }
 }
 
 export interface ChangeView {

@@ -257,7 +257,7 @@ function DefaultDialog({ open, row, onClose }: { open: boolean; row: Row; onClos
 
 const MAX_ARENA = 4
 
-function CompareDialog({ open, row, rows, onClose }: { open: boolean; row: Row; rows: Row[]; onClose(): void }) {
+export function CompareDialog({ open, row, rows, onClose }: { open: boolean; row: Row; rows: Row[]; onClose(): void }) {
   const setPage = useApp((s) => s.setPage)
   const providers = useApp((s) => s.providers)
   const starred = useApp((s) => s.settings?.starredModels)
@@ -328,7 +328,7 @@ function CompareDialog({ open, row, rows, onClose }: { open: boolean; row: Row; 
   )
 }
 
-function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider: Provider; onClose(): void }) {
+export function ConnectionDialog({ open, provider, onClose }: { open: boolean; provider: Provider; onClose(): void }) {
   const loadProviders = useApp((s) => s.loadProviders)
   const [name, setName] = useState(provider.name)
   const [baseUrl, setBaseUrl] = useState(provider.baseUrl)

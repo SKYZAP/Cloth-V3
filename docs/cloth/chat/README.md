@@ -495,6 +495,12 @@ when there are models but no default. A chat made before there was a default mod
 
 - User bubbles, and assistant turns made of Markdown text, collapsible thinking, tool trace cards and activity
   groups (`lib/activity.ts › groupTurn`, `planRun`).
+- **Steps** (`components/Activity.tsx`, `StepDetails.tsx`, `lib/step-details.ts`): a finished group is one line,
+  "Worked for 6.3s", with what was done or how many steps failed. It opens to a row for each step: Thought, Edited with
+  its line counts, Ran, and Explored for reads and searches that follow each other (`stepRows`). A row opens under a thin
+  line to what fits the step: a command in a terminal card with the failing lines in red, a diff with **Undo**, sources, or
+  the arguments and the answer. An answer that is a list of names shows as two columns, five first (`resultItems`), with
+  **View raw** and **Copy**. Plan runs and agent runs use the same rows.
 - **Your messages are Markdown too** (`Markdown` with `user`): headings, lists, links, bold, code and tables, with
   the line breaks as typed (`.prose-user` keeps them; Markdown would join them) and nothing scrolling sideways (long
   lines, links and code blocks wrap). `/skill` and `@agent` tags show as tokens (`tagLinks` in
