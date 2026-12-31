@@ -13,9 +13,10 @@ const GAP = 56
 const PAD = 40
 const PHONE = 390
 
-export function MockupCanvas({ swatch, base, compact }: { swatch: Swatch; base: string; compact?: boolean }) {
+export function MockupCanvas({ swatch, base, compact, pinned }: { swatch: Swatch; base: string; compact?: boolean; pinned?: number | null }) {
   const [info, setInfo] = useState<MockupInfo | null>(null)
-  const [version, setVersion] = useState<number | null>(null)
+  const [own, setVersion] = useState<number | null>(null)
+  const version = pinned === undefined ? own : pinned
   const [error, setError] = useState<string | null>(null)
   const [playing, setPlaying] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -60,7 +61,7 @@ export function MockupCanvas({ swatch, base, compact }: { swatch: Swatch; base: 
             {boards.length} board{boards.length === 1 ? '' : 's'}
           </span>
         )}
-        {versions.length > 1 && (
+        {pinned === undefined && versions.length > 1 && (
           <select
             aria-label="Version"
             value={latest ? 'latest' : String(version)}

@@ -18,6 +18,7 @@ export function ComposerPopover({
   sheetTitle,
   role = 'dialog',
   align = 'left',
+  side = 'top',
   className,
   open: openProp,
   onOpen,
@@ -28,6 +29,7 @@ export function ComposerPopover({
   sheetTitle: string
   role?: 'dialog' | 'menu'
   align?: 'left' | 'right'
+  side?: 'top' | 'bottom'
   className?: string
   open?: boolean
   onOpen?(open: boolean): void
@@ -50,9 +52,12 @@ export function ComposerPopover({
       latest.current(false)
       wrap.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus()
     }
+    const onBlur = () => document.activeElement?.tagName === 'IFRAME' && latest.current(false)
+    window.addEventListener('blur', onBlur)
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
     return () => {
+      window.removeEventListener('blur', onBlur)
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey)
     }
@@ -71,13 +76,14 @@ export function ComposerPopover({
             <motion.div
               role={role}
               aria-label={sheetTitle}
-              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              initial={{ opacity: 0, y: side === 'top' ? 6 : -6, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.12 } }}
+              exit={{ opacity: 0, y: side === 'top' ? 4 : -4, scale: 0.98, transition: { duration: 0.12 } }}
               transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-              style={{ width, transformOrigin: `bottom ${align}` }}
+              style={{ width, transformOrigin: `${side === 'top' ? 'bottom' : 'top'} ${align}` }}
               className={clsx(
-                'absolute bottom-full z-40 mb-2 flex max-h-[min(520px,70vh)] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-line-strong bg-elev shadow-[0_24px_60px_-18px_rgb(0_0_0/0.6)]',
+                'absolute z-40 flex max-h-[min(520px,70vh)] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-line-strong bg-elev shadow-[0_24px_60px_-18px_rgb(0_0_0/0.6)]',
+                side === 'top' ? 'bottom-full mb-2' : 'top-full mt-1.5',
                 align === 'left' ? 'left-0' : 'right-0'
               )}
             >

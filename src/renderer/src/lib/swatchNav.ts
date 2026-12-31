@@ -6,10 +6,9 @@ interface SwatchNav {
   selected: string | null
   panel: string | null
   panelVisible: boolean
-  panelClosed: boolean
 }
 
-export const useSwatchNav = create<SwatchNav>(() => ({ selected: null, panel: null, panelVisible: false, panelClosed: false }))
+export const useSwatchNav = create<SwatchNav>(() => ({ selected: null, panel: null, panelVisible: false }))
 
 export function openSwatch(id: string): void {
   useSwatchNav.setState({ selected: id })
@@ -17,14 +16,10 @@ export function openSwatch(id: string): void {
 }
 
 export function openSwatchInPanel(id: string): void {
-  useSwatchNav.setState({ panel: id, panelClosed: false })
+  useSwatchNav.setState({ panel: id })
   openSwatchesTab()
 }
 
 export function pickPanelSwatch(id: string): void {
-  useSwatchNav.setState({ panel: id, panelClosed: false })
-}
-
-export function closePanelSwatch(): void {
-  useSwatchNav.setState({ panelClosed: true })
+  useSwatchNav.setState({ panel: id })
 }
