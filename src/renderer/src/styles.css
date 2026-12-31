@@ -310,6 +310,16 @@
   .window-buttons {
     --window-controls: 120px;
   }
+  /* The sidebar is all small text, so its two greys are a step stronger than on the pages. */
+  [data-sidebar] {
+    --color-muted: #cfcfd8;
+    --color-dim: #b0b0bd;
+  }
+  :root[data-theme='light'] [data-sidebar] {
+    --color-muted: #3d3d47;
+    --color-dim: #52525d;
+  }
+
   /* A dialog darkens the page in both themes, so the window buttons turn light over it. */
   html:has([data-dims]) [data-window-buttons] {
     --color-muted: #d9d9e0;

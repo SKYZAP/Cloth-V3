@@ -100,6 +100,7 @@ export function HarnessSidebar({ mcp }: { mcp: McpStatus | null }) {
     <div className="relative flex shrink-0">
       <nav
         aria-label="Pages"
+        data-sidebar
         className={clsx('atelier-pane flex shrink-0 flex-col overflow-hidden bg-panel transition-[width] duration-200 ease-out motion-reduce:transition-none', folded ? 'w-14' : 'w-[264px]')}
       >
         <div className={clsx('drag shrink-0', isMac ? 'h-7' : 'h-1')} aria-hidden="true" />

@@ -50,6 +50,13 @@ describe.each([
     expect(low(TEXT, ['bg', 'panel', 'elev'])).toEqual([])
   })
 
+  it('has stronger small text in the sidebar', () => {
+    const start = name === 'light' ? ":root[data-theme='light'] [data-sidebar] {" : '\n  [data-sidebar] {'
+    const sidebar = tokens(start, '}')
+    expect(Object.keys(sidebar)).toEqual(['muted', 'dim'])
+    for (const c of ['muted', 'dim']) expect(contrast(over(sidebar[c]), over(t.panel))).toBeGreaterThanOrEqual(7)
+  })
+
   it('has a readable terminal and readable code', () => {
     expect([...low(TERMINAL, ['panel']), ...low(CODE, ['code'])]).toEqual([])
   })
