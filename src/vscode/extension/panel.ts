@@ -8,6 +8,7 @@ import { sameFolder } from '../shared/refs'
 import { openFile, type Changes } from './changes'
 import { attachRef, currentFolder, editorState, pickFiles } from './editor'
 import type { ClothLink } from './link'
+import type { SwatchTabs } from './swatches'
 
 export const VIEW = 'cloth.chat'
 
@@ -21,7 +22,8 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
   constructor(
     private files: vscode.Uri,
     private link: ClothLink,
-    private changes: Changes
+    private changes: Changes,
+    private swatches: SwatchTabs
   ) {
     this.subs.push(
       link.onLink((l) => this.post({ t: 'link', link: l })),
@@ -116,6 +118,7 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
   private async act(act: Act): Promise<unknown> {
     if (act.do === 'openDiff') return this.changes.open(act)
     if (act.do === 'openFile') return openFile(act.root, act.path, act.line)
+    if (act.do === 'openSwatch') return this.swatches.open(act.id, act.title)
     if (act.do === 'pickFiles') return pickFiles()
     if (act.do === 'attach') return attachRef(act.ref)
     if (act.do === 'copy') return vscode.env.clipboard.writeText(act.text)

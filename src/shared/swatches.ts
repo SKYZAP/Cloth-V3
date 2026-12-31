@@ -1,5 +1,7 @@
 export type SwatchFormat = 'html' | 'react' | 'mermaid' | '3d' | 'markdown' | 'svg' | 'mockup'
 
+export const SWATCH_KIND: Record<SwatchFormat, string> = { html: 'Page', react: 'App', mermaid: 'Diagram', '3d': '3D model', markdown: 'Document', svg: 'Image', mockup: 'Mockup' }
+
 export interface SwatchPatch {
   old: string
   new: string

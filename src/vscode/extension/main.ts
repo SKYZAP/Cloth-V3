@@ -5,6 +5,7 @@ import { Changes } from './changes'
 import { attachRef, currentEditor, refOf } from './editor'
 import { ClothLink } from './link'
 import { Panel, VIEW } from './panel'
+import { SwatchTabs } from './swatches'
 import { watchWaiting } from './waiting'
 
 const says = <A extends unknown[]>(run: (...args: A) => Promise<unknown>) => (...args: A) =>
@@ -26,7 +27,8 @@ class Fixes implements vscode.CodeActionProvider {
 export function activate(context: vscode.ExtensionContext): void {
   const link = new ClothLink(context.secrets, String((context.extension.packageJSON as { version?: string }).version ?? ''))
   const changes = new Changes()
-  const panel = new Panel(vscode.Uri.joinPath(context.extensionUri, 'dist'), link, changes)
+  const swatches = new SwatchTabs(vscode.Uri.joinPath(context.extensionUri, 'icon.png'), link)
+  const panel = new Panel(vscode.Uri.joinPath(context.extensionUri, 'dist'), link, changes, swatches)
 
   const pair = async (code: string) => {
     if (link.link.state === 'online' && (await vscode.window.showInformationMessage('VS Code is already connected to Cloth.', { modal: true, detail: 'Connect again with the new code?' }, 'Connect again')) !== 'Connect again') return
@@ -51,6 +53,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     link,
     changes,
+    swatches,
     panel,
     vscode.window.registerWebviewViewProvider(VIEW, panel, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.window.registerUriHandler({ handleUri: says(fromLink) }),
@@ -60,6 +63,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('cloth.ask', says(ask)),
     vscode.commands.registerCommand('cloth.fix', says(fix)),
     vscode.commands.registerCommand('cloth.review', says(() => panel.ask({ text: REVIEW_REQUEST, attachments: [], agent: 'reviewer', fresh: true, send: true }))),
+    vscode.commands.registerCommand('cloth.swatchInBrowser', says(() => swatches.openInBrowser())),
     vscode.commands.registerCommand('cloth.disconnect', says(() => link.forget())),
     watchWaiting(link, (n) => panel.showWaiting(n))
   )

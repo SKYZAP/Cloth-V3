@@ -13,10 +13,12 @@ A side panel in VS Code for the chats and agents of the Cloth app on the same co
 | `src/vscode/extension/link.ts` | `ClothLink`: `RemoteClient` plus the pairing code, kept in VS Code's secret storage |
 | `src/vscode/extension/panel.ts` | `Panel`: the webview, its messages, creating chats in the open folder |
 | `src/vscode/extension/changes.ts` | `Changes`: a file's change in VS Code's diff view, and opening files |
+| `src/vscode/extension/swatches.ts` | `SwatchTabs`: swatches in editor tabs |
 | `src/vscode/extension/editor.ts` | The open folder, file and selection; attaching them; the file picker |
 | `src/vscode/extension/waiting.ts` | The status bar item: how many chats wait for you |
 | `src/vscode/shared/calls.ts` | What the panel may call, and what it gets back |
 | `src/vscode/shared/patch.ts` | Putting a diff on, or taking it off, the text of a file |
+| `src/vscode/shared/swatch-page.ts` | Which address a swatch tab shows, and the page around it |
 | `src/vscode/shared/messages.ts`, `refs.ts` | Messages between the two halves; labels and ready-made requests |
 | `src/vscode/webview/` | The panel: `Chat`, `Cards`, `Composer`, `Screens`, `AgentForms`; state in `lib/store.ts` |
 | `vscode/` | The extension's manifest, readme and icon |
@@ -42,7 +44,7 @@ The webview never holds the pairing code. Each call goes through `checkCall`:
 - only the fields in `FIELDS` when it creates or changes a chat or an agent, so it can't choose another folder.
 
 `forPanel` cuts settings, providers and skills down to what the panel shows, so no key or address reaches it. The
-extension itself also calls `projects.list`. The page allows no network, and scripts only with a nonce.
+extension itself also calls `projects.list`, `swatches.status` and `swatches.links`. The page allows no network, and scripts only with a nonce.
 
 ## The panel
 
@@ -50,6 +52,7 @@ extension itself also calls `projects.list`. The page allows no network, and scr
 - **Home:** the agents to start with, and this folder's recent chats.
 - **A chat** shows steps, answers, to-do lists, plans with **Build this**, approvals, questions and changed files. Earlier
   plans fold to one line. A message sent while Cloth works is a nudge; one sent while a question waits answers it.
+- **Swatches** get a card with **Preview**, for every format. A failed one stays among the steps.
 - **Composer:** `@` hands work to an agent, `/` runs a skill or `plan`, `undo`, `compact` and `new`. The menus set the way
   of working and the model. The dashed button attaches the open file or the selected lines.
 - **Agents:** the list, a new agent made from a description, and editing.
@@ -68,6 +71,12 @@ extension itself also calls `projects.list`. The page allows no network, and scr
 is now (`withoutPatches`); for one that waits for approval, it's put on (`withPatch`). If the file has changed since so
 that it no longer fits, only the parts the diff holds are shown.
 
+**Swatch tabs** frame the page from Cloth's own swatch server ([swatches](../swatches/README.md)), on `127.0.0.1` only.
+- One tab per swatch. It loads again when the swatch gets a new version or a new link, and says so when it was deleted.
+- The secret link stays in the extension; the chat panel only knows the swatch's id.
+- The page keeps its sandbox. VS Code's tabs block pop-ups, so the tab has **Open in Browser**.
+- A tab isn't restored when VS Code restarts.
+
 **The status bar** shows **Cloth**, or how many approvals and questions wait. The panel's tab has the same number.
 
 ## Limits
@@ -85,6 +94,7 @@ that it no longer fits, only the parts the diff holds are shown.
 
 ## Tests
 
-- `tests/vscode.test.ts`: allowed calls and fields, what is cut from replies, patches, folders, labels, grouping steps.
+- `tests/vscode.test.ts`: allowed calls and fields, what is cut from replies, patches, folders, labels, grouping steps,
+  swatch tabs.
 - `tests/remote.test.ts`: editor pairing, this computer only, and closing the port after the last editor.
 - The `editors` check of the settings journey: Connect VS Code, and disconnecting.

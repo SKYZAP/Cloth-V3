@@ -19,6 +19,7 @@ If VS Code does not open, open the Cloth panel in VS Code and paste a code from 
 - Click the light bulb on a problem and choose **Fix with Cloth**.
 - Ask the Code reviewer to check your uncommitted changes from the Source Control view.
 - See each change in VS Code's own diff view, and undo it.
+- Open a swatch (a page, app, diagram or mockup Cloth made in the chat) in an editor tab with **Preview**.
 - Make a new agent by describing it.
 
 The status bar shows when a chat is waiting for your answer.

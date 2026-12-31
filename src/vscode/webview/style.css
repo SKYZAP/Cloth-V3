@@ -184,6 +184,9 @@ details[open] > summary > .icon:first-child:last-of-type, .run[open] > summary >
 .past-plan { display: grid; gap: 8px; padding: 6px 0 6px 22px; }
 .plan ol, .past-plan ol { padding-left: 20px; display: grid; gap: 5px; }
 .plan > footer { padding: 4px 0 0; }
+.swatch { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
+.swatch > .icon { flex: none; color: var(--muted); }
+.swatch b, .swatch small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .failure { padding: 11px 12px; display: grid; gap: 7px; justify-items: start; border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
 .failure summary { color: var(--muted); font-size: var(--small); text-decoration: underline; }
 .failure pre { margin-top: 5px; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

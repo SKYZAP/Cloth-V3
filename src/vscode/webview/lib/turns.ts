@@ -1,6 +1,7 @@
+import type { SwatchTrace } from '@shared/swatches'
 import type { PlanProposal, ToolTrace, UiBlock, UiMessage } from '@shared/types'
 
-export type Part = { kind: 'text'; text: string } | { kind: 'steps'; blocks: UiBlock[] } | { kind: 'todos'; trace: ToolTrace } | { kind: 'run'; trace: ToolTrace } | { kind: 'plan'; plan: PlanProposal }
+export type Part = { kind: 'text'; text: string } | { kind: 'steps'; blocks: UiBlock[] } | { kind: 'todos'; trace: ToolTrace } | { kind: 'run'; trace: ToolTrace } | { kind: 'plan'; plan: PlanProposal } | { kind: 'swatch'; swatch: SwatchTrace }
 
 const isRun = (t: ToolTrace) => t.name === 'task' || !!t.subagent
 const isCard = (t: ToolTrace) => t.name === 'todo_write' || isRun(t)
@@ -16,6 +17,7 @@ export function partsOf(blocks: UiBlock[]): Part[] {
       return
     }
     if (b.type === 'tool' && b.trace.plan && b.trace.status !== 'error') return void out.push({ kind: 'plan', plan: b.trace.plan })
+    if (b.type === 'tool' && b.trace.swatch && b.trace.status !== 'error') return void out.push({ kind: 'swatch', swatch: b.trace.swatch })
     const last = out.at(-1)
     if (last?.kind === 'steps') last.blocks.push(b)
     else out.push({ kind: 'steps', blocks: [b] })

@@ -5,7 +5,7 @@ import type { Agent, PlanProposal, ToolTrace, UiBlock, UiMessage } from '@shared
 import { api } from '@/lib/api'
 import { openPlanOf } from '@/lib/plan'
 import { liveStep, toolVerb } from '@/lib/tool-verbs'
-import { Approval, Changed, PastPlan, Plan, Question, Run, Todos } from './Cards'
+import { Approval, Changed, PastPlan, Plan, Question, Run, SwatchCard, Todos } from './Cards'
 import { useStick } from './lib/hooks'
 import { agentOf, attempt, isRunning, permissionsOf, useCloth } from './lib/store'
 import { partsOf, tracesOf, turnsOf, type Turn } from './lib/turns'
@@ -141,6 +141,7 @@ const TurnView = memo(function TurnView({ turn, agent, live, open }: { turn: Tur
               if (p.kind === 'text') return <Markdown key={key} text={p.text} />
               if (p.kind === 'todos') return <Todos key={key} trace={p.trace} />
               if (p.kind === 'plan') return p.plan !== open && <PastPlan key={key} plan={p.plan} />
+              if (p.kind === 'swatch') return <SwatchCard key={key} swatch={p.swatch} />
               if (p.kind === 'run') return <Run key={key} trace={p.trace} />
               return <Steps key={key} blocks={p.blocks} live={last && i === parts.length - 1} />
             })
