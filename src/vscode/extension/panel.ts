@@ -8,6 +8,7 @@ import { sameFolder } from '../shared/refs'
 import { openFile, type Changes } from './changes'
 import { attachRef, currentFolder, editorState, pickFiles } from './editor'
 import type { ClothLink } from './link'
+import type { Models } from './models'
 import type { SwatchTabs } from './swatches'
 
 export const VIEW = 'cloth.chat'
@@ -23,11 +24,12 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     private files: vscode.Uri,
     private link: ClothLink,
     private changes: Changes,
-    private swatches: SwatchTabs
+    private swatches: SwatchTabs,
+    private models: Models
   ) {
     this.subs.push(
       link.onLink((l) => this.post({ t: 'link', link: l })),
-      link.onEvent(({ channel, payload }) => panelEvent(channel) && this.post({ t: 'event', channel, payload })),
+      link.onEvent(({ channel, payload }) => panelEvent(channel, payload) && this.post({ t: 'event', channel, payload })),
       vscode.window.onDidChangeActiveTextEditor(() => this.postEditor()),
       vscode.window.onDidChangeTextEditorSelection(() => this.postEditor()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.postEditor())
@@ -123,7 +125,14 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     if (act.do === 'attach') return attachRef(act.ref)
     if (act.do === 'copy') return vscode.env.clipboard.writeText(act.text)
     if (act.do === 'pair') return this.link.pair(act.code)
+    if (act.do === 'useOwn') return this.link.useOwn()
+    if (act.do === 'disconnect') return this.link.forget()
     if (act.do === 'retry') return this.link.retry()
+    if (act.do === 'addModels') return this.models.add()
+    if (act.do === 'pickDefaultModel') return this.models.pickDefault()
+    if (act.do === 'checkModels') return this.models.check(act.id)
+    if (act.do === 'changeKey') return this.models.changeKey(act.id)
+    if (act.do === 'removeModels') return this.models.remove(act.id)
     return (await vscode.window.showWarningMessage(act.message, { modal: true, detail: act.detail }, act.action)) === act.action
   }
 

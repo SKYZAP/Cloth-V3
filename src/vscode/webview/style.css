@@ -125,6 +125,15 @@ textarea.input { resize: vertical; }
 .agent footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; }
 .agent footer small { flex: 1 1 110px; }
 
+.setup { display: grid; gap: 8px; padding: 14px; }
+.setup .start { margin-top: 4px; justify-self: start; }
+.provider { padding: 11px 12px; display: grid; gap: 2px; }
+.provider b, .provider small { overflow-wrap: anywhere; }
+.provider small.error { color: var(--bad); }
+.provider > footer { padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 9px; }
+.row > .link { color: var(--link); }
+.row.wrap .grow > small { white-space: normal; }
+
 .file-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 12px; border: 0; background: transparent; text-align: left; }
 .file-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changed .file-row { padding-block: 7px; border-top: 1px solid var(--line); }
@@ -244,6 +253,10 @@ details[open] > summary > .icon:first-child:last-of-type, .run[open] > summary >
 .connect ol { padding-left: 18px; display: grid; gap: 8px; }
 .connect h1 + p { margin-top: 6px; }
 .connect form { padding-top: 20px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.choices { display: grid; gap: 10px; }
+.choice { display: flex; align-items: center; gap: 10px; width: 100%; padding: 13px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--card); text-align: left; }
+.choice:hover { background: var(--hover); }
+.choice small { display: block; margin-top: 2px; line-height: 1.4; }
 label, legend { padding: 0; font-weight: 600; }
 .form { padding: 16px 14px; }
 .form label:not(.toggle) { display: block; margin-bottom: 5px; }

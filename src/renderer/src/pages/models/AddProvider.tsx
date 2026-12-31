@@ -8,7 +8,7 @@ import { useFocusOnOpen, useWindowKey } from '@/lib/hooks'
 import { attempt, useApp } from '@/lib/store'
 import { Button, Field, Input, Modal, SecretInput } from '@/components/ui'
 import { ProviderSignIn, useProviderSignIn } from './ProviderSignIn'
-import { providerChoices, testProblem, type ProviderChoice } from './provider-choices'
+import { providerChoices, testProblem, type ProviderChoice } from '@shared/provider-choices'
 import { HERE } from './words'
 
 const STEPS = ['Choose a provider', 'Details and test']

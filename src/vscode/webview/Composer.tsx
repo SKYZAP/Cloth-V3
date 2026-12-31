@@ -5,7 +5,7 @@ import type { ChatAttachment, Permissions } from '@shared/types'
 import { ACCESS_LEVELS, chatModeInfo } from '@/lib/permissions'
 import { act } from './lib/host'
 import { useAutosize } from './lib/hooks'
-import { agentOf, attach, compact, delegates, detach, isRunning, modelOf, newChat, onFocusComposer, permissionsOf, send, setDraft, setModel, setPermissions, stop, undo, useCloth } from './lib/store'
+import { agentOf, attach, attempt, compact, delegates, detach, isRunning, modelOf, newChat, onFocusComposer, permissionsOf, send, setDraft, setModel, setPermissions, show, stop, undo, useCloth } from './lib/store'
 import { tracesOf } from './lib/turns'
 import { Dropdown, Icon, IconButton, MenuList, StopIcon, type MenuItem } from './ui'
 
@@ -136,7 +136,7 @@ export function Composer() {
         <div className="bar">
           <IconButton icon="clip" label="Attach files" onClick={() => void attach(() => act<ChatAttachment[]>({ do: 'pickFiles' }))} />
           <Dropdown up label="How Cloth works" button={MODES.find((m) => m.id === permissions)?.name} items={MODES.map((m) => ({ key: m.id, name: m.name, hint: m.sub, on: m.id === permissions, pick: () => void setPermissions(m.id) }))} />
-          <Dropdown up className="shrink" label="Model" search="Find a model" button={<span className="clip">{modelName}</span>} items={models} />
+          <Dropdown up className="shrink" label="Model" search="Find a model" button={<span className="clip">{modelName}</span>} items={models} footer={s.link?.own ? { name: models.length ? 'Manage models' : 'Add models', pick: () => (models.length ? show('models') : void attempt(() => act({ do: 'addModels' }))) } : undefined} />
           <span className="grow" />
           {running && (
             <button type="button" className="round secondary" aria-label="Stop" title="Stop" onClick={stop}>

@@ -1,4 +1,4 @@
-import type { DetectedProvider, ProviderKind, ProviderPreset } from '@shared/types'
+import type { DetectedProvider, ProviderKind, ProviderPreset } from './types'
 
 export interface ProviderChoice {
   id: string
@@ -33,8 +33,10 @@ export function providerChoices(presets: ProviderPreset[], detected: DetectedPro
   return [...known, ...others]
 }
 
+export const keyRefused = (message: string): boolean => /^HTTP 40[13]\b/.test(message)
+
 export function testProblem(message: string): string {
-  if (/^HTTP 40[13]\b/.test(message)) return 'The API key was not accepted.'
+  if (keyRefused(message)) return 'The API key was not accepted.'
   if (/^HTTP 404\b/.test(message)) return 'This address has no list of models. Check the address.'
   if (/^HTTP 429\b/.test(message)) return 'The provider says there have been too many requests. Try again in a minute.'
   if (/timeout|timed out/i.test(message)) return 'The provider took too long to answer.'

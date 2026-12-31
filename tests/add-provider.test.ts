@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { DetectedProvider, ProviderPreset } from '../src/shared/types'
-import { providerChoices, testProblem } from '../src/renderer/src/pages/models/provider-choices'
+import { providerChoices, testProblem } from '../src/shared/provider-choices'
 import { makeServices } from './helpers'
 
 const preset = (id: string, extra: Partial<ProviderPreset> = {}): ProviderPreset => ({ id, label: id, kind: 'openai-compatible', baseUrl: `https://${id}.test/v1`, needsKey: true, hint: '', ...extra })
