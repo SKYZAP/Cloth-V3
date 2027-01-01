@@ -51,7 +51,7 @@ function emptied(): boolean {
     rmSync(home, { recursive: true, force: true })
     return true
   } catch (err) {
-    if ((err as { code?: string }).code === 'EBUSY') return false
+    if (['EBUSY', 'EPERM', 'ENOTEMPTY'].includes((err as { code?: string }).code ?? '')) return false
     throw err
   }
 }
