@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { makeDiff } from '../src/main/agent/workspace'
 import { checkCall, forPanel, panelEvent } from '../src/vscode/shared/calls'
@@ -7,10 +9,18 @@ import { docsIn, specFile, specFolder } from '../src/vscode/shared/specs'
 import { framePage, localPage, mockupPage, pageMoved } from '../src/vscode/shared/swatch-page'
 import { flowOf, openCard, progressOf, stageLine, wayIn } from '../src/vscode/webview/lib/build'
 import { diffsOf, inProject, partsOf, turnsOf } from '../src/vscode/webview/lib/turns'
+import { REPO } from './helpers'
 import { remoteAllowed } from '../src/shared/remote'
 import type { ChatSession, SpecWorkflow, ToolTrace, UiBlock, UiMessage } from '../src/shared/types'
 
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n') + '\n'
+
+it('packs every page the extension opens', () => {
+  const packed = readFileSync(join(REPO, 'vscode', '.vscodeignore'), 'utf8').split(/\r?\n/)
+  const pages = [...readFileSync(join(REPO, 'scripts', 'build-vscode.mjs'), 'utf8').matchAll(/(\w+): 'src\/vscode\/webview\/\w+\.tsx'/g)].map((m) => m[1])
+  expect(pages).toEqual(['webview', 'document'])
+  for (const page of pages) expect(packed).toEqual(expect.arrayContaining([`!dist/${page}.js`, `!dist/${page}.css`]))
+})
 
 describe('what the VS Code panel may call', () => {
   it('chats and agents, and nothing that reaches keys, files or settings', () => {
