@@ -1,5 +1,5 @@
 import './env'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth'
@@ -11,6 +11,7 @@ import { ENGINE_ADD_SETTINGS, type SettingsCopy } from '@shared/settings-copy'
 import { createApi } from '../main/api'
 import { configLocations } from '../main/core/config-files'
 import { newId } from '../main/core/context'
+import { renameWhenFree } from '../main/core/rename'
 import { makeDispatch } from '../main/dispatch'
 import { createServices, type Services } from '../main/services'
 import { addSettings } from '../main/settings-copy'
@@ -84,7 +85,7 @@ async function run(start: EngineStart): Promise<void> {
 
   const note: EngineNote = { id, port: remote.port, pid: process.pid, version }
   writeFileSync(`${noteFile}.new`, JSON.stringify(note))
-  renameSync(`${noteFile}.new`, noteFile)
+  renameWhenFree(`${noteFile}.new`, noteFile)
   console.log(`[engine] ${version} ready on port ${note.port}`)
 
   const rest = new RestTimer()
