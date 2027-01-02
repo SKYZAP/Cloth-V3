@@ -1,4 +1,13 @@
-import type { FindingAxis, ReviewFinding } from '@shared/types'
+import type { FindingAxis, ReviewFinding, UiMessage, WorkflowStage } from '@shared/types'
+
+export const STAGE_LABEL: Record<WorkflowStage, string> = { grill: 'Spec', spec: 'Spec', tickets: 'Spec', build: 'Build', review: 'Review', done: 'Done' }
+
+const NO_IDEA = new Set(['', 'Started Spec → Ship', 'Started a Build'])
+
+export function stageMark(message: Pick<UiMessage, 'blocks' | 'workflowStage'>): { text: string; isIdea: boolean } {
+  const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
+  return { text, isIdea: message.workflowStage === 'grill' && !NO_IDEA.has(text) }
+}
 
 export function splitSummary(summary: string[]): { bullets: string[]; assumed: string | null; unverified: string | null } {
   let assumed: string | null = null

@@ -24,13 +24,17 @@ Either way:
 | `src/vscode/extension/panel.ts` | `Panel`: the webview, its messages, creating chats in the open folder |
 | `src/vscode/extension/changes.ts` | `Changes`: a file's change in VS Code's diff view, and opening files |
 | `src/vscode/extension/swatches.ts` | `SwatchTabs`: swatches in editor tabs |
+| `src/vscode/extension/specs.ts` | `SpecTabs`: the documents of a build, in editor tabs |
+| `src/vscode/extension/reports.ts` | The notice that a build is finished or needs you, when the panel is closed |
+| `src/vscode/extension/page.ts` | The page around the panel's and a document's script |
 | `src/vscode/extension/editor.ts` | The open folder, file and selection; attaching them; the file picker |
 | `src/vscode/extension/waiting.ts` | The status bar item: how many chats wait for you |
 | `src/vscode/shared/calls.ts` | What the panel may call, and what it gets back |
 | `src/vscode/shared/patch.ts` | Putting a diff on, or taking it off, the text of a file |
 | `src/vscode/shared/swatch-page.ts` | Which address a swatch tab shows, and the page around it |
+| `src/vscode/shared/specs.ts` | Which documents a spec has, and where |
 | `src/vscode/shared/messages.ts`, `refs.ts` | Messages between the two halves; labels and ready-made requests |
-| `src/vscode/webview/` | The panel: `Connect`, `Chat`, `Cards`, `Composer`, `Screens`, `Models`, `AgentForms`; state in `lib/store.ts` |
+| `src/vscode/webview/` | The panel: `Connect`, `Chat`, `Cards`, `Build`, `Composer`, `Screens`, `Models`, `AgentForms`; state in `lib/store.ts`. `document.tsx` is the page of a spec's tab |
 | `vscode/` | The extension's manifest, readme and icon |
 | `scripts/build-vscode.mjs` | Bundles both halves with esbuild, copies the icon and makes the `.vsix` files |
 | `scripts/build-engine.mjs` | Bundles the engine, and adds the native packages for one system |
@@ -128,14 +132,16 @@ is copied and has **Include API keys**, off by default. Clicking **Copy to VS Co
 ## What the panel may do
 
 The webview never holds the pairing code. Each call goes through `checkCall`:
-- only the calls in `CALLS`: chats, agents, and reading skills, models and defaults;
-- only the fields in `FIELDS` when it creates or changes a chat or an agent, so it can't choose another folder.
+- only the calls in `CALLS`: chats, builds, agents, and reading skills, models and defaults;
+- only the fields in `FIELDS` when it creates or changes a chat or an agent, so it can't choose another folder. Of the
+  settings, it can change only `buildAutonomous` (**Stop for approvals**).
 
 Changing models is not among them: the panel can only ask the extension to start one of the steps above, and only
 without the app.
 
 `forPanel` cuts settings, providers and skills down to what the panel shows, so no key or address reaches it. The
-extension itself also calls `projects.list`, `swatches.status` and `swatches.links`. The page allows no network, and scripts only with a nonce.
+extension itself also calls `projects.list`, `swatches.status`, `swatches.links`, `panel.root`, and `panel.list` and
+`panel.read` for the spec folder (`specFolder`). The page allows no network, and scripts only with a nonce.
 
 ## The panel
 
@@ -144,10 +150,27 @@ extension itself also calls `projects.list`, `swatches.status` and `swatches.lin
 - **A chat** shows steps, answers, to-do lists, plans with **Build this**, approvals, questions and changed files. Earlier
   plans fold to one line. A message sent while Cloth works is a nudge; one sent while a question waits answers it.
 - **Swatches** get a card with **Preview**, for every format. A failed one stays among the steps.
-- **Composer:** `@` hands work to an agent, `/` runs a skill or `plan`, `undo`, `compact` and `new`. The menus set the way
+- **Composer:** `@` hands work to an agent, `/` runs a skill or `build`, `plan`, `undo`, `compact` and `new`. The menus set the way
   of working and the model. The dashed button attaches the open file or the selected lines.
 - **Agents:** the list, a new agent made from a description, and editing.
 - The open chat and the unsent message are kept with the window's state.
+
+## Building a feature
+
+[Spec to ship](../spec-to-ship/README.md) (Build mode) works the same with and without the app, on the same calls as the
+app's own screens. Without the app, specs are in the engine's own data (`engine/config/<project>/specs`).
+
+- **Start:** **Build a feature** on Home, **Build** in the way-of-working menu, `/build <idea>`, or the command **Cloth:
+  Build a Feature**. The next message is the idea. It needs a folder on this computer, and text only.
+- **The bar** above the message box shows the step (`buildStrip`, shared with the app) and **Stop for approvals**. Off, a
+  line there says that nothing stops and commands run without asking. **Leave Build** is in the way-of-working menu.
+- **Cards:** a round of questions (an empty answer takes the recommendation), the spec with **Approve and build**, what
+  was built, and the review with its findings to fix. Only the newest card has buttons; typing asks for changes.
+- **Documents** open in editor tabs: the spec, how it works and the proof with their diagrams drawn, and the screens, whose
+  scripts don't run. They load again after each step. The panel names the chat and the spec; the extension reads the
+  file, so the panel never gets a file by its path.
+- Earlier steps leave the model's context but stay on screen. The spec's files aren't counted as changed files.
+- When a build finishes, stops or needs you while the panel is closed, VS Code says so, in the window with its folder.
 
 ## In the editor
 
@@ -174,7 +197,7 @@ that it no longer fits, only the parts the diff holds are shown.
 
 - With the app, Cloth must be running on the same computer. When it isn't, the panel says so and reconnects by itself.
 - In a remote folder (SSH, WSL, a dev container) Cloth can't open the files; the panel says so.
-- No suggestions while typing. Build mode, OpenSpec, boards and automations stay in Cloth.
+- No suggestions while typing. OpenSpec, squads, boards and automations stay in Cloth.
 
 ## Development
 
@@ -188,11 +211,11 @@ that it no longer fits, only the parts the diff holds are shown.
 ## Tests
 
 - `tests/vscode.test.ts`: allowed calls and fields, what is cut from replies, patches, folders, labels, grouping steps,
-  swatch tabs.
+  swatch tabs, and a build's cards, steps and documents.
 - `tests/vscode-models.test.ts`: adding, checking and removing models, and signing in, with scripted answers.
 - `tests/settings-copy.test.ts`: what is copied with and without keys, copying again, the one-time code and what it can't
   do.
-- `tests/engine.test.ts`: the packaged engine as a real process: one for several windows, a chat with a command, starting a
-  sign-in, a crash, sealed keys, a wrong key, making way for a newer version, and when it rests.
+- `tests/engine.test.ts`: the packaged engine as a real process: one for several windows, a chat with a command, a
+  feature from spec to review, starting a sign-in, a crash, sealed keys, a wrong key, making way for a newer version, and when it rests.
 - `tests/remote.test.ts`: editor pairing, this computer only, and closing the port after the last editor.
 - The `editors` and `copySettings` checks of the settings journey.

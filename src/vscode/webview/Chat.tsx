@@ -5,10 +5,13 @@ import type { Agent, PlanProposal, ToolTrace, UiBlock, UiMessage } from '@shared
 import { api } from '@/lib/api'
 import { openPlanOf } from '@/lib/plan'
 import { liveStep, toolVerb } from '@/lib/tool-verbs'
+import { BuildGate, Round } from './Build'
 import { Approval, Changed, PastPlan, Plan, Question, Run, SwatchCard, Todos } from './Cards'
 import { useStick } from './lib/hooks'
-import { agentOf, attempt, isRunning, permissionsOf, useCloth } from './lib/store'
-import { partsOf, tracesOf, turnsOf, type Turn } from './lib/turns'
+import { agentOf, attempt, chatOf, isRunning, permissionsOf, useCloth } from './lib/store'
+import { specFile } from '../shared/specs'
+import { flowOf, openCard, stageLine } from './lib/build'
+import { inProject, partsOf, shownMessages, tracesOf, turnsOf, type Turn } from './lib/turns'
 import { Markdown } from './Markdown'
 import { Face, Icon, type IconName } from './ui'
 
@@ -34,7 +37,7 @@ function Step({ trace }: { trace: ToolTrace }) {
     <>
       <Icon name={iconFor(trace.name)} size={14} />
       <span>{trace.status === 'error' ? `${verb}, failed` : verb}</span>
-      <code>{target}</code>
+      <code>{(/^(read|write|edit)/.test(trace.name) && specFile(target)) || target}</code>
     </>
   )
   if (!body) return <div className={`step ${trace.status}`}>{line}</div>
@@ -80,6 +83,13 @@ function Steps({ blocks, live }: { blocks: UiBlock[]; live: boolean }) {
 
 function Said({ message }: { message: UiMessage }) {
   const text = message.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n\n')
+  const stage = stageLine(message)
+  if (stage)
+    return (
+      <div className="stage" role="separator" aria-label={stage}>
+        <span>{stage}</span>
+      </div>
+    )
   return (
     <div className="said">
       {text && <div className="text">{message.planApproval ? 'Build this plan.' : text}</div>}
@@ -121,8 +131,8 @@ function Failure({ message, user }: { message: UiMessage; user: UiMessage | null
   )
 }
 
-const TurnView = memo(function TurnView({ turn, agent, live, open }: { turn: Turn; agent: Agent | null; live: boolean; open: PlanProposal | null }) {
-  const traces = useMemo(() => turn.replies.flatMap(tracesOf), [turn.replies])
+const TurnView = memo(function TurnView({ turn, agent, live, open, card }: { turn: Turn; agent: Agent | null; live: boolean; open: PlanProposal | null; card: string | null }) {
+  const traces = useMemo(() => inProject(turn.replies.flatMap(tracesOf)), [turn.replies])
   const failed = turn.replies.at(-1)?.error ? turn.replies.at(-1) : undefined
   return (
     <article className="turn">
@@ -142,18 +152,20 @@ const TurnView = memo(function TurnView({ turn, agent, live, open }: { turn: Tur
               if (p.kind === 'todos') return <Todos key={key} trace={p.trace} />
               if (p.kind === 'plan') return p.plan !== open && <PastPlan key={key} plan={p.plan} />
               if (p.kind === 'swatch') return <SwatchCard key={key} swatch={p.swatch} />
+              if (p.kind === 'round') return <Round key={key} round={p.round} open={p.id === card} />
+              if (p.kind === 'gate') return <BuildGate key={key} gate={p.gate} open={p.id === card} />
               if (p.kind === 'run') return <Run key={key} trace={p.trace} />
               return <Steps key={key} blocks={p.blocks} live={last && i === parts.length - 1} />
             })
           })}
           {turn.replies.at(-1)?.stopped && <p className="muted">Stopped</p>}
           {failed && !live && !/abort/i.test(failed.error ?? '') && <Failure message={failed} user={turn.user} />}
-          <Changed traces={traces} busy={live} />
+          <Changed traces={traces} busy={live} past={turn.replies.some((m) => m.archived)} />
         </div>
       )}
     </article>
   )
-}, (a, b) => a.live === b.live && a.open === b.open && a.agent === b.agent && a.turn.user === b.turn.user && a.turn.replies.length === b.turn.replies.length && a.turn.replies.every((r, i) => r === b.turn.replies[i]))
+}, (a, b) => a.live === b.live && a.open === b.open && a.card === b.card && a.agent === b.agent && a.turn.user === b.turn.user && a.turn.replies.length === b.turn.replies.length && a.turn.replies.every((r, i) => r === b.turn.replies[i]))
 
 const Working = () => (
   <div className="working" role="status">
@@ -167,7 +179,9 @@ export function Chat() {
   const [all, setAll] = useState<string | null>(null)
   const running = isRunning(s)
   const agent = agentOf(s)
-  const turns = useMemo(() => turnsOf(s.messages), [s.messages])
+  const workflow = chatOf(s)?.workflow ?? null
+  const turns = useMemo(() => turnsOf(s.messages, workflow), [s.messages, workflow])
+  const card = flowOf(chatOf(s)) && !running ? openCard(turns.at(-1)?.replies.flatMap(tracesOf) ?? []) : null
   const approvals = s.approvals.filter((a) => a.sessionId === s.chatId)
   const questions = s.questions.filter((q) => q.sessionId === s.chatId)
   const waiting = approvals.length + questions.length
@@ -182,10 +196,10 @@ export function Chat() {
             Show {plural(from, 'earlier message')}
           </button>
         )}
-        {s.messages.some((m) => m.archived) && <p className="muted">Earlier messages were shortened.</p>}
+        {shownMessages(s.messages, workflow).length < s.messages.length && <p className="muted">Earlier messages were shortened.</p>}
         {s.loading && !s.messages.length && <p className="muted">Opening the chat</p>}
         {turns.slice(from).map((t, i, shown) => (
-          <TurnView key={t.id} turn={t} agent={agent} live={running && i === shown.length - 1} open={plan?.plan ?? null} />
+          <TurnView key={t.id} turn={t} agent={agent} live={running && i === shown.length - 1} open={plan?.plan ?? null} card={i === shown.length - 1 ? card : null} />
         ))}
         {plan && <Plan plan={plan.plan} />}
         {approvals.map((a) => (

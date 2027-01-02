@@ -1,4 +1,5 @@
 import type { ChatAttachment } from '@shared/types'
+import type { SpecDoc } from './specs'
 
 export type LinkState = 'none' | 'connecting' | 'online' | 'offline' | 'unpaired'
 
@@ -35,6 +36,8 @@ export type Act =
   | { do: 'openDiff'; root: string | null; path: string; diffs: string[]; stage: 'proposed' | 'done' }
   | { do: 'openFile'; root: string | null; path: string; line?: number }
   | { do: 'openSwatch'; id: string; title: string }
+  | { do: 'specDocs'; chat: string; slug: string }
+  | { do: 'openSpec'; chat: string; slug: string; doc: SpecDoc }
   | { do: 'pickFiles' }
   | { do: 'attach'; ref: EditorRef }
   | { do: 'confirm'; message: string; detail: string; action: string }
@@ -60,4 +63,6 @@ export type ToPanel =
   | { t: 'link'; link: Link }
   | { t: 'editor'; editor: EditorState }
   | { t: 'ask'; ask: Ask }
-  | { t: 'new' }
+  | { t: 'new'; build?: boolean }
+  | { t: 'open'; chat: string }
+  | { t: 'document'; title: string; text: string }

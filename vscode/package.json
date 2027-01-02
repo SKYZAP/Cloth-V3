@@ -23,6 +23,7 @@
     "commands": [
       { "command": "cloth.open", "title": "Open", "category": "Cloth" },
       { "command": "cloth.newChat", "title": "New Chat", "category": "Cloth", "icon": "$(add)" },
+      { "command": "cloth.build", "title": "Build a Feature", "category": "Cloth" },
       { "command": "cloth.ask", "title": "Ask Cloth", "category": "Cloth" },
       { "command": "cloth.review", "title": "Review Changes with Cloth", "category": "Cloth", "icon": "$(search-sparkle)" },
       { "command": "cloth.fix", "title": "Fix with Cloth", "category": "Cloth" },

@@ -8,7 +8,9 @@ import { ClothLink } from './link'
 import { Models } from './models'
 import { Panel, VIEW } from './panel'
 import { prompts } from './prompts'
+import { watchReports } from './reports'
 import { CopyFromApp } from './settings-copy'
+import { SpecTabs } from './specs'
 import { SwatchTabs } from './swatches'
 import { watchWaiting } from './waiting'
 
@@ -34,9 +36,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const link = new ClothLink(context.secrets, engine, version)
   const changes = new Changes()
   const swatches = new SwatchTabs(vscode.Uri.joinPath(context.extensionUri, 'icon.png'), link)
+  const files = vscode.Uri.joinPath(context.extensionUri, 'dist')
+  const specs = new SpecTabs(vscode.Uri.joinPath(context.extensionUri, 'icon.png'), files, link)
   const models = new Models(link, prompts)
   const copy = new CopyFromApp(link, prompts, version)
-  const panel = new Panel(vscode.Uri.joinPath(context.extensionUri, 'dist'), link, changes, swatches, models, copy)
+  const panel = new Panel(files, link, changes, swatches, specs, models, copy)
 
   const pair = async (code: string) => {
     if (link.link.state === 'online' && (await vscode.window.showInformationMessage('VS Code is already connected to Cloth.', { modal: true, detail: 'Connect again with the new code?' }, 'Connect again')) !== 'Connect again') return
@@ -69,12 +73,14 @@ export function activate(context: vscode.ExtensionContext): void {
     link,
     changes,
     swatches,
+    specs,
     panel,
     vscode.window.registerWebviewViewProvider(VIEW, panel, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.window.registerUriHandler({ handleUri: says(fromLink) }),
     vscode.languages.registerCodeActionsProvider([{ scheme: 'file' }, { scheme: 'untitled' }], new Fixes(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.commands.registerCommand('cloth.open', says(() => panel.show())),
     vscode.commands.registerCommand('cloth.newChat', says(() => panel.newChat())),
+    vscode.commands.registerCommand('cloth.build', says(() => panel.newChat(true))),
     vscode.commands.registerCommand('cloth.ask', says(ask)),
     vscode.commands.registerCommand('cloth.fix', says(fix)),
     vscode.commands.registerCommand('cloth.review', says(() => panel.ask({ text: REVIEW_REQUEST, attachments: [], agent: 'reviewer', fresh: true, send: true }))),
@@ -83,6 +89,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('cloth.addModels', says(() => models.add())),
     vscode.commands.registerCommand('cloth.copySettings', says(async () => (await copy.fromPanel()) && panel.show())),
     vscode.commands.registerCommand('cloth.disconnect', says(() => link.forget())),
+    watchReports(link, panel),
     watchWaiting(link, (n) => panel.showWaiting(n))
   )
   void link.start().catch(warned('connecting to Cloth'))

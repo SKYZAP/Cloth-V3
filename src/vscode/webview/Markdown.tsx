@@ -1,4 +1,4 @@
-import { memo, type ComponentProps, type ReactNode } from 'react'
+import { createContext, memo, useContext, type ComponentProps, type ComponentType, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { filePathIn } from '@shared/file-links'
@@ -9,6 +9,8 @@ import { Copy } from './ui'
 
 const plugins = [remarkGfm]
 
+export const DrawWith = createContext<ComponentType<{ source: string }> | null>(null)
+
 export const openPath = (path: string, line?: number) => void attempt(() => act({ do: 'openFile', root: chatOf(useCloth.getState())?.workspace ?? null, path, line }))
 
 const lineIn = (raw: string) => Number(/(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/.exec(raw.trim())?.slice(1).find(Boolean) ?? 0) || undefined
@@ -18,6 +20,8 @@ const textOf = (node: ReactNode): string => (Array.isArray(node) ? node.map(text
 function Code({ className, children }: ComponentProps<'code'>) {
   const text = textOf(children)
   const lang = /language-(\S+)/.exec(className ?? '')?.[1]
+  const Draw = useContext(DrawWith)
+  if (Draw && lang === 'mermaid') return <Draw source={text} />
   if (lang || text.includes('\n')) {
     const body = text.replace(/\n$/, '')
     return (

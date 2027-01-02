@@ -12,7 +12,7 @@ import { keySecrets } from '../src/engine/secrets'
 import { ENGINE_MAKE_WAY, ENGINE_NOTE, newerVersion, type EngineNote } from '../src/shared/engine'
 import type { PairingPayload } from '../src/shared/remote'
 import { RemoteClient } from '../src/shared/remote-client'
-import type { ChatSession, ChatSetup, Provider, ProviderEvent, UiMessage } from '../src/shared/types'
+import type { ChatSession, ChatSetup, Provider, ProviderEvent, UiMessage, WorkspaceFile } from '../src/shared/types'
 import { Engine, newKeys } from '../src/vscode/extension/engine'
 import { packSettings } from '../src/main/settings-copy'
 import { ENGINE_ADD_SETTINGS } from '../src/shared/settings-copy'
@@ -119,6 +119,25 @@ describe('the engine VS Code runs without the app', () => {
     await until(() => readFileSync(join(dataDir, 'engine.log'), 'utf8').includes('the network certificate was not applied'))
     await call('settings.update', { webCaCertPath: '' })
   })
+
+  it('takes a feature from a spec to a review, with the spec in its own folder', async () => {
+    const call = screen(await new Engine(script, dataDir, '2.0.0-alpha.3').connect(keys))
+    const provider = (await call<Provider[]>('providers.list')).find((p) => p.name === 'Test')!
+    const shop = join(home, 'shop')
+    mkdirSync(shop)
+    const chat = await call<ChatSession>('chat.create', { workspace: shop, permissions: 'manual', model: { providerId: provider.id, modelId: 'mock-chat' } })
+    const gates = async () => (await call<UiMessage[]>('chat.messages', chat.id)).flatMap((m) => m.blocks.flatMap((b) => (b.type === 'tool' && b.trace.stageGate && b.trace.status !== 'error' ? [b.trace.stageGate.stage] : [])))
+    const rests = async () => !(await call<string[]>('chat.running')).includes(chat.id)
+    await call('chat.startWorkflow', chat.id, 'Let people search the orders (order-search)')
+    await until(async () => (await gates()).length === 1 && (await rests()))
+    expect(await call<WorkspaceFile>('panel.read', chat.id, '@specs/order-search/spec.md')).toMatchObject({ kind: 'text', text: expect.stringContaining('# Search the orders') })
+    expect(existsSync(join(shop, 'search.js'))).toBe(false)
+    await call('chat.advanceWorkflow', chat.id)
+    await until(async () => (await call<ChatSession[]>('chat.list')).find((c) => c.id === chat.id)?.workflow?.stage === 'done' && (await rests()), { timeout: 20_000 })
+    expect(await gates()).toEqual(['grill', 'build', 'review'])
+    expect(existsSync(join(shop, 'search.js'))).toBe(true)
+    expect(existsSync(join(shop, 'docs'))).toBe(false)
+  }, 40_000)
 
   it('offers no tools that need the app', async () => {
     const call = screen(await new Engine(script, dataDir, '2.0.0-alpha.3').connect(keys))

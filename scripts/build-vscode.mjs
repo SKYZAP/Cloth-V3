@@ -32,7 +32,7 @@ const common = {
 rmSync(dist, { recursive: true, force: true })
 await Promise.all([
   build({ ...common, entryPoints: ['src/vscode/extension/main.ts'], outfile: join(dist, 'extension.js'), platform: 'node', format: 'cjs', target: 'node22', external: ['vscode'] }),
-  build({ ...common, entryPoints: ['src/vscode/webview/main.tsx'], outfile: join(dist, 'webview.js'), platform: 'browser', format: 'iife', target: 'chrome138', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } }),
+  build({ ...common, entryPoints: { webview: 'src/vscode/webview/main.tsx', document: 'src/vscode/webview/document.tsx' }, outdir: dist, platform: 'browser', format: 'iife', target: 'chrome138', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } }),
   bundleEngine(dist)
 ])
 copyFileSync(join(root, 'resources', 'icon.png'), join(home, 'icon.png'))
