@@ -1,7 +1,7 @@
 This is a test version of Cloth 2.0. It installs over the Cloth you have and uses the same chats and settings. People on a stable version are not updated to it.
 
 ## New
-- Cloth for VS Code: your chats and agents in a sidebar next to your code. Download the `cloth-vscode-2.0.0-alpha.3` file for your computer below. Most Windows PCs need the one ending in `win32-x64.vsix`. In VS Code, open Extensions, click the three dots and choose Install from VSIX. Do not double-click the file: it can open in Visual Studio, which cannot install it. It needs VS Code 1.106 or later.
+- Cloth for VS Code: your chats and agents in a sidebar next to your code. Download the `cloth-vscode-2.0.0-alpha.4` file for your computer below. Most Windows PCs need the one ending in `win32-x64.vsix`. In VS Code, open Extensions, click the three dots and choose Install from VSIX. Do not double-click the file: it can open in Visual Studio, which cannot install it. It needs VS Code 1.106 or later.
 - Cloth for VS Code now also works without the Cloth app. At first start, choose Use it in VS Code only and add your models there, or connect it to the app.
 - Your settings, models and agents can be copied from Cloth to VS Code: Settings › Code › Copy settings. API keys are copied only if you switch that on, and chats stay in Cloth.
 - Cloth for VS Code can build a feature from a spec. Choose Build a feature, describe it, and approve the spec that Cloth writes. Cloth then builds, tests and reviews it. The spec and its diagram open in a tab.
