@@ -1,7 +1,8 @@
 import { warn } from '@shared/failures'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { renameWhenFree } from './rename'
 
 export function configLocations(opts: { dataDir: string; packaged: boolean; env?: NodeJS.ProcessEnv; home?: string }): { configDir: string; skillsDir: string } {
   const env = opts.env ?? process.env
@@ -73,7 +74,7 @@ export class ConfigFiles {
     mkdirSync(dirname(full), { recursive: true })
     const tmp = `${full}.${process.pid}.tmp`
     writeFileSync(tmp, text)
-    renameSync(tmp, full)
+    renameWhenFree(tmp, full)
     this.written.set(name, text)
     this.problems.delete(name)
   }
