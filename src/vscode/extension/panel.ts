@@ -1,5 +1,4 @@
 import * as vscode from 'vscode'
-import { randomBytes } from 'node:crypto'
 import { errorMessage } from '@shared/failures'
 import { isCopyCode } from '@shared/settings-copy'
 import type { ChatSession, Project } from '@shared/types'
@@ -11,6 +10,8 @@ import { attachRef, currentFolder, editorState, pickFiles } from './editor'
 import type { ClothLink } from './link'
 import type { CopyFromApp } from './settings-copy'
 import type { Models } from './models'
+import { scriptPage } from './page'
+import type { SpecTabs } from './specs'
 import type { SwatchTabs } from './swatches'
 
 export const VIEW = 'cloth.chat'
@@ -27,6 +28,7 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     private link: ClothLink,
     private changes: Changes,
     private swatches: SwatchTabs,
+    private specs: SpecTabs,
     private models: Models,
     private copy: CopyFromApp
   ) {
@@ -53,7 +55,7 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
       this.ready = false
     })
     view.onDidChangeVisibility(() => view.visible && this.link.retry())
-    view.webview.html = this.html(view.webview)
+    view.webview.html = scriptPage(view.webview, this.files, 'webview', 'Cloth')
     this.showWaiting(this.waiting)
   }
 
@@ -67,9 +69,18 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     this.send({ t: 'ask', ask })
   }
 
-  async newChat(): Promise<void> {
+  async newChat(build = false): Promise<void> {
     await this.show()
-    this.send({ t: 'new' })
+    this.send({ t: 'new', build })
+  }
+
+  async openChat(chat: string): Promise<void> {
+    await this.show()
+    this.send({ t: 'open', chat })
+  }
+
+  get visible(): boolean {
+    return !!this.view?.visible
   }
 
   async show(): Promise<void> {
@@ -124,6 +135,8 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     if (act.do === 'openDiff') return this.changes.open(act)
     if (act.do === 'openFile') return openFile(act.root, act.path, act.line)
     if (act.do === 'openSwatch') return this.swatches.open(act.id, act.title)
+    if (act.do === 'specDocs') return this.specs.look(act.chat, act.slug)
+    if (act.do === 'openSpec') return this.specs.open(act.chat, act.slug, act.doc)
     if (act.do === 'pickFiles') return pickFiles()
     if (act.do === 'attach') return attachRef(act.ref)
     if (act.do === 'copy') return vscode.env.clipboard.writeText(act.text)
@@ -139,24 +152,5 @@ export class Panel implements vscode.WebviewViewProvider, vscode.Disposable {
     if (act.do === 'changeKey') return this.models.changeKey(act.id)
     if (act.do === 'removeModels') return this.models.remove(act.id)
     return (await vscode.window.showWarningMessage(act.message, { modal: true, detail: act.detail }, act.action)) === act.action
-  }
-
-  private html(webview: vscode.Webview): string {
-    const nonce = randomBytes(18).toString('base64')
-    const src = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.files, name)).toString()
-    return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: ${webview.cspSource}; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'">
-<link rel="stylesheet" href="${src('webview.css')}">
-<title>Cloth</title>
-</head>
-<body>
-<div id="root"></div>
-<script nonce="${nonce}" src="${src('webview.js')}"></script>
-</body>
-</html>`
   }
 }

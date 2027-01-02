@@ -9,7 +9,7 @@ import { accessLevel, accessOf, chatModeInfo, type Access, type ChatMode } from 
 import { isMobile } from '@/lib/platform'
 import { ACCESS_SHIELD, MODE_ICON, ModeMenu, PermissionsMenu, PlusMenu } from './BarMenus'
 import { ComposerPopover } from './StatusLine'
-import { STAGE_LABEL } from './Workflow'
+import { STAGE_LABEL } from '@/lib/stageGate'
 
 const CONTROL = 'flex h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border text-ui font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-crimson-line'
 

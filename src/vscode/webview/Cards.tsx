@@ -219,14 +219,14 @@ export function Run({ trace }: { trace: ToolTrace }) {
   )
 }
 
-export function Changed({ traces, busy }: { traces: ToolTrace[]; busy: boolean }) {
+export function Changed({ traces, busy, past }: { traces: ToolTrace[]; busy: boolean; past: boolean }) {
   const { files, undoable } = useMemo(() => changedFiles(traces), [traces])
   if (!files.length) return null
   return (
     <section className="card changed" aria-label="Changed files">
       <header>
         <b>{plural(files.length, 'file')} changed</b>
-        {undoable.length > 0 ? (
+        {past ? null : undoable.length > 0 ? (
           <button type="button" className="secondary small" disabled={busy} title={busy ? 'You can undo when Cloth has finished' : 'Put these files back as they were'} onClick={() => void undo(undoable)}>
             <Icon name="undo" size={14} />
             Undo

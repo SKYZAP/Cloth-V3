@@ -5,6 +5,7 @@ Two chat modes that take a feature from an idea to finished code with documents,
 - **OpenSpec** mode drives the bundled OpenSpec CLI.
 
 Build is picked from the Mode button in the message box; OpenSpec with `/openspec`, and a squad with `/squads`.
+Build also runs in the VS Code panel ([vscode](../vscode/README.md#building-a-feature)).
 
 ## Code map
 

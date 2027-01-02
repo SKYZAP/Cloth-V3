@@ -1,12 +1,13 @@
 import { create } from 'zustand'
 import { errorMessage, warned } from '@shared/failures'
 import { agentSlug, mentionedAgents } from '@shared/mention'
-import { invokedSkills, leadingWay } from '@shared/slash'
+import { invokedSkills } from '@shared/slash'
 import type { Agent, ChatAttachment, ChatEvent, ChatSession, ModelRef, PendingApproval, PendingNudge, PendingQuestion, Permissions, UiMessage } from '@shared/types'
 import { accessOf } from '@/lib/permissions'
 import { api, onEvent } from '@/lib/api'
 import type { EditorProvider, EditorSettings } from '../../shared/calls'
 import type { Ask, EditorState, Link } from '../../shared/messages'
+import { flowOf, wayIn } from './build'
 import { act, keep, kept, onPush, ready } from './host'
 
 export type Screen = 'talk' | 'chats' | 'agents' | 'new-agent' | 'agent' | 'models'
@@ -36,6 +37,7 @@ interface State {
   questions: PendingQuestion[]
   nudges: PendingNudge[]
   compacting: boolean
+  building: boolean
   draft: string
   files: ChatAttachment[]
   sending: boolean
@@ -54,7 +56,7 @@ export const useCloth = create<State>(() => ({
   agents: [],
   skills: [],
   providers: [],
-  defaults: { defaultModel: null, defaultPermissions: 'manual' },
+  defaults: { defaultModel: null, defaultPermissions: 'manual', buildAutonomous: false },
   chatId: kept().chatId,
   next: blank,
   messages: [],
@@ -64,6 +66,7 @@ export const useCloth = create<State>(() => ({
   questions: [],
   nudges: [],
   compacting: false,
+  building: false,
   draft: kept().draft,
   files: [],
   sending: false,
@@ -130,14 +133,14 @@ async function loadAll(): Promise<void> {
 }
 
 export function openChat(id: string): void {
-  if (get().chatId !== id) set({ messages: [], nudges: [], loading: true, compacting: false })
+  if (get().chatId !== id) set({ messages: [], nudges: [], loading: true, compacting: false, building: false })
   set({ chatId: id, screen: 'talk', notice: null })
   save()
   void attempt(() => loadMessages(id)).then(() => set({ loading: false }))
 }
 
 export function newChat(agentId: string | null = null): void {
-  set({ chatId: null, screen: 'talk', messages: [], nudges: [], loading: false, compacting: false, notice: null, next: { ...blank, agentId } })
+  set({ chatId: null, screen: 'talk', messages: [], nudges: [], loading: false, compacting: false, building: false, notice: null, next: { ...blank, agentId } })
   save()
 }
 
@@ -175,6 +178,55 @@ async function startChat(): Promise<string> {
   return chat.id
 }
 
+const putChat = (chat: ChatSession) => set((s) => ({ chats: s.chats.map((c) => (c.id === chat.id ? chat : c)) }))
+
+export const runsAlone = (s: State): boolean => (flowOf(chatOf(s)) ? !!flowOf(chatOf(s))?.autonomous : s.defaults.buildAutonomous)
+
+function whyNoBuild(s: State): string | null {
+  const chat = chatOf(s)
+  if (flowOf(chat)) return 'This chat is building already. Leave Build first to change that'
+  if (isRunning(s)) return 'Wait for this reply to finish, or stop it, then start the build'
+  if (chat?.openspec && chat.openspec.step !== 'done') return 'This chat follows OpenSpec. Start a new chat to build'
+  if (chat ? chat.workspace : s.editor.folder && !s.editor.outOfReach) return null
+  return s.editor.outOfReach ? 'This folder is on another computer, so Cloth can’t build in it' : s.editor.folder ? 'This chat has no folder. Start a new chat to build' : 'Open a folder first. Build works on its files'
+}
+
+export function armBuild(): boolean {
+  const why = whyNoBuild(get())
+  set({ building: !why, notice: why })
+  if (!why) focusComposer()
+  return !why
+}
+
+export async function leaveBuild(): Promise<void> {
+  const chat = chatOf(get())
+  set({ building: false })
+  if (!chat || !flowOf(chat)) return
+  if (isRunning(get())) await attempt(() => api.chat.abort(chat.id))
+  const left = await attempt(() => api.chat.stopWorkflow(chat.id))
+  if (left) putChat(left)
+}
+
+export async function stopForApprovals(on: boolean): Promise<void> {
+  const chat = chatOf(get())
+  await attempt(async () => {
+    if (chat && flowOf(chat)) putChat(await api.chat.setWorkflowAutonomous(chat.id, !on))
+    const { buildAutonomous } = await api.settings.update({ buildAutonomous: !on })
+    set((s) => ({ defaults: { ...s.defaults, buildAutonomous } }))
+  })
+}
+
+export async function approveStage(): Promise<void> {
+  const chat = chatOf(get())
+  const next = chat && (await attempt(() => api.chat.advanceWorkflow(chat.id)))
+  if (next) putChat(next)
+}
+
+export async function reply(text: string): Promise<void> {
+  const { chatId } = get()
+  if (chatId) await attempt(() => api.chat.send(chatId, text))
+}
+
 export const delegates = (s: State): Agent[] => s.agents.filter((a) => a.id !== agentOf(s)?.id)
 
 function namesIn(text: string): { skills: string[]; agents: string[] } {
@@ -201,13 +253,22 @@ export async function send(raw = get().draft, files = get().files): Promise<void
       else await api.chat.nudge(chatId, { text, ...namesIn(text), attachments: files })
       return true
     }
-    const plan = leadingWay(text)?.name === 'plan' ? leadingWay(text) : null
-    if (plan) await setPermissions('plan')
-    const said = plan ? plan.rest : text
+    const way = wayIn(text)
+    if (way && flowOf(chatOf(get()))) throw new Error('Leave Build first, then change the way of working')
+    if (way?.name === 'plan') await setPermissions('plan')
+    if (way?.name === 'build' && !armBuild()) return false
+    const said = way ? way.rest : text
     if (!said && !files.length) return true
+    const building = get().building
+    if (building && files.length) throw new Error('Build starts from text. Remove the attached files, then send')
     if (!modelOf(get())) throw new Error(get().link?.own && !get().providers.some(canChat) ? 'Add a model first' : 'Pick a model first')
     const names = namesIn(said)
     const id = get().chatId ?? (await startChat())
+    if (building) {
+      putChat(await api.chat.startWorkflow(id, said))
+      set({ building: false })
+      return true
+    }
     await api.chat.send(id, said, names.skills, files, names.agents)
     return true
   })
@@ -263,6 +324,7 @@ export async function attach(run: () => Promise<ChatAttachment | ChatAttachment[
 export const detach = (file: ChatAttachment) => set((s) => ({ files: s.files.filter((f) => f !== file) }))
 
 let focusComposer = () => {}
+export const toComposer = () => focusComposer()
 export const onFocusComposer = (run: () => void) => {
   focusComposer = run
 }
@@ -347,7 +409,12 @@ export function start(): void {
     if (m.t === 'editor') set({ editor: m.editor })
     if (m.t === 'new') {
       newChat()
+      if (m.build) set({ building: true })
       focusComposer()
+    }
+    if (m.t === 'open') {
+      if (get().loaded) openChat(m.chat)
+      else set({ chatId: m.chat })
     }
     if (m.t === 'ask') {
       if (get().loaded) void take(m.ask)
@@ -363,7 +430,7 @@ export function start(): void {
         })
       if (m.link.state === 'none' || m.link.state === 'unpaired') {
         asked = []
-        set({ loaded: false, chats: [], agents: [], messages: [], approvals: [], questions: [], running: new Set() })
+        set({ loaded: false, building: false, chats: [], agents: [], messages: [], approvals: [], questions: [], running: new Set() })
       }
     }
   })

@@ -29,4 +29,6 @@ export function framePage(title: string, page: URL, load: number): string {
   return shell(`; frame-src ${url.origin}`, title, `<iframe src="${escape(url.href)}" title="${escape(title)}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"></iframe>`)
 }
 
+export const mockupPage = (title: string, html: string): string => shell('; img-src data:; font-src data:', title, `<iframe srcdoc="${escape(html)}" title="${escape(title)}" sandbox=""></iframe>`)
+
 export const messagePage = (title: string, message: string): string => shell('', title, `<p>${escape(message)}</p>`)

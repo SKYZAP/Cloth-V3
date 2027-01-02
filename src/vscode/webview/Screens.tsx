@@ -4,7 +4,7 @@ import type { Agent, ChatSession } from '@shared/types'
 import { timeShort } from '@/lib/format'
 import { approvalText } from '@/lib/strip'
 import { sameFolder } from '../shared/refs'
-import { canChat, newChat, openChat, setAgent, show, useCloth } from './lib/store'
+import { armBuild, canChat, newChat, openChat, setAgent, show, useCloth } from './lib/store'
 import { AddModels } from './Models'
 import { Face, Icon } from './ui'
 
@@ -102,6 +102,15 @@ export function Home() {
       <button type="button" className="quiet link" onClick={() => show('agents')}>
         All agents <Icon name="right" size={14} />
       </button>
+      {folder && !s.editor.outOfReach && (
+        <button type="button" className={`choice${s.building ? ' on' : ''}`} aria-pressed={s.building} onClick={() => armBuild()}>
+          <Icon name="steps" size={18} />
+          <span className="grow">
+            <b>Build a feature</b>
+            <small>Cloth writes a spec and you approve it. Then it builds, tests and reviews.</small>
+          </span>
+        </button>
+      )}
       <Group title="Chats in this folder" chats={recent} />
     </div>
   )

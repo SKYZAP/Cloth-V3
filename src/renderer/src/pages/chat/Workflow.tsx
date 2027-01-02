@@ -10,11 +10,10 @@ import { api, useAsync } from '@/lib/api'
 import { SPECS_PATH } from '@shared/spec-doc'
 import { NO_DOCS, loadSpecDocs, type DocFile, type SpecDocs } from '@/lib/planFiles'
 import { isMobile } from '@/lib/platform'
-import { AXIS_NAME, fixMessage, isNothing, problemsMessage, splitSummary } from '@/lib/stageGate'
+import { AXIS_NAME, STAGE_LABEL, fixMessage, isNothing, problemsMessage, splitSummary, stageMark } from '@/lib/stageGate'
 import { Button, Modal } from '@/components/ui'
 import { specOutline } from '@shared/spec-doc'
 
-export const STAGE_LABEL: Record<WorkflowStage, string> = { grill: 'Spec', spec: 'Spec', tickets: 'Spec', build: 'Build', review: 'Review', done: 'Done' }
 export const STAGE_YOU: Record<WorkflowStage, string> = { grill: 'Answer the questions, approve the spec', spec: 'Approve the spec', tickets: 'Approve the spec', build: '', review: 'Accept the review', done: '' }
 const BTN = 'h-8 rounded-[9px] px-3 text-ui transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson-hi'
 const PRIMARY = clsx(BTN, 'bg-crimson font-semibold text-white hover:bg-crimson-hi disabled:bg-elev-2 disabled:text-dim disabled:opacity-100')
@@ -362,12 +361,9 @@ export function MockupPreview({ sessionId, doc, className }: { sessionId: string
   )
 }
 
-const NO_IDEA = new Set(['', 'Started Spec → Ship', 'Started a Build'])
-
 export function StageDivider({ message, fresh }: { message: UiMessage; fresh: boolean }) {
   const stage = message.workflowStage!
-  const text = message.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
-  const isIdea = stage === 'grill' && !NO_IDEA.has(text)
+  const { text, isIdea } = stageMark(message)
   return (
     <motion.div initial={fresh ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0 }} className="mb-7">
       {!isIdea && (

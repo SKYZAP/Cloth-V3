@@ -5,7 +5,8 @@ import type { SpecWorkflow, WorkflowStage } from '@shared/types'
 import { FLOW_STAGES, flowIndex } from '@shared/types'
 import { formatCost } from '@/lib/format'
 import type { StageItem, StageRecord } from '@/lib/stages'
-import { STAGE_LABEL, STAGE_YOU } from '@/pages/chat/Workflow'
+import { STAGE_YOU } from '@/pages/chat/Workflow'
+import { STAGE_LABEL } from '@/lib/stageGate'
 import { runCardId, shortfall, type BarRow, type RunInfo, type StepStatus, type WorkBar as Bar } from '@/lib/workbar'
 
 export function scrollToRun(cardId: string) {

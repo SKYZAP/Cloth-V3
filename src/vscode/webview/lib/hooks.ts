@@ -21,6 +21,15 @@ export function useStick(state: string, messages: unknown, key: unknown) {
   useLayoutEffect(() => {
     if (stuck.current && box.current) box.current.scrollTop = box.current.scrollHeight
   }, [state, messages])
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const grown = new MutationObserver(() => {
+      if (stuck.current) el.scrollTop = el.scrollHeight
+    })
+    grown.observe(el, { childList: true, subtree: true })
+    return () => grown.disconnect()
+  }, [])
   return { box, onScroll, away, toEnd }
 }
 

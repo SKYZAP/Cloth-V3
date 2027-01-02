@@ -19,6 +19,8 @@ If VS Code does not open, open the Cloth panel in VS Code and paste a code from 
 ## What you can do
 
 - Chat with Cloth or any of your agents about the folder you have open. Type `@` for an agent and `/` for a skill.
+- Build a feature from a spec: describe it, answer a few questions and approve the spec. Cloth then builds, tests and
+  reviews it, and leaves the changes uncommitted for you. Start with **Build a feature** or `/build`.
 - Attach the selected lines or the open file with the dashed button above the message box, or with right-click › Ask Cloth.
 - Click the light bulb on a problem and choose **Fix with Cloth**.
 - Ask the Code reviewer to check your uncommitted changes from the Source Control view.

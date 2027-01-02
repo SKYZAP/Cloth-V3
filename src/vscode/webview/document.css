@@ -1,0 +1,27 @@
+body { --bg: var(--vscode-editor-background); --fg: var(--vscode-editor-foreground); }
+#root { overflow-y: auto; }
+main { width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 28px 64px; line-height: 1.6; }
+.markdown { gap: 11px; }
+.markdown h1 { font-size: 1.7em; line-height: 1.25; }
+.markdown h2 { margin-top: 16px; font-size: 1.25em; }
+.markdown h3 { margin-top: 8px; }
+.markdown .contains-task-list { padding-left: 2px; list-style: none; }
+.markdown .task-list-item input { margin-right: 8px; vertical-align: -3px; }
+.drawing { display: block; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow-x: auto; }
+.drawing > span {
+  display: block;
+  font-size: 13px;
+  --pele-bg: var(--card);
+  --pele-fg: var(--fg);
+  --pele-muted: var(--muted);
+  --pele-line: var(--muted);
+  --pele-surface: var(--chip);
+  --pele-surface-alt: var(--hover);
+  --pele-border: var(--line-strong);
+  --pele-accent: var(--crimson);
+  --pele-font: var(--vscode-font-family, sans-serif);
+  --pele-radius: 6px;
+}
+.drawing > span[hidden] { display: block; height: 0; overflow: hidden; }
+.drawing svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.drawing > code { display: block; padding: 0; background: none; white-space: pre; }
